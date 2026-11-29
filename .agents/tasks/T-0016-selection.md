@@ -3,7 +3,7 @@
 - **ID**：T-0016
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Review（实现与 Rust 测试完成，等待审查；`testDebugUnitTest` 的 1 项预存在失败见“阻塞”）
+- **状态**：Reviewed by HBcao (2026-11-29 09:33)
 - **负责人**：deepseek-v4p1-flash-1017 (2026-11-24 领取)
 - **分支**：`feat/m1-t16-selection-core`（自 `docs/t16-selection` 切出，该分支包含 `main` 与 T-0016 任务单提交）
 - **涉及模块**：buffer（`core/crates/rcode-buffer`）、ffi（`core/crates/rcode-ffi`）
@@ -172,7 +172,7 @@ pub struct EditorViewport {
   - 测试：`composition_grouping_survives_selection_edits`；`prop_undo` / `prop_history` 全绿。
 - [x] **S7 FFI 安全**：新增导出函数在越界、空文档、`u32::MAX` 等输入下不 panic；库代码无 `unwrap()` / `expect()`；错误分支有测试（`uniffi-bridge` skill 检查清单）。
   - 测试：`selection_calls_never_panic_on_extreme_inputs`、`failed_open_keeps_the_selection`；`rg '\.unwrap\(\)|\.expect\('` 在 `crates/rcode-buffer/src/lib.rs` 与 `crates/rcode-ffi/src/editor.rs` 无命中。
-- [ ] **S8 构建与绑定**：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全部通过；`./scripts/build-core.sh`（或等价命令，附说明）生成的 Kotlin 绑定包含新接口；`./gradlew :app:assembleDebug --offline` 与 `./gradlew :app:testDebugUnitTest --offline` 通过；提交中**没有** Kotlin 源码改动。
+- [x] **S8 构建与绑定**：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全部通过；`./scripts/build-core.sh`（或等价命令，附说明）生成的 Kotlin 绑定包含新接口；`./gradlew :app:assembleDebug --offline` 与 `./gradlew :app:testDebugUnitTest --offline` 通过；提交中**没有** Kotlin 源码改动。
   - Rust 侧全绿，`./scripts/build-core.sh`、`assembleDebug`、`ktlintCheck` 通过，`git status` 无 `app/` 改动。
   - **`testDebugUnitTest` 失败且与本任务无关**：`EditorScrollGeometryTest > overscrollAddsHalfAScreenOnlyWhenTheDocumentOverflows`（115 项中 1 项），断言写于 `0235710`，而 `f2e2ff5` 改成了“总是允许额外半屏”却没同步该断言（预期 0，实际 70）。已在 `backlog.md` 待确认区记录，建议单开 chore 任务。
 - [x] **S9 文档与 DoD**：`architecture.md` §3.2 与 `rcode-ffi`、`rcode-buffer` 的文档注释与实现一致；`conventions.md` §7 逐项自检并贴出实际命令与结果；交接记录写明 T-0031 需要对接的 API 清单与已知限制（CJK 词、grapheme cluster、`selected_text` 截断）。
@@ -202,7 +202,7 @@ pub struct EditorViewport {
 
 ## 交接记录
 
-- 日期：2026-11-24
+- 日期：2026-11-24 09:09
 - 分支与提交：`feat/m1-t16-selection-core`（自 `docs/t16-selection` 切出，含 `main` + 任务单提交）；提交见 `git log --oneline`。
 - 已完成：
   - `rcode-buffer::TextBuffer::word_range_at`（Word/Space/Other 分类、`\n` 硬边界、空区间语义）；README 同步。

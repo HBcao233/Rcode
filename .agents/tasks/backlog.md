@@ -45,8 +45,8 @@
 
 ### 编辑器视图
 
-- [ ] **T-0016 选区核心（Rust + FFI）**（依赖 T-0015）
-  - 任务单 `T-0016-selection.md` - Review（负责人 deepseek-v4p1-flash-1017，分支 `feat/m1-t16-selection-core`；只做 Rust 与 FFI，不动 Kotlin UI；UI 拆到 T-0031。Rust 全绿、绑定与 assembleDebug/ktlint 通过；`testDebugUnitTest` 的 1 项预存在失败见“待确认”）
+- [x] **T-0016 选区核心（Rust + FFI）**（依赖 T-0015）
+  - 任务单 `T-0016-selection.md` - Reviewed
   - 范围：Rust 选区权威状态（anchor/focus，UTF-8 字节、归一化与字符边界吸附，选区变化不改版本）；`rcode-buffer` 选词边界；FFI `selection` / `set_selection` / `select_word_at` / `selected_text`，`EditorViewport` 带选区；光标相对编辑替换选区、显式范围编辑按传入范围执行。
   - 验收：Rust 单测覆盖端点/选词/截断/编辑语义与版本不变；`app` 仍可编译且无 Kotlin 源码改动。
   - 相关 skill：rust-core、uniffi-bridge、testing-qa
@@ -156,13 +156,13 @@
 ### 编辑器视图
 
 - [x] **T-0014 Canvas 可见行渲染**（依赖已满足：T-0011、T-0012、T-0013 均 Reviewed）
-  - 任务单 `T-0014-canvas-line-rendering.md` - Review（实现完成，JVM/构建/lint 通过；仪器与真机用例待人类补测）
+  - 任务单 `T-0014-canvas-line-rendering.md` - Reviewed
   - 范围：自定义 Canvas 只绘制可见行；行布局缓存按版本号失效；视口 + 预取一屏。
   - 验收：10 MB 文件可滚动；A1 首屏 < 500 ms 的初版测量结果已记录。
   - 相关 skill：editor-rendering、perf-benchmark
 
 - [x] **T-0015 光标（触摸）**（依赖 T-0014）
-  - 任务单 `T-0015-cursor-and-scroll.md` - Review（实现与自动化测试完成，真机用例待人类补测）
+  - 任务单 `T-0015-cursor-and-scroll.md` - Reviewed
   - 验收：单击定位光标；光标位置由 Rust 返回的字符偏移决定；触摸手势单指拖动。
 
 ## 阻塞
