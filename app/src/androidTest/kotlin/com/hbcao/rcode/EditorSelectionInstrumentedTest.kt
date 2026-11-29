@@ -299,6 +299,86 @@ class EditorSelectionInstrumentedTest {
         }
     }
 
+    @Test
+    fun doubleTapSelectsTheWord() {
+        withEditor(TEXT) { view, session, columns ->
+            val y = halfLine(view)
+            val x = columns[5] + 1f
+
+            // Two taps inside the platform double-tap window (40..300 ms, same spot).
+            tap(view, x, y, time = 1_000L)
+            tap(view, x, y, time = 1_100L)
+
+            assertEquals("bar", session.selectedText(64))
+            assertEquals(4, session.selection().startByte)
+            assertEquals(7, session.selection().endByte)
+            assertTrue("a double tap must open the menu", view.isSelectionMenuShowingForTest())
+        }
+    }
+
+    @Test
+    fun doubleTapOnWhitespaceLeavesTheCaretWithoutASelection() {
+        withEditor(TEXT) { view, session, columns ->
+            val y = halfLine(view)
+            // Column 3 is the space between "foo" and "bar".
+            tap(view, columns[3] + 1f, y, time = 1_000L)
+            tap(view, columns[3] + 1f, y, time = 1_100L)
+
+            assertTrue(session.selection().isEmpty)
+            assertFalse("no selection, no menu", view.isSelectionMenuShowingForTest())
+        }
+    }
+
+    @Test
+    fun doubleTapBelowTheLastLineDoesNotSelectAWord() {
+        withEditor(TEXT) { view, session, columns ->
+            val y = view.lineHeightPx() * 3f
+            tap(view, columns[0] + 1f, y, time = 1_000L)
+            tap(view, columns[0] + 1f, y, time = 1_100L)
+
+            assertTrue(session.selection().isEmpty)
+            assertFalse("no selection, no menu", view.isSelectionMenuShowingForTest())
+        }
+    }
+
+    /** Two taps farther apart than the double-tap window keep the single-tap behaviour. */
+    @Test
+    fun twoSlowTapsAreNotADoubleTap() {
+        withEditor(TEXT) { view, session, columns ->
+            val y = halfLine(view)
+            tap(view, columns[5] + 1f, y, time = 1_000L)
+            tap(view, columns[5] + 1f, y, time = 1_400L)
+
+            assertTrue("slow taps must not select a word", session.selection().isEmpty)
+            assertEquals(5, session.cursor().byteOffset)
+        }
+    }
+
+    private fun tap(
+        view: View,
+        x: Float,
+        y: Float,
+        time: Long,
+    ) {
+        dispatchEvent(view, MotionEvent.ACTION_DOWN, x, y, time)
+        dispatchEvent(view, MotionEvent.ACTION_UP, x, y, time)
+    }
+
+    private fun dispatchEvent(
+        view: View,
+        action: Int,
+        x: Float,
+        y: Float,
+        time: Long,
+    ) {
+        val event = MotionEvent.obtain(time, time, action, x, y, 0)
+        try {
+            view.dispatchTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
     /** Opens [text], attaches the view to an activity and hands the test its columns. */
     private fun withEditor(
         text: String,

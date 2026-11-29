@@ -79,6 +79,7 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
   - 先 `performClick()`/请求焦点/弹键盘（与单击一致），结束组合输入，再 `selectWordAt`；
   - 长按后手指继续移动 = 扩展选区（focus 跟随手指，anchor 固定为长按点），期间不滚动；
   - 长按在空白区/最后一行下方留白：只定位光标、不选词、不弹菜单。
+- **双击**（`GestureDetector.onSingleTapUp` 自行判定，不安装 `OnDoubleTapListener`，避免回归 tap-then-drag）：间隔在 `ViewConfiguration.getDoubleTapMinTime()` 与 `getDoubleTapTimeout()` 之间且位移不超过 `scaledDoubleTapSlop` 时，与长按一样 `selectWordAt` 并弹出菜单（Q-T31-7）；在空白区/最后一行下方双击只保持光标，不选词。
 - **拖手柄**：左右水滴分别移动 start / end，可越过另一端（由 Rust 归一化）；光标水滴拖动 = `moveCursor`。
 - **单击**：先 `setSelection(caret, caret)` 清空选区再定位光标（现有行为），菜单随之关闭。
 - **普通拖动/fling**：选区存在时仍按 T-0015 滚动；手势开始即关闭浮动菜单；手柄拖动期间不触发 fling。
@@ -109,7 +110,7 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 ### 不包含
 
 - Rust/FFI 的任何改动（选区状态、选词边界、`selected_text` 在 T-0016）；发现 FFI 缺能力时回写 T-0016，不在本任务临时改 Rust。
-- 双击选词、三击选段、双击后拖动选词（T-0015 已移除双击监听，重新引入会回归 tap-then-drag）。
+- 三击选段、双击后拖动选词（双击选词按 Q-T31-7 已实现：手动判定，不重装双击监听，因此不会回归 tap-then-drag）。
 - Shift+方向键、Ctrl+A 全选、键盘选择（T-0029）。
 - 拖动选中文本（drag & drop）、富文本、剪贴板历史。
 - 系统 `ActionMode` 的样式定制、菜单中的 Select all / Share / 搜索等额外条目。
@@ -204,7 +205,7 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
   - 桥接层：`EditorSessionApi` 增加 `EditorSelectionState`、`EditorViewportSnapshot.selection` 与 `selection` / `setSelection` / `selectWordAt` / `selectedText`；`UniffiEditorSession` 映射 `EditorSelection`（`selectedText` 上限 1 MiB）；`FakeEditorSession` 实现同语义（锚点/焦点、吸附、编辑折叠、选词、截断、快照带选区）。
   - 纯几何：新增 `EditorSelectionGeometry`、`SelectionHandleGeometry`、`SelectionMenuGeometry`，JVM 测试覆盖单行/跨行/空行/行尾/tab/代理对/截断长行/视口裁剪、手柄镜像与命中、菜单上/下翻转与夹取。
   - 绘制：`EditorColors.selection`（主题 `primary` 28%）与 `MainScreen` 解析；高亮画在文本下；预构两个镜像水滴 `Path`，`onDraw` 零 FFI、零分配（复用 `RectF`/`Path`，手柄只做 canvas translate）。
-  - 手势：长按选词 + 拖动扩展（锚点固定、不滚动）、单击清除、手柄优先于 `GestureDetector`、拖到边缘自动滚动（纵向/横向）、拖动结束 `updateSelection`。滚动条拖动仍然优先。未重新安装双击监听。
+  - 手势：长按选词 + 拖动扩展（锚点固定、不滚动）、双击选词（`DoubleTapDetector` 基于完成点击自行判定，未重装 `OnDoubleTapListener`，保留 tap-then-drag）、单击清除、手柄优先于 `GestureDetector`、拖到边缘自动滚动（纵向/横向）、拖动结束 `updateSelection`。滚动条拖动仍然优先。
   - IME：`getSelectedText` / `setSelection` 已实现；`EditorInputHandler` 在键入、组合、退格/删除、方向键上按选区语义处理（左右折叠到 start/end，上下折叠后垂直移动）。
   - 浮动菜单：`SelectionMenu`（`PopupWindow` + `ComposeView`）显示 Copy/Cut/Paste；`Copy` 保留选区，`Cut` 一次可撤销删除，`Paste` 替换选区或插入光标；URI/Intent 剪贴忽略并提示；>1 MiB 选区只复制前缀并提示；无纯文本时 Paste 禁用。新增中英文字符串。
   - 文档：`CHANGELOG.md` 新增 T-0031 段；`architecture.md` §3.2 增加选区 UI 所有权与手势/IME 规则。

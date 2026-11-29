@@ -298,8 +298,9 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Added selection to the editor UI: long-pressing a word selects it (letters, digits,
   `_`, `$`, CJK runs and punctuation runs; whitespace only places the caret), and
   moving the finger after the long press extends or shrinks the selection without
-  scrolling. A single tap clears the selection, and scrolling keeps the existing
-  T-0015 behaviour.
+  scrolling. Double-tapping a word selects it the same way (detected from completed
+  taps so tap-then-drag still scrolls). A single tap clears the selection, and
+  scrolling keeps the existing T-0015 behaviour.
 - Added a teardrop caret handle under the caret and two mirrored teardrop handles at
   the selection ends, drawn with the theme `primary` colour. Dragging a handle moves
   the caret or the corresponding selection endpoint (crossing the other end is

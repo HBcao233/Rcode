@@ -16,6 +16,7 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -39,7 +40,8 @@ import kotlin.math.roundToInt
  * owner of the caret position; this view only asks for it.
  *
  * Since T-0031 the selection is painted and edited from this view: a long press
- * selects a word and can be dragged to extend it, the two selection handles and the
+ * selects a word and can be dragged to extend it, a double tap selects a word, the
+ * two selection handles and the
  * caret handle move endpoints through `setSelection` / `moveCursor`, and a floating
  * Copy/Cut/Paste menu ([SelectionMenu]) acts on the selection. Selection changes do
  * not change the document version, so they invalidate directly instead of waiting
@@ -197,6 +199,20 @@ class EditorView(
             onPaste = { pasteFromClipboard() },
         )
 
+    /**
+     * Recognises double taps for word selection without `OnDoubleTapListener`.
+     *
+     * `ViewConfiguration` supplies the same timeout and slop that `GestureDetector`
+     * uses, so the feel matches the platform without disabling `onScroll` for a drag
+     * that starts right after a tap (T-0015).
+     */
+    private val doubleTapDetector =
+        DoubleTapDetector(
+            timeoutMillis = ViewConfiguration.getDoubleTapTimeout().toLong(),
+            minTimeMillis = DOUBLE_TAP_MIN_TIME_MS,
+            slopPx = ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat(),
+        )
+
     private val scroller = OverScroller(context)
 
     /** Which draggable scrollbar currently owns the touch stream (issue 3). */
@@ -218,11 +234,18 @@ class EditorView(
                     if (!isFocused) requestFocus()
                     showKeyboard()
                     dismissSelectionMenu()
-                    moveCaretTo(e.x, e.y)
+                    // Double taps are recognised from completed taps instead of an
+                    // OnDoubleTapListener, which would swallow scrolling (T-0015).
+                    if (doubleTapDetector.onTap(e.eventTime, e.x, e.y)) {
+                        handleDoubleTap(e.x, e.y)
+                    } else {
+                        moveCaretTo(e.x, e.y)
+                    }
                     return true
                 }
 
                 override fun onLongPress(e: MotionEvent) {
+                    doubleTapDetector.reset()
                     handleLongPress(e.x, e.y)
                 }
 
@@ -233,6 +256,7 @@ class EditorView(
                     distanceY: Float,
                 ): Boolean {
                     // Content follows the finger: swiping up shows the lines below.
+                    doubleTapDetector.reset()
                     dismissSelectionMenu()
                     scrollContentBy(distanceX, distanceY)
                     return true
@@ -275,8 +299,9 @@ class EditorView(
         // also implements `OnDoubleTapListener`, so the constructor installs it; then a
         // quick second touch after a tap is treated as a double tap, ACTION_MOVE goes to
         // `onDoubleTapEvent` and scrolling is suppressed until the double-tap window
-        // expires (tap-then-drag did not scroll). T-0031 only uses `onLongPress`, which
-        // does not need the double-tap listener: reinstalling it would regress that fix.
+        // expires (tap-then-drag did not scroll). Double-tap word selection is therefore
+        // recognised manually from completed taps (`DoubleTapDetector`), not by
+        // reinstalling this listener.
         gestureDetector.setOnDoubleTapListener(null)
     }
 
@@ -973,13 +998,8 @@ class EditorView(
             notifySelectionChanged()
             return
         }
-        val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
-        val slice = sliceForLine(lineIndex) ?: return
-        val lineX = touchX + scrollX - paddingLeft
-        val layout = layoutForTap(slice, lineX)
-        session.selectWordAt(EditorHitTest.byteOffsetFor(layout, lineX))
-        syncFromSession()
-        if (selection.isEmpty) {
+        if (!selectWordAt(touchX, touchY)) {
+            // Whitespace or an empty line: only the caret moves (W4), no menu.
             selectionDrag = DRAG_NONE
             refreshSelectionVisual(followCaret = true)
             notifySelectionChanged()
@@ -995,6 +1015,50 @@ class EditorView(
         refreshSelectionVisual(followCaret = false)
         notifySelectionChanged()
         showSelectionMenu()
+    }
+
+    /**
+     * Double tap: select the word under the tap and show the menu (Q-T31-7).
+     *
+     * The first tap already moved the caret; this one only replaces it with the word
+     * selection. On whitespace or below the last line the selection stays empty and
+     * only the menu is closed.
+     */
+    private fun handleDoubleTap(
+        x: Float,
+        y: Float,
+    ) {
+        if (width <= 0 || height <= 0) return
+        if (!selectWordAt(x, y)) {
+            dismissSelectionMenu()
+            refreshSelectionVisual(followCaret = true)
+            notifySelectionChanged()
+            return
+        }
+        refreshSelectionVisual(followCaret = true)
+        notifySelectionChanged()
+        showSelectionMenu()
+    }
+
+    /**
+     * Selects the word at a screen point and returns whether anything was selected.
+     *
+     * Shared by the long press and the double tap so both use the same blank-area
+     * rule (below the last line is not a word) and the same Rust call.
+     */
+    private fun selectWordAt(
+        x: Float,
+        y: Float,
+    ): Boolean {
+        val contentY = y + scrollY - paddingTop
+        if (contentY > lineCount * lineHeight) return false
+        val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
+        val slice = sliceForLine(lineIndex) ?: return false
+        val lineX = x + scrollX - paddingLeft
+        val layout = layoutForTap(slice, lineX)
+        session.selectWordAt(EditorHitTest.byteOffsetFor(layout, lineX))
+        syncFromSession()
+        return !selection.isEmpty
     }
 
     /** Nearest handle under a screen point, respecting the 32 dp touch target. */
@@ -1027,6 +1091,7 @@ class EditorView(
         // the drag counts line steps instead of reading the row under the finger.
         dragOriginLine = handle.lineIndex
         dragGrabContentY = touchY + scrollY - paddingTop
+        doubleTapDetector.reset()
         when (handle.kind) {
             SelectionHandleKind.CARET -> selectionDrag = DRAG_CARET_HANDLE
             SelectionHandleKind.START -> {
@@ -1988,6 +2053,9 @@ class EditorView(
     private fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
 
     private companion object {
+        /** Same minimum interval as `GestureDetector` (hidden `ViewConfiguration` value). */
+        const val DOUBLE_TAP_MIN_TIME_MS = 40L
+
         const val DEFAULT_TEXT_SIZE_SP = 14f
         const val MAX_CONTEXT_UNITS = 65_536
         const val LOG_TAG = "rcode-editor"
