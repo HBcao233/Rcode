@@ -3,8 +3,8 @@
 - **ID**：T-0031
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Review（实现与自动化测试完成；真机/仪器验证因环境没有设备而待补）
-- **负责人**：deepseek-v4p1-flash-1017
+- **状态**：Reviewed by HBcao
+- **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m1-t31-selection-ui`（已从 `main` 切出；T-0016 已合入 `main`）
 - **涉及模块**：editor（`app/src/main/kotlin/com/hbcao/rcode/editor/`）、bridge（`UniffiEditorSession`）、ui/theme（`EditorColors`）、res/strings、androidTest
 - **相关 skill**：editor-rendering、kotlin-compose-ui、testing-qa；需要量化绘制开销时加 perf-benchmark
