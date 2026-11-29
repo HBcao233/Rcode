@@ -1856,7 +1856,14 @@ class EditorView(
                     SelectionHandleKind.START -> handlePathLeft
                     SelectionHandleKind.CARET -> handlePathCenter
                 }
-            val x = SelectionHandleGeometry.clampCenterX(center.x, scrollX, width, handleHalfSize)
+            var x = SelectionHandleGeometry.clampCenterX(center.x, scrollX, width, handleHalfSize)
+            x +=
+                when (center.kind) {
+                    SelectionHandleKind.END -> handleHalfSize
+                    SelectionHandleKind.START -> -handleHalfSize
+                    SelectionHandleKind.CARET -> 0f
+                }
+
             canvas.save()
             canvas.translate(x, center.y)
             canvas.drawPath(path, handlePaint)
