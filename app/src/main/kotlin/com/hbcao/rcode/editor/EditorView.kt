@@ -55,6 +55,8 @@ class EditorView(
     private val onVersionChanged: (Long) -> Unit = {},
     /** Ctrl+S from a hardware keyboard (T-0013, Q-T13-1). */
     private val onSaveRequested: () -> Unit = {},
+    /** IME or hardware-key input happened; the bottom bar releases Ctrl (Q-T28-7). */
+    private val onEditorInteraction: () -> Unit = {},
 ) : View(context) {
     private val inputHandler = EditorInputHandler(session)
 
@@ -153,6 +155,12 @@ class EditorView(
 
     /** Document shown by this view; a change resets the viewport and drops layouts (T-0012). */
     private var documentId: Long = 0
+
+    /** Bottom-bar Shift toggle: while set, a tap extends from [shiftAnchorByte] (T-0028). */
+    private var shiftSelecting: Boolean = false
+
+    /** Byte offset recorded when Shift was switched on; stays fixed while taps extend (Q-T28-3). */
+    private var shiftAnchorByte: Int = 0
 
     private var reportedVersion: Long = -1
     private var firstViewportStartedNanos: Long = 0
@@ -323,6 +331,7 @@ class EditorView(
         text: String,
         newCursorPosition: Int,
     ) {
+        onEditorInteraction()
         inputHandler.commitText(text, newCursorPosition)
         refreshViewport()
         notifySelectionChanged()
@@ -334,6 +343,7 @@ class EditorView(
         text: String,
         newCursorPosition: Int,
     ) {
+        onEditorInteraction()
         inputHandler.setComposingText(text, newCursorPosition)
         refreshViewport()
         dismissSelectionMenu()
@@ -350,6 +360,7 @@ class EditorView(
         beforeUtf16Units: Int,
         afterUtf16Units: Int,
     ) {
+        onEditorInteraction()
         inputHandler.deleteSurroundingText(beforeUtf16Units, afterUtf16Units)
         refreshViewport()
         notifySelectionChanged()
@@ -359,6 +370,7 @@ class EditorView(
         beforeCodePoints: Int,
         afterCodePoints: Int,
     ) {
+        onEditorInteraction()
         inputHandler.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
         refreshViewport()
         notifySelectionChanged()
@@ -471,6 +483,7 @@ class EditorView(
                 else -> false
             }
         if (handled) {
+            onEditorInteraction()
             dismissSelectionMenu()
             refreshViewport()
             notifySelectionChanged()
@@ -890,6 +903,9 @@ class EditorView(
     /**
      * Places the caret at a tap: line from the y coordinate, nearest character boundary
      * from the x coordinate, then [EditorSessionApi.moveCursor] (Rust snaps and clamps).
+     *
+     * While the bottom-bar Shift toggle is on, the tap extends a selection from the
+     * anchor recorded when Shift was switched on instead (T-0028, Q-T28-3).
      */
     private fun moveCaretTo(
         x: Float,
@@ -899,17 +915,23 @@ class EditorView(
         val contentY = y + scrollY - paddingTop
         if (contentY > lineCount * lineHeight) {
             // Blank space below the last line: the end of the document (C3).
-            session.moveCursor(Int.MAX_VALUE)
-            selection = session.selection()
-            notifySelectionChanged()
-            refreshViewport()
+            placeCaretOrExtend(Int.MAX_VALUE)
             return
         }
         val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
         val slice = sliceForLine(lineIndex) ?: return
         val lineX = x + scrollX - paddingLeft
         val layout = layoutForTap(slice, lineX)
-        session.moveCursor(EditorHitTest.byteOffsetFor(layout, lineX))
+        placeCaretOrExtend(EditorHitTest.byteOffsetFor(layout, lineX))
+    }
+
+    /** Moves the caret, or extends the Shift anchor to [byteOffset]; Rust clamps both (T-0028). */
+    private fun placeCaretOrExtend(byteOffset: Int) {
+        if (shiftSelecting) {
+            session.setSelection(shiftAnchorByte, byteOffset)
+        } else {
+            session.moveCursor(byteOffset)
+        }
         selection = session.selection()
         notifySelectionChanged()
         refreshViewport()
@@ -1601,6 +1623,69 @@ class EditorView(
         refreshViewport(followCaret = true)
     }
 
+    // region bottom action bar (T-0028)
+
+    /**
+     * Applies the bottom bar's Shift toggle.
+     *
+     * Switching it on records the current caret as the anchor (Q-T28-3); switching it
+     * off stops extending the selection. Repeated calls with the same value do nothing,
+     * so the screen can call this from every recomposition.
+     */
+    fun setShiftSelecting(active: Boolean) {
+        if (active == shiftSelecting) return
+        shiftSelecting = active
+        if (active) {
+            // Use the cached caret, so tapping Shift is not an FFI round trip (P).
+            shiftAnchorByte = viewportSnapshot?.cursor?.byteOffset ?: session.cursor().byteOffset
+        }
+    }
+
+    /** Bottom-bar Undo: one undo group, then a full refresh (T-0028, E1). */
+    fun undoBarAction(): Boolean {
+        if (session.undo() == null) return false
+        finishBarAction(editorInteraction = false)
+        return true
+    }
+
+    /** Bottom-bar Redo: one redo group, then a full refresh (T-0028, E1). */
+    fun redoBarAction(): Boolean {
+        if (session.redo() == null) return false
+        finishBarAction(editorInteraction = false)
+        return true
+    }
+
+    /** Bottom-bar arrow: collapses a selection, then moves by [deltaChars] characters. */
+    fun moveCaretHorizontalBarAction(deltaChars: Int) {
+        inputHandler.moveHorizontal(deltaChars)
+        finishBarAction(editorInteraction = true)
+    }
+
+    /** Bottom-bar arrow: collapses a selection, then moves by [deltaLines] lines. */
+    fun moveCaretVerticalBarAction(deltaLines: Int) {
+        inputHandler.moveVertical(deltaLines)
+        finishBarAction(editorInteraction = true)
+    }
+
+    /**
+     * Bottom-bar text (Tab spaces, brackets): one edit at the caret, replacing the
+     * selection, so it is a single undoable step (T-0028, range 3/5).
+     */
+    fun insertTextBarAction(text: String) {
+        if (text.isEmpty()) return
+        commitText(text, 1)
+    }
+
+    /** Refreshes text, caret, selection and the IME after a bar action (T-0028). */
+    private fun finishBarAction(editorInteraction: Boolean) {
+        if (editorInteraction) onEditorInteraction()
+        dismissSelectionMenu()
+        refreshViewport()
+        notifySelectionChanged()
+    }
+
+    // endregion
+
     private fun refreshViewport(followCaret: Boolean) {
         if (width <= 0 || height <= 0) return
         if (contentHeight() <= 0f) return
@@ -1856,6 +1941,9 @@ class EditorView(
         laidOutLines = emptyList()
         layoutFirstLine = 0
         layoutCache.invalidateAll()
+        // The old anchor points into the previous document; a new one starts at 0
+        // (`open` puts the caret at offset 0, so no extra FFI call is needed).
+        shiftAnchorByte = 0
         refreshViewport()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
     }

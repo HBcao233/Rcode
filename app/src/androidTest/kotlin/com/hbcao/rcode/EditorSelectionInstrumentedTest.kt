@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Color
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -89,6 +90,121 @@ class EditorSelectionInstrumentedTest {
             assertEquals(0, session.cursor().byteOffset)
         }
     }
+
+    // region bottom-bar Shift toggle (T-0028)
+
+    @Test
+    fun shiftTapSelectsFromTheAnchorToTheTap() {
+        withEditor(TEXT) { view, session, columns ->
+            view.setShiftSelecting(true)
+
+            view.moveCaretForTest(x = columns[3] + 1f, y = halfLine(view))
+
+            val selection = session.selection()
+            assertEquals(0, selection.startByte)
+            assertEquals(3, selection.endByte)
+            assertEquals(3, session.cursor().byteOffset)
+            assertEquals(listOf(SelectionHandleKind.START, SelectionHandleKind.END), view.handleKindsForTest())
+            assertTrue(view.selectionRowCountForTest() >= 1)
+        }
+    }
+
+    @Test
+    fun shiftTapBeforeTheAnchorSelectsBackwards() {
+        withEditor(TEXT) { view, session, columns ->
+            session.moveCursor(7)
+            view.refreshViewport()
+            view.setShiftSelecting(true)
+
+            view.moveCaretForTest(x = columns[0] + 1f, y = halfLine(view))
+
+            val selection = session.selection()
+            assertEquals(0, selection.startByte)
+            assertEquals(7, selection.endByte)
+            assertEquals(0, session.cursor().byteOffset)
+        }
+    }
+
+    @Test
+    fun shiftTapKeepsTheActivationAnchorForFurtherTaps() {
+        withEditor(TEXT) { view, session, columns ->
+            view.setShiftSelecting(true)
+            view.moveCaretForTest(x = columns[3] + 1f, y = halfLine(view))
+
+            view.moveCaretForTest(x = columns[7] + 1f, y = halfLine(view))
+            assertEquals("foo bar", session.selectedText(64))
+
+            // Clicking back inside the anchor range shrinks the selection again.
+            view.moveCaretForTest(x = columns[1] + 1f, y = halfLine(view))
+            assertEquals("f", session.selectedText(64))
+        }
+    }
+
+    @Test
+    fun shiftTapAcrossLinesSelectsTheNormalizedRange() {
+        withEditor("foo\nbar") { view, session, columns ->
+            view.setShiftSelecting(true)
+
+            view.moveCaretForTest(x = columns[6] + 1f, y = halfLine(view) + view.lineHeightPx())
+
+            val selection = session.selection()
+            assertEquals(0, selection.startByte)
+            assertEquals(6, selection.endByte)
+            assertEquals("foo\nba", session.selectedText(64))
+        }
+    }
+
+    @Test
+    fun turningShiftOffMakesTheNextTapCollapseTheSelection() {
+        withEditor(TEXT) { view, session, columns ->
+            view.setShiftSelecting(true)
+            view.moveCaretForTest(x = columns[3] + 1f, y = halfLine(view))
+            assertFalse(session.selection().isEmpty)
+
+            view.setShiftSelecting(false)
+            view.moveCaretForTest(x = columns[1] + 1f, y = halfLine(view))
+
+            assertTrue(session.selection().isEmpty)
+            assertEquals(1, session.cursor().byteOffset)
+        }
+    }
+
+    @Test
+    fun imeInputAndKeysReportEditorInteraction() {
+        val session = UniffiEditorSession()
+        val scenario = ActivityScenario.launch(ComponentActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                session.open("text".encodeToByteArray())
+                var interactions = 0
+                val view =
+                    EditorView(
+                        activity,
+                        session,
+                        colors(),
+                        onEditorInteraction = { interactions += 1 },
+                    )
+                activity.setContentView(view)
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT)
+                view.refreshViewport()
+
+                view.commitText("X", 1)
+                assertEquals("a commit releases the modifiers", 1, interactions)
+
+                view.setComposingText("Y", 1)
+                assertEquals("composing input releases the modifiers", 2, interactions)
+
+                val now = SystemClock.uptimeMillis()
+                view.handleImeKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0))
+                assertEquals("a hardware key releases the modifiers", 3, interactions)
+            }
+        } finally {
+            scenario.close()
+            session.close()
+        }
+    }
+
+    // endregion
 
     @Test
     fun typingReplacesTheSelectionInOneEdit() {
