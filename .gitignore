@@ -10,6 +10,10 @@ captures/
 .cxx/
 app/src/main/jniLibs/
 app/src/main/kotlin/uniffi/
+.kotlin/
 
 # Rust
 target/
+
+# Other
+crash-*.txt
