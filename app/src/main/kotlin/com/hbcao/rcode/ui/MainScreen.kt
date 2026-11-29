@@ -12,6 +12,9 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -36,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -52,12 +57,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +106,9 @@ import com.hbcao.rcode.icons.Undo
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.document.toDocumentKey
+import com.hbcao.rcode.state.ActionBarState
 import com.hbcao.rcode.state.DocumentUiState
+import com.hbcao.rcode.state.EditHistoryState
 import com.hbcao.rcode.state.MainUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.OpenFailure
@@ -103,7 +116,9 @@ import com.hbcao.rcode.state.OpenRequest
 import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
+import com.hbcao.rcode.ui.theme.ActionBarColors
 import com.hbcao.rcode.ui.theme.EditorColors
+import com.hbcao.rcode.ui.theme.actionBarColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -128,6 +143,8 @@ fun MainScreen(viewModel: MainViewModel) {
     val saveRequest by viewModel.saveRequest.collectAsStateWithLifecycle()
     val saveOutcome by viewModel.saveOutcome.collectAsStateWithLifecycle()
     val dirty by viewModel.dirty.collectAsStateWithLifecycle()
+    val actionBarState by viewModel.actionBarState.collectAsStateWithLifecycle()
+    val editHistoryState by viewModel.editHistoryState.collectAsStateWithLifecycle()
     val coreStatus = coreStatusText(state)
     val editorColors = editorColors()
     val context = LocalContext.current
@@ -212,6 +229,17 @@ fun MainScreen(viewModel: MainViewModel) {
         saveAsLauncher.launch(suggestedSaveName)
     }
 
+    // T-0028: the bottom bar drives the editor through the current view instance.
+    // A plain holder (not snapshot state) is enough: callbacks read it on click only.
+    val editorHolder = remember { EditorViewHolder() }
+    val readOnly = (documentState as? DocumentUiState.Opened)?.canWrite == false
+    val saveEnabled = !isSaving && !readOnly
+    val moveHorizontal: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretHorizontalBarAction(delta) }
+    val moveVertical: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretVerticalBarAction(delta) }
+    val insertText: (String) -> Unit = { text -> editorHolder.view?.insertTextBarAction(text) }
+    val undo: () -> Unit = { editorHolder.view?.undoBarAction() }
+    val redo: () -> Unit = { editorHolder.view?.redoBarAction() }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -259,8 +287,27 @@ fun MainScreen(viewModel: MainViewModel) {
         },
         bottomBar = {
             BottomActionBar(
-                row1Items = remember { provideRow1Items(onSave = viewModel::saveDocument) },
-                row2Items = remember { provideRow2Items() },
+                row1Items =
+                    row1Items(
+                        state = actionBarState,
+                        history = editHistoryState,
+                        dirty = dirty,
+                        saveEnabled = saveEnabled,
+                        onToggleCtrl = viewModel::toggleCtrl,
+                        onToggleShift = viewModel::toggleShift,
+                        onOtherButton = viewModel::onActionBarButtonPressed,
+                        onTab = { insertText(TAB_INSERT_TEXT) },
+                        onUndo = undo,
+                        onRedo = redo,
+                        onSave = viewModel::saveDocument,
+                    ),
+                row2Items =
+                    row2Items(
+                        onOtherButton = viewModel::onActionBarButtonPressed,
+                        onMoveHorizontal = moveHorizontal,
+                        onMoveVertical = moveVertical,
+                        onInsertText = insertText,
+                    ),
                 modifier =
                     Modifier
                         .navigationBarsPadding() // 避让导航栏
@@ -277,9 +324,14 @@ fun MainScreen(viewModel: MainViewModel) {
                     editorColors,
                     onVersionChanged = viewModel::onDocumentVersionChanged,
                     onSaveRequested = viewModel::saveDocument,
-                )
+                    onEditorInteraction = viewModel::onEditorInteraction,
+                ).also { editorHolder.view = it }
             },
-            update = { view -> view.showDocument(documentId) },
+            update = { view ->
+                view.showDocument(documentId)
+                // Idempotent: the view records the anchor only when Shift turns on.
+                view.setShiftSelecting(actionBarState.shiftActive)
+            },
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         )
     }
@@ -476,26 +528,25 @@ private fun documentTitle(
             DocumentUiState.Untitled -> stringResource(R.string.editor_title_untitled)
             is DocumentUiState.Opened -> documentState.fileName
         }
-    if (dirty) {
-        Row {
-            Text(
-                text = stringResource(R.string.editor_title_modified_prefix),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    } else {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = name,
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        // T-0028: the same dot as the Save button replaces the `* ` prefix.
+        if (dirty) {
+            val colors = actionBarColors()
+            Box(
+                modifier =
+                    Modifier
+                        .padding(start = TITLE_DIRTY_DOT_GAP_DP)
+                        .size(TITLE_DIRTY_DOT_SIZE_DP)
+                        .testTag(TITLE_DIRTY_DOT_TAG)
+                        .background(colors.dirtyDot, CircleShape),
+            )
+        }
     }
 }
 
@@ -775,196 +826,246 @@ private fun MoreMenuButton(
     }
 }
 
-// 数据模型，后续可从设置/ViewModel 动态提供
-data class ActionItem(
+/** One bottom-bar button; the list is rebuilt whenever the editor state changes (T-0028). */
+private data class ActionItem(
     val id: String,
-    val icon: @Composable () -> Unit,
+    val enabled: Boolean = true,
+    /** Modifier toggles (Ctrl/Shift) keep the primary tint while active. */
+    val active: Boolean = false,
+    /** Search/More: primary tint only while the button is pressed (Q-T28-4). */
+    val momentary: Boolean = false,
+    /** Save: show the unsaved-changes dot (Q-T28-5). */
+    val showDirtyDot: Boolean = false,
     val onClick: () -> Unit,
+    val icon: @Composable (Color) -> Unit,
 )
 
-private fun provideRow1Items(onSave: () -> Unit): List<ActionItem> =
+/** Icon button; [contentDescription] is the TalkBack name and comes from strings.xml. */
+private fun iconItem(
+    id: String,
+    contentDescription: String,
+    imageVector: ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    momentary: Boolean = false,
+    showDirtyDot: Boolean = false,
+): ActionItem =
+    ActionItem(
+        id = id,
+        enabled = enabled,
+        active = active,
+        momentary = momentary,
+        showDirtyDot = showDirtyDot,
+        onClick = onClick,
+        icon = { tint ->
+            Icon(
+                imageVector = imageVector,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+    )
+
+/** Text button (CTRL, SHFT, brackets); the visible label also names the button. */
+private fun textItem(
+    id: String,
+    label: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    showDirtyDot: Boolean = false,
+): ActionItem =
+    ActionItem(
+        id = id,
+        enabled = enabled,
+        active = active,
+        showDirtyDot = showDirtyDot,
+        onClick = onClick,
+        icon = { tint ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                color = tint,
+                modifier = Modifier.semantics { this.contentDescription = contentDescription },
+            )
+        },
+    )
+
+@Composable
+private fun row1Items(
+    state: ActionBarState,
+    history: EditHistoryState,
+    dirty: Boolean,
+    saveEnabled: Boolean,
+    onToggleCtrl: () -> Unit,
+    onToggleShift: () -> Unit,
+    onOtherButton: () -> Unit,
+    onTab: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onSave: () -> Unit,
+): List<ActionItem> =
     listOf(
-        ActionItem(
+        textItem(
             id = "row1_0",
-            icon = {
-                Text(
-                    text = "CTRL",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
-            },
-            onClick = {},
+            label = stringResource(R.string.action_bar_ctrl_label),
+            contentDescription = stringResource(R.string.action_bar_ctrl),
+            active = state.ctrlActive,
+            onClick = onToggleCtrl,
         ),
-        ActionItem(
+        iconItem(
             id = "row1_1",
-            icon = {
-                Icon(
-                    KeyboardTab,
-                    contentDescription = "Tab",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_tab),
+            imageVector = KeyboardTab,
+            onClick = {
+                onOtherButton()
+                onTab()
             },
-            onClick = {},
         ),
-        ActionItem(
+        textItem(
             id = "row1_2",
-            icon = {
-                Text(
-                    text = "SHFT",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
-            },
-            onClick = {},
+            label = stringResource(R.string.action_bar_shift_label),
+            contentDescription = stringResource(R.string.action_bar_shift),
+            active = state.shiftActive,
+            onClick = onToggleShift,
         ),
-        ActionItem(
+        iconItem(
             id = "row1_3",
-            icon = {
-                Icon(
-                    Undo,
-                    contentDescription = "Undo",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_undo),
+            imageVector = Undo,
+            enabled = history.canUndo,
+            onClick = {
+                onOtherButton()
+                onUndo()
             },
-            onClick = {},
         ),
-        ActionItem(
+        iconItem(
             id = "row1_4",
-            icon = {
-                Icon(
-                    Redo,
-                    contentDescription = "Redo",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_redo),
+            imageVector = Redo,
+            enabled = history.canRedo,
+            onClick = {
+                onOtherButton()
+                onRedo()
             },
-            onClick = {},
         ),
-        ActionItem(
+        iconItem(
             id = "row1_5",
-            icon = {
-                Icon(
-                    Search,
-                    contentDescription = "Search",
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            onClick = {},
+            contentDescription = stringResource(R.string.action_bar_search),
+            imageVector = Search,
+            momentary = true,
+            onClick = onOtherButton,
         ),
-        ActionItem(
+        iconItem(
             id = "row1_6",
-            icon = {
-                Icon(
-                    Save,
-                    contentDescription = "Save",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_save),
+            imageVector = Save,
+            enabled = saveEnabled,
+            showDirtyDot = dirty,
+            onClick = {
+                onOtherButton()
+                onSave()
             },
-            onClick = onSave,
         ),
-        ActionItem(
+        iconItem(
             id = "row1_7",
-            icon = {
-                Icon(
-                    MoreHoriz,
-                    contentDescription = "More",
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            onClick = {},
+            contentDescription = stringResource(R.string.action_bar_more),
+            imageVector = MoreHoriz,
+            momentary = true,
+            onClick = onOtherButton,
         ),
     )
 
-private fun provideRow2Items(): List<ActionItem> =
-    listOf(
-        ActionItem(
+@Composable
+private fun row2Items(
+    onOtherButton: () -> Unit,
+    onMoveHorizontal: (Int) -> Unit,
+    onMoveVertical: (Int) -> Unit,
+    onInsertText: (String) -> Unit,
+): List<ActionItem> {
+    val braceOpen = stringResource(R.string.action_bar_brace_open_label)
+    val braceClose = stringResource(R.string.action_bar_brace_close_label)
+    val bracketOpen = stringResource(R.string.action_bar_bracket_open_label)
+    val bracketClose = stringResource(R.string.action_bar_bracket_close_label)
+    return listOf(
+        iconItem(
             id = "row2_0",
-            icon = {
-                Icon(
-                    KeyboardArrowLeft,
-                    contentDescription = "Left",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_move_left),
+            imageVector = KeyboardArrowLeft,
+            onClick = {
+                onOtherButton()
+                onMoveHorizontal(-1)
             },
-            onClick = {},
         ),
-        ActionItem(
+        iconItem(
             id = "row2_1",
-            icon = {
-                Icon(
-                    KeyboardArrowRight,
-                    contentDescription = "Right",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_move_right),
+            imageVector = KeyboardArrowRight,
+            onClick = {
+                onOtherButton()
+                onMoveHorizontal(1)
             },
-            onClick = {},
         ),
-        ActionItem(
+        iconItem(
             id = "row2_2",
-            icon = {
-                Icon(
-                    KeyboardArrowUp,
-                    contentDescription = "Up",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_move_up),
+            imageVector = KeyboardArrowUp,
+            onClick = {
+                onOtherButton()
+                onMoveVertical(-1)
             },
-            onClick = {},
         ),
-        ActionItem(
+        iconItem(
             id = "row2_3",
-            icon = {
-                Icon(
-                    KeyboardArrowDown,
-                    contentDescription = "Down",
-                    modifier = Modifier.size(20.dp),
-                )
+            contentDescription = stringResource(R.string.action_bar_move_down),
+            imageVector = KeyboardArrowDown,
+            onClick = {
+                onOtherButton()
+                onMoveVertical(1)
             },
-            onClick = {},
         ),
-        ActionItem(
+        textItem(
             id = "row2_4",
-            icon = {
-                Text(
-                    text = "{",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
+            label = braceOpen,
+            contentDescription = stringResource(R.string.action_bar_brace_open),
+            onClick = {
+                onOtherButton()
+                onInsertText(braceOpen)
             },
-            onClick = {},
         ),
-        ActionItem(
+        textItem(
             id = "row2_5",
-            icon = {
-                Text(
-                    text = "}",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
+            label = braceClose,
+            contentDescription = stringResource(R.string.action_bar_brace_close),
+            onClick = {
+                onOtherButton()
+                onInsertText(braceClose)
             },
-            onClick = {},
         ),
-        ActionItem(
+        textItem(
             id = "row2_6",
-            icon = {
-                Text(
-                    text = "[",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
+            label = bracketOpen,
+            contentDescription = stringResource(R.string.action_bar_bracket_open),
+            onClick = {
+                onOtherButton()
+                onInsertText(bracketOpen)
             },
-            onClick = {},
         ),
-        ActionItem(
+        textItem(
             id = "row2_7",
-            icon = {
-                Text(
-                    text = "]",
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
+            label = bracketClose,
+            contentDescription = stringResource(R.string.action_bar_bracket_close),
+            onClick = {
+                onOtherButton()
+                onInsertText(bracketClose)
             },
-            onClick = {},
         ),
     )
+}
 
 @Composable
 private fun BottomActionBar(
@@ -972,6 +1073,7 @@ private fun BottomActionBar(
     row2Items: List<ActionItem>,
     modifier: Modifier = Modifier,
 ) {
+    val colors = actionBarColors()
     Column(
         modifier =
             modifier
@@ -979,30 +1081,86 @@ private fun BottomActionBar(
                 .background(MaterialTheme.colorScheme.surfaceContainerLowest),
         // rgb(255, 255, 255)
     ) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(row1Items) { item ->
-                IconButton(
-                    onClick = item.onClick,
-                    modifier = Modifier.fillParentMaxWidth(1f / 8f).height(36.dp),
-                ) {
-                    item.icon()
-                }
-            }
-        }
+        ActionBarRow(items = row1Items, colors = colors)
+        ActionBarRow(items = row2Items, colors = colors)
+    }
+}
 
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(row2Items) { item ->
-                IconButton(
-                    onClick = item.onClick,
-                    modifier = Modifier.fillParentMaxWidth(1f / 8f).height(36.dp),
-                ) {
-                    item.icon()
-                }
+@Composable
+private fun ActionBarRow(
+    items: List<ActionItem>,
+    colors: ActionBarColors,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(items, key = { it.id }) { item ->
+            ActionBarButton(
+                item = item,
+                colors = colors,
+                modifier = Modifier.fillParentMaxWidth(1f / 8f).height(BUTTON_HEIGHT_DP),
+            )
+        }
+    }
+}
+
+/**
+ * One button: theme primary for the Ctrl/Shift toggles (and while Search/More is
+ * pressed), the disabled content color when it cannot act (T-0028, B1/E1/V2).
+ */
+@Composable
+private fun ActionBarButton(
+    item: ActionItem,
+    colors: ActionBarColors,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val tint =
+        when {
+            !item.enabled -> colors.disabled
+            item.active -> colors.selected
+            item.momentary && pressed -> colors.selected
+            else -> LocalContentColor.current
+        }
+    IconButton(
+        onClick = item.onClick,
+        enabled = item.enabled,
+        interactionSource = interactionSource,
+        modifier = modifier.testTag(item.id),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            item.icon(tint)
+            if (item.showDirtyDot) {
+                // Q-T28-5: 6 dp warm dot inside the icon's top-right corner; the
+                // button keeps its size because the dot is drawn on top of the icon.
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = DIRTY_DOT_INSET_DP, end = DIRTY_DOT_INSET_DP)
+                            .size(DIRTY_DOT_SIZE_DP)
+                            .testTag(DIRTY_DOT_TAG)
+                            .background(colors.dirtyDot, CircleShape),
+                )
             }
         }
     }
 }
+
+/** Holds the editor view for the bottom-bar callbacks; not observable state. */
+private class EditorViewHolder {
+    var view: EditorView? = null
+}
+
+/** Q-T28-5: dirty-dot geometry and the fixed 4-space Tab insert (range item 3). */
+private val DIRTY_DOT_SIZE_DP = 6.dp
+private val DIRTY_DOT_INSET_DP = 1.dp
+private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
+private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
+private val BUTTON_HEIGHT_DP = 36.dp
+private const val TAB_INSERT_TEXT = "    "
+
+/** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
+internal const val DIRTY_DOT_TAG = "dirty_dot"
+internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
