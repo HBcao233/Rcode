@@ -13,12 +13,16 @@ class FakeEditorSession(
 ) : EditorSessionApi {
     private var document: String = initialText
     private var caret: Int = initialText.length
+
+    /** Selection anchor as a UTF-16 index; the caret is the focus end (T-0031). */
+    private var selectionAnchor: Int = initialText.length
     private var documentVersion: Long = 1
     private var documentFormat: DocumentFormat = DocumentFormat.NEW_FILE
 
     private data class Snapshot(
         val text: String,
         val caret: Int,
+        val anchor: Int = caret,
     )
 
     private val undoStack = ArrayDeque<Snapshot>()
@@ -43,6 +47,7 @@ class FakeEditorSession(
         }
         document = bytes.toString(Charsets.UTF_8)
         caret = 0
+        selectionAnchor = 0
         documentVersion += 1
         clearHistory()
         return OpenedDocumentState(
@@ -83,12 +88,100 @@ class FakeEditorSession(
 
     override fun cursorUtf16Offset(): Int = caret
 
+    override fun selection(): EditorSelectionState = selectionState()
+
+    override fun setSelection(
+        anchorByte: Int,
+        focusByte: Int,
+    ): EditorSelectionState {
+        // Mirrors Rust: clamp to the document and floor to a character boundary.
+        selectionAnchor = Utf8Offsets.byteToUtf16Index(document, anchorByte)
+        caret = Utf8Offsets.byteToUtf16Index(document, focusByte)
+        return selectionState()
+    }
+
+    override fun selectWordAt(byteOffset: Int): EditorSelectionState {
+        val at = Utf8Offsets.byteToUtf16Index(document, byteOffset)
+        val range = wordRangeAt(at)
+        if (range == null) {
+            caret = at
+            selectionAnchor = at
+        } else {
+            selectionAnchor = range.first
+            caret = range.second
+        }
+        return selectionState()
+    }
+
+    override fun selectedText(maxBytes: Int): String {
+        val state = selectionState()
+        if (state.isEmpty || maxBytes <= 0) return ""
+        val start = Utf8Offsets.byteToUtf16Index(document, state.startByte)
+        val end = Utf8Offsets.byteToUtf16Index(document, state.endByte)
+        // Walk forward until the encoded prefix would exceed `maxBytes`, never
+        // splitting a surrogate pair (same contract as the Rust copy).
+        var bytes = 0
+        var index = start
+        while (index < end) {
+            val width = Utf8Offsets.utf8Length(document.codePointAt(index))
+            if (bytes + width > maxBytes) break
+            bytes += width
+            index += Character.charCount(document.codePointAt(index))
+        }
+        return document.substring(start, index)
+    }
+
+    /** Mirrors the Rust word classes: word, space, other; `null` means whitespace. */
+    private fun wordRangeAt(at: Int): Pair<Int, Int>? {
+        if (document.isEmpty()) return null
+        val anchor =
+            if (at < document.length) {
+                at
+            } else {
+                document.offsetByCodePoints(at, -1)
+            }
+        val characterClass = charClass(document.codePointAt(anchor))
+        if (characterClass == CHAR_SPACE) return null
+        var start = anchor
+        while (start > 0) {
+            val previous = document.offsetByCodePoints(start, -1)
+            if (charClass(document.codePointAt(previous)) != characterClass) break
+            start = previous
+        }
+        var end = anchor + Character.charCount(document.codePointAt(anchor))
+        while (end < document.length) {
+            val codePoint = document.codePointAt(end)
+            if (charClass(codePoint) != characterClass) break
+            end += Character.charCount(codePoint)
+        }
+        return start to end
+    }
+
+    private fun charClass(codePoint: Int): Int =
+        when {
+            Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) -> CHAR_SPACE
+            Character.isLetterOrDigit(codePoint) || codePoint == '_'.code || codePoint == '$'.code -> CHAR_WORD
+            else -> CHAR_OTHER
+        }
+
+    private fun selectionState(): EditorSelectionState {
+        val start = minOf(selectionAnchor, caret)
+        val end = maxOf(selectionAnchor, caret)
+        return EditorSelectionState(
+            startByte = Utf8Offsets.utf8Length(document.substring(0, start)),
+            endByte = Utf8Offsets.utf8Length(document.substring(0, end)),
+        )
+    }
+
     override fun insertText(text: String): Long {
         if (text.isEmpty()) return documentVersion
-        val before = Snapshot(document, caret)
+        val before = Snapshot(document, caret, selectionAnchor)
         recordEditStart()
-        document = document.substring(0, caret) + text + document.substring(caret)
-        caret += text.length
+        val start = minOf(selectionAnchor, caret)
+        val end = maxOf(selectionAnchor, caret)
+        document = document.substring(0, start) + text + document.substring(end)
+        caret = start + text.length
+        selectionAnchor = caret
         documentVersion += 1
         recordEditEnd(before)
         return documentVersion
@@ -102,12 +195,13 @@ class FakeEditorSession(
         val startIndex = Utf8Offsets.byteToUtf16Index(document, startByte)
         val endIndex = Utf8Offsets.byteToUtf16Index(document, endByte)
         if (startIndex == endIndex && text.isEmpty()) return documentVersion
-        val before = Snapshot(document, caret)
+        val before = Snapshot(document, caret, selectionAnchor)
         recordEditStart()
         val next = document.substring(0, startIndex) + text + document.substring(endIndex)
         val changed = next != document
         document = next
         caret = startIndex + text.length
+        selectionAnchor = caret
         documentVersion += 1
         recordEditEnd(before, changed)
         return documentVersion
@@ -119,23 +213,31 @@ class FakeEditorSession(
     ): Long = replaceRange(startByte, endByte, "")
 
     override fun deleteBackward(): Long {
+        if (selectionAnchor != caret) {
+            return deleteRange(selection().startByte, selection().endByte)
+        }
         if (caret == 0) return documentVersion
-        val before = Snapshot(document, caret)
+        val before = Snapshot(document, caret, selectionAnchor)
         recordEditStart()
         val previous = document.offsetByCodePoints(caret, -1)
         document = document.substring(0, previous) + document.substring(caret)
         caret = previous
+        selectionAnchor = previous
         documentVersion += 1
         recordEditEnd(before)
         return documentVersion
     }
 
     override fun deleteForward(): Long {
+        if (selectionAnchor != caret) {
+            return deleteRange(selection().startByte, selection().endByte)
+        }
         if (caret >= document.length) return documentVersion
-        val before = Snapshot(document, caret)
+        val before = Snapshot(document, caret, selectionAnchor)
         recordEditStart()
         val next = document.offsetByCodePoints(caret, 1)
         document = document.substring(0, caret) + document.substring(next)
+        selectionAnchor = caret
         documentVersion += 1
         recordEditEnd(before)
         return documentVersion
@@ -144,20 +246,22 @@ class FakeEditorSession(
     override fun undo(): Long? {
         endComposition()
         if (undoStack.isEmpty()) return null
-        redoStack.addLast(Snapshot(document, caret))
+        redoStack.addLast(Snapshot(document, caret, selectionAnchor))
         val snapshot = undoStack.removeLast()
         document = snapshot.text
         caret = snapshot.caret
+        selectionAnchor = snapshot.anchor
         documentVersion += 1
         return documentVersion
     }
 
     override fun redo(): Long? {
         if (redoStack.isEmpty()) return null
-        undoStack.addLast(Snapshot(document, caret))
+        undoStack.addLast(Snapshot(document, caret, selectionAnchor))
         val snapshot = redoStack.removeLast()
         document = snapshot.text
         caret = snapshot.caret
+        selectionAnchor = snapshot.anchor
         documentVersion += 1
         return documentVersion
     }
@@ -211,6 +315,7 @@ class FakeEditorSession(
 
     override fun moveCursor(byteOffset: Int): Int {
         caret = Utf8Offsets.byteToUtf16Index(document, byteOffset.coerceAtLeast(0))
+        selectionAnchor = caret
         return cursor().byteOffset
     }
 
@@ -224,6 +329,7 @@ class FakeEditorSession(
             }
         }
         caret = index
+        selectionAnchor = index
         return cursor().byteOffset
     }
 
@@ -234,6 +340,7 @@ class FakeEditorSession(
         val target = (line + deltaLines).coerceIn(0, starts.lastIndex)
         val lineEnd = if (target + 1 < starts.size) starts[target + 1] - 1 else document.length
         caret = starts[target] + column.coerceAtMost(lineEnd - starts[target])
+        selectionAnchor = caret
         return cursor().byteOffset
     }
 
@@ -260,6 +367,7 @@ class FakeEditorSession(
             firstLine = first,
             lines = lines,
             cursor = cursor(),
+            selection = selectionState(),
         )
     }
 
@@ -313,5 +421,9 @@ class FakeEditorSession(
 
     private companion object {
         val UTF8_BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+
+        const val CHAR_WORD = 0
+        const val CHAR_SPACE = 1
+        const val CHAR_OTHER = 2
     }
 }

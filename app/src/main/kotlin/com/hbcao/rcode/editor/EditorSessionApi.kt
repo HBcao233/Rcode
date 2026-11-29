@@ -17,13 +17,48 @@ data class EditorLineSlice(
     val text: String,
 )
 
-/** Visible lines and caret for one document version, returned by a single FFI call. */
+/**
+ * Normalized selection in document coordinates, in UTF-8 bytes.
+ *
+ * [startByte] is never greater than [endByte]; equal endpoints ([isEmpty]) mean
+ * there is no selection. The caret ([EditorViewportSnapshot.cursor]) is always the
+ * focus end of the selection. Rust owns both the clamping and the character-boundary
+ * snapping: Kotlin must use the value returned by the session instead of fixing
+ * offsets itself.
+ */
+data class EditorSelectionState(
+    val startByte: Int,
+    val endByte: Int,
+) {
+    /** `true` when nothing is selected. */
+    val isEmpty: Boolean get() = startByte == endByte
+
+    /** Length of the selected range in UTF-8 bytes. */
+    val byteCount: Int get() = endByte - startByte
+
+    companion object {
+        /** No selection at [byteOffset]. */
+        fun collapsed(byteOffset: Int): EditorSelectionState = EditorSelectionState(byteOffset, byteOffset)
+
+        /**
+         * Upper bound for [EditorSessionApi.selectedText] and `getSelectedText`.
+         *
+         * A 10 MB selection must not be copied into the Java heap or the clipboard
+         * (Q-T31-6): callers pass this value, detect truncation with
+         * [EditorSelectionState.byteCount], and tell the user only the prefix was copied.
+         */
+        const val MAX_SELECTED_TEXT_BYTES: Int = 1 shl 20
+    }
+}
+
+/** Visible lines, caret and selection for one document version, returned by a single FFI call. */
 data class EditorViewportSnapshot(
     val version: Long,
     val lineCount: Int,
     val firstLine: Int,
     val lines: List<EditorLineSlice>,
     val cursor: EditorCursorState,
+    val selection: EditorSelectionState,
 )
 
 /**
@@ -88,6 +123,48 @@ interface EditorSessionApi : AutoCloseable {
 
     /** Caret position in UTF-16 code units, the unit Android IME APIs use. */
     fun cursorUtf16Offset(): Int
+
+    /**
+     * Current selection, normalized to `startByte <= endByte` (UTF-8 bytes).
+     *
+     * Changing the selection does not change [version], so the line layout cache
+     * stays valid while a handle drags (T-0016): callers must redraw themselves
+     * instead of waiting for an edit.
+     */
+    fun selection(): EditorSelectionState
+
+    /**
+     * Sets the selection from an anchor and a focus (both UTF-8 bytes) and returns
+     * the value that took effect.
+     *
+     * The focus becomes the caret, so dragging past the anchor keeps the
+     * direction. Offsets are clamped to the document and snapped to a character
+     * boundary by Rust; the returned value is authoritative. Does not change the
+     * version or the undo history.
+     */
+    fun setSelection(
+        anchorByte: Int,
+        focusByte: Int,
+    ): EditorSelectionState
+
+    /**
+     * Selects the word containing [byteOffset] (UTF-8 bytes) and returns the result.
+     *
+     * On whitespace (including a line end) the selection is empty and only the
+     * caret moves, so the caller can place the caret without opening a menu.
+     * Does not change the version or the undo history.
+     */
+    fun selectWordAt(byteOffset: Int): EditorSelectionState
+
+    /**
+     * Up to [maxBytes] UTF-8 bytes of the selected text.
+     *
+     * The copy is truncated on a character boundary and may be shorter than the
+     * selection; pass [EditorSelectionState.MAX_SELECTED_TEXT_BYTES] to bound the
+     * heap cost and compare the length with the selection to detect truncation.
+     * Returns an empty string when nothing is selected.
+     */
+    fun selectedText(maxBytes: Int): String
 
     /**
      * Inserts [text] at the caret. Returns the new version.
@@ -177,9 +254,11 @@ interface EditorSessionApi : AutoCloseable {
      * This is the only bulk read API; do not call it once per line or per character
      * (`uniffi-bridge` skill). [firstLine] is clamped to the document, [maxLines] is
      * clamped to `1..=10000`, and each line's [EditorLineSlice.startByte] is a UTF-8
-     * byte offset into the buffer. Line text excludes the terminator. [version] and
-     * [EditorViewportSnapshot.lines] come from the same snapshot, so a renderer can
-     * reuse its layout cache while the version is unchanged.
+     * byte offset into the buffer. Line text excludes the terminator. [version],
+     * [EditorViewportSnapshot.lines], the caret and
+     * [EditorViewportSnapshot.selection] come from the same snapshot, so a renderer
+     * can reuse its layout cache while the version is unchanged and paint the
+     * selection without a second call.
      */
     fun viewport(
         firstLine: Int,

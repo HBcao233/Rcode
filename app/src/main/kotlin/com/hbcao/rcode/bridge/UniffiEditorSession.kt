@@ -4,6 +4,7 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.DocumentOpenException
 import com.hbcao.rcode.editor.EditorCursorState
 import com.hbcao.rcode.editor.EditorLineSlice
+import com.hbcao.rcode.editor.EditorSelectionState
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EditorViewportSnapshot
 import com.hbcao.rcode.editor.EncodedDocument
@@ -13,6 +14,7 @@ import com.hbcao.rcode.editor.UnsupportedEncodingKind
 import uniffi.rcode_ffi.EditorCursor
 import uniffi.rcode_ffi.EditorException
 import uniffi.rcode_ffi.EditorLine
+import uniffi.rcode_ffi.EditorSelection
 import uniffi.rcode_ffi.EditorSession
 import uniffi.rcode_ffi.EditorViewport
 import uniffi.rcode_ffi.OpenedDocument
@@ -55,6 +57,17 @@ class UniffiEditorSession(
     override fun cursor(): EditorCursorState = native.cursor().toState()
 
     override fun cursorUtf16Offset(): Int = native.cursorUtf16Offset().toInt()
+
+    override fun selection(): EditorSelectionState = native.selection().toState()
+
+    override fun setSelection(
+        anchorByte: Int,
+        focusByte: Int,
+    ): EditorSelectionState = native.setSelection(anchorByte.offset(), focusByte.offset()).toState()
+
+    override fun selectWordAt(byteOffset: Int): EditorSelectionState = native.selectWordAt(byteOffset.offset()).toState()
+
+    override fun selectedText(maxBytes: Int): String = native.selectedText(maxBytes.selectedBytes())
 
     override fun insertText(text: String): Long = native.insertText(text).toLong()
 
@@ -170,6 +183,12 @@ class UniffiEditorSession(
             text = text,
         )
 
+    private fun EditorSelection.toState() =
+        EditorSelectionState(
+            startByte = startByte.toInt(),
+            endByte = endByte.toInt(),
+        )
+
     private fun EditorViewport.toSnapshot() =
         EditorViewportSnapshot(
             version = version.toLong(),
@@ -177,9 +196,13 @@ class UniffiEditorSession(
             firstLine = firstLine.toInt(),
             lines = lines.map { it.toSlice() },
             cursor = cursor.toState(),
+            selection = selection.toState(),
         )
 
     private fun Int.offset(): UInt = coerceAtLeast(0).toUInt()
+
+    // Q-T31-6: bound the heap cost of a copy even if a caller passes a huge value.
+    private fun Int.selectedBytes(): UInt = coerceIn(0, EditorSelectionState.MAX_SELECTED_TEXT_BYTES).toUInt()
 
     private fun Int.contextUnits(): UInt = coerceIn(0, MAX_CONTEXT_UNITS).toUInt()
 
