@@ -21,6 +21,23 @@ All notable changes are documented here. Format follows Keep a Changelog.
   dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
   visible handle wins over the scrollbar's edge touch strip.
 
+### T-0028 (bottom action bar)
+- Bottom bar buttons now act: Tab inserts four spaces, the arrows move the caret
+  (collapsing a selection first), and `{ } [ ]` insert that character at the caret or
+  replace the selection, each as one undoable edit. Undo / Redo run one history step
+  and are disabled when the session has nothing to undo or redo.
+- CTRL and SHFT are toggles tinted with the theme primary. Tapping Ctrl again, any
+  other bottom-bar button, or typing in the editor releases Ctrl; Shift stays on until
+  it is tapped again or another bottom-bar button is pressed. While Shift is on, a tap
+  in the editor selects from the careted anchor to the tap, in either direction and
+  across lines, with the usual highlight and teardrops.
+- The Save button shows a warm amber dot in the icon's top-right corner while the
+  document has unsaved changes, and the title shows the same dot instead of the
+  former `* ` prefix. Save is disabled while a save runs and for read-only documents;
+  Search and More highlight only while pressed (their panels arrive in M2).
+- All bottom-bar labels and content descriptions moved to `strings.xml` (English and
+  Simplified Chinese) and the buttons carry stable test tags.
+
 ### M1.0 (minimal editor)
 - App starts directly in an `untitled.txt` editing session; the M0 version screen is replaced by a toolbar that keeps showing the core version.
 - Rust `EditorSession` (temporary `String` buffer): insert, delete, replace range, move caret, viewport queries, UTF-16 context for the IME. Offsets are UTF-8 bytes.

@@ -3,9 +3,9 @@
 - **ID**：T-0028
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：起草 `docs/t28-bottom-actions`；实现建议从 `main` 切 `feat/m1-t28-bottom-actions`
+- **状态**：Review（代码与 JVM 检查完成；真机仪器测试与手动验证待人类）
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`feat/m1-t28-bottom-actions`（基于 `docs/t28-bottom-actions` = `main` + 任务单两提交）
 - **依赖**：T-0013（保存流程）、T-0031（选区与 `updateSelection`）；不依赖 T-0029 / T-0030
 - **涉及模块**：ui（`MainScreen.kt`、`ui/theme/`）、state（`MainViewModel`）、editor（`EditorView` 修饰键与点击选区）、res/strings
 - **相关 skill**：kotlin-compose-ui、editor-rendering、testing-qa
@@ -123,17 +123,36 @@
 - [ ] **P 性能**：点按修饰键与脏点变化不触发 `viewport` / FFI 调用（计数 session 断言），`onDraw` 无新增分配。
 - [ ] **D 文档与 DoD**：`architecture.md` 若新增状态归属（如 `ActionBarState` 的持有者）则同步更新；`CHANGELOG.md` 记录用户可见变化；`conventions.md` §7 逐项通过并提供实际命令结果与真机截图。
 
+## 验证记录
+
+实现完成后的实际命令（2026-11-29，分支 `feat/m1-t28-bottom-actions`）：
+
+| 命令 | 结果 |
+|---|---|
+| `./gradlew :app:testDebugUnitTest --offline` | 通过（新增 `ActionBarStateTest` 8 个用例；`MainViewModelTest` 新增 5 个用例） |
+| `./gradlew :app:ktlintCheck --offline` | 通过 |
+| `./gradlew :app:assembleDebug --offline` | 通过 |
+| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | 通过（新增仪器测试已编译） |
+| `./gradlew :app:connectedDebugAndroidTest` | **未运行**：本环境 `adb devices` 为空 |
+
+新增/修改的自动化测试：
+
+- `app/src/test/kotlin/com/hbcao/rcode/state/ActionBarStateTest.kt`：Ctrl/Shift 独立切换、其它按钮释放两者、编辑器输入只释放 Ctrl、不可变语义。
+- `MainViewModelTest`：状态流发布、按钮取消、输入取消、`canUndo`/`canRedo` 随版本回调变化、打开清空历史。
+- `EditorSelectionInstrumentedTest`：Shift 正/反向、同一锚点连续点击、跨行、关闭 Shift 后点击收缩选区；`commitText` / `setComposingText` / 实体键触发 `onEditorInteraction`。
+- `BottomActionBarInstrumentedTest`：按钮 `testTag` 定位；Ctrl/Shift 状态；Undo/Redo 禁用态；脏点出现与保存后消失；只读文档 Save 禁用；Tab 插入 4 空格；修饰键点击不产生 `viewport`/`cursor` 调用（计数 session）。
+
+仍需人类在真机上完成：S2 的 `updateSelection` 实机核对、C1/B1/V1 的颜色与脏点视觉、X1 的 TalkBack 朗读、R 的回归与“不收起键盘”、P 的 `onDraw` 分配检查，以及 `connectedDebugAndroidTest` 全量通过。
+
 ## 计划
 
-（实现 agent 领取后填写，3–7 步；下面为建议顺序。）
-
-1. 纯逻辑：抽 `ActionBarState` / `EditorModifierState`（Ctrl、Shift、Search、More 的激活与取消规则）+ JVM 测试先行。
-2. `MainViewModel`：暴露 `canUndo` / `canRedo` 与所需状态流；补 JVM 测试。
-3. `MainScreen`：`provideRow1Items` / `provideRow2Items` 改为接收状态与回调；按钮颜色、禁用态、Search/More 开关、`testTag`。
-4. Save 脏点：用 `Box` + 小圆点叠加在图标上，配色按 Q-T28-5；不改变布局尺寸。
-5. `EditorView`：新增 Shift 激活标志与锚点（`setShiftSelecting` / 回调），在 `onSingleTapUp` 里按选区语义调用 `session.setSelection(anchor, tap)` 并 `notifySelectionChanged()`；输入时回调取消 Ctrl（Q-T28-7）。
-6. 字符串：`strings.xml`（中英）新增按钮名称与 contentDescription；替换硬编码。
-7. 仪器测试 + 手动验证；更新任务单、`CHANGELOG.md`、`architecture.md`（如有新状态归属）。
+1. 纯逻辑（先写失败测试）：`state/ActionBarState.kt` 放 Ctrl / Shift 的切换与取消规则（其它按钮按下清两个修饰键，编辑器输入只清 Ctrl），配套 `ActionBarStateTest`。
+2. `MainViewModel`：新增 `actionBarState` / `editHistoryState`（`canUndo`/`canRedo`）状态流、`toggleCtrl` / `toggleShift` / `onActionBarButtonPressed` / `onEditorInteraction`，版本变化与打开后重算历史；补 `MainViewModelTest`。
+3. `EditorView`：Shift 锚点与点击选区（`setShiftSelecting` + `moveCaretTo` 分支）、底栏动作 `undo` / `redo` / 移动光标 / 插入文本、输入回调 `onEditorInteraction`（Q-T28-7）；补仪器测试钩子。
+4. `MainScreen`：`ActionItem` 带启用态 / 选中态 / 按下态 / 脏点；按钮取 `primary`、禁用色与 `testTag`；标题改同款圆点；Save 禁用规则（V2）。
+5. 字符串：中英 `strings.xml` 新增底栏名称与 contentDescription，删除 `editor_title_modified_prefix`。
+6. 测试与验证：`./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug`；仪器测试（S2/S3/C2/E1/V1/V2）在设备可用时运行，否则记录为待真机。
+7. 文档：任务单交接、`CHANGELOG.md`、`architecture.md` §3.1 状态归属。
 
 ## 阻塞
 
@@ -141,9 +160,15 @@
 
 ## 交接记录
 
-- 日期：2026-11-29 15:50
-- 分支与提交：`docs/t28-bottom-actions`（本任务单初稿）
-- 已完成：按 `backlog.md` 的 T-0028 条目拆出背景、现状约束、范围、测试方案与验收标准，并列出 9 个待确认问题。
-- 未完成：
-- 测试结果：仅文档变更，未运行代码检查（`cargo`/`gradlew` 无改动）。
-- 下一步建议：人类确认 Q 后把状态改为 Ready；实现 agent 按“计划”1–7 领取，先补全计划里的具体文件与测试用例名。
+- 日期：2026-11-29
+- 分支与提交：`feat/m1-t28-bottom-actions`，基于 `docs/t28-bottom-actions`（= `main` + 任务单两提交）；实现提交另见 `git log`
+- 已完成：计划 1–7。核心实现：
+  - `state/ActionBarState.kt` + `state/EditHistoryState.kt`（纯不可变状态）；
+  - `MainViewModel` 新增 `actionBarState` / `editHistoryState` 与 4 个事件方法，版本变化与打开后重算历史；
+  - `EditorView` 新增 `setShiftSelecting`、底栏动作 `undoBarAction` / `redoBarAction` / `moveCaret*BarAction` / `insertTextBarAction`、`onEditorInteraction` 回调（Q-T28-7），Shift 锚点取缓存 viewport 快照（P）；
+  - `MainScreen` 重建 `ActionItem` 渲染：`primary` 选中色、38% 禁用色、Search/More 按下态、Save 脏点与标题脏点、`testTag`、中英字符串；
+  - `ui/theme/ActionBarColors.kt` 提供 `primary`/禁用色/#FFB300；
+  - `CHANGELOG.md`、`architecture.md` §3.1 已更新。
+- 未完成：真机仪器测试与手动验证（无设备）。
+- 测试结果：见“验证记录”，JVM 单测/ktlint/assembleDebug/androidTest 编译全部通过。
+- 下一步建议：人类在真机执行 `./gradlew :app:connectedDebugAndroidTest`，逐项勾选验收标准；若颜色/脏点/键盘行为不符再回退到 In Progress。

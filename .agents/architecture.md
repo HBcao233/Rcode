@@ -41,6 +41,8 @@
 Rust 持有文本缓冲区与版本号；Kotlin 持有“视图状态”（滚动位置、可见范围、是否聚焦）。
 Kotlin 不得缓存完整文本副本作为权威数据。
 
+底栏的 Ctrl / Shift 修饰键状态由 `MainViewModel.actionBarState` 持有（T-0028）：打开/取消规则在纯类 `ActionBarState` 中，可 JVM 单测；编辑器视图只负责按 Shift 锚点扩展选区。`editHistoryState`（`canUndo` / `canRedo`）同样由 ViewModel 根据 Rust 会话与版本号派生，视图不缓存历史状态。Shift 锚点（UTF-8 字节偏移）属于视图状态，在 `EditorView` 内，切换文档时重置为 0。
+
 ### 3.2 桥接原则
 - **批量调用**：一次返回一段可见行的数据，不逐字符调用。
 - **版本号**：每次编辑与每次打开都返回新版本号（打开时 `TextBuffer::reset` 使版本 +1，即使内容相同），Kotlin 根据版本判断是否需要重绘。
