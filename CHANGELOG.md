@@ -286,3 +286,30 @@ All notable changes are documented here. Format follows Keep a Changelog.
   double tap and ACTION_MOVE went to `onDoubleTapEvent` instead of `onScroll`. The
   double-tap listener is now cleared (T-0016 can install its own for word selection).
 - Fixed the issue of the title wrapping.
+
+### T-0031 (selection UI)
+- Added selection to the editor UI: long-pressing a word selects it (letters, digits,
+  `_`, `$`, CJK runs and punctuation runs; whitespace only places the caret), and
+  moving the finger after the long press extends or shrinks the selection without
+  scrolling. A single tap clears the selection, and scrolling keeps the existing
+  T-0015 behaviour.
+- Added a teardrop caret handle under the caret and two mirrored teardrop handles at
+  the selection ends, drawn with the theme `primary` colour. Dragging a handle moves
+  the caret or the corresponding selection endpoint (crossing the other end is
+  allowed) and auto-scrolls when the finger reaches a view edge. Handles have a
+ 32 dp touch target; the drawn shape is 12 dp.
+- Added the text selection highlight (theme `primary` at 28% opacity) under the text,
+  spanning lines and tabs correctly, and clipped to the drawn rows.
+- Added a floating Copy / Cut / Paste menu above (or below, when there is no room
+  above) a non-empty selection. Copy leaves the text untouched; Cut deletes the
+  selection in one undo step; Paste replaces the selection (or inserts at the caret)
+  with plain clipboard text. URI/Intent clips are ignored with a message, a selection
+  larger than 1 MiB is copied only in part with a message, and Paste is disabled when
+  the clipboard has no plain text.
+- Added selection awareness to the IME path: `getSelectedText` returns the selected
+  text, `setSelection` maps UTF-16 offsets to Rust byte offsets, typing and composing
+  replace the selection in one edit, Backspace/Delete remove it, and Left/Right/Up/Down
+  collapse it before moving. `updateSelection` now reports the real start/end.
+- Selection changes do not change the document version or drop the line layout cache;
+  dragging a handle calls `setSelection` at most once per frame and only requests a new
+  `viewport` when an endpoint leaves the loaded three-screen window.

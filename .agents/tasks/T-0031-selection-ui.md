@@ -3,9 +3,9 @@
 - **ID**：T-0031
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Ready（依赖 T-0016 的 Rust/FFI；由 T-0016 按 Q-T16-9 拆分而来）
-- **负责人**：（未领取）
-- **分支**：`feat/m1-t31-selection-ui`（领取时从 `main` 切出，先确认 T-0016 已合入）
+- **状态**：Review（实现与自动化测试完成；真机/仪器验证因环境没有设备而待补）
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`feat/m1-t31-selection-ui`（已从 `main` 切出；T-0016 已合入 `main`）
 - **涉及模块**：editor（`app/src/main/kotlin/com/hbcao/rcode/editor/`）、bridge（`UniffiEditorSession`）、ui/theme（`EditorColors`）、res/strings、androidTest
 - **相关 skill**：editor-rendering、kotlin-compose-ui、testing-qa；需要量化绘制开销时加 perf-benchmark
 
@@ -173,7 +173,15 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 
 ## 计划
 
-（实现 agent 领取后按 3–7 步细化；下列为推荐顺序）
+（领取日期：2026-06-12。实现顺序与文件如下。）
+
+1. 桥接层：`EditorSessionApi.kt` 增加 `EditorSelectionState`、`EditorViewportSnapshot.selection` 与 4 个方法；`bridge/UniffiEditorSession.kt` 映射 `EditorSelection`；`test/.../FakeEditorSession.kt` 实现同一选区语义（锚点/焦点、吸附、编辑折叠、`selectWordAt`、`selectedText` 截断）。
+2. 纯几何（先写 JVM 测试）：新文件 `editor/EditorSelectionGeometry.kt`、`editor/SelectionHandleGeometry.kt`、`editor/SelectionMenuGeometry.kt`；测试 `EditorSelectionGeometryTest.kt`、`SelectionHandleGeometryTest.kt`、`SelectionMenuGeometryTest.kt`。
+3. 绘制：`ui/theme/EditorColors.kt` 增加 `selection`（primary 28% 透明），`MainScreen.kt` 解析；`EditorView.onDraw` 高亮层 + 预构水滴 `Path`（Q-T31-2），`onDraw` 零分配。
+4. 手势：`EditorView` 长按选词 + 拖动扩展、手柄命中优先、边缘自动滚动、单击清空、`notifySelectionChanged(start,end)`；保持 `setOnDoubleTapListener(null)`。
+5. IME：`EditorInputHandler` 有选区时的替换/退格/方向键折叠；`EditorInputConnection.getSelectedText/setSelection`。
+6. 浮动菜单：新文件 `editor/SelectionMenu.kt`（`PopupWindow` + `ComposeView`）+ `EditorView` 的 Copy/Cut/Paste（`ClipboardManager`）+ `strings.xml` 中英文案 + 超限提示。
+7. 仪器测试 `EditorSelectionInstrumentedTest.kt`，跑 DoD（cargo、ktlint、unit、lint、assemble），更新 `CHANGELOG.md`、`architecture.md` §3.2 与本任务交接记录。
 
 1. 桥接层：扩展 `EditorSessionApi` / `EditorViewportSnapshot` / `UniffiEditorSession` / `FakeEditorSession`，先写 `FakeEditorSession` 的选区语义 JVM 测试（W1、I2、I3 的语义部分）。
 2. 纯逻辑：`EditorSelectionGeometry`（端点 → 每行高亮矩形、跨屏裁剪、截断行）、`SelectionHandleGeometry`（中心/命中/镜像/边缘夹取）、菜单定位；JVM 测试先行。
@@ -186,13 +194,26 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 ## 阻塞
 
 - （无）需 T-0016 先合入；`selectedText` 上限按 Q-T31-6 推荐值实现，审查时可调。
-- 真机验证需要连接 arm64 设备；Termux 环境下 `adb devices` 可能为空，按 T-0014/T-0015 的方式记录到交接记录并标明未跑的设备用例。
+- 真机验证需要连接 arm64 设备；Termux 环境下 `adb devices` 可能为空，按 T-0014/T-0015 的方式记录到交接记录并标明未跑的设备用例。（实际：本次 `adb devices` 无设备，仪器测试只通过编译，未运行。）
 
 ## 交接记录
 
-- 日期：
-- 分支与提交：
+- 日期：2026-06-12
+- 分支与提交：`feat/m1-t31-selection-ui`（见 `git log` 中 `feat(editor): ...` / `test(editor): ...` / `docs(task): ...` 提交）
 - 已完成：
+  - 桥接层：`EditorSessionApi` 增加 `EditorSelectionState`、`EditorViewportSnapshot.selection` 与 `selection` / `setSelection` / `selectWordAt` / `selectedText`；`UniffiEditorSession` 映射 `EditorSelection`（`selectedText` 上限 1 MiB）；`FakeEditorSession` 实现同语义（锚点/焦点、吸附、编辑折叠、选词、截断、快照带选区）。
+  - 纯几何：新增 `EditorSelectionGeometry`、`SelectionHandleGeometry`、`SelectionMenuGeometry`，JVM 测试覆盖单行/跨行/空行/行尾/tab/代理对/截断长行/视口裁剪、手柄镜像与命中、菜单上/下翻转与夹取。
+  - 绘制：`EditorColors.selection`（主题 `primary` 28%）与 `MainScreen` 解析；高亮画在文本下；预构两个镜像水滴 `Path`，`onDraw` 零 FFI、零分配（复用 `RectF`/`Path`，手柄只做 canvas translate）。
+  - 手势：长按选词 + 拖动扩展（锚点固定、不滚动）、单击清除、手柄优先于 `GestureDetector`、拖到边缘自动滚动（纵向/横向）、拖动结束 `updateSelection`。滚动条拖动仍然优先。未重新安装双击监听。
+  - IME：`getSelectedText` / `setSelection` 已实现；`EditorInputHandler` 在键入、组合、退格/删除、方向键上按选区语义处理（左右折叠到 start/end，上下折叠后垂直移动）。
+  - 浮动菜单：`SelectionMenu`（`PopupWindow` + `ComposeView`）显示 Copy/Cut/Paste；`Copy` 保留选区，`Cut` 一次可撤销删除，`Paste` 替换选区或插入光标；URI/Intent 剪贴忽略并提示；>1 MiB 选区只复制前缀并提示；无纯文本时 Paste 禁用。新增中英文字符串。
+  - 文档：`CHANGELOG.md` 新增 T-0031 段；`architecture.md` §3.2 增加选区 UI 所有权与手势/IME 规则。
 - 未完成：
-- 测试结果：
-- 下一步建议：
+  - 真机手动验收：本环境 `adb devices` 为空（只有 emulator/无设备），W1–W4、H1–H4、M1–M5 的手动截图/录屏与手感确认未执行；`EditorSelectionInstrumentedTest` 已编写并通过编译，未在设备上运行。
+  - `Shift+方向键`、双击/三击、Ctrl+A、无障碍朗读、多光标不在本任务范围。
+  - 已知限制：选区端点按码位（code point）对齐，不是 grapheme cluster；IME `setSelection` 的 UTF-16→UTF-8 换算以光标为中心、窗口上限 1 Mi 个 UTF-16 单元（超出会夹取），超大选区时 `updateSelection` 只报光标位置。
+- 测试结果（实际命令）：
+  - `cd core && cargo fmt --all --check` → 退出码 0；`cargo clippy --workspace --all-targets -- -D warnings` → 无警告；`cargo test --workspace` → 浏览器/缓冲区/ffi 全部通过。
+  - `./gradlew --offline :app:ktlintCheck :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleDebug` → BUILD SUCCESSFUL（JVM 测试 150+，新增选区/layout/几何/handler 用例）。
+  - `./gradlew --offline :app:lintDebug` → BUILD SUCCESSFUL（仅存量警告）。
+- 下一步建议：接上 arm64 真机后跑 `./gradlew :app:connectedDebugAndroidTest`（含 `EditorSelectionInstrumentedTest`）并逐项过 W/H/M/I/P；重点看长按 500 ms 手感、32 dp 手柄命中、菜单遮挡与深色主题对比度、`lastLine` 下方长按。
