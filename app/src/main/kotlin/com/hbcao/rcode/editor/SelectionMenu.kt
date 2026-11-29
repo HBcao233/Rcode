@@ -8,7 +8,6 @@ import android.view.View
 import android.view.View.MeasureSpec
 import android.widget.PopupWindow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -206,26 +205,26 @@ private fun SelectionMenuContent(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh, // rgb(236, 230, 240)
     ) {
-        Row(modifier = Modifier.padding(horizontal = 4.dp)) {
+        Row {
             IconButton(onClick = onCopy) {
                 Icon(
                     imageVector = ContentCopy,
                     contentDescription = stringResource(R.string.action_copy),
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             IconButton(onClick = onCut) {
                 Icon(
                     imageVector = ContentCut,
                     contentDescription = stringResource(R.string.action_cut),
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             IconButton(onClick = onPaste, enabled = pasteEnabled) {
                 Icon(
                     imageVector = ContentPaste,
                     contentDescription = stringResource(R.string.action_paste),
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
