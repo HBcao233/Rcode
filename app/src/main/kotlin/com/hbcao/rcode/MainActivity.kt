@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.hbcao.rcode.bridge.UniffiCoreBridge
 import com.hbcao.rcode.bridge.UniffiEditorSession
+import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.AtomicDocumentSaver
 import com.hbcao.rcode.platform.document.ContentResolverDocumentIo
 import com.hbcao.rcode.state.MainViewModel
@@ -18,6 +19,9 @@ import com.hbcao.rcode.ui.MainScreen
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Debug only: writes uncaught exceptions where a file manager or Termux can
+        // read them, so manual testing works without adb (see CrashLog).
+        CrashLog.install(this)
         setContent {
             MaterialTheme {
                 Surface {

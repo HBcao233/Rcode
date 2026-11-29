@@ -36,4 +36,5 @@
     <string name="editor_selection_too_large">The selection is larger than %1$s; only its beginning was copied.</string>
     <string name="editor_paste_unsupported">This clipboard content is not plain text, so it was not pasted.</string>
     <string name="editor_clipboard_failed">Could not access the clipboard.</string>
+    <string name="editor_last_crash_log">Last crash log: %1$s</string>
 </resources>
