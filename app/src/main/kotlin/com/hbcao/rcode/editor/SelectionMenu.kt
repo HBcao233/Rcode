@@ -88,11 +88,13 @@ internal class SelectionMenu(
     /**
      * Shows the menu at the position computed by [place].
      *
-     * The content is composed by the anchor's recomposer, so no lifecycle owner has
-     * to be installed on the popup. The popup is first shown, then measured and
-     * moved to its final position in the same frame, because a detached `ComposeView`
-     * reports a zero size. A broken popup must never take the editor down: failures
-     * are logged and the menu stays hidden.
+     * The content is composed by the anchor's recomposer (with the activity's view
+     * tree owners copied over), measured first, and only then placed with absolute
+     * screen coordinates. `PopupWindow.update(View, ...)` must not be used here: it
+     * re-runs Android's dropdown fitting, which flips or clamps the window against
+     * the display frame and made the menu land on the selected text or over the
+     * bottom bar. A broken popup must never take the editor down: failures are
+     * logged and the menu stays hidden.
      */
     fun show(
         pasteEnabled: Boolean,
@@ -102,17 +104,21 @@ internal class SelectionMenu(
         val lifecycleOwner = anchor.findViewTreeLifecycleOwner()
         if (parent == null || lifecycleOwner == null) return
         try {
-            if (!content.hasComposition) {
-                content.setParentCompositionContext(parent)
-                content.setViewTreeLifecycleOwner(lifecycleOwner)
-                anchor.findViewTreeSavedStateRegistryOwner()?.let { content.setViewTreeSavedStateRegistryOwner(it) }
-                anchor.findViewTreeViewModelStoreOwner()?.let { content.setViewTreeViewModelStoreOwner(it) }
-            }
+            prepareComposition(parent, lifecycleOwner)
             this.pasteEnabled.value = pasteEnabled
-            if (!popup.isShowing) {
-                popup.showAtLocation(anchor, Gravity.NO_GRAVITY, 0, 0)
+            // Build composition eagerly so the menu can be measured and placed before
+            // its first frame; fall back to an estimate if the platform refuses to
+            // compose a detached view, and correct it once attached.
+            val size = measureContent() ?: estimatedSize()
+            val placement = place(size.width, size.height)
+            val location = locationInWindow()
+            val x = location[0] + placement.x.roundToInt()
+            val y = location[1] + placement.y.roundToInt()
+            if (popup.isShowing) {
+                popup.update(x, y, size.width, size.height)
+            } else {
+                popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
             }
-            reposition(place)
             content.post { if (popup.isShowing) reposition(place) }
         } catch (error: RuntimeException) {
             Log.w(LOG_TAG, "selection menu failed to show", error)
@@ -125,14 +131,63 @@ internal class SelectionMenu(
         if (popup.isShowing) popup.dismiss()
     }
 
-    private fun reposition(place: (menuWidth: Int, menuHeight: Int) -> SelectionMenuGeometry.Placement) {
-        content.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+    /**
+     * Joins the anchor's composition and copies the view tree owners onto the popup
+     * content. Both are required: the shared composition avoids a window recomposer,
+     * while `AndroidComposeView.onAttachedToWindow` still checks `ViewTreeLifecycleOwner`.
+     */
+    private fun prepareComposition(
+        parent: androidx.compose.runtime.CompositionContext,
+        lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+    ) {
+        if (content.hasComposition) return
+        content.setParentCompositionContext(parent)
+        content.setViewTreeLifecycleOwner(lifecycleOwner)
+        anchor.findViewTreeSavedStateRegistryOwner()?.let { content.setViewTreeSavedStateRegistryOwner(it) }
+        anchor.findViewTreeViewModelStoreOwner()?.let { content.setViewTreeViewModelStoreOwner(it) }
+        runCatching { content.createComposition() }
+            .onFailure { error -> Log.w(LOG_TAG, "selection menu composition failed", error) }
+    }
+
+    private fun measureContent(): MenuSize? {
+        content.measure(
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+        )
         val width = content.measuredWidth
         val height = content.measuredHeight
-        if (width <= 0 || height <= 0) return
-        val placement = place(width, height)
-        popup.update(anchor, placement.x.roundToInt(), placement.y.roundToInt(), width, height)
+        return if (width > 0 && height > 0) MenuSize(width, height) else null
     }
+
+    /** Roughly three 48 dp icon buttons; only used until the real measurement exists. */
+    private fun estimatedSize(): MenuSize {
+        val density = anchor.resources.displayMetrics.density
+        return MenuSize((3 * 48 * density).roundToInt() + 8, (48 * density).roundToInt())
+    }
+
+    private fun reposition(place: (menuWidth: Int, menuHeight: Int) -> SelectionMenuGeometry.Placement) {
+        val size = measureContent() ?: return
+        val placement = place(size.width, size.height)
+        val location = locationInWindow()
+        popup.update(
+            location[0] + placement.x.roundToInt(),
+            location[1] + placement.y.roundToInt(),
+            size.width,
+            size.height,
+        )
+    }
+
+    /**
+     * Anchor position in window coordinates. `PopupWindow.update(View, ...)` uses
+     * `getLocationInWindow` too, so the popup window is positioned in the same space;
+     * screen coordinates would double-count the status bar inset.
+     */
+    private fun locationInWindow(): IntArray = IntArray(2).also { anchor.getLocationInWindow(it) }
+
+    private data class MenuSize(
+        val width: Int,
+        val height: Int,
+    )
 
     private companion object {
         const val LOG_TAG = "rcode-editor"
