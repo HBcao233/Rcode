@@ -313,3 +313,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Selection changes do not change the document version or drop the line layout cache;
   dragging a handle calls `setSelection` at most once per frame and only requests a new
   `viewport` when an endpoint leaves the loaded three-screen window.
+- Added an in-app crash report viewer: an uncaught exception is written to
+  `Android/data/<package>/files/crashes/` (every build type) and the next launch shows
+  it in a dialog with Copy and Save as, so a crash can be collected on devices where
+  `adb logcat` is not available (for example Android 7 without wireless debugging).

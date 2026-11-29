@@ -1,11 +1,14 @@
 package com.hbcao.rcode.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.text.format.Formatter
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,6 +26,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -51,8 +59,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hbcao.rcode.R
@@ -82,6 +92,7 @@ import com.hbcao.rcode.icons.Search
 import com.hbcao.rcode.icons.Settings
 import com.hbcao.rcode.icons.Terminal2
 import com.hbcao.rcode.icons.Undo
+import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.document.toDocumentKey
 import com.hbcao.rcode.state.DocumentUiState
@@ -93,7 +104,10 @@ import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.ui.theme.EditorColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -118,6 +132,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val editorColors = editorColors()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val isSaving = saveRequest is SaveRequest.Saving
     val openDocumentLauncher =
         rememberLauncherForActivityResult(OpenDocumentWithWriteAccess()) { uri ->
@@ -135,6 +150,34 @@ fun MainScreen(viewModel: MainViewModel) {
         when (val current = documentState) {
             DocumentUiState.Untitled -> stringResource(R.string.editor_title_untitled)
             is DocumentUiState.Opened -> current.fileName
+        }
+
+    // Crash reports are written by CrashLog when there is no adb; show the newest
+    // unseen one with Copy / Save as (release builds included).
+    val crashReport = remember { CrashLog.pendingReport(context) }
+    var shownCrashReport by remember { mutableStateOf(crashReport) }
+    var pendingCrashText by remember { mutableStateOf<String?>(null) }
+    val crashSaveLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CRASH_LOG_MIME_TYPE)) { uri ->
+            val text = pendingCrashText
+            pendingCrashText = null
+            if (uri == null || text == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val saved =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.write(text.toByteArray())
+                            } ?: error("no output stream for $uri")
+                        }.isSuccess
+                    }
+                Toast
+                    .makeText(
+                        context,
+                        if (saved) R.string.crash_report_saved else R.string.crash_report_save_failed,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+            }
         }
 
     // Open failures are one-shot: show them, then let the view model drop them so a
@@ -243,6 +286,65 @@ fun MainScreen(viewModel: MainViewModel) {
 
     OpenRequestDialogs(openRequest = openRequest, viewModel = viewModel, context = context)
 
+    shownCrashReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = {
+                CrashLog.markSeen(context, report)
+                shownCrashReport = null
+            },
+            title = { Text(stringResource(R.string.crash_report_title)) },
+            text = {
+                SelectionContainer {
+                    Text(
+                        text = report.text,
+                        style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                        modifier =
+                            Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText(
+                                context.getString(R.string.crash_report_title),
+                                report.text,
+                            ),
+                        )
+                        Toast.makeText(context, R.string.crash_report_copied, Toast.LENGTH_SHORT).show()
+                    },
+                ) {
+                    Text(stringResource(R.string.action_copy))
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            pendingCrashText = report.text
+                            crashSaveLauncher.launch(report.fileName)
+                        },
+                    ) {
+                        Text(stringResource(R.string.crash_report_save_as))
+                    }
+                    TextButton(
+                        onClick = {
+                            CrashLog.markSeen(context, report)
+                            shownCrashReport = null
+                        },
+                    ) {
+                        Text(stringResource(R.string.crash_report_close))
+                    }
+                }
+            },
+        )
+    }
+
     backupLostPath?.let { path ->
         AlertDialog(
             onDismissRequest = {
@@ -284,6 +386,9 @@ private val ANY_MIME_TYPE = arrayOf("*/*")
 
 /** Q-T13-4: `CreateDocument` keeps the extension the user types in the suggested name. */
 private const val SAVE_MIME_TYPE = "*/*"
+
+/** Plain text for the crash-report Save as picker. */
+private const val CRASH_LOG_MIME_TYPE = "text/plain"
 
 /** Q-T15-3: how long to wait for the IME to finish hiding before opening the menu anyway. */
 private const val IME_HIDE_TIMEOUT_MILLIS = 400L

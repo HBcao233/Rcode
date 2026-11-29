@@ -36,5 +36,10 @@
     <string name="editor_selection_too_large">选区超过 %1$s，仅复制了开头部分。</string>
     <string name="editor_paste_unsupported">剪贴板内容不是纯文本，未执行粘贴。</string>
     <string name="editor_clipboard_failed">无法访问剪贴板。</string>
-    <string name="editor_last_crash_log">上次崩溃日志：%1$s</string>
+    <string name="crash_report_title">崩溃日志</string>
+    <string name="crash_report_save_as">另存为…</string>
+    <string name="crash_report_close">关闭</string>
+    <string name="crash_report_copied">崩溃日志已复制。</string>
+    <string name="crash_report_saved">崩溃日志已保存。</string>
+    <string name="crash_report_save_failed">保存崩溃日志失败。</string>
 </resources>

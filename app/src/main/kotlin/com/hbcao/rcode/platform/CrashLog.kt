@@ -1,11 +1,7 @@
 package com.hbcao.rcode.platform
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
-import android.os.Build
 import android.util.Log
-import android.widget.Toast
-import com.hbcao.rcode.R
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -14,21 +10,21 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Debug-only crash log writer (no adb required).
+ * Writes uncaught exceptions to a file so they can be read without adb.
  *
  * On a device without a debug bridge (for example Android 7 without wireless
- * debugging) there is no way to read `logcat`, so a crash during manual testing
- * would otherwise leave no trace. Installing this handler writes the uncaught
- * exception to the app's external files directory, which a file manager or Termux
- * can read:
+ * debugging) there is no way to read `logcat`, so a crash during testing would
+ * otherwise leave no trace. The uncaught-exception handler writes the report to the
+ * app's external files directory, which a file manager or Termux can read:
  *
  * ```
  * /sdcard/Android/data/<package>/files/crashes/crash-<timestamp>.txt
  * ```
  *
- * It is intentionally limited to debuggable builds; release builds keep the
- * platform default handler and never write files. Native crashes (SIGSEGV in Rust
- * or JNA) never reach this handler.
+ * The next launch surfaces an unseen report in a dialog (`MainScreen`) with Copy and
+ * Save as actions. Reports are written in every build type: a crash log is the only
+ * diagnostic available on such devices. Native crashes (SIGSEGV inside Rust/JNA)
+ * never reach this handler and still need `logcat`/root.
  */
 object CrashLog {
     /** Directory name under `getExternalFilesDir` / `filesDir`. */
@@ -39,20 +35,46 @@ object CrashLog {
 
     private const val LOG_TAG = "rcode-crash"
     private const val MARKER = "last-seen"
+    private const val PREFIX = "crash-"
 
-    /**
-     * Installs the handler in debuggable builds and tells the user where the newest
-     * report is, so a crash can be collected without adb.
-     */
+    /** Name and text of an unseen crash report. */
+    data class Report(
+        val fileName: String,
+        val text: String,
+    )
+
+    /** Installs the uncaught-exception handler; the previous handler still runs. */
     fun install(context: Context) {
-        if (!isDebuggable(context)) return
         val app = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { write(app, thread, error) }
             previous?.uncaughtException(thread, error)
         }
-        runCatching { announceNewest(context, app) }
+    }
+
+    /**
+     * Newest report the user has not seen yet, or `null`.
+     *
+     * The report is not marked seen here; [markSeen] is called when the dialog is
+     * dismissed, so a crash while showing it keeps the report for the next launch.
+     */
+    fun pendingReport(context: Context): Report? {
+        val directory = crashDirectory(context, create = false) ?: return null
+        val newest = newestReport(directory) ?: return null
+        val marker = File(directory, MARKER)
+        if (marker.isFile && marker.readText() == newest.name) return null
+        val text = runCatching { newest.readText() }.getOrNull() ?: return null
+        return Report(fileName = newest.name, text = text)
+    }
+
+    /** Remembers [report] as shown so it is not surfaced again. */
+    fun markSeen(
+        context: Context,
+        report: Report,
+    ) {
+        val directory = crashDirectory(context, create = true) ?: return
+        runCatching { File(directory, MARKER).writeText(report.fileName) }
     }
 
     /** Formats a report; pure so the JVM tests can pin the layout. */
@@ -80,14 +102,20 @@ object CrashLog {
     ) {
         val directory = crashDirectory(context, create = true) ?: return
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
-        val file = File(directory, "crash-$stamp.txt")
+        val file = File(directory, "$PREFIX$stamp.txt")
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date())
         file.writeText(
             format(
                 threadName = thread.name,
                 error = error,
                 timestamp = timestamp,
-                device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
+                device =
+                    android.os.Build.MANUFACTURER + " " +
+                        android.os.Build.MODEL +
+                        ", Android " +
+                        android.os.Build.VERSION.RELEASE +
+                        " (SDK " +
+                        android.os.Build.VERSION.SDK_INT + ")",
             ),
             Charsets.UTF_8,
         )
@@ -95,23 +123,10 @@ object CrashLog {
         prune(directory)
     }
 
-    /** Tells the user the path of an unseen report on the next launch. */
-    private fun announceNewest(
-        context: Context,
-        app: Context,
-    ) {
-        val directory = crashDirectory(app, create = false) ?: return
-        val newest = directory.listFiles { file -> file.name.startsWith("crash-") }?.maxByOrNull { it.lastModified() } ?: return
-        val marker = File(directory, MARKER)
-        if (marker.takeIf { it.isFile }?.readText() == newest.name) return
-        marker.writeText(newest.name)
-        Toast
-            .makeText(
-                context,
-                context.getString(R.string.editor_last_crash_log, newest.absolutePath),
-                Toast.LENGTH_LONG,
-            ).show()
-    }
+    private fun newestReport(directory: File): File? =
+        directory
+            .listFiles { file -> file.name.startsWith(PREFIX) }
+            ?.maxByOrNull { it.lastModified() }
 
     private fun crashDirectory(
         context: Context,
@@ -125,10 +140,10 @@ object CrashLog {
 
     private fun prune(directory: File) {
         val reports =
-            directory.listFiles { file -> file.name.startsWith("crash-") }?.sortedBy { it.lastModified() }
+            directory
+                .listFiles { file -> file.name.startsWith(PREFIX) }
+                ?.sortedBy { it.lastModified() }
                 ?: return
         reports.dropLast(KEEP).forEach { stale -> stale.delete() }
     }
-
-    private fun isDebuggable(context: Context): Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 }

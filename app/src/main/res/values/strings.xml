@@ -36,5 +36,10 @@
     <string name="editor_selection_too_large">The selection is larger than %1$s; only its beginning was copied.</string>
     <string name="editor_paste_unsupported">This clipboard content is not plain text, so it was not pasted.</string>
     <string name="editor_clipboard_failed">Could not access the clipboard.</string>
-    <string name="editor_last_crash_log">Last crash log: %1$s</string>
+    <string name="crash_report_title">Crash log</string>
+    <string name="crash_report_save_as">Save as\u2026</string>
+    <string name="crash_report_close">Close</string>
+    <string name="crash_report_copied">Crash log copied.</string>
+    <string name="crash_report_saved">Crash log saved.</string>
+    <string name="crash_report_save_failed">Could not save the crash log.</string>
 </resources>
