@@ -17,6 +17,9 @@ All notable changes are documented here. Format follows Keep a Changelog.
 ### Fixed
 - The floating selection menu no longer covers the selection handles when it flips
   below the selection: below placement now clears the space the teardrops hang in.
+- Selection/caret handles at the left or right edge of the viewport can be grabbed and
+  dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
+  visible handle wins over the scrollbar's edge touch strip.
 
 ### M1.0 (minimal editor)
 - App starts directly in an `untitled.txt` editing session; the M0 version screen is replaced by a toolbar that keeps showing the core version.

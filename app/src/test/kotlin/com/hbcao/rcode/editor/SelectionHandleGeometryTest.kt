@@ -100,11 +100,11 @@ class SelectionHandleGeometryTest {
                 ),
             )
 
-        val inContent = SelectionHandleGeometry.handleAt(handles, x = 102f, y = 30f, scrollX = 0f, scrollY = 0f, touchRadius = 16f)
+        val inContent = hitTest(handles, x = 102f, y = 30f)
         assertEquals(SelectionHandleKind.CARET, inContent?.kind)
 
         // Same content point, but the viewport scrolled by (40, 10).
-        val scrolled = SelectionHandleGeometry.handleAt(handles, x = 62f, y = 20f, scrollX = 40f, scrollY = 10f, touchRadius = 16f)
+        val scrolled = hitTest(handles, x = 62f, y = 20f, scrollX = 40f, scrollY = 10f)
         assertEquals(SelectionHandleKind.CARET, scrolled?.kind)
     }
 
@@ -121,8 +121,8 @@ class SelectionHandleGeometryTest {
                 ),
             )
 
-        assertNull(SelectionHandleGeometry.handleAt(handles, x = 100f, y = 200f, scrollX = 0f, scrollY = 0f, touchRadius = 16f))
-        assertNull(SelectionHandleGeometry.handleAt(handles, x = 100f, y = 30f, scrollX = 0f, scrollY = 0f, touchRadius = 0f))
+        assertNull(hitTest(handles, x = 100f, y = 200f))
+        assertNull(hitTest(handles, x = 100f, y = 30f, touchRadius = 0f))
     }
 
     @Test
@@ -140,21 +140,17 @@ class SelectionHandleGeometryTest {
             )
 
         val nearEnd =
-            SelectionHandleGeometry.handleAt(
+            hitTest(
                 handles,
                 x = 38f,
                 y = lineHeight + gap,
-                scrollX = 0f,
-                scrollY = 0f,
                 touchRadius = 24f,
             )
         val nearStart =
-            SelectionHandleGeometry.handleAt(
+            hitTest(
                 handles,
                 x = 12f,
                 y = lineHeight + gap,
-                scrollX = 0f,
-                scrollY = 0f,
                 touchRadius = 24f,
             )
 
@@ -196,26 +192,19 @@ class SelectionHandleGeometryTest {
             )
 
         assertNull(
-            SelectionHandleGeometry.handleAt(
+            hitTest(
                 handles,
                 x = 100f,
                 y = lineHeight - 1f,
-                scrollX = 0f,
-                scrollY = 0f,
-                touchRadius = 16f,
             ),
         )
         assertEquals(
             SelectionHandleKind.CARET,
-            SelectionHandleGeometry
-                .handleAt(
-                    handles,
-                    x = 100f,
-                    y = lineHeight,
-                    scrollX = 0f,
-                    scrollY = 0f,
-                    touchRadius = 16f,
-                )?.kind,
+            hitTest(
+                handles,
+                x = 100f,
+                y = lineHeight,
+            )?.kind,
         )
     }
 
@@ -224,4 +213,94 @@ class SelectionHandleGeometryTest {
         val clamped = SelectionHandleGeometry.clampCenterX(10f, scrollX = 0f, viewWidth = 0, halfSize = 6f)
         assertTrue(clamped.isFinite())
     }
+
+    @Test
+    fun drawnCenterAppliesTheKindOffsetBeforeClamping() {
+        // START sits just left of its endpoint, END just right of it.
+        assertEquals(44f, SelectionHandleGeometry.drawnCenterX(50f, SelectionHandleKind.START, 0f, 400, 6f), 0f)
+        assertEquals(56f, SelectionHandleGeometry.drawnCenterX(50f, SelectionHandleKind.END, 0f, 400, 6f), 0f)
+        assertEquals(50f, SelectionHandleGeometry.drawnCenterX(50f, SelectionHandleKind.CARET, 0f, 400, 6f), 0f)
+
+        // At the view edges the shifted shape is pulled back inside the viewport.
+        assertEquals(6f, SelectionHandleGeometry.drawnCenterX(-20f, SelectionHandleKind.START, 0f, 100, 6f), 0f)
+        assertEquals(94f, SelectionHandleGeometry.drawnCenterX(500f, SelectionHandleKind.END, 0f, 100, 6f), 0f)
+        assertEquals(6f, SelectionHandleGeometry.drawnCenterX(0f, SelectionHandleKind.CARET, 0f, 100, 6f), 0f)
+    }
+
+    @Test
+    fun handleAtTheViewEdgeIsGrabbableWhereItIsDrawn() {
+        // Caret scrolled past the left edge: the teardrop is clamped inside the view.
+        val left =
+            listOf(
+                SelectionHandleGeometry.caretCenter(
+                    -40f,
+                    lineTop = 0f,
+                    lineHeight = lineHeight,
+                    gap = gap,
+                    lineIndex = 0,
+                ),
+            )
+        assertEquals(
+            SelectionHandleKind.CARET,
+            hitTest(left, x = 6f, y = lineHeight + gap, viewWidth = 100)?.kind,
+        )
+
+        // Caret past the right edge: same rule on the other side.
+        val right =
+            listOf(
+                SelectionHandleGeometry.caretCenter(
+                    900f,
+                    lineTop = 0f,
+                    lineHeight = lineHeight,
+                    gap = gap,
+                    lineIndex = 0,
+                ),
+            )
+        assertEquals(
+            SelectionHandleKind.CARET,
+            hitTest(right, x = 94f, y = lineHeight + gap, viewWidth = 100)?.kind,
+        )
+        assertNull(hitTest(right, x = 6f, y = lineHeight + gap, viewWidth = 100))
+    }
+
+    @Test
+    fun selectionHandleAtTheScreenEdgesKeepsItsTouchTargetOnTheShape() {
+        // A scrolled viewport (scrollX = 100) with the END endpoint at the right edge.
+        val handles =
+            SelectionHandleGeometry.selectionCenters(
+                startX = 20f,
+                startLineTop = 0f,
+                startLineIndex = 0,
+                endX = 205f,
+                endLineTop = 0f,
+                endLineIndex = 0,
+                lineHeight = lineHeight,
+                gap = gap,
+            )
+
+        assertEquals(
+            SelectionHandleKind.END,
+            hitTest(handles, x = 94f, y = lineHeight + gap, scrollX = 100f, viewWidth = 100)?.kind,
+        )
+    }
+
+    private fun hitTest(
+        handles: List<SelectionHandleCenter>,
+        x: Float,
+        y: Float,
+        scrollX: Float = 0f,
+        scrollY: Float = 0f,
+        viewWidth: Int = 400,
+        touchRadius: Float = 16f,
+    ): SelectionHandleCenter? =
+        SelectionHandleGeometry.handleAt(
+            handles = handles,
+            x = x,
+            y = y,
+            scrollX = scrollX,
+            scrollY = scrollY,
+            viewWidth = viewWidth,
+            halfSize = 6f,
+            touchRadius = touchRadius,
+        )
 }

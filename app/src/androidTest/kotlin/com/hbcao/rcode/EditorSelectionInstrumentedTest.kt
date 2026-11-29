@@ -3,6 +3,9 @@ package com.hbcao.rcode
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Color
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -252,6 +255,50 @@ class EditorSelectionInstrumentedTest {
         }
     }
 
+    @Test
+    fun caretHandleAtTheLeftEdgeIsGrabbableAfterScrollingRight() {
+        withEditor("x".repeat(200)) { view, session, _ ->
+            view.requestFocus()
+            session.moveCursor(0)
+            view.refreshViewport()
+            // Scrolling right moves the caret past the left edge: its teardrop is
+            // clamped inside the view and must be grabbed at the painted position.
+            view.scrollContentForTest(view.maxScrollXPixels(), 0f)
+            val x = view.handleScreenXForTest(SelectionHandleKind.CARET)
+            val handle = view.handleCenterForTest(SelectionHandleKind.CARET)
+            assertNotNull("the caret handle must be drawn", handle)
+            assertNotNull("the caret handle must have a drawn position", x)
+            assertTrue("the painted teardrop must stay inside the view", x!! >= 0f)
+            val y = handle!!.y - view.scrollYPixels
+
+            dispatch(view, MotionEvent.ACTION_DOWN, x, y)
+            assertTrue("a teardrop at the left edge must be draggable", view.isSelectionDraggingForTest())
+            dispatch(view, MotionEvent.ACTION_UP, x, y)
+        }
+    }
+
+    @Test
+    fun caretHandleAtTheRightEdgeBeatsTheScrollbarTouchStrip() {
+        // Tall enough for the vertical scrollbar, wide enough for the caret to reach
+        // the right edge (its touch strip would otherwise take the ACTION_DOWN).
+        val text = "a".repeat(200) + "\n" + "line\n".repeat(20)
+        withEditor(text) { view, session, _ ->
+            view.requestFocus()
+            session.moveCursor(200)
+            view.refreshViewport()
+            val x = view.handleScreenXForTest(SelectionHandleKind.CARET)
+            val handle = view.handleCenterForTest(SelectionHandleKind.CARET)
+            assertNotNull("the caret handle must be drawn", handle)
+            assertNotNull("the caret handle must have a drawn position", x)
+            assertTrue("the painted teardrop must stay inside the view", x!! <= view.width)
+            val y = handle!!.y - view.scrollYPixels
+
+            dispatch(view, MotionEvent.ACTION_DOWN, x, y)
+            assertTrue("a teardrop must win over the scrollbar strip", view.isSelectionDraggingForTest())
+            dispatch(view, MotionEvent.ACTION_UP, x, y)
+        }
+    }
+
     /** Opens [text], attaches the view to an activity and hands the test its columns. */
     private fun withEditor(
         text: String,
@@ -295,6 +342,21 @@ class EditorSelectionInstrumentedTest {
     }
 
     private fun halfLine(view: EditorView): Float = view.lineHeightPx() * 0.5f
+
+    private fun dispatch(
+        view: View,
+        action: Int,
+        x: Float,
+        y: Float,
+    ) {
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(now, now, action, x, y, 0)
+        try {
+            view.dispatchTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
 
     private fun clipboardManager(): ClipboardManager = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
 

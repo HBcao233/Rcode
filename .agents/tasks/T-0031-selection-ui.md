@@ -217,3 +217,9 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
   - `./gradlew --offline :app:ktlintCheck :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleDebug` → BUILD SUCCESSFUL（JVM 测试 150+，新增选区/layout/几何/handler 用例）。
   - `./gradlew --offline :app:lintDebug` → BUILD SUCCESSFUL（仅存量警告）。
 - 下一步建议：接上 arm64 真机后跑 `./gradlew :app:connectedDebugAndroidTest`（含 `EditorSelectionInstrumentedTest`）并逐项过 W/H/M/I/P；重点看长按 500 ms 手感、32 dp 手柄命中、菜单遮挡与深色主题对比度、`lastLine` 下方长按。
+
+## 追加修复（真机反馈）
+
+- 问题 1：菜单翻到选区下方时遮住水滴手柄，`PopupWindow` 又吞掉落在手柄上的第一次触摸 → 手柄无法拖动。修复：`SelectionMenuGeometry.placement` 新增 `belowClearance`，下方放置时额外让出水滴悬挂的高度（`handleGap + handleHalfSize`），`EditorView.showSelectionMenu` 传入。
+- 问题 2：光标/选区端点位于视口最左或最右（或已滚出视口）时，绘制位置会被夹进视口而命中判定仍用原始端点，用户按可见水滴却抓不到；右边缘还会被垂直滚动条的 24 dp 触摸带抢走。修复：`SelectionHandleGeometry.drawnCenterX` 先应用 START/END 的镜像偏移再夹进视口，绘制与 `handleAt` 共用该值；`ACTION_DOWN` 在可见水滴上时手柄优先于滚动条触摸带；新增 `handleScreenXForTest` 供仪器测试取绘制位置。
+- 验证：`./gradlew --offline :app:ktlintCheck :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleDebug` → BUILD SUCCESSFUL（本环境无设备，`connectedDebugAndroidTest` 仍未运行）。

@@ -505,7 +505,13 @@ class EditorView(
             handleScrollBarTouch(event)
             return true
         }
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && beginScrollBarDrag(event.x, event.y)) {
+        // A visible teardrop beats the scrollbar's wide touch strip: the strip covers the
+        // right edge and the bottom of the view, so a handle at either screen edge would
+        // otherwise start a scrollbar drag instead of moving the caret/selection.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            handleAt(event.x, event.y) == null &&
+            beginScrollBarDrag(event.x, event.y)
+        ) {
             dismissSelectionMenu()
             return true
         }
@@ -997,7 +1003,16 @@ class EditorView(
         y: Float,
     ): SelectionHandleCenter? {
         if (!isFocused) return null
-        return SelectionHandleGeometry.handleAt(handleCenters, x, y, scrollX, scrollY, handleTouchRadius)
+        return SelectionHandleGeometry.handleAt(
+            handles = handleCenters,
+            x = x,
+            y = y,
+            scrollX = scrollX,
+            scrollY = scrollY,
+            viewWidth = width,
+            halfSize = handleHalfSize,
+            touchRadius = handleTouchRadius,
+        )
     }
 
     private fun beginHandleDrag(
@@ -1701,6 +1716,12 @@ class EditorView(
     /** Test hook: content-space handle center for [kind], or `null` when not drawn. */
     internal fun handleCenterForTest(kind: SelectionHandleKind): SelectionHandleCenter? = handleCenters.firstOrNull { it.kind == kind }
 
+    /** Test hook: screen x where the teardrop is painted and can be grabbed, or `null` when not drawn. */
+    internal fun handleScreenXForTest(kind: SelectionHandleKind): Float? {
+        val handle = handleCenters.firstOrNull { it.kind == kind } ?: return null
+        return SelectionHandleGeometry.drawnCenterX(handle.x, handle.kind, scrollX, width, handleHalfSize) - scrollX
+    }
+
     /** Test hook: start dragging a handle and follow the finger to (x, y). */
     internal fun dragHandleForTest(
         kind: SelectionHandleKind,
@@ -1914,14 +1935,7 @@ class EditorView(
                     SelectionHandleKind.START -> handlePathLeft
                     SelectionHandleKind.CARET -> handlePathCenter
                 }
-            var x = SelectionHandleGeometry.clampCenterX(center.x, scrollX, width, handleHalfSize)
-            x +=
-                when (center.kind) {
-                    SelectionHandleKind.END -> handleHalfSize
-                    SelectionHandleKind.START -> -handleHalfSize
-                    SelectionHandleKind.CARET -> 0f
-                }
-
+            val x = SelectionHandleGeometry.drawnCenterX(center.x, center.kind, scrollX, width, handleHalfSize)
             canvas.save()
             canvas.translate(x, center.y)
             canvas.drawPath(path, handlePaint)
@@ -2010,7 +2024,7 @@ class EditorView(
         const val DRAG_LONG_PRESS = 4
 
         /** Q-T31-2: drawn teardrop size, touch target and gap under the line. */
-        const val HANDLE_SIZE_DP = 18f
+        const val HANDLE_SIZE_DP = 20f
         const val HANDLE_TOUCH_DP = 32f
         const val HANDLE_GAP_DP = 12f
 

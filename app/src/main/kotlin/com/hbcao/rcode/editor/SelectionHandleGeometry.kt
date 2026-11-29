@@ -36,7 +36,8 @@ internal data class SelectionHandleCenter(
  *
  * Keeping this out of `EditorView` lets the JVM tests cover the mirroring, the
  * touch radius and the viewport clamping without an Android `View`. All inputs and
- * outputs are content coordinates unless the name says "screen".
+ * outputs are content coordinates unless the name says "screen", and hit testing
+ * uses [drawnCenterX] so the finger grabs exactly where the teardrop is painted.
  */
 internal object SelectionHandleGeometry {
     /**
@@ -95,15 +96,20 @@ internal object SelectionHandleGeometry {
      * Nearest handle to a screen point within [touchRadius], or `null`.
      *
      * [handles] are content coordinates and [scrollX]/[scrollY] convert them to
-     * screen coordinates, the same space as the `MotionEvent`. Touches above the
-     * handle's line bottom are ignored so the teardrop never steals a tap on text.
+     * screen coordinates, the same space as the `MotionEvent`. The distance is
+     * measured from [drawnCenterX], not from the raw endpoint, so a handle clamped
+     * to a view edge is grabbed where it is painted. Touches above the handle's line
+     * bottom are ignored so the teardrop never steals a tap on text.
      */
+    @Suppress("LongParameterList")
     fun handleAt(
         handles: List<SelectionHandleCenter>,
         x: Float,
         y: Float,
         scrollX: Float,
         scrollY: Float,
+        viewWidth: Int,
+        halfSize: Float,
         touchRadius: Float,
     ): SelectionHandleCenter? {
         if (touchRadius <= 0f) return null
@@ -111,7 +117,8 @@ internal object SelectionHandleGeometry {
         var bestDistance = touchRadius * touchRadius
         for (handle in handles) {
             if (y < handle.lineBottom - scrollY) continue
-            val dx = handle.x - scrollX - x
+            val screenX = drawnCenterX(handle.x, handle.kind, scrollX, viewWidth, halfSize) - scrollX
+            val dx = screenX - x
             val dy = handle.y - scrollY - y
             val distance = dx * dx + dy * dy
             if (distance <= bestDistance) {
@@ -121,6 +128,41 @@ internal object SelectionHandleGeometry {
         }
         return best
     }
+
+    /**
+     * Horizontal shift of the drawn shape from its endpoint.
+     *
+     * The mirrored START/END teardrops sit just outside the selected text (Q-T31-2);
+     * the caret teardrop stays centered under the caret (Q-T31-1).
+     */
+    fun centerOffset(
+        kind: SelectionHandleKind,
+        halfSize: Float,
+    ): Float =
+        when (kind) {
+            SelectionHandleKind.START -> -halfSize
+            SelectionHandleKind.END -> halfSize
+            SelectionHandleKind.CARET -> 0f
+        }
+
+    /**
+     * Content x of the shape center that is actually painted, so also the point the
+     * finger must hit.
+     *
+     * The kind offset is applied before the viewport clamp: at the first or last
+     * column of a scrolled line the endpoint can sit on, or past, the view edge, and
+     * clamping only the painted copy left the visible teardrop outside the touch
+     * target (a handle at either screen edge could not be grabbed). Clamping the
+     * shifted center keeps the whole shape inside the view, and hit testing reuses
+     * this value.
+     */
+    fun drawnCenterX(
+        endpointContentX: Float,
+        kind: SelectionHandleKind,
+        scrollX: Float,
+        viewWidth: Int,
+        halfSize: Float,
+    ): Float = clampCenterX(endpointContentX + centerOffset(kind, halfSize), scrollX, viewWidth, halfSize)
 
     /**
      * Line reached by a handle drag that grabbed the handle on [grabLine].
