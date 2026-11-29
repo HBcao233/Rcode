@@ -1,0 +1,121 @@
+package com.hbcao.rcode.editor
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** JVM tests for the handle placement and hit testing (T-0031, Q-T31-2, H2/H4). */
+class SelectionHandleGeometryTest {
+    private val lineHeight = 16f
+    private val gap = 6f
+
+    @Test
+    fun caretHandleHangsBelowTheLine() {
+        val center = SelectionHandleGeometry.caretCenter(caretX = 42f, lineTop = 100f, lineHeight = lineHeight, gap = gap)
+
+        assertEquals(SelectionHandleKind.CARET, center.kind)
+        assertEquals(42f, center.x, 0f)
+        assertEquals(100f + lineHeight + gap, center.y, 0f)
+    }
+
+    @Test
+    fun selectionHandlesSitUnderTheirOwnEndpoints() {
+        val handles =
+            SelectionHandleGeometry.selectionCenters(
+                startX = 5f,
+                startLineTop = 0f,
+                endX = 90f,
+                endLineTop = lineHeight * 3,
+                lineHeight = lineHeight,
+                gap = gap,
+            )
+
+        assertEquals(2, handles.size)
+        assertEquals(SelectionHandleKind.START, handles[0].kind)
+        assertEquals(5f, handles[0].x, 0f)
+        assertEquals(lineHeight + gap, handles[0].y, 0f)
+        assertEquals(SelectionHandleKind.END, handles[1].kind)
+        assertEquals(90f, handles[1].x, 0f)
+        assertEquals(lineHeight * 3 + lineHeight + gap, handles[1].y, 0f)
+    }
+
+    @Test
+    fun hitTestConvertsContentCoordinatesToScreenCoordinates() {
+        val handles = listOf(SelectionHandleGeometry.caretCenter(100f, lineTop = 0f, lineHeight = lineHeight, gap = gap))
+
+        val inContent = SelectionHandleGeometry.handleAt(handles, x = 102f, y = 30f, scrollX = 0f, scrollY = 0f, touchRadius = 16f)
+        assertEquals(SelectionHandleKind.CARET, inContent?.kind)
+
+        // Same content point, but the viewport scrolled by (40, 10).
+        val scrolled = SelectionHandleGeometry.handleAt(handles, x = 62f, y = 20f, scrollX = 40f, scrollY = 10f, touchRadius = 16f)
+        assertEquals(SelectionHandleKind.CARET, scrolled?.kind)
+    }
+
+    @Test
+    fun hitTestReturnsNothingOutsideTheTouchRadius() {
+        val handles = listOf(SelectionHandleGeometry.caretCenter(100f, 0f, lineHeight, gap))
+
+        assertNull(SelectionHandleGeometry.handleAt(handles, x = 100f, y = 200f, scrollX = 0f, scrollY = 0f, touchRadius = 16f))
+        assertNull(SelectionHandleGeometry.handleAt(handles, x = 100f, y = 30f, scrollX = 0f, scrollY = 0f, touchRadius = 0f))
+    }
+
+    @Test
+    fun nearestHandleWinsWhenBothAreInRange() {
+        val handles =
+            SelectionHandleGeometry.selectionCenters(
+                startX = 10f,
+                startLineTop = 0f,
+                endX = 40f,
+                endLineTop = 0f,
+                lineHeight = lineHeight,
+                gap = gap,
+            )
+
+        val nearEnd =
+            SelectionHandleGeometry.handleAt(
+                handles,
+                x = 38f,
+                y = lineHeight + gap,
+                scrollX = 0f,
+                scrollY = 0f,
+                touchRadius = 24f,
+            )
+        val nearStart =
+            SelectionHandleGeometry.handleAt(
+                handles,
+                x = 12f,
+                y = lineHeight + gap,
+                scrollX = 0f,
+                scrollY = 0f,
+                touchRadius = 24f,
+            )
+
+        assertEquals(SelectionHandleKind.END, nearEnd?.kind)
+        assertEquals(SelectionHandleKind.START, nearStart?.kind)
+    }
+
+    @Test
+    fun centersAreClampedInsideTheViewport() {
+        // Content x -5 with no scroll is left of the view: clamp to half the shape.
+        assertEquals(6f, SelectionHandleGeometry.clampCenterX(-5f, scrollX = 0f, viewWidth = 100, halfSize = 6f), 0f)
+        // Right overflow clamps to viewWidth - halfSize.
+        assertEquals(94f, SelectionHandleGeometry.clampCenterX(500f, scrollX = 0f, viewWidth = 100, halfSize = 6f), 0f)
+        // Already inside: unchanged.
+        assertEquals(50f, SelectionHandleGeometry.clampCenterX(50f, scrollX = 0f, viewWidth = 100, halfSize = 6f), 0f)
+    }
+
+    @Test
+    fun clampingRespectsTheScrollOffset() {
+        // Content x 130 is screen x 30 when scrolled by 100: inside a 100 px view.
+        assertEquals(130f, SelectionHandleGeometry.clampCenterX(130f, scrollX = 100f, viewWidth = 100, halfSize = 6f), 0f)
+        // Content x 250 would be screen 150..162: clamp to screen 94 -> content 194.
+        assertEquals(194f, SelectionHandleGeometry.clampCenterX(250f, scrollX = 100f, viewWidth = 100, halfSize = 6f), 0f)
+    }
+
+    @Test
+    fun degenerateViewportDoesNotThrow() {
+        val clamped = SelectionHandleGeometry.clampCenterX(10f, scrollX = 0f, viewWidth = 0, halfSize = 6f)
+        assertTrue(clamped.isFinite())
+    }
+}
