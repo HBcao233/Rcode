@@ -977,6 +977,7 @@ private fun BottomActionBar(
             modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+        // rgb(255, 255, 255)
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),

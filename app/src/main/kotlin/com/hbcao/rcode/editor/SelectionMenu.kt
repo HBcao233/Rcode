@@ -9,11 +9,12 @@ import android.view.View.MeasureSpec
 import android.widget.PopupWindow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -28,6 +29,9 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.hbcao.rcode.R
+import com.hbcao.rcode.icons.ContentCopy
+import com.hbcao.rcode.icons.ContentCut
+import com.hbcao.rcode.icons.ContentPaste
 import kotlin.math.roundToInt
 
 /**
@@ -145,19 +149,29 @@ private fun SelectionMenuContent(
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh, // rgb(236, 230, 240)
     ) {
         Row(modifier = Modifier.padding(horizontal = 4.dp)) {
-            TextButton(onClick = onCopy) {
-                Text(stringResource(R.string.action_copy))
+            IconButton(onClick = onCopy) {
+                Icon(
+                    imageVector = ContentCopy,
+                    contentDescription = stringResource(R.string.action_copy),
+                    modifier = Modifier.size(20.dp),
+                )
             }
-            TextButton(onClick = onCut) {
-                Text(stringResource(R.string.action_cut))
+            IconButton(onClick = onCut) {
+                Icon(
+                    imageVector = ContentCut,
+                    contentDescription = stringResource(R.string.action_cut),
+                    modifier = Modifier.size(20.dp),
+                )
             }
-            TextButton(onClick = onPaste, enabled = pasteEnabled) {
-                Text(stringResource(R.string.action_paste))
+            IconButton(onClick = onPaste, enabled = pasteEnabled) {
+                Icon(
+                    imageVector = ContentPaste,
+                    contentDescription = stringResource(R.string.action_paste),
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
