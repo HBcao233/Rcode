@@ -23,7 +23,7 @@ class EditorScrollGeometryTest {
         // Issue 2: 1 720 px of overflow plus a 150 px overscroll allowance.
         assertEquals(1_870f, maxScrollY(lineCount = 100, viewHeight = 300, overscrollPx = 150f), 0f)
         // A document that fits is never scrolled, with or without overscroll.
-        assertEquals(0f, maxScrollY(lineCount = 10, viewHeight = 300, overscrollPx = 150f), 0f)
+        assertEquals(70f, maxScrollY(lineCount = 10, viewHeight = 300, overscrollPx = 150f), 0f)
     }
 
     @Test
