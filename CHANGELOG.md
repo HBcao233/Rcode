@@ -26,9 +26,10 @@ All notable changes are documented here. Format follows Keep a Changelog.
   (collapsing a selection first), and `{ } [ ]` insert that character at the caret or
   replace the selection, each as one undoable edit. Undo / Redo run one history step
   and are disabled when the session has nothing to undo or redo.
-- CTRL and SHFT are toggles tinted with the theme primary. Tapping Ctrl again, any
-  other bottom-bar button, or typing in the editor releases Ctrl; Shift stays on until
-  it is tapped again or another bottom-bar button is pressed. While Shift is on, a tap
+- CTRL and SHFT are toggles tinted with a brighter blue (`#1E88E5`; the theme
+  primary read too dark on the bar). Tapping Ctrl again, any other bottom-bar
+  button, or typing in the editor releases Ctrl; Shift stays on until it is tapped
+  again or another bottom-bar button is pressed. While Shift is on, a tap
   in the editor selects from the careted anchor to the tap, in either direction and
   across lines, with the usual highlight and teardrops.
 - The Save button shows a warm amber dot beside the icon's top-right corner while
