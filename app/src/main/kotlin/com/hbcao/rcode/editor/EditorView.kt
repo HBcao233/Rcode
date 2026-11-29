@@ -1880,14 +1880,22 @@ class EditorView(
         rotate: Boolean,
         mirrored: Boolean,
     ): Path {
-        val half = dp(HANDLE_SIZE_DP) / 2f
-        val radii = FloatArray(8) { half }
+        val radii = FloatArray(8) { handleHalfSize }
         // Top-left corner stays square: after the 45° rotation it is the tip.
         radii[0] = 0f
         radii[1] = 0f
 
         val path = Path()
-        path.addRoundRect(RectF(-half, -half, half, half), radii, Path.Direction.CW)
+        path.addRoundRect(
+            RectF(
+                -handleHalfSize,
+                -handleHalfSize,
+                handleHalfSize,
+                handleHalfSize,
+            ),
+            radii,
+            Path.Direction.CW,
+        )
         val matrix = Matrix()
         if (rotate) matrix.setRotate(45f)
         if (mirrored) matrix.postScale(-1f, 1f)
