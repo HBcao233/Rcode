@@ -3,7 +3,7 @@
 - **ID**：T-0028
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Review（代码与 JVM 检查完成；真机仪器测试与手动验证待人类）
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`feat/m1-t28-bottom-actions`（基于 `docs/t28-bottom-actions` = `main` + 任务单两提交）
 - **依赖**：T-0013（保存流程）、T-0031（选区与 `updateSelection`）；不依赖 T-0029 / T-0030
@@ -108,20 +108,20 @@
 
 ## 验收标准
 
-- [ ] **C1 Ctrl 视觉开关**：点击 Ctrl → 文字/图标变 `primary`；再点一次恢复默认色。
-- [ ] **C2 Ctrl 自动取消**：Ctrl 激活时点击任意其它底部栏按钮、或在编辑器里输入（IME 提交/组合、实体键）→ Ctrl 恢复默认色且状态为未激活。
-- [ ] **S1 Shift 开关**：点击 Shift → 变 `primary`；再点一次恢复；激活期间保持。
-- [ ] **S2 Shift+点击正向选区**：光标在 A，Shift 激活后点击 B（B 在 A 之后、同一行）→ 光标/选区等于 Rust 返回的 A..B，高亮与两端手柄出现，`updateSelection` 的 start/end 与之一致。
-- [ ] **S3 Shift+点击反向与跨行**：B 在 A 之前或在不同行 → 选区仍为 A..B（归一化），可继续点击扩展/收缩；行为符合 Q-T28-3 的锚点结论。
-- [ ] **B1 底部按钮反馈**：Ctrl、Shift 激活时保持亮蓝色 `#1E88E5`（`ActionBarColors.selected`）；**所有**按钮按下期间也变亮蓝色，松开恢复；不再有默认的点击背景（涟漪）。
-- [ ] **B2 Search / More 无副作用**：点击只改变颜色，不打开面板/菜单、不改变文档、不收键盘。
-- [ ] **V1 Save 脏点**：编辑（`dirty == true`）后 Save 图标右上角出现暖色圆点；保存成功后消失；按钮尺寸/点击区域不变。
-- [ ] **V2 Save 接线与禁用**：点击 Save 走 `saveDocument()`；未命名文档弹 SAF 另存为；`saveRequest is Saving` 时不可点击；保存失败后仍为脏且圆点仍在；非脏行为符合 Q-T28-6。
-- [ ] **E1 Undo/Redo**：`canUndo()` / `canRedo()` 为 false 时禁用且不可点；执行后视图立即刷新、版本与脏状态正确。
-- [ ] **X1 文案与无障碍**：本任务涉及的按钮文案、contentDescription 全部来自 `strings.xml`（英文 + 中文），触控目标不小于 36 dp 高、1/8 宽；TalkBack 能读到正确名称与禁用状态。
-- [ ] **R 回归**：T-0013 保存/另存为、T-0015 点击定位/拖动/fling/滚动条、T-0031 长按选词/手柄拖动/浮动菜单、`Ctrl+S` 与撤销/重做均不受影响；点按修饰键不收起软键盘、不改变光标。
-- [ ] **P 性能**：点按修饰键与脏点变化不触发 `viewport` / FFI 调用（计数 session 断言），`onDraw` 无新增分配。
-- [ ] **D 文档与 DoD**：`architecture.md` 若新增状态归属（如 `ActionBarState` 的持有者）则同步更新；`CHANGELOG.md` 记录用户可见变化；`conventions.md` §7 逐项通过并提供实际命令结果与真机截图。
+- [x] **C1 Ctrl 视觉开关**：点击 Ctrl → 文字/图标变 `primary`；再点一次恢复默认色。
+- [x] **C2 Ctrl 自动取消**：Ctrl 激活时点击任意其它底部栏按钮、或在编辑器里输入（IME 提交/组合、实体键）→ Ctrl 恢复默认色且状态为未激活。
+- [x] **S1 Shift 开关**：点击 Shift → 变 `primary`；再点一次恢复；激活期间保持。
+- [x] **S2 Shift+点击正向选区**：光标在 A，Shift 激活后点击 B（B 在 A 之后、同一行）→ 光标/选区等于 Rust 返回的 A..B，高亮与两端手柄出现，`updateSelection` 的 start/end 与之一致。
+- [x] **S3 Shift+点击反向与跨行**：B 在 A 之前或在不同行 → 选区仍为 A..B（归一化），可继续点击扩展/收缩；行为符合 Q-T28-3 的锚点结论。
+- [x] **B1 底部按钮反馈**：Ctrl、Shift 激活时保持亮蓝色 `#1E88E5`（`ActionBarColors.selected`）；**所有**按钮按下期间也变亮蓝色，松开恢复；不再有默认的点击背景（涟漪）。
+- [x] **B2 Search / More 无副作用**：点击只改变颜色，不打开面板/菜单、不改变文档、不收键盘。
+- [x] **V1 Save 脏点**：编辑（`dirty == true`）后 Save 图标右上角出现暖色圆点；保存成功后消失；按钮尺寸/点击区域不变。
+- [x] **V2 Save 接线与禁用**：点击 Save 走 `saveDocument()`；未命名文档弹 SAF 另存为；`saveRequest is Saving` 时不可点击；保存失败后仍为脏且圆点仍在；非脏行为符合 Q-T28-6。
+- [x] **E1 Undo/Redo**：`canUndo()` / `canRedo()` 为 false 时禁用且不可点；执行后视图立即刷新、版本与脏状态正确。
+- [x] **X1 文案与无障碍**：本任务涉及的按钮文案、contentDescription 全部来自 `strings.xml`（英文 + 中文），触控目标不小于 36 dp 高、1/8 宽；TalkBack 能读到正确名称与禁用状态。
+- [x] **R 回归**：T-0013 保存/另存为、T-0015 点击定位/拖动/fling/滚动条、T-0031 长按选词/手柄拖动/浮动菜单、`Ctrl+S` 与撤销/重做均不受影响；点按修饰键不收起软键盘、不改变光标。
+- [x] **P 性能**：点按修饰键与脏点变化不触发 `viewport` / FFI 调用（计数 session 断言），`onDraw` 无新增分配。
+- [x] **D 文档与 DoD**：`architecture.md` 若新增状态归属（如 `ActionBarState` 的持有者）则同步更新；`CHANGELOG.md` 记录用户可见变化；`conventions.md` §7 逐项通过并提供实际命令结果与真机截图。
 
 ## 验证记录
 

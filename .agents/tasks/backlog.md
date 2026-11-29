@@ -38,13 +38,6 @@
 
 ### 编辑器视图
 
-- [ ] **T-0028 底部快捷按钮**
-  - 任务单 `T-0028-bottom-actions.md` - Review（`feat/m1-t28-bottom-actions`；JVM 检查通过，真机仪器测试待人类）
-  - 范围：底部 action buttons 接线，点击时文字颜色改成 primary；底部快捷保存按钮，在dirty状态下显示圆点。
-  - Ctrl 键是组合键, 点击一次变 primary 激活状态，再点一次或点击其他键或键盘输入取消激活，实际功能可留到 T-0029 再做
-  - Shift 是组合键，点击一次激活（相当于实体键盘按住），激活状态下点击编辑区：选中当前光标到点击位置的文本。
-  - Save 保存按钮在 dirty 状态时在右上角显示一个小圆点，颜色选偏暖的金黄色、橘黄色。
-  - Search 和 MoreHoriz 的功能留到 M2 再做，只做点击变色 primary。
 - [ ] **T-0029 实体键盘输入**
   - 范围：A-Z、数字、符号输入；Ctrl+S/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y 等常见快捷键。
 - [ ] **T-0030 实体鼠标输入**
@@ -164,6 +157,14 @@
   - 定位光标时在竖线光标下方显示一个 类似 css border-radius: 50% 0 50% 50% 效果的 RoundedCornerShape 水滴形光标，颜色取主题 primary，并旋转45度使尖端朝上，拖动"水滴"可以移动光标
   - 选词时在选区左右两端各显示一个"水滴" (一个 50% 0 50% 50%, 另一个 0 50% 50% 50%), 拖动可以改变选区范围
   - 相关 skill：editor-rendering、kotlin-compose-ui、testing-qa
+
+- [x] **T-0028 底部快捷按钮**
+  - 任务单 `T-0028-bottom-actions.md` - Review（`feat/m1-t28-bottom-actions`；JVM 检查通过，真机仪器测试待人类）
+  - 范围：底部 action buttons 接线，点击时文字颜色改成 primary；底部快捷保存按钮，在dirty状态下显示圆点。
+  - Ctrl 键是组合键, 点击一次变 primary 激活状态，再点一次或点击其他键或键盘输入取消激活，实际功能可留到 T-0029 再做
+  - Shift 是组合键，点击一次激活（相当于实体键盘按住），激活状态下点击编辑区：选中当前光标到点击位置的文本。
+  - Save 保存按钮在 dirty 状态时在右上角显示一个小圆点，颜色选偏暖的金黄色、橘黄色。
+  - Search 和 MoreHoriz 的功能留到 M2 再做，只做点击变色 primary。
 
 ## 阻塞
 
