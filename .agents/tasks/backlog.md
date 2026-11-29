@@ -34,13 +34,6 @@
 - [x] **Q15 Undo 内存上限**：
   - 大文件的撤销历史是否限制条数或字节数。**按字节上限 64 MB 截断最旧历史**。
 
-## 待确认
-
-- **预存在失败的 JVM 测试（T-0016 期间发现，未修）**：
-  - `./gradlew :app:testDebugUnitTest --offline` → 115 项中 `EditorScrollGeometryTest > overscrollAddsHalfAScreenOnlyWhenTheDocumentOverflows` 失败（断言预期 0，实际 70）。
-  - 原因：`f2e2ff5 fix(ui): overscrolls always allow one extra half screen` 改了 `maxScrollY` 的语义，但没同步 `0235710` 写的断言（文档不溢出时返回 0）。在 `main` 上就是红的，与本任务 diff 无关。
-  - 建议：人类确认语义（“总是额外半屏” vs “只在溢出时额外半屏”）后新建 `chore(editor)` 任务修测试或修实现；修好前 `testDebugUnitTest` 不可能全绿。
-
 ## Backlog
 
 ### 编辑器视图

@@ -50,24 +50,24 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
   - 新增 `EditorSelectionState(startByte, endByte)`（+ `isEmpty`，可派生）并加入 `EditorViewportSnapshot`（与 `lines`/`cursor` 同快照）；
   - 新增 `selection(): EditorSelectionState`、`setSelection(anchorByte: Int, focusByte: Int): EditorSelectionState`、`selectWordAt(byteOffset: Int): EditorSelectionState`、`selectedText(maxBytes: Int): String`；
   - 文档注释写清单位（UTF-8 字节）、`start <= end`、选区变化不改版本、`selectedText` 可能截断。
-- `bridge/UniffiEditorSession.kt`：映射生成的 `EditorSelection` 与 `EditorViewport.selection`；`Int` → `UInt` 用现有 `offset()` 风格辅助函数；`selectedText` 的 `maxBytes` 夹到一个上限（见 Q-T31-1）。
+- `bridge/UniffiEditorSession.kt`：映射生成的 `EditorSelection` 与 `EditorViewport.selection`；`Int` → `UInt` 用现有 `offset()` 风格辅助函数；`selectedText` 的 `maxBytes` 夹到一个上限（见 Q-T31-6）。
 - `test/.../FakeEditorSession.kt`：实现同样的语义（端点归一化/吸附、编辑折叠、`selectWordAt` 的简单词边界、`selectedText` 截断），保持与 Rust 契约一致，供 JVM 测试使用。
 
 #### 2. 选区高亮绘制
 
-- 画在文本**下面**（`onDraw` 顺序：高亮 → 文本 → 组合下划线 → 光标/手柄）；颜色按 Q-T16-6（主题 `primary` 的 24%–32% 透明度），加进 `EditorColors` 并同步 `MainScreen` 的主题解析。
+- 画在文本**下面**（`onDraw` 顺序：高亮 → 文本 → 组合下划线 → 光标/手柄）；颜色按 Q-T31-3（主题 `primary` 的 24%–32% 透明度），加进 `EditorColors` 并同步 `MainScreen` 的主题解析。
 - 端点行按 `xForTextIndex` 换算，中间行画到行尾（含行尾空白，不含换行符）；选区为空时不画。
 - 跨屏选区：只绘制视口内已布局的行；端点滚出视口时不画该端手柄（拖动时靠自动滚动追回）。
 - 被截断的长行端点按 T-0015 的 `layoutForTap` 一次性加宽布局换算。
 - 组合下划线在高亮之上仍然可见。
 - 纯几何逻辑抽成不依赖 `Canvas` 的 `EditorSelectionGeometry`（端点 + 行布局 → 每行矩形，含视口裁剪），JVM 可测。
 
-#### 3. 水滴光标与手柄（按 Q-T16-3、Q-T16-5）
+#### 3. 水滴光标与手柄（按 Q-T31-1、Q-T31-2）
 
 - 形状：`RoundedCornerShape(50% 0 50% 50%)` 的等价图形，用 `Path` 构造（`EditorView` 是自定义 View，没有 Compose 的 `RoundedCornerShape`）：未旋转时左上 50%、右上 0、右下 50%、左下 50% 圆角，再绕中心旋转 45° 使尖端朝上；颜色取主题 `primary`。
-- 无选区：保留现有 2 dp 竖线，在竖线正下方（间隙 ~2 dp）画水滴（Q-T16-3）；无焦点时只保留竖线，不画水滴。
+- 无选区：保留现有 2 dp 竖线，在竖线正下方（间隙 ~2 dp）画水滴（Q-T31-1）；无焦点时只保留竖线，不画水滴。
 - 有选区：两端各一个镜像水滴（左端 `50% 0 50% 50%`、右端 `0 50% 50% 50%`），不再额外画第三个形状。
-- 尺寸：图形 12 dp × 12 dp、尖端在顶边中点；触摸目标 32 dp × 32 dp；全部集中在 `EditorView` 的私有常量里，真机确认后可只改常量（Q-T16-5）。
+- 尺寸：图形 12 dp × 12 dp、尖端在顶边中点；触摸目标 32 dp × 32 dp；全部集中在 `EditorView` 的私有常量里，真机确认后可只改常量（Q-T31-2）。
 - 命中判定用纯函数（`SelectionHandleGeometry`：手柄中心/包围盒/最近手柄/夹到视口边缘），先于 `GestureDetector` 处理 `ACTION_DOWN`。
 - 手柄拖到视口边缘时自动滚动（复用 `EditorScrollGeometry`），拖动期间不抖动。
 - 手势结束后 `notifySelectionChanged()`：`updateSelection(this, startUtf16, endUtf16, -1, -1)`；端点离开已加载三屏时重新调用一次 `viewport`。
@@ -84,7 +84,7 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 - **普通拖动/fling**：选区存在时仍按 T-0015 滚动；手势开始即关闭浮动菜单；手柄拖动期间不触发 fling。
 - 选区变化后光标跟随规则不变（只有编辑/移动光标/尺寸变化后最小幅度滚到可见）。
 
-#### 5. 浮动菜单（Copy / Cut / Paste，按 Q-T16-7、Q-T16-8）
+#### 5. 浮动菜单（Copy / Cut / Paste，按 Q-T31-4、Q-T31-5）
 
 - 只在选区非空时显示；位置优先在选区首行上方，`paddingTop` 不足时改为末行下方；水平以选区中心对齐并夹在视图内；滚动、选区变化、输入、失焦、点空白处时关闭。
 - 实现：`PopupWindow` + `ComposeView`（复用 Compose 主题与按钮），`setOutsideTouchable(true)` / `setFocusable(false)`，位置用 `caretRect`/选区矩形换算到窗口坐标。
@@ -98,7 +98,7 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 
 #### 6. 输入法与编辑整合（按 Q-T16-4）
 
-- `EditorInputConnection`：`getSelectedText()` 返回当前选区文本（按 Q-T31-1 的上限截断/超限返回 `null`，实现一致并写注释）；`setSelection(start, end)`（UTF-16）→ 字节偏移 → `setSelection`。
+- `EditorInputConnection`：`getSelectedText()` 返回当前选区文本（按 Q-T31-6 的上限截断/超限返回 `null`，实现一致并写注释）；`setSelection(start, end)`（UTF-16）→ 字节偏移 → `setSelection`。
 - `EditorInputHandler`：
   - 提交/组合文本时若有选区，经 Rust 的「光标相对操作替换选区」语义一次完成（无选区时保持现有 `replaceRange` 路径）；
   - 退格/删除在有选区时只删选区；
@@ -122,14 +122,16 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 
 ## 待确认
 
-- [x] **Q-T16-3 光标形态**：保留 2 dp 竖线 + 竖线下方水滴；有选区时只画两端水滴；失焦不画水滴。
-- [x] **Q-T16-5 水滴几何**：12 dp × 12 dp、尖端在顶边中点、无选区时中心在竖线下方 `lineHeight` 底部再下移 6 dp、触摸目标 32 dp；左右镜像；常量集中在 `EditorView`。
-- [x] **Q-T16-6 高亮颜色**：主题 `primary` 的 24%–32% 透明度。
-- [x] **Q-T16-7 菜单条目**：固定 Copy / Cut / Paste；无选区不显示菜单（只有 Paste 的菜单不做）。
-- [x] **Q-T16-8 菜单实现**：`PopupWindow` + `ComposeView`。
-- [x] **Q-T31-1 超大选区复制上限与行为（非阻塞，按推荐实现）**：
+- [x] **Q-T31-1 光标形态**：保留 2 dp 竖线 + 竖线下方水滴；有选区时只画两端水滴；失焦不画水滴。
+- [x] **Q-T31-2 水滴几何**：12 dp × 12 dp、尖端在顶边中点、无选区时中心在竖线下方 `lineHeight` 底部再下移 6 dp、触摸目标 32 dp；左右镜像；常量集中在 `EditorView`。
+- [x] **Q-T31-3 高亮颜色**：主题 `primary` 的 24%–32% 透明度。
+- [x] **Q-T31-4 菜单条目**：固定 Copy / Cut / Paste；无选区不显示菜单（只有 Paste 的菜单不做）。
+- [x] **Q-T31-5 菜单实现**：`PopupWindow` + `ComposeView`。
+- [x] **Q-T31-6 超大选区复制上限与行为（非阻塞，按推荐实现）**：
   - `selectedText(maxBytes)` / `getSelectedText` 需要一个上限，避免把 10 MB 选区整段拉进 Java 堆与剪贴板。
   - 上限 **1 MiB**（`MAX_SELECTED_TEXT_BYTES`）；超过上限时 Copy/Cut 只复制前 1 MiB、并给出提示（`editor_selection_too_large`），`getSelectedText` 返回 `null`；选区内文本仍可正常编辑。
+- [x] **Q-T31-7 双击**：
+  - 与长按相同: `selectWordAt`
 
 ## 测试方案
 
@@ -175,15 +177,15 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 
 1. 桥接层：扩展 `EditorSessionApi` / `EditorViewportSnapshot` / `UniffiEditorSession` / `FakeEditorSession`，先写 `FakeEditorSession` 的选区语义 JVM 测试（W1、I2、I3 的语义部分）。
 2. 纯逻辑：`EditorSelectionGeometry`（端点 → 每行高亮矩形、跨屏裁剪、截断行）、`SelectionHandleGeometry`（中心/命中/镜像/边缘夹取）、菜单定位；JVM 测试先行。
-3. `EditorView` 绘制：高亮层 + 预构 `Path` 水滴（Q-T16-5），`onDraw` 零分配；`EditorColors.selection` / 手柄颜色（Q-T16-6）与 `MainScreen` 主题解析。
+3. `EditorView` 绘制：高亮层 + 预构 `Path` 水滴（Q-T31-2），`onDraw` 零分配；`EditorColors.selection` / 手柄颜色（Q-T31-3）与 `MainScreen` 主题解析。
 4. 手势：`onLongPress` 选词 + 拖动扩展、手柄命中优先于滚动/滚动条、边缘自动滚动、单击清除、`notifySelectionChanged` 传 start/end；不要重新安装双击监听。
 5. `EditorInputConnection` / `EditorInputHandler`：`getSelectedText` / `setSelection`、有选区时的替换语义、方向键折叠。
-6. 浮动菜单（Q-T16-8）+ 剪贴板 Copy/Cut/Paste + `strings.xml`（中英）+ 超限提示（Q-T31-1）。
+6. 浮动菜单（Q-T31-5）+ 剪贴板 Copy/Cut/Paste + `strings.xml`（中英）+ 超限提示（Q-T31-6）。
 7. 跑 DoD（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`ktlintCheck`、`testDebugUnitTest`、`lintDebug`、`assembleDebug`，以及可用的 `connectedDebugAndroidTest`），更新文档与交接记录。
 
 ## 阻塞
 
-- （无）需 T-0016 先合入；`selectedText` 上限按 Q-T31-1 推荐值实现，审查时可调。
+- （无）需 T-0016 先合入；`selectedText` 上限按 Q-T31-6 推荐值实现，审查时可调。
 - 真机验证需要连接 arm64 设备；Termux 环境下 `adb devices` 可能为空，按 T-0014/T-0015 的方式记录到交接记录并标明未跑的设备用例。
 
 ## 交接记录
