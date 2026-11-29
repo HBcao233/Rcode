@@ -439,6 +439,75 @@ impl TextBuffer {
             .collect()
     }
 
+    // --------------------------------------------------------- word ranges
+
+    /// Returns the byte range of the word around byte offset `byte`.
+    ///
+    /// Used to select a word on long press (T-0016). `byte` is clamped to
+    /// `0..=len_bytes()` and floored to a character boundary first. The
+    /// character that decides the class is the one starting at that offset; at
+    /// the end of the document the last character decides, so asking for the end
+    /// of `"word"` returns the whole word.
+    ///
+    /// Characters are classified as:
+    ///
+    /// | Class | Characters | Behaviour |
+    /// |---|---|---|
+    /// | word | `char::is_alphanumeric()`, `'_'`, `'$'` | expanded over the longest run |
+    /// | space | every other `char::is_whitespace()`, including `\n` and `\r` | returns an empty range |
+    /// | other | everything else (punctuation, emoji, …) | expanded over the longest run |
+    ///
+    /// The result is always a character-boundary range inside one line, so it
+    /// never contains `\n`. An empty range is returned when the offset lands on
+    /// whitespace (the caller places the caret there instead of selecting) and
+    /// for an empty document; the range is then `offset..offset` with `offset`
+    /// the clamped, snapped input offset.
+    ///
+    /// # Known limitations
+    ///
+    /// - No grapheme-cluster segmentation: a combining sequence (flags, emoji with
+    ///   modifiers, letters with combining marks) is split between scalars.
+    /// - CJK ideographs are `is_alphanumeric()`, so a run of Chinese characters
+    ///   with no spaces forms one word (Q-T16-2, accepted).
+    ///
+    /// Runs in `O(log n + word length)`; only characters of one line are read.
+    pub fn word_range_at(&self, byte: usize) -> Range<usize> {
+        let offset = self.floor_char_boundary(byte);
+        // At the end of the document there is no character starting at `offset`,
+        // so the last character decides the class; an empty document selects
+        // nothing.
+        let Some(anchor) = (if offset < self.len_bytes() {
+            Some(offset)
+        } else {
+            self.prev_char_boundary(offset)
+        }) else {
+            return offset..offset;
+        };
+        // `anchor` is a character boundary, so the lookup cannot fail here.
+        let Some(first) = self.char_starting_at(anchor) else {
+            return offset..offset;
+        };
+        let class = char_class(first);
+        if class == CharClass::Space {
+            return offset..offset;
+        }
+        let mut start = anchor;
+        while let Some(previous) = self.prev_char_boundary(start) {
+            match self.char_starting_at(previous) {
+                Some(character) if char_class(character) == class => start = previous,
+                _ => break,
+            }
+        }
+        let mut end = anchor + first.len_utf8();
+        while let Some(character) = self.char_starting_at(end) {
+            if char_class(character) != class {
+                break;
+            }
+            end += character.len_utf8();
+        }
+        start..end
+    }
+
     // ------------------------------------------------------------- fragments
 
     /// Returns the text in byte range `range`.
@@ -549,6 +618,15 @@ impl TextBuffer {
         Ok(())
     }
 
+    /// Character starting at character boundary `byte`; `None` past the end.
+    fn char_starting_at(&self, byte: usize) -> Option<char> {
+        if byte >= self.len_bytes() {
+            return None;
+        }
+        let char_index = self.rope.try_byte_to_char(byte).ok()?;
+        self.rope.get_char(char_index)
+    }
+
     fn char_index(&self, byte: usize) -> Result<usize, BufferError> {
         self.rope
             .try_byte_to_char(byte)
@@ -612,6 +690,27 @@ impl TextBuffer {
                 len: self.len_bytes(),
             },
         }
+    }
+}
+
+/// Character class used by [`TextBuffer::word_range_at`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CharClass {
+    /// `char::is_alphanumeric()`, `'_'` or `'$'`.
+    Word,
+    /// Any other whitespace, `\n` included.
+    Space,
+    /// Punctuation, symbols, emoji and everything else.
+    Other,
+}
+
+fn char_class(character: char) -> CharClass {
+    if character.is_alphanumeric() || character == '_' || character == '$' {
+        CharClass::Word
+    } else if character.is_whitespace() {
+        CharClass::Space
+    } else {
+        CharClass::Other
     }
 }
 
@@ -962,6 +1061,104 @@ mod tests {
         assert_eq!(second, 3);
         assert_eq!(buffer.version(), 3);
         assert_eq!(buffer.to_string(), "same");
+    }
+
+    // Test helper: byte offset of the first occurrence of `needle` in `text`.
+    #[allow(clippy::panic)]
+    fn find(text: &str, needle: &str) -> usize {
+        match text.find(needle) {
+            Some(index) => index,
+            None => panic!("needle {needle:?} is not in {text:?}"),
+        }
+    }
+
+    // Test helper: text covered by the word range around `needle`.
+    fn word_text(text: &str, needle: &str) -> String {
+        let buffer = TextBuffer::from_str(text);
+        let range = buffer.word_range_at(find(text, needle));
+        assert!(
+            !text[range.clone()].contains('\n'),
+            "word ranges must never span a newline: {range:?} in {text:?}"
+        );
+        text[range].to_string()
+    }
+
+    #[test]
+    fn word_range_at_selects_the_whole_word() {
+        // S2: identifier characters, CJK runs and punctuation runs.
+        let cases: [(&str, &str, &str); 14] = [
+            ("foo_bar", "bar", "foo_bar"),
+            ("foo_bar", "foo", "foo_bar"),
+            ("$var", "var", "$var"),
+            ("123", "23", "123"),
+            ("中文连续汉字", "连续", "中文连续汉字"),
+            ("abc中文", "中文", "abc中文"),
+            ("a🙂b", "🙂", "🙂"),
+            ("a🙂b", "a", "a"),
+            ("a🙂b", "b", "b"),
+            ("a🚀b", "🚀", "🚀"),
+            ("a+b", "+", "+"),
+            ("a...b", "...", "..."),
+            ("a_b-c", "-", "-"),
+            ("中文\n汉字", "汉字", "汉字"),
+        ];
+        for (text, needle, expected) in cases {
+            assert_eq!(
+                word_text(text, needle),
+                expected,
+                "word at {needle:?} in {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn word_range_at_stops_at_line_boundaries() {
+        assert_eq!(word_text("foo\nbar", "foo"), "foo");
+        assert_eq!(word_text("foo\nbar", "bar"), "bar");
+        // `\r` is whitespace, so the word ends before it.
+        assert_eq!(word_text("foo\r\nbar", "foo"), "foo");
+    }
+
+    #[test]
+    fn word_range_at_is_empty_on_whitespace_and_empty_documents() {
+        // (text, byte offset probed, expected empty range)
+        let cases: [(&str, usize, Range<usize>); 9] = [
+            ("a   b", 1, 1..1),
+            ("a   b", 3, 3..3),
+            ("foo\nbar", 3, 3..3),
+            ("a\n\nb", 2, 2..2),
+            ("a\tb", 1, 1..1),
+            ("abc ", 4, 4..4),
+            ("abc ", 99, 4..4),
+            ("", 0, 0..0),
+            ("", 5, 0..0),
+        ];
+        for (text, at, expected) in cases {
+            let buffer = TextBuffer::from_str(text);
+            assert_eq!(
+                buffer.word_range_at(at),
+                expected,
+                "word range at {at} in {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn word_range_at_clamps_and_snaps_offsets() {
+        let buffer = TextBuffer::from_str("abc");
+        // Past the end: the last character decides, so the whole word is selected.
+        assert_eq!(buffer.word_range_at(99), 0..3);
+        // At the end boundary the last character decides too.
+        assert_eq!(buffer.word_range_at(3), 0..3);
+
+        let buffer = TextBuffer::from_str("中");
+        // Inside the three-byte character (offsets 1 and 2 are not boundaries).
+        assert_eq!(buffer.word_range_at(1), 0..3);
+        assert_eq!(buffer.word_range_at(2), 0..3);
+        assert_eq!(buffer.word_range_at(4), 0..3);
+        // End of a document whose last character is not a word character.
+        let buffer = TextBuffer::from_str("中🙂");
+        assert_eq!(buffer.word_range_at(6), 3..7);
     }
 
     #[test]

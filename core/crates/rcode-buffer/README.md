@@ -23,6 +23,7 @@ Built on [`ropey`](https://docs.rs/ropey) 1.6 with default features disabled, so
 | `is_char_boundary` / `floor_char_boundary` / `prev_char_boundary` / `next_char_boundary` | Boundary helpers |
 | `line_content_range` / `line_text` / `lines(first, max)` | Line queries for the viewport |
 | `slice_to_string(range)` | Byte-range substring |
+| `word_range_at(byte)` | Word/punctuation run around a byte offset (long-press select); empty on whitespace, never spans `\n` |
 | `utf16_context_before` / `utf16_context_after` | IME `getTextBefore/AfterCursor`, never splitting a surrogate pair |
 | `History::new(byte_limit)` / `clear()` | Undo history with a text-byte limit; reset after loading a document |
 | `History::record(&edit, inserted, cursor_before, now)` | Record a successful edit; merges into the open group when allowed |
