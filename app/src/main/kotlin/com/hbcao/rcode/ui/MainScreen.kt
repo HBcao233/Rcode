@@ -1145,7 +1145,7 @@ private fun ActionBarButton(
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = DIRTY_DOT_OFFSET_DP, y = -DIRTY_DOT_OFFSET_DP)
+                        .offset(x = -DIRTY_DOT_OFFSET_DP * 2, y = DIRTY_DOT_OFFSET_DP)
                         .size(DIRTY_DOT_SIZE_DP)
                         .testTag(DIRTY_DOT_TAG)
                         .background(colors.dirtyDot, CircleShape),
@@ -1163,7 +1163,7 @@ private class EditorViewHolder {
 private val DIRTY_DOT_SIZE_DP = 6.dp
 
 /** Distance from the icon's top-right corner; keeps the dot clear of the drawn glyph. */
-private val DIRTY_DOT_OFFSET_DP = 3.dp
+private val DIRTY_DOT_OFFSET_DP = 5.dp
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
 private val BUTTON_HEIGHT_DP = 36.dp
