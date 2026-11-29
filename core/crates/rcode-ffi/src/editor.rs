@@ -5,8 +5,24 @@
 //! through this module are **UTF-8 byte offsets** unless the name or
 //! documentation says otherwise.
 //!
-//! The session is the authoritative owner of text and caret. Kotlin only caches
-//! the viewport returned by [`EditorSession::viewport`] for rendering.
+//! The session is the authoritative owner of text, caret and selection. Kotlin
+//! only caches the viewport returned by [`EditorSession::viewport`] for rendering,
+//! selection included.
+//!
+//! # Selection
+//!
+//! The selection is two byte offsets: an anchor and the focus, where the focus is
+//! always the caret returned by [`EditorSession::cursor`]. Only the normalized
+//! range `min(anchor, focus)..max(anchor, focus)` is exposed; an empty range means
+//! "no selection". Endpoints are clamped to the document and snapped down to a
+//! character boundary, and moving the selection never changes the version or the
+//! undo history (T-0016).
+//!
+//! Caret-relative edits ([`EditorSession::insert_text`],
+//! [`EditorSession::delete_backward`], [`EditorSession::delete_forward`]) replace a
+//! non-empty selection in one undo group. Explicit-range edits
+//! ([`EditorSession::replace_range`], [`EditorSession::delete_range`]) act only on
+//! the range the caller passed and collapse the selection afterwards.
 //!
 //! # Lifecycle
 //!
@@ -183,6 +199,22 @@ pub struct EditorCursor {
     pub column_bytes: u32,
 }
 
+/// Normalized selection in document coordinates.
+///
+/// Both endpoints are UTF-8 byte offsets on a character boundary, clamped to the
+/// document, and ordered so `start_byte <= end_byte`. An empty range
+/// (`start_byte == end_byte`) means there is no selection. The focus end of the
+/// selection is the caret reported by [`EditorSession::cursor`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct EditorSelection {
+    /// Smaller endpoint, in UTF-8 bytes.
+    pub start_byte: u32,
+    /// Larger endpoint (exclusive), in UTF-8 bytes.
+    pub end_byte: u32,
+    /// `true` when both endpoints are equal, i.e. nothing is selected.
+    pub is_empty: bool,
+}
+
 /// One logical line of the document, without its trailing newline.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EditorLine {
@@ -194,7 +226,8 @@ pub struct EditorLine {
     pub text: String,
 }
 
-/// Snapshot of the visible lines plus the caret, tied to a document version.
+/// Snapshot of the visible lines plus the caret and selection, tied to a document
+/// version.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EditorViewport {
     /// Document version this snapshot belongs to. Changes on every text edit.
@@ -207,6 +240,9 @@ pub struct EditorViewport {
     pub lines: Vec<EditorLine>,
     /// Caret position at the time of the snapshot.
     pub cursor: EditorCursor,
+    /// Selection at the time of the snapshot, taken from the same lock as
+    /// [`Self::lines`], [`Self::cursor`] and [`Self::version`].
+    pub selection: EditorSelection,
 }
 
 /// Line ending to write for every `\n` of the buffer text.
@@ -327,7 +363,17 @@ struct Doc {
     /// Undo/redo groups for [`Self::buffer`], stored under the same lock.
     history: History,
     /// Caret as a UTF-8 byte offset; always on a character boundary.
+    ///
+    /// The caret is also the focus end of the selection: the other end is
+    /// [`Self::selection_anchor`].
     cursor: usize,
+    /// Anchor end of the selection as a UTF-8 byte offset, always on a character
+    /// boundary and clamped to the document.
+    ///
+    /// Equal to [`Self::cursor`] when nothing is selected. Stored unnormalized so
+    /// that `set_selection` keeps the caller's direction; readers use
+    /// [`Self::selection_range`] and only see `start <= end`.
+    selection_anchor: usize,
     /// Format to save the document with, set by `codec::decode` on open.
     format: DocumentFormat,
 }
@@ -338,6 +384,7 @@ impl Doc {
             buffer: TextBuffer::new(),
             history: History::default(),
             cursor: 0,
+            selection_anchor: 0,
             format: DocumentFormat::new_file(),
         }
     }
@@ -358,6 +405,33 @@ impl Doc {
             line: to_u32(line),
             column_bytes: to_u32(self.cursor.saturating_sub(line_start)),
         }
+    }
+
+    /// Normalized selection; `start == end` means nothing is selected.
+    fn selection_range(&self) -> std::ops::Range<usize> {
+        self.selection_anchor.min(self.cursor)..self.selection_anchor.max(self.cursor)
+    }
+
+    fn selection_info(&self) -> EditorSelection {
+        let range = self.selection_range();
+        EditorSelection {
+            start_byte: to_u32(range.start),
+            end_byte: to_u32(range.end),
+            is_empty: range.start == range.end,
+        }
+    }
+
+    /// Drops the selection, keeping the caret (the focus end) where it is.
+    fn collapse_selection(&mut self) {
+        self.selection_anchor = self.cursor;
+    }
+
+    /// Moves the caret to `byte` and collapses the selection onto it.
+    ///
+    /// `byte` must already be clamped and on a character boundary.
+    fn place_caret(&mut self, byte: usize) {
+        self.cursor = byte;
+        self.collapse_selection();
     }
 }
 
@@ -400,6 +474,7 @@ impl EditorSession {
         drop(decoded.text);
         doc.history.clear();
         doc.cursor = 0;
+        doc.collapse_selection();
         doc.format = decoded.format.into();
         Ok(OpenedDocument {
             version,
@@ -464,24 +539,118 @@ impl EditorSession {
         doc.buffer.byte_to_utf16(doc.cursor).map_or(0, to_u32)
     }
 
+    /// Current selection, normalized to `start_byte <= end_byte` in UTF-8 bytes.
+    ///
+    /// `is_empty == true` means nothing is selected. Cheap: it only reads two
+    /// offsets under the lock.
+    pub fn selection(&self) -> EditorSelection {
+        self.lock().selection_info()
+    }
+
+    /// Sets the selection from an anchor and a focus end, in UTF-8 bytes.
+    ///
+    /// Both offsets are clamped to `0..=len_bytes` and snapped down to the nearest
+    /// character boundary; the focus becomes the caret and the direction
+    /// (`anchor > focus` or the reverse) is kept internally, while the returned
+    /// value is always normalized. Calling this does not change the version, the
+    /// text or the undo history, so a drag may call it on every touch move (T-0031).
+    /// Callers must use the returned value instead of fixing offsets themselves.
+    pub fn set_selection(&self, anchor_byte: u32, focus_byte: u32) -> EditorSelection {
+        let mut doc = self.lock();
+        let anchor = doc.buffer.floor_char_boundary(anchor_byte as usize);
+        let focus = doc.buffer.floor_char_boundary(focus_byte as usize);
+        doc.selection_anchor = anchor;
+        doc.cursor = focus;
+        doc.selection_info()
+    }
+
+    /// Selects the word containing byte offset `byte_offset` and moves the caret to
+    /// the focus end of the selection.
+    ///
+    /// The offset is clamped and snapped like [`Self::set_selection`]. Word
+    /// boundaries come from [`TextBuffer::word_range_at`]: letters, digits, `_` and
+    /// `$` form words, runs of punctuation form their own group, a run of CJK
+    /// ideographs is one word, and a newline always ends a word. When the offset
+    /// lands on whitespace (including `\n` and the end of a line) the selection is
+    /// collapsed and the caret stays at the snapped offset, so the caller can
+    /// place the caret without opening a selection menu. Does not change the
+    /// version or the undo history.
+    pub fn select_word_at(&self, byte_offset: u32) -> EditorSelection {
+        let mut doc = self.lock();
+        let at = doc.buffer.floor_char_boundary(byte_offset as usize);
+        let word = doc.buffer.word_range_at(at);
+        if word.start == word.end {
+            doc.place_caret(at);
+        } else {
+            // Focus at the end of the word, so the normalized selection is exactly
+            // the word and the caret sits where the selection ends.
+            doc.selection_anchor = word.start;
+            doc.cursor = word.end;
+        }
+        doc.selection_info()
+    }
+
+    /// Returns the selected text, at most `max_bytes` UTF-8 bytes of it.
+    //
+    /// The copy is truncated on a character boundary, so the result never ends in
+    /// half a character and may be shorter than the selection. `max_bytes == 0`
+    /// and an empty selection both return an empty string. Only the returned range
+    /// is copied, so a bounded read never copies the whole selection.
+    pub fn selected_text(&self, max_bytes: u32) -> String {
+        let doc = self.lock();
+        let range = doc.selection_range();
+        if range.start == range.end || max_bytes == 0 {
+            return String::new();
+        }
+        let limit = (max_bytes as usize).min(range.end - range.start);
+        let end = doc.buffer.floor_char_boundary(range.start + limit);
+        doc.buffer
+            .slice_to_string(range.start..end.min(range.end))
+            .unwrap_or_default()
+    }
+
     /// Inserts `text` at the caret and places the caret after it.
+    ///
+    /// When something is selected the selection is replaced by `text` and the
+    /// caret lands after the inserted text; replacing is one undo group. Empty
+    /// `text` is always a no-op: it leaves caret, selection and history untouched.
     ///
     /// Returns the new document version.
     pub fn insert_text(&self, text: String) -> u64 {
         let mut doc = self.lock();
-        let at = doc.cursor;
+        // An empty insertion is a no-op even with a selection (Q-T16-4): it must
+        // not delete the selection, move the caret or add an undo step.
+        if text.is_empty() {
+            return doc.buffer.version();
+        }
+        let range = doc.selection_range();
         let caret_before = doc.cursor;
-        // `at` is always a valid character boundary, so this cannot fail.
-        let Ok(edit) = doc.buffer.insert(at, &text) else {
+        // Every endpoint is a character boundary, so these edits cannot fail.
+        let edit = if range.start == range.end {
+            let at = doc.cursor;
+            doc.buffer.insert(at, &text)
+        } else {
+            doc.buffer.replace(range, &text)
+        };
+        let Ok(edit) = edit else {
             return doc.buffer.version();
         };
+        if !edit.changed {
+            // No-op: keep the selection exactly where it was.
+            return doc.buffer.version();
+        }
         doc.record(&edit, &text, caret_before);
-        doc.cursor = edit.new_end_byte;
+        doc.place_caret(edit.new_end_byte);
         edit.version
     }
 
     /// Replaces the UTF-8 byte range `start_byte..end_byte` with `text` and places
-    /// the caret after the inserted text.
+    /// the caret after the inserted text, collapsing the selection.
+    ///
+    /// The range is used exactly as passed: an explicit-range edit never consumes
+    /// the current selection as well, so cutting a selection is
+    /// `delete_range(selection.start_byte, selection.end_byte)`. A no-op edit (an
+    /// empty range with empty text) leaves the caret and selection untouched.
     ///
     /// Returns the new document version.
     pub fn replace_range(
@@ -494,8 +663,10 @@ impl EditorSession {
         let (start, end) = (start_byte as usize, end_byte as usize);
         let caret_before = doc.cursor;
         let edit = doc.buffer.replace(start..end, &text)?;
-        doc.record(&edit, &text, caret_before);
-        doc.cursor = edit.new_end_byte;
+        if edit.changed {
+            doc.record(&edit, &text, caret_before);
+            doc.place_caret(edit.new_end_byte);
+        }
         Ok(edit.version)
     }
 
@@ -505,19 +676,25 @@ impl EditorSession {
         self.replace_range(start_byte, end_byte, String::new())
     }
 
-    /// Deletes the character before the caret. No-op at the start of the document.
-    /// Returns the new document version.
+    /// Deletes the character before the caret, or the whole selection when
+    /// something is selected. No-op at the start of the document with an empty
+    /// selection. Returns the new document version.
     pub fn delete_backward(&self) -> u64 {
         let mut doc = self.lock();
-        let cursor = doc.cursor;
-        let caret_before = cursor;
-        let Some(previous) = doc.buffer.prev_char_boundary(cursor) else {
-            return doc.buffer.version();
+        let range = doc.selection_range();
+        let caret_before = doc.cursor;
+        let target = if range.start == range.end {
+            let Some(previous) = doc.buffer.prev_char_boundary(doc.cursor) else {
+                return doc.buffer.version();
+            };
+            previous..doc.cursor
+        } else {
+            range
         };
-        match doc.buffer.delete(previous..cursor) {
+        match doc.buffer.delete(target.clone()) {
             Ok(edit) => {
                 doc.record(&edit, "", caret_before);
-                doc.cursor = previous;
+                doc.place_caret(target.start);
                 edit.version
             }
             // Both offsets are character boundaries, so this cannot fail.
@@ -525,18 +702,27 @@ impl EditorSession {
         }
     }
 
-    /// Deletes the character after the caret. No-op at the end of the document.
-    /// Returns the new document version.
+    /// Deletes the character after the caret, or the whole selection when
+    /// something is selected. No-op at the end of the document with an empty
+    /// selection. Returns the new document version.
     pub fn delete_forward(&self) -> u64 {
         let mut doc = self.lock();
-        let cursor = doc.cursor;
-        let caret_before = cursor;
-        let Some(next) = doc.buffer.next_char_boundary(cursor) else {
-            return doc.buffer.version();
+        let range = doc.selection_range();
+        let caret_before = doc.cursor;
+        let target = if range.start == range.end {
+            let Some(next) = doc.buffer.next_char_boundary(doc.cursor) else {
+                return doc.buffer.version();
+            };
+            doc.cursor..next
+        } else {
+            range
         };
-        match doc.buffer.delete(cursor..next) {
+        match doc.buffer.delete(target.clone()) {
             Ok(edit) => {
+                // With a selection the caret goes to its start; the explicit `start`
+                // of the deletion range is the same offset in both branches.
                 doc.record(&edit, "", caret_before);
+                doc.place_caret(target.start);
                 edit.version
             }
             // Both offsets are character boundaries, so this cannot fail.
@@ -547,8 +733,9 @@ impl EditorSession {
     /// Undoes the newest undo group.
     ///
     /// Returns the new document version, or `None` when there was nothing to undo
-    /// (the version and caret are unchanged then). On success the caret is restored
-    /// to the offset recorded before the group's first edit.
+    /// (the version, caret and selection are unchanged then). On success the caret
+    /// is restored to the offset recorded before the group's first edit and the
+    /// selection is cleared.
     ///
     /// An unfinished IME composition is closed first, so a committed word is undone
     /// as a whole.
@@ -559,6 +746,7 @@ impl EditorSession {
             buffer,
             history,
             cursor,
+            selection_anchor,
             ..
         } = &mut *doc;
         let result = history.undo(|group| {
@@ -569,6 +757,7 @@ impl EditorSession {
         match result {
             Ok(Some(new_cursor)) => {
                 *cursor = new_cursor;
+                *selection_anchor = new_cursor;
                 Some(buffer.version())
             }
             // Nothing to undo, or a group that no longer fits the buffer (the
@@ -580,7 +769,8 @@ impl EditorSession {
     /// Redoes the newest redo group.
     ///
     /// Returns the new document version, or `None` when there was nothing to redo.
-    /// On success the caret is placed just past the redone text.
+    /// On success the caret is placed just past the redone text and the selection
+    /// is cleared.
     pub fn redo(&self) -> Option<u64> {
         let mut doc = self.lock();
         doc.history.end_composition();
@@ -588,6 +778,7 @@ impl EditorSession {
             buffer,
             history,
             cursor,
+            selection_anchor,
             ..
         } = &mut *doc;
         let result = history.redo(|group| {
@@ -598,6 +789,7 @@ impl EditorSession {
         match result {
             Ok(Some(new_cursor)) => {
                 *cursor = new_cursor;
+                *selection_anchor = new_cursor;
                 Some(buffer.version())
             }
             Ok(None) | Err(_) => None,
@@ -641,14 +833,17 @@ impl EditorSession {
     }
 
     /// Moves the caret to `byte_offset`, clamped to the document and snapped down to
-    /// the nearest UTF-8 character boundary. Returns the resulting byte offset.
+    /// the nearest UTF-8 character boundary, and collapses the selection onto it.
+    /// Returns the resulting byte offset.
     pub fn move_cursor(&self, byte_offset: u32) -> u32 {
         let mut doc = self.lock();
-        doc.cursor = doc.buffer.floor_char_boundary(byte_offset as usize);
-        to_u32(doc.cursor)
+        let target = doc.buffer.floor_char_boundary(byte_offset as usize);
+        doc.place_caret(target);
+        to_u32(target)
     }
 
-    /// Moves the caret by `delta_chars` Unicode scalar values (negative moves left).
+    /// Moves the caret by `delta_chars` Unicode scalar values (negative moves left)
+    /// and collapses the selection onto the new caret.
     /// Returns the resulting byte offset.
     pub fn move_cursor_horizontal(&self, delta_chars: i32) -> u32 {
         let mut doc = self.lock();
@@ -668,12 +863,13 @@ impl EditorSession {
                 cursor = previous;
             }
         }
-        doc.cursor = cursor;
+        doc.place_caret(cursor);
         to_u32(cursor)
     }
 
     /// Moves the caret by `delta_lines`, keeping the byte column when possible and
-    /// clamping to the target line length. Returns the resulting byte offset.
+    /// clamping to the target line length, and collapses the selection onto the new
+    /// caret. Returns the resulting byte offset.
     pub fn move_cursor_vertical(&self, delta_lines: i32) -> u32 {
         let mut doc = self.lock();
         let line = doc.buffer.byte_to_line(doc.cursor).unwrap_or(0);
@@ -690,14 +886,17 @@ impl EditorSession {
             .cursor
             .saturating_sub(line_start)
             .min(content.end.saturating_sub(content.start));
-        doc.cursor = doc.buffer.floor_char_boundary(target_start + column);
-        to_u32(doc.cursor)
+        let target = doc.buffer.floor_char_boundary(target_start + column);
+        doc.place_caret(target);
+        to_u32(target)
     }
 
     /// Returns up to `max_lines` consecutive lines starting at `first_line`.
     ///
     /// `first_line` is clamped to the document, and `max_lines` to `1..=10000`.
-    /// One call returns a whole viewport, so Kotlin never loops over lines.
+    /// One call returns a whole viewport, so Kotlin never loops over lines. The
+    /// returned `selection` belongs to the same snapshot as `lines`, `cursor` and
+    /// `version`, so rendering a selection never needs a second round trip.
     pub fn viewport(&self, first_line: u32, max_lines: u32) -> EditorViewport {
         let doc = self.lock();
         let line_count = doc.buffer.line_count();
@@ -719,6 +918,7 @@ impl EditorSession {
             first_line: to_u32(first),
             lines,
             cursor: doc.cursor_info(),
+            selection: doc.selection_info(),
         }
     }
 
@@ -1366,5 +1566,383 @@ mod tests {
         assert_eq!(opened.line_count as usize, 256 * 1024 + 1);
         assert_eq!(session.text(), text);
         assert_eq!(session.viewport(0, 2).lines[0].text, "a");
+    }
+
+    // ------------------------------------------------------------ selection
+
+    // Test helper: asserts the normalized selection returned by the session.
+    #[track_caller]
+    fn assert_selection(session: &EditorSession, start: usize, end: usize) {
+        assert_selection_value(session.selection(), start, end);
+    }
+
+    #[track_caller]
+    fn assert_selection_value(selection: EditorSelection, start: usize, end: usize) {
+        assert_eq!(
+            (selection.start_byte as usize, selection.end_byte as usize),
+            (start, end)
+        );
+        assert_eq!(selection.is_empty, start == end);
+    }
+
+    // Test helper: byte offset of `needle` in `text`, for readable fixtures.
+    #[allow(clippy::panic)]
+    fn find(text: &str, needle: &str) -> u32 {
+        match text.find(needle) {
+            Some(index) => index as u32,
+            None => panic!("needle {needle:?} is not in {text:?}"),
+        }
+    }
+
+    #[test]
+    fn a_new_selection_is_empty_and_follows_the_caret() {
+        let session = EditorSession::new();
+        assert_selection(&session, 0, 0);
+
+        let session = session_with("abc");
+        // The fixture leaves the caret at the end of the text.
+        assert_selection(&session, 3, 3);
+        session.move_cursor(1);
+        assert_selection(&session, 1, 1);
+    }
+
+    /// S1: endpoints are clamped, snapped and normalized; the focus becomes the caret.
+    #[test]
+    fn set_selection_normalizes_clamps_and_snaps_endpoints() {
+        let session = session_with("a中🙂b");
+        let end = session.text().len();
+
+        // Reversed endpoints are normalized; the focus (1) becomes the caret.
+        assert_selection_value(session.set_selection(end as u32, 1), 1, end);
+        assert_eq!(session.cursor().byte_offset, 1);
+
+        // Out-of-bounds endpoints are clamped to the document length.
+        assert_selection_value(session.set_selection(0, u32::MAX), 0, end);
+        assert_eq!(session.cursor().byte_offset, end as u32);
+
+        // Offsets inside a multi-byte character snap down to its start: 2 → 1, 5 → 4.
+        assert_selection_value(session.set_selection(2, 5), 1, 4);
+        assert_eq!(session.cursor().byte_offset, 4);
+        // Both endpoints may snap onto the same boundary, which empties the selection.
+        assert_selection_value(session.set_selection(2, 3), 1, 1);
+
+        // The returned endpoints are always character boundaries.
+        let text = session.text();
+        let selection = session.set_selection(u32::MAX, 6);
+        assert!(text.is_char_boundary(selection.start_byte as usize));
+        assert!(text.is_char_boundary(selection.end_byte as usize));
+
+        let empty = EditorSession::new();
+        assert_selection_value(empty.set_selection(u32::MAX, u32::MAX), 0, 0);
+        assert_selection_value(empty.set_selection(0, 7), 0, 0);
+    }
+
+    /// S2: `select_word_at` uses the buffer's word boundaries and the caret rules.
+    #[test]
+    fn select_word_at_selects_words_and_folds_on_whitespace() {
+        let text = "foo_bar\n$var 中文连续汉字 a+b 123\n";
+        let cases: [(&str, &str); 6] = [
+            ("bar", "foo_bar"),
+            ("$var", "$var"),
+            ("中", "中文连续汉字"),
+            ("+", "+"),
+            ("12", "123"),
+            ("_b", "foo_bar"),
+        ];
+        for (needle, word) in cases {
+            let session = session_with(text);
+            let at = find(text, needle);
+            let start = find(text, word);
+            assert_selection_value(
+                session.select_word_at(at),
+                start as usize,
+                (start + word.len() as u32) as usize,
+            );
+            // The focus end of the selection is the caret.
+            assert_eq!(session.cursor().byte_offset, start + word.len() as u32);
+        }
+    }
+
+    #[test]
+    fn select_word_at_on_whitespace_only_moves_the_caret() {
+        let text = "foo_bar\n$var 中文连续汉字 a+b 123\n";
+        let session = session_with(text);
+
+        // On the newline after `foo_bar`.
+        let newline = find(text, "\n");
+        assert_selection_value(
+            session.select_word_at(newline),
+            newline as usize,
+            newline as usize,
+        );
+        assert_eq!(session.cursor().byte_offset, newline);
+
+        // On the space after `$var`.
+        let space = find(text, "$var ") + 4;
+        assert_selection_value(
+            session.select_word_at(space),
+            space as usize,
+            space as usize,
+        );
+        assert_eq!(session.cursor().byte_offset, space);
+
+        // The trailing newline and past-the-end offsets also fold at the end.
+        let end = text.len() as u32;
+        assert_selection_value(session.select_word_at(end), end as usize, end as usize);
+        assert_selection_value(session.select_word_at(u32::MAX), end as usize, end as usize);
+
+        // An empty document has nothing to select.
+        let empty = EditorSession::new();
+        assert_selection_value(empty.select_word_at(0), 0, 0);
+        assert_selection_value(empty.select_word_at(u32::MAX), 0, 0);
+    }
+
+    /// S3: `selected_text` copies at most `max_bytes` and never splits a character.
+    #[test]
+    fn selected_text_truncates_on_character_boundaries() {
+        let session = session_with("a中🙂b");
+        session.set_selection(1, 9);
+
+        assert_eq!(session.selected_text(100), "中🙂b");
+        assert_eq!(session.selected_text(8), "中🙂b");
+        assert_eq!(session.selected_text(7), "中🙂");
+        assert_eq!(session.selected_text(4), "中");
+        // Two of the three bytes of the first character do not fit.
+        assert_eq!(session.selected_text(2), "");
+        assert_eq!(session.selected_text(0), "");
+
+        // Whole document, including the `u32::MAX` upper bound.
+        session.set_selection(0, u32::MAX);
+        assert_eq!(session.selected_text(u32::MAX), "a中🙂b");
+
+        // No selection: empty string, not the caret character.
+        session.move_cursor(2);
+        assert_selection(&session, 1, 1);
+        assert_eq!(session.selected_text(10), "");
+    }
+
+    /// S4: caret-relative edits replace the selection in exactly one undo step.
+    #[test]
+    fn insert_text_replaces_the_selection_in_one_undo_step() {
+        let session = session_with("hello world");
+        session.clear_history();
+        session.set_selection(6, 11);
+
+        let version = session.insert_text("there".to_string());
+        assert_eq!(session.text(), "hello there");
+        assert_eq!(session.version(), version);
+        assert_eq!(session.cursor().byte_offset, 11);
+        assert_selection(&session, 11, 11);
+
+        assert!(session.undo().is_some());
+        assert_eq!(session.text(), "hello world");
+        assert!(
+            !session.can_undo(),
+            "replacing a selection must be one step"
+        );
+
+        // Redo brings the replacement back and clears the selection.
+        session.set_selection(6, 11);
+        assert!(session.redo().is_some());
+        assert_eq!(session.text(), "hello there");
+        assert_selection(&session, 11, 11);
+    }
+
+    #[test]
+    fn delete_backward_and_forward_delete_only_the_selection() {
+        let session = session_with("abcdef");
+        session.clear_history();
+        session.set_selection(2, 5);
+        session.delete_backward();
+        assert_eq!(session.text(), "abf");
+        assert_eq!(session.cursor().byte_offset, 2);
+        assert_selection(&session, 2, 2);
+        assert!(session.undo().is_some());
+        assert_eq!(session.text(), "abcdef");
+        assert!(!session.can_undo());
+
+        let session = session_with("abcdef");
+        session.clear_history();
+        session.set_selection(1, 4);
+        session.delete_forward();
+        assert_eq!(session.text(), "aef");
+        assert_eq!(session.cursor().byte_offset, 1);
+        assert_selection(&session, 1, 1);
+        assert!(session.undo().is_some());
+        assert_eq!(session.text(), "abcdef");
+        assert!(!session.can_undo());
+    }
+
+    /// S4 / Q-T16-5: explicit-range edits use the passed range and collapse afterwards.
+    #[test]
+    fn explicit_range_edits_ignore_the_current_selection() {
+        let session = session_with("abcdef");
+        session.clear_history();
+        session.set_selection(0, 2);
+        // Cutting the selection deletes exactly `4..6`, not the selection as well.
+        assert!(session.delete_range(4, 6).is_ok());
+        assert_eq!(session.text(), "abcd");
+        assert_eq!(session.cursor().byte_offset, 4);
+        assert_selection(&session, 4, 4);
+
+        session.undo();
+        assert_eq!(session.text(), "abcdef");
+
+        session.set_selection(0, 1);
+        assert!(session.replace_range(2, 3, "X".to_string()).is_ok());
+        assert_eq!(session.text(), "abXdef");
+        assert_selection(&session, 3, 3);
+    }
+
+    #[test]
+    fn noop_edits_keep_the_selection_and_the_version() {
+        let session = session_with("abcdef");
+        session.set_selection(1, 3);
+        let version = session.version();
+
+        assert_eq!(session.insert_text(String::new()), version);
+        assert_eq!(
+            session
+                .replace_range(1, 1, String::new())
+                .unwrap_or_default(),
+            version
+        );
+        assert_eq!(session.delete_range(4, 4).unwrap_or_default(), version);
+        assert_eq!(session.version(), version);
+        assert_eq!(session.text(), "abcdef");
+        assert_selection(&session, 1, 3);
+    }
+
+    /// S5: selection-only calls leave the version alone.
+    #[test]
+    fn selection_changes_do_not_change_the_version() {
+        let session = session_with("foo bar\nbaz qux");
+        session.clear_history();
+        let version = session.version();
+
+        session.set_selection(0, 3);
+        session.select_word_at(9);
+        session.selection();
+        session.set_selection(u32::MAX, 0);
+        session.select_word_at(u32::MAX);
+        let _ = session.selected_text(4);
+
+        assert_eq!(session.version(), version);
+        assert!(!session.can_undo(), "the fixture history was cleared");
+    }
+
+    /// S5: moving, opening, undoing and redoing clear the selection.
+    #[test]
+    fn navigation_and_history_clear_the_selection() {
+        let session = session_with("abc\ndef");
+        session.set_selection(0, 3);
+        session.move_cursor(1);
+        assert_selection(&session, 1, 1);
+
+        session.set_selection(0, 3);
+        session.move_cursor_horizontal(2);
+        assert_selection(&session, 5, 5);
+
+        session.set_selection(0, 3);
+        session.move_cursor_vertical(1);
+        assert_selection(&session, 7, 7);
+
+        session.move_cursor(3);
+        session.clear_history();
+        session.insert_text("X".to_string());
+        session.set_selection(0, 1);
+        assert!(session.undo().is_some());
+        // Undo restores the caret recorded before the group's edit (3).
+        assert_selection(&session, 3, 3);
+        session.set_selection(0, 1);
+        assert!(session.redo().is_some());
+        // Redo leaves the caret just past the redone text (3 + 1).
+        assert_selection(&session, 4, 4);
+
+        session.set_selection(0, 3);
+        open_ok(&session, b"loaded\n");
+        assert_selection(&session, 0, 0);
+    }
+
+    /// S5: the viewport carries the selection of the same snapshot.
+    #[test]
+    fn viewport_selection_matches_lines_cursor_and_version() {
+        let session = session_with("one\ntwo\nthree\n");
+        session.clear_history();
+        session.set_selection(4, 13);
+
+        // The viewport starts on a line after the first selected line.
+        let viewport = session.viewport(2, 1);
+        assert_eq!(viewport.first_line, 2);
+        assert_eq!(viewport.lines[0].text, "three");
+        assert_eq!(viewport.version, session.version());
+        assert_eq!(viewport.cursor.byte_offset, 13);
+        assert_selection_value(viewport.selection, 4, 13);
+
+        session.move_cursor(0);
+        let viewport = session.viewport(0, 1);
+        assert_eq!(viewport.selection.start_byte, 0);
+        assert!(viewport.selection.is_empty);
+    }
+
+    /// S6: selection edits inside an IME composition stay one undo group.
+    #[test]
+    fn composition_grouping_survives_selection_edits() {
+        let session = session_with("abc");
+        session.clear_history();
+        session.begin_composition();
+        session.set_selection(1, 3);
+        session.insert_text("XY".to_string());
+        assert_eq!(session.text(), "aXY");
+        assert_selection(&session, 3, 3);
+        session.end_composition();
+
+        assert!(session.undo().is_some());
+        assert_eq!(session.text(), "abc");
+        assert!(!session.can_undo());
+
+        // A selection replaced during a composition keeps merging into the group.
+        let session = session_with("abc");
+        session.clear_history();
+        session.begin_composition();
+        session.set_selection(0, 1);
+        session.insert_text("XY".to_string());
+        session.insert_text("Z".to_string());
+        session.end_composition();
+        assert_eq!(session.text(), "XYZbc");
+        assert!(session.undo().is_some());
+        assert_eq!(session.text(), "abc");
+    }
+
+    /// S7: extreme inputs are clamped instead of panicking, and stay on boundaries.
+    #[test]
+    fn selection_calls_never_panic_on_extreme_inputs() {
+        let session = EditorSession::new();
+        session.set_selection(u32::MAX, 0);
+        session.select_word_at(u32::MAX);
+        session.selected_text(u32::MAX);
+        assert_eq!(session.viewport(u32::MAX, u32::MAX).lines.len(), 1);
+
+        let session = session_with("中🙂");
+        let text = session.text();
+        for (anchor, focus) in [(u32::MAX, 0), (1, u32::MAX), (u32::MAX, u32::MAX)] {
+            let selection = session.set_selection(anchor, focus);
+            assert!(selection.start_byte <= selection.end_byte);
+            assert!(selection.end_byte as usize <= text.len());
+            assert!(text.is_char_boundary(selection.start_byte as usize));
+            assert!(text.is_char_boundary(selection.end_byte as usize));
+        }
+        let word = session.select_word_at(1);
+        assert_selection_value(word, 0, 3);
+        assert_eq!(session.selected_text(u32::MAX), "中");
+    }
+
+    #[test]
+    fn failed_open_keeps_the_selection() {
+        let session = session_with("keep me");
+        session.set_selection(0, 4);
+        assert!(session.open(b"\xFF".to_vec()).is_err());
+        assert_selection(&session, 0, 4);
+        assert_eq!(session.text(), "keep me");
     }
 }

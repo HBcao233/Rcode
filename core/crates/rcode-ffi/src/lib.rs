@@ -6,8 +6,8 @@
 mod editor;
 
 pub use editor::{
-    DocumentFormat, EditorCursor, EditorError, EditorLine, EditorSession, EditorViewport,
-    EncodedDocument, LineEnding, OpenedDocument, UnsupportedEncodingKind,
+    DocumentFormat, EditorCursor, EditorError, EditorLine, EditorSelection, EditorSession,
+    EditorViewport, EncodedDocument, LineEnding, OpenedDocument, UnsupportedEncodingKind,
 };
 
 use std::sync::Once;
