@@ -439,6 +439,93 @@ class MainViewModelTest {
 
     // endregion
 
+    // region bottom action bar (T-0028)
+
+    @Test
+    fun `ctrl and shift toggles are published as independent states`() =
+        runTest {
+            val viewModel = newViewModel(FakeDocumentIo())
+
+            assertEquals(ActionBarState(), viewModel.actionBarState.value)
+
+            viewModel.toggleCtrl()
+            assertEquals(ActionBarState(ctrlActive = true), viewModel.actionBarState.value)
+
+            viewModel.toggleShift()
+            assertEquals(ActionBarState(ctrlActive = true, shiftActive = true), viewModel.actionBarState.value)
+
+            viewModel.toggleCtrl()
+            assertEquals(ActionBarState(shiftActive = true), viewModel.actionBarState.value)
+        }
+
+    @Test
+    fun `another bottom bar button releases both modifiers`() =
+        runTest {
+            val viewModel = newViewModel(FakeDocumentIo())
+            viewModel.toggleCtrl()
+            viewModel.toggleShift()
+
+            viewModel.onActionBarButtonPressed()
+
+            assertEquals(ActionBarState(), viewModel.actionBarState.value)
+        }
+
+    @Test
+    fun `editor input releases ctrl and keeps shift`() =
+        runTest {
+            val viewModel = newViewModel(FakeDocumentIo())
+            viewModel.toggleCtrl()
+            viewModel.toggleShift()
+
+            viewModel.onEditorInteraction()
+
+            assertEquals(ActionBarState(shiftActive = true), viewModel.actionBarState.value)
+        }
+
+    @Test
+    fun `edit history follows the version callback`() =
+        runTest {
+            val session = FakeEditorSession()
+            val viewModel = newViewModel(FakeDocumentIo(), session)
+            assertFalse(viewModel.editHistoryState.value.canUndo)
+            assertFalse(viewModel.editHistoryState.value.canRedo)
+
+            session.insertText("a")
+            viewModel.onDocumentVersionChanged(session.version())
+            assertTrue(viewModel.editHistoryState.value.canUndo)
+            assertFalse(viewModel.editHistoryState.value.canRedo)
+
+            session.undo()
+            viewModel.onDocumentVersionChanged(session.version())
+            assertFalse(viewModel.editHistoryState.value.canUndo)
+            assertTrue(viewModel.editHistoryState.value.canRedo)
+        }
+
+    @Test
+    fun `opening a document clears the edit history`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha") }
+            val session = FakeEditorSession()
+            val viewModel = newViewModel(io, session)
+
+            session.insertText("draft")
+            viewModel.onDocumentVersionChanged(session.version())
+            assertTrue(viewModel.editHistoryState.value.canUndo)
+
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            // The untitled draft is dirty, so the open asks to discard it first.
+            assertEquals(OpenRequest.ConfirmDiscard, viewModel.openRequest.value)
+            viewModel.confirmOpen()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.editHistoryState.value.canUndo)
+            assertFalse(viewModel.editHistoryState.value.canRedo)
+        }
+
+    // endregion
+
     private fun TestScope.newViewModel(
         io: DocumentIo,
         session: FakeEditorSession = FakeEditorSession(),

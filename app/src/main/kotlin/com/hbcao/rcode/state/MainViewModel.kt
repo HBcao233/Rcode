@@ -22,6 +22,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,6 +77,14 @@ class MainViewModel(
     private val _dirty = MutableStateFlow(false)
     val dirty: StateFlow<Boolean> = _dirty.asStateFlow()
 
+    /** Ctrl / Shift toggles of the bottom action bar (T-0028, Q-T28-1). */
+    private val _actionBarState = MutableStateFlow(ActionBarState())
+    val actionBarState: StateFlow<ActionBarState> = _actionBarState.asStateFlow()
+
+    /** Undo / Redo availability of the bottom action bar (T-0028, E1). */
+    private val _editHistoryState = MutableStateFlow(EditHistoryState())
+    val editHistoryState: StateFlow<EditHistoryState> = _editHistoryState.asStateFlow()
+
     /** Document the next in-place save writes to; `null` until a file is opened (T-0013). */
     var currentDocument: SavableDocument? = null
         private set
@@ -100,6 +109,7 @@ class MainViewModel(
 
     init {
         viewModelScope.launch { refresh() }
+        refreshEditHistory()
     }
 
     /** Calls the Rust core off the main thread and publishes the result. */
@@ -163,7 +173,38 @@ class MainViewModel(
     fun onDocumentVersionChanged(version: Long) {
         val dirty = version != lastSavedVersion
         if (_dirty.value != dirty) _dirty.value = dirty
+        refreshEditHistory()
     }
+
+    // region bottom action bar (T-0028)
+
+    /** Turns Ctrl on or off; Shift is untouched (Q-T28-1). */
+    fun toggleCtrl() {
+        _actionBarState.update { it.toggledCtrl() }
+    }
+
+    /** Turns Shift on or off; Ctrl is untouched (Q-T28-1). */
+    fun toggleShift() {
+        _actionBarState.update { it.toggledShift() }
+    }
+
+    /** A non-modifier bottom-bar button released both modifiers (Q-T28-2). */
+    fun onActionBarButtonPressed() {
+        _actionBarState.update { it.otherButtonPressed() }
+    }
+
+    /** IME or hardware-key input in the editor releases Ctrl, not Shift (Q-T28-7). */
+    fun onEditorInteraction() {
+        _actionBarState.update { it.editorInputReceived() }
+    }
+
+    /** Recomputes [editHistoryState] from the session (T-0028, E1). */
+    private fun refreshEditHistory() {
+        val state = EditHistoryState(canUndo = editorSession.canUndo(), canRedo = editorSession.canRedo())
+        if (_editHistoryState.value != state) _editHistoryState.value = state
+    }
+
+    // endregion
 
     private suspend fun runOpen(
         key: DocumentKey,
@@ -211,6 +252,7 @@ class MainViewModel(
             currentDocument = document.savable
             lastSavedVersion = opened.version
             _dirty.value = false
+            refreshEditHistory()
             documentId += 1
             _documentState.value =
                 DocumentUiState.Opened(document.displayName, document.path, document.canWrite, documentId)
@@ -458,6 +500,7 @@ class MainViewModel(
         }
         lastSavedVersion = encoded.version
         refreshDirty()
+        refreshEditHistory()
         val stillDirty = _dirty.value
         logger(
             "save: encode=${encodeNanos / NANOS_PER_MILLI}ms" +
