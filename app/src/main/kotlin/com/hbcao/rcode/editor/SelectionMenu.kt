@@ -21,6 +21,12 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.findViewTreeCompositionContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.hbcao.rcode.R
 import kotlin.math.roundToInt
 
@@ -33,11 +39,11 @@ import kotlin.math.roundToInt
  * outside touch dismisses it.
  *
  * The content joins the anchor's composition through
- * [findViewTreeCompositionContext] instead of creating its own window recomposer.
- * A popup window is not part of the activity's view tree, so a ComposeView that
- * builds its own recomposer needs `ViewTreeLifecycleOwner` and friends to be copied
- * onto it by hand; sharing the existing composition avoids that entirely (this is
- * also how Compose's own `Popup` hosts its content).
+ * [findViewTreeCompositionContext] so it does not need its own window recomposer,
+ * and the activity's lifecycle/saved-state/ViewModel owners are copied onto it as
+ * well: `ComposeView` resolves `LocalLifecycleOwner` from the view tree even when a
+ * parent composition is supplied. A popup is not part of the activity's view tree,
+ * so both steps are required.
  *
  * Placement is delegated to a lambda so the window can be measured first and the
  * final position computed from the real menu size (the `EditorView` supplies
@@ -88,9 +94,16 @@ internal class SelectionMenu(
         pasteEnabled: Boolean,
         place: (menuWidth: Int, menuHeight: Int) -> SelectionMenuGeometry.Placement,
     ) {
-        val parent = anchor.findViewTreeCompositionContext() ?: return
+        val parent = anchor.findViewTreeCompositionContext()
+        val lifecycleOwner = anchor.findViewTreeLifecycleOwner()
+        if (parent == null || lifecycleOwner == null) return
         try {
-            if (!content.hasComposition) content.setParentCompositionContext(parent)
+            if (!content.hasComposition) {
+                content.setParentCompositionContext(parent)
+                content.setViewTreeLifecycleOwner(lifecycleOwner)
+                anchor.findViewTreeSavedStateRegistryOwner()?.let { content.setViewTreeSavedStateRegistryOwner(it) }
+                anchor.findViewTreeViewModelStoreOwner()?.let { content.setViewTreeViewModelStoreOwner(it) }
+            }
             this.pasteEnabled.value = pasteEnabled
             if (!popup.isShowing) {
                 popup.showAtLocation(anchor, Gravity.NO_GRAVITY, 0, 0)
