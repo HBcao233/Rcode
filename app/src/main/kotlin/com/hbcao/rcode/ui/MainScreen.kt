@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -890,6 +891,7 @@ private fun textItem(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 color = tint,
                 modifier = Modifier.semantics { this.contentDescription = contentDescription },
@@ -1160,7 +1162,7 @@ private class EditorViewHolder {
 private val DIRTY_DOT_SIZE_DP = 6.dp
 
 /** Distance from the icon's top-right corner; >= the dot size, so they never overlap. */
-private val DIRTY_DOT_OFFSET_DP = 7.dp
+private val DIRTY_DOT_OFFSET_DP = 3.dp
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
 private val BUTTON_HEIGHT_DP = 36.dp
