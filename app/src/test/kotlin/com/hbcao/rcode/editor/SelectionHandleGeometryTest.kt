@@ -12,11 +12,19 @@ class SelectionHandleGeometryTest {
 
     @Test
     fun caretHandleHangsBelowTheLine() {
-        val center = SelectionHandleGeometry.caretCenter(caretX = 42f, lineTop = 100f, lineHeight = lineHeight, gap = gap)
+        val center =
+            SelectionHandleGeometry.caretCenter(
+                caretX = 42f,
+                lineTop = 100f,
+                lineHeight = lineHeight,
+                gap = gap,
+                lineIndex = 7,
+            )
 
         assertEquals(SelectionHandleKind.CARET, center.kind)
         assertEquals(42f, center.x, 0f)
         assertEquals(100f + lineHeight + gap, center.y, 0f)
+        assertEquals(7, center.lineIndex)
     }
 
     @Test
@@ -25,8 +33,10 @@ class SelectionHandleGeometryTest {
             SelectionHandleGeometry.selectionCenters(
                 startX = 5f,
                 startLineTop = 0f,
+                startLineIndex = 0,
                 endX = 90f,
                 endLineTop = lineHeight * 3,
+                endLineIndex = 3,
                 lineHeight = lineHeight,
                 gap = gap,
             )
@@ -35,14 +45,60 @@ class SelectionHandleGeometryTest {
         assertEquals(SelectionHandleKind.START, handles[0].kind)
         assertEquals(5f, handles[0].x, 0f)
         assertEquals(lineHeight + gap, handles[0].y, 0f)
+        assertEquals(0, handles[0].lineIndex)
         assertEquals(SelectionHandleKind.END, handles[1].kind)
         assertEquals(90f, handles[1].x, 0f)
         assertEquals(lineHeight * 3 + lineHeight + gap, handles[1].y, 0f)
+        assertEquals(3, handles[1].lineIndex)
     }
 
     @Test
+    fun handleDragKeepsTheGrabbedLineUntilTheFingerMovesALine() {
+        val grabLine = 2
+        val grabY = 40f
+
+        // A teardrop hangs below its line: tiny vertical movements must not jump a line.
+        assertEquals(2, lineAfterDrag(grabLine, grabY, grabY + lineHeight * 0.5f))
+        assertEquals(2, lineAfterDrag(grabLine, grabY, grabY - lineHeight * 0.5f))
+        // A full line of travel moves the endpoint one line.
+        assertEquals(3, lineAfterDrag(grabLine, grabY, grabY + lineHeight))
+        assertEquals(1, lineAfterDrag(grabLine, grabY, grabY - lineHeight))
+    }
+
+    @Test
+    fun handleDragClampsToTheDocument() {
+        // Dragging below the last line counts as the last line (lineCount is the row count).
+        assertEquals(4, lineAfterDrag(grabLine = 1, grabY = 0f, currentY = 10_000f, lineCount = 5))
+        // ...and dragging above the first line stays on the first line.
+        assertEquals(0, lineAfterDrag(grabLine = 1, grabY = 0f, currentY = -10_000f, lineCount = 5))
+    }
+
+    private fun lineAfterDrag(
+        grabLine: Int,
+        grabY: Float,
+        currentY: Float,
+        lineCount: Int = 100,
+    ): Int =
+        SelectionHandleGeometry.lineForHandleDrag(
+            grabLine = grabLine,
+            grabContentY = grabY,
+            currentContentY = currentY,
+            lineHeight = lineHeight,
+            lineCount = lineCount,
+        )
+
+    @Test
     fun hitTestConvertsContentCoordinatesToScreenCoordinates() {
-        val handles = listOf(SelectionHandleGeometry.caretCenter(100f, lineTop = 0f, lineHeight = lineHeight, gap = gap))
+        val handles =
+            listOf(
+                SelectionHandleGeometry.caretCenter(
+                    100f,
+                    lineTop = 0f,
+                    lineHeight = lineHeight,
+                    gap = gap,
+                    lineIndex = 0,
+                ),
+            )
 
         val inContent = SelectionHandleGeometry.handleAt(handles, x = 102f, y = 30f, scrollX = 0f, scrollY = 0f, touchRadius = 16f)
         assertEquals(SelectionHandleKind.CARET, inContent?.kind)
@@ -54,7 +110,16 @@ class SelectionHandleGeometryTest {
 
     @Test
     fun hitTestReturnsNothingOutsideTheTouchRadius() {
-        val handles = listOf(SelectionHandleGeometry.caretCenter(100f, 0f, lineHeight, gap))
+        val handles =
+            listOf(
+                SelectionHandleGeometry.caretCenter(
+                    100f,
+                    0f,
+                    lineHeight,
+                    gap,
+                    lineIndex = 0,
+                ),
+            )
 
         assertNull(SelectionHandleGeometry.handleAt(handles, x = 100f, y = 200f, scrollX = 0f, scrollY = 0f, touchRadius = 16f))
         assertNull(SelectionHandleGeometry.handleAt(handles, x = 100f, y = 30f, scrollX = 0f, scrollY = 0f, touchRadius = 0f))
@@ -66,8 +131,10 @@ class SelectionHandleGeometryTest {
             SelectionHandleGeometry.selectionCenters(
                 startX = 10f,
                 startLineTop = 0f,
+                startLineIndex = 0,
                 endX = 40f,
                 endLineTop = 0f,
+                endLineIndex = 0,
                 lineHeight = lineHeight,
                 gap = gap,
             )
@@ -117,7 +184,16 @@ class SelectionHandleGeometryTest {
     fun touchInsideTheTextLineDoesNotGrabTheHandle() {
         // The caret handle hangs below the line; a tap on the lower half of the line
         // itself must still be a tap, never a handle drag (double-tap regression).
-        val handles = listOf(SelectionHandleGeometry.caretCenter(100f, lineTop = 0f, lineHeight = lineHeight, gap = gap))
+        val handles =
+            listOf(
+                SelectionHandleGeometry.caretCenter(
+                    100f,
+                    lineTop = 0f,
+                    lineHeight = lineHeight,
+                    gap = gap,
+                    lineIndex = 0,
+                ),
+            )
 
         assertNull(
             SelectionHandleGeometry.handleAt(

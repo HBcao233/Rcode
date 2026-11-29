@@ -213,6 +213,45 @@ class EditorSelectionInstrumentedTest {
         }
     }
 
+    @Test
+    fun draggingTheCaretHandleKeepsTheLineUnderTheHandle() {
+        withEditor("short\nsecond") { view, session, _ ->
+            session.moveCursor(5)
+            view.refreshViewport()
+            val handle = view.handleCenterForTest(SelectionHandleKind.CARET)
+            assertNotNull("the caret handle must be drawn", handle)
+            val screenY = handle!!.y - view.scrollYPixels
+
+            // Grab the teardrop (which hangs below line 0) and move less than one row.
+            assertTrue(view.dragHandleForTest(SelectionHandleKind.CARET, handle.x, screenY))
+            view.dragSelectionToForTest(handle.x + 40f, screenY + view.lineHeightPx() * 0.4f)
+            view.endSelectionDragForTest()
+
+            // The endpoint must stay on line 0, not jump to the row under the finger.
+            assertEquals(0, session.cursor().line)
+            assertTrue(session.cursor().byteOffset <= 5)
+        }
+    }
+
+    @Test
+    fun draggingIntoTheBlankAreaBelowTheLastLineStaysOnTheLastLine() {
+        withEditor("one\ntwo") { view, session, _ ->
+            session.moveCursor(0)
+            view.refreshViewport()
+            val handle = view.handleCenterForTest(SelectionHandleKind.CARET)
+            assertNotNull("the caret handle must be drawn", handle)
+            val screenY = handle!!.y - view.scrollYPixels
+
+            assertTrue(view.dragHandleForTest(SelectionHandleKind.CARET, handle.x, screenY))
+            view.dragSelectionToForTest(handle.x + 200f, screenY + view.lineHeightPx() * 8f)
+            view.endSelectionDragForTest()
+
+            // The blank area below the text belongs to the last line.
+            assertEquals(1, session.cursor().line)
+            assertEquals(session.text().length, session.cursor().byteOffset)
+        }
+    }
+
     /** Opens [text], attaches the view to an activity and hands the test its columns. */
     private fun withEditor(
         text: String,

@@ -180,6 +180,11 @@ class EditorView(
     /** Content y of the last drag event, used by the edge auto-scroll. */
     private var dragTouchX: Float = 0f
     private var dragTouchY: Float = 0f
+
+    /** Line of the grabbed handle and the finger's content y when it was pressed. */
+    private var dragOriginLine: Int = 0
+    private var dragGrabContentY: Float = 0f
+
     private var dragAutoScrollY: Int = 0
     private var dragAutoScrollX: Int = 0
 
@@ -521,7 +526,7 @@ class EditorView(
                 // or move the caret while a teardrop is being dragged.
                 val handle = handleAt(event.x, event.y)
                 if (handle != null) {
-                    beginHandleDrag(handle)
+                    beginHandleDrag(handle, event.y)
                     return true
                 }
             }
@@ -995,11 +1000,18 @@ class EditorView(
         return SelectionHandleGeometry.handleAt(handleCenters, x, y, scrollX, scrollY, handleTouchRadius)
     }
 
-    private fun beginHandleDrag(handle: SelectionHandleCenter) {
+    private fun beginHandleDrag(
+        handle: SelectionHandleCenter,
+        touchY: Float,
+    ) {
         dismissSelectionMenu()
         stopEdgeAutoScroll()
         dragAutoScrollX = 0
         dragAutoScrollY = 0
+        // The teardrop hangs below its line: remember that line and the grab point so
+        // the drag counts line steps instead of reading the row under the finger.
+        dragOriginLine = handle.lineIndex
+        dragGrabContentY = touchY + scrollY - paddingTop
         when (handle.kind) {
             SelectionHandleKind.CARET -> selectionDrag = DRAG_CARET_HANDLE
             SelectionHandleKind.START -> {
@@ -1031,7 +1043,7 @@ class EditorView(
         y: Float,
     ) {
         if (width <= 0 || height <= 0) return
-        val byte = byteAt(x, y) ?: return
+        val byte = byteForDrag(x, y) ?: return
         when (selectionDrag) {
             DRAG_CARET_HANDLE -> session.moveCursor(byte)
             DRAG_HANDLE_START -> session.setSelection(byte, dragFixedByte)
@@ -1048,17 +1060,52 @@ class EditorView(
         refreshSelectionVisual(followCaret = false)
     }
 
-    /** UTF-8 byte offset under a screen point, using the loaded lines only. */
-    private fun byteAt(
+    /**
+     * UTF-8 byte offset for a drag at screen (x, y).
+     *
+     * A handle drag resolves its line from the grabbed handle (see
+     * [SelectionHandleGeometry.lineForHandleDrag]), so dragging the teardrop below a
+     * line never jumps to the next line; a long-press drag uses the row under the
+     * finger. Both map x on the resolved line, and the blank area below the last line
+     * counts as the last line.
+     */
+    private fun byteForDrag(
         x: Float,
         y: Float,
     ): Int? {
-        val contentY = y + scrollY - paddingTop
-        if (contentY > lineCount * lineHeight) return Int.MAX_VALUE
-        val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
-        val slice = laidOutSlices.firstOrNull { it.index == lineIndex } ?: return null
+        val lineIndex = lineForDrag(y)
+        val loaded = laidOutSlices.firstOrNull { it.index == lineIndex }
+        val slice =
+            loaded
+                ?: if (selectionDrag == DRAG_LONG_PRESS) {
+                    return null
+                } else {
+                    sliceForLine(lineIndex) ?: return null
+                }
         val lineX = x + scrollX - paddingLeft
         return EditorHitTest.byteOffsetFor(layoutForTap(slice, lineX), lineX)
+    }
+
+    /** Line an active drag targets; see [byteForDrag]. */
+    private fun lineForDrag(y: Float): Int =
+        when (selectionDrag) {
+            DRAG_CARET_HANDLE, DRAG_HANDLE_START, DRAG_HANDLE_END ->
+                SelectionHandleGeometry.lineForHandleDrag(
+                    grabLine = dragOriginLine,
+                    grabContentY = dragGrabContentY,
+                    currentContentY = y + scrollY - paddingTop,
+                    lineHeight = lineHeight,
+                    lineCount = lineCount,
+                )
+            else -> lineUnderFinger(y)
+        }
+
+    /** Line under a screen y; blank space below the last line counts as the last line. */
+    private fun lineUnderFinger(y: Float): Int {
+        val contentY = y + scrollY - paddingTop
+        val last = (lineCount - 1).coerceAtLeast(0)
+        if (contentY > lineCount * lineHeight) return last
+        return EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
     }
 
     private fun finishSelectionDrag() {
@@ -1241,16 +1288,24 @@ class EditorView(
         val prefix = (byte - slice.startByte).coerceIn(0, Utf8Offsets.utf8Length(slice.text))
         val x = paddingLeft + layout.xForTextIndex(Utf8Offsets.byteToUtf16Index(slice.text, prefix))
         val top = lineTop(lineIndex)
-        return SelectionHandleCenter(kind = kind, x = x, y = top + lineHeight + handleGap, lineBottom = top + lineHeight)
+        return SelectionHandleCenter(
+            kind = kind,
+            x = x,
+            y = top + lineHeight + handleGap,
+            lineBottom = top + lineHeight,
+            lineIndex = lineIndex,
+        )
     }
 
     private fun caretHandleCenter(): SelectionHandleCenter? {
         val caret = caretRect ?: return null
+        val lineIndex = viewportSnapshot?.cursor?.line ?: return null
         return SelectionHandleGeometry.caretCenter(
             caretX = caret.left + caretInset,
             lineTop = caret.top,
             lineHeight = lineHeight,
             gap = handleGap,
+            lineIndex = lineIndex,
         )
     }
 
@@ -1650,7 +1705,7 @@ class EditorView(
         y: Float,
     ): Boolean {
         val handle = handleCenters.firstOrNull { it.kind == kind } ?: return false
-        beginHandleDrag(handle)
+        beginHandleDrag(handle, y)
         trackSelectionDrag(x, y)
         return true
     }

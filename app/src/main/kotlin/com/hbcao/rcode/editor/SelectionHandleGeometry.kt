@@ -19,12 +19,16 @@ internal enum class SelectionHandleKind {
  * translates its pre-built `Path` to this center. [lineBottom] is the bottom edge of
  * the line the handle belongs to: a touch above it lands on the text, not on the
  * teardrop, so tapping the lower part of a line never grabs the caret handle.
+ * [lineIndex] is that line in document coordinates; a handle drag counts line
+ * movement from it instead of from the row under the finger, because the teardrop
+ * itself hangs below its line.
  */
 internal data class SelectionHandleCenter(
     val kind: SelectionHandleKind,
     val x: Float,
     val y: Float,
     val lineBottom: Float,
+    val lineIndex: Int,
 )
 
 /**
@@ -45,12 +49,14 @@ internal object SelectionHandleGeometry {
         lineTop: Float,
         lineHeight: Float,
         gap: Float,
+        lineIndex: Int,
     ): SelectionHandleCenter =
         SelectionHandleCenter(
             kind = SelectionHandleKind.CARET,
             x = caretX,
             y = lineTop + lineHeight + gap,
             lineBottom = lineTop + lineHeight,
+            lineIndex = lineIndex,
         )
 
     /**
@@ -61,8 +67,10 @@ internal object SelectionHandleGeometry {
     fun selectionCenters(
         startX: Float,
         startLineTop: Float,
+        startLineIndex: Int,
         endX: Float,
         endLineTop: Float,
+        endLineIndex: Int,
         lineHeight: Float,
         gap: Float,
     ): List<SelectionHandleCenter> =
@@ -72,12 +80,14 @@ internal object SelectionHandleGeometry {
                 x = startX,
                 y = startLineTop + lineHeight + gap,
                 lineBottom = startLineTop + lineHeight,
+                lineIndex = startLineIndex,
             ),
             SelectionHandleCenter(
                 kind = SelectionHandleKind.END,
                 x = endX,
                 y = endLineTop + lineHeight + gap,
                 lineBottom = endLineTop + lineHeight,
+                lineIndex = endLineIndex,
             ),
         )
 
@@ -110,6 +120,29 @@ internal object SelectionHandleGeometry {
             }
         }
         return best
+    }
+
+    /**
+     * Line reached by a handle drag that grabbed the handle on [grabLine].
+     *
+     * The handle hangs below its line, so counting the row under the finger would
+     * start one line too low. Steps are counted from the grab point instead, in
+     * content coordinates: the endpoint stays on the handle's own line until the
+     * finger really travels a line, and auto-scrolling while the finger rests on an
+     * edge still advances it. The result is clamped to the document, so the blank
+     * area below the last line belongs to the last line.
+     */
+    fun lineForHandleDrag(
+        grabLine: Int,
+        grabContentY: Float,
+        currentContentY: Float,
+        lineHeight: Float,
+        lineCount: Int,
+    ): Int {
+        val last = (lineCount - 1).coerceAtLeast(0)
+        if (lineHeight <= 0f) return grabLine.coerceIn(0, last)
+        val steps = ((currentContentY - grabContentY) / lineHeight).toInt()
+        return (grabLine + steps).coerceIn(0, last)
     }
 
     /** Clamps a handle center (content x) so the whole shape stays inside the view. */
