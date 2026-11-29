@@ -16,12 +16,15 @@ internal enum class SelectionHandleKind {
  * Center of a drawn handle in content coordinates (px, padding included).
  *
  * The drawn shape is a 12 dp teardrop rotated 45° with its tip up; the view
- * translates its pre-built `Path` to this center.
+ * translates its pre-built `Path` to this center. [lineBottom] is the bottom edge of
+ * the line the handle belongs to: a touch above it lands on the text, not on the
+ * teardrop, so tapping the lower part of a line never grabs the caret handle.
  */
 internal data class SelectionHandleCenter(
     val kind: SelectionHandleKind,
     val x: Float,
     val y: Float,
+    val lineBottom: Float,
 )
 
 /**
@@ -32,7 +35,11 @@ internal data class SelectionHandleCenter(
  * outputs are content coordinates unless the name says "screen".
  */
 internal object SelectionHandleGeometry {
-    /** Q-T31-2: gap between the line box and the handle center. */
+    /**
+     * Caret handle, hanging below the caret line.
+     *
+     * Q-T31-2: the drawn center is the line bottom plus a small gap.
+     */
     fun caretCenter(
         caretX: Float,
         lineTop: Float,
@@ -43,6 +50,7 @@ internal object SelectionHandleGeometry {
             kind = SelectionHandleKind.CARET,
             x = caretX,
             y = lineTop + lineHeight + gap,
+            lineBottom = lineTop + lineHeight,
         )
 
     /**
@@ -59,15 +67,26 @@ internal object SelectionHandleGeometry {
         gap: Float,
     ): List<SelectionHandleCenter> =
         listOf(
-            SelectionHandleCenter(SelectionHandleKind.START, startX, startLineTop + lineHeight + gap),
-            SelectionHandleCenter(SelectionHandleKind.END, endX, endLineTop + lineHeight + gap),
+            SelectionHandleCenter(
+                kind = SelectionHandleKind.START,
+                x = startX,
+                y = startLineTop + lineHeight + gap,
+                lineBottom = startLineTop + lineHeight,
+            ),
+            SelectionHandleCenter(
+                kind = SelectionHandleKind.END,
+                x = endX,
+                y = endLineTop + lineHeight + gap,
+                lineBottom = endLineTop + lineHeight,
+            ),
         )
 
     /**
      * Nearest handle to a screen point within [touchRadius], or `null`.
      *
      * [handles] are content coordinates and [scrollX]/[scrollY] convert them to
-     * screen coordinates, the same space as the `MotionEvent`.
+     * screen coordinates, the same space as the `MotionEvent`. Touches above the
+     * handle's line bottom are ignored so the teardrop never steals a tap on text.
      */
     fun handleAt(
         handles: List<SelectionHandleCenter>,
@@ -81,6 +100,7 @@ internal object SelectionHandleGeometry {
         var best: SelectionHandleCenter? = null
         var bestDistance = touchRadius * touchRadius
         for (handle in handles) {
+            if (y < handle.lineBottom - scrollY) continue
             val dx = handle.x - scrollX - x
             val dy = handle.y - scrollY - y
             val distance = dx * dx + dy * dy

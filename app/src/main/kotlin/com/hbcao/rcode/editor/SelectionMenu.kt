@@ -2,6 +2,7 @@ package com.hbcao.rcode.editor
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.View.MeasureSpec
@@ -17,14 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.findViewTreeCompositionContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.findViewTreeLifecycleOwner
-import androidx.lifecycle.findViewTreeViewModelStoreOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.findViewTreeSavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.hbcao.rcode.R
 import kotlin.math.roundToInt
 
@@ -35,6 +31,13 @@ import kotlin.math.roundToInt
  * reuse Compose theming and the editor view stays a single custom `View` (no extra
  * child views, ADR-0002). The popup is not focusable: the IME keeps working, and an
  * outside touch dismisses it.
+ *
+ * The content joins the anchor's composition through
+ * [findViewTreeCompositionContext] instead of creating its own window recomposer.
+ * A popup window is not part of the activity's view tree, so a ComposeView that
+ * builds its own recomposer needs `ViewTreeLifecycleOwner` and friends to be copied
+ * onto it by hand; sharing the existing composition avoids that entirely (this is
+ * also how Compose's own `Popup` hosts its content).
  *
  * Placement is delegated to a lambda so the window can be measured first and the
  * final position computed from the real menu size (the `EditorView` supplies
@@ -75,36 +78,29 @@ internal class SelectionMenu(
     /**
      * Shows the menu at the position computed by [place].
      *
-     * The popup is first shown, then measured and moved to its final position in the
-     * same frame, because a detached `ComposeView` reports a zero size.
+     * The content is composed by the anchor's recomposer, so no lifecycle owner has
+     * to be installed on the popup. The popup is first shown, then measured and
+     * moved to its final position in the same frame, because a detached `ComposeView`
+     * reports a zero size. A broken popup must never take the editor down: failures
+     * are logged and the menu stays hidden.
      */
     fun show(
         pasteEnabled: Boolean,
         place: (menuWidth: Int, menuHeight: Int) -> SelectionMenuGeometry.Placement,
     ) {
-        if (!bindTreeOwners()) {
-            // Not attached (or no activity): never compose a popup without an owner.
-            return
+        val parent = anchor.findViewTreeCompositionContext() ?: return
+        try {
+            if (!content.hasComposition) content.setParentCompositionContext(parent)
+            this.pasteEnabled.value = pasteEnabled
+            if (!popup.isShowing) {
+                popup.showAtLocation(anchor, Gravity.NO_GRAVITY, 0, 0)
+            }
+            reposition(place)
+            content.post { if (popup.isShowing) reposition(place) }
+        } catch (error: RuntimeException) {
+            Log.w(LOG_TAG, "selection menu failed to show", error)
+            dismiss()
         }
-        this.pasteEnabled.value = pasteEnabled
-        if (!popup.isShowing) {
-            popup.showAtLocation(anchor, Gravity.NO_GRAVITY, 0, 0)
-        }
-        reposition(place)
-        content.post { if (popup.isShowing) reposition(place) }
-    }
-
-    /**
-     * Copies the activity's lifecycle/saved-state/ViewModel owners onto the popup
-     * content, which is not part of that view tree. Runs on every show so a recreated
-     * activity is picked up.
-     */
-    private fun bindTreeOwners(): Boolean {
-        val lifecycleOwner = anchor.findViewTreeLifecycleOwner() ?: return false
-        content.setViewTreeLifecycleOwner(lifecycleOwner)
-        anchor.findViewTreeSavedStateRegistryOwner()?.let { content.setViewTreeSavedStateRegistryOwner(it) }
-        anchor.findViewTreeViewModelStoreOwner()?.let { content.setViewTreeViewModelStoreOwner(it) }
-        return true
     }
 
     /** Hides the menu; safe to call when it is not showing. */
@@ -119,6 +115,10 @@ internal class SelectionMenu(
         if (width <= 0 || height <= 0) return
         val placement = place(width, height)
         popup.update(anchor, placement.x.roundToInt(), placement.y.roundToInt(), width, height)
+    }
+
+    private companion object {
+        const val LOG_TAG = "rcode-editor"
     }
 }
 

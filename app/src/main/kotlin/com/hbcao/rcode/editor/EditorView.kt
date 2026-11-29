@@ -1240,7 +1240,7 @@ class EditorView(
         val prefix = (byte - slice.startByte).coerceIn(0, Utf8Offsets.utf8Length(slice.text))
         val x = paddingLeft + layout.xForTextIndex(Utf8Offsets.byteToUtf16Index(slice.text, prefix))
         val top = lineTop(lineIndex)
-        return SelectionHandleCenter(kind = kind, x = x, y = top + lineHeight + handleGap)
+        return SelectionHandleCenter(kind = kind, x = x, y = top + lineHeight + handleGap, lineBottom = top + lineHeight)
     }
 
     private fun caretHandleCenter(): SelectionHandleCenter? {

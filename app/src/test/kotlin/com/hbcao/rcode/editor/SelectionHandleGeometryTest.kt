@@ -114,6 +114,36 @@ class SelectionHandleGeometryTest {
     }
 
     @Test
+    fun touchInsideTheTextLineDoesNotGrabTheHandle() {
+        // The caret handle hangs below the line; a tap on the lower half of the line
+        // itself must still be a tap, never a handle drag (double-tap regression).
+        val handles = listOf(SelectionHandleGeometry.caretCenter(100f, lineTop = 0f, lineHeight = lineHeight, gap = gap))
+
+        assertNull(
+            SelectionHandleGeometry.handleAt(
+                handles,
+                x = 100f,
+                y = lineHeight - 1f,
+                scrollX = 0f,
+                scrollY = 0f,
+                touchRadius = 16f,
+            ),
+        )
+        assertEquals(
+            SelectionHandleKind.CARET,
+            SelectionHandleGeometry
+                .handleAt(
+                    handles,
+                    x = 100f,
+                    y = lineHeight,
+                    scrollX = 0f,
+                    scrollY = 0f,
+                    touchRadius = 16f,
+                )?.kind,
+        )
+    }
+
+    @Test
     fun degenerateViewportDoesNotThrow() {
         val clamped = SelectionHandleGeometry.clampCenterX(10f, scrollX = 0f, viewWidth = 0, halfSize = 6f)
         assertTrue(clamped.isFinite())
