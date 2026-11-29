@@ -63,14 +63,14 @@ internal class EditorInputConnection(
         flags: Int,
     ): CharSequence = editor.textAfterCursor(length)
 
-    override fun getSelectedText(flags: Int): CharSequence? = null
+    override fun getSelectedText(flags: Int): CharSequence? = editor.selectedTextForIme()
 
     override fun getCursorCapsMode(reqModes: Int): Int = 0
 
     override fun setSelection(
         start: Int,
         end: Int,
-    ): Boolean = false
+    ): Boolean = editor.setSelectionFromIme(start, end)
 
     override fun setComposingRegion(
         start: Int,

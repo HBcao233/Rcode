@@ -523,8 +523,13 @@ private fun editorColors(): EditorColors {
         text = scheme.onBackground.toArgb(), // rgb(29, 27, 32)
         caret = scheme.primary.toArgb(), // rgb(103, 80, 164)
         composingUnderline = scheme.primary.toArgb(), // rgb(103, 80, 164)
+        // T-0031 Q-T31-3: theme primary at 28% opacity, readable on both themes.
+        selection = (scheme.primary.toArgb() and 0x00FFFFFF) or (SELECTION_ALPHA shl 24),
     )
 }
+
+/** 28% alpha for the selection highlight (Q-T31-3 window is 24%–32%). */
+private const val SELECTION_ALPHA = 72
 
 @Composable
 private fun MoreMenuButton(

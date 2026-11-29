@@ -267,4 +267,122 @@ class EditorInputHandlerTest {
         assertNotNull(session.undo())
         assertEquals("", session.text())
     }
+
+    // region T-0031 selection integration
+
+    @Test
+    fun `commitText replaces the selection in one edit`() {
+        val session = FakeEditorSession("hello world")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 6, focusByte = 11)
+        val version = session.version()
+
+        handler.commitText("there", 1)
+
+        assertEquals("hello there", session.text())
+        assertEquals(version + 1, session.version())
+        assertTrue(session.selection().isEmpty)
+        assertEquals("hello there".length, session.cursorUtf16Offset())
+    }
+
+    @Test
+    fun `setComposingText replaces the selection and then replaces itself`() {
+        val session = FakeEditorSession("hello world")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 6, focusByte = 11)
+
+        handler.setComposingText("ni", 1)
+        assertEquals("hello ni", session.text())
+        assertTrue(handler.isComposing)
+
+        handler.setComposingText("nihao", 1)
+        assertEquals("hello nihao", session.text())
+
+        handler.commitText("你好", 1)
+        assertEquals("hello 你好", session.text())
+        assertFalse(handler.isComposing)
+    }
+
+    @Test
+    fun `deleteBackward removes the whole selection`() {
+        val session = FakeEditorSession("hello world")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 6, focusByte = 11)
+
+        handler.deleteBackward()
+
+        assertEquals("hello ", session.text())
+        assertTrue(session.selection().isEmpty)
+    }
+
+    @Test
+    fun `deleteForward removes the whole selection`() {
+        val session = FakeEditorSession("hello world")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 0, focusByte = 5)
+
+        handler.deleteForward()
+
+        assertEquals(" world", session.text())
+        assertTrue(session.selection().isEmpty)
+    }
+
+    @Test
+    fun `left arrow collapses the selection to its start`() {
+        val session = FakeEditorSession("abcdef")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 4, focusByte = 1)
+
+        handler.moveHorizontal(-1)
+
+        assertTrue(session.selection().isEmpty)
+        assertEquals(1, session.cursor().byteOffset)
+    }
+
+    @Test
+    fun `right arrow collapses the selection to its end`() {
+        val session = FakeEditorSession("abcdef")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 1, focusByte = 4)
+
+        handler.moveHorizontal(1)
+
+        assertTrue(session.selection().isEmpty)
+        assertEquals(4, session.cursor().byteOffset)
+    }
+
+    @Test
+    fun `up and down collapse the selection before moving vertically`() {
+        val session = FakeEditorSession("abc\ndef")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 0, focusByte = 2)
+
+        handler.moveVertical(1)
+        assertTrue(session.selection().isEmpty)
+        assertEquals(6, session.cursor().byteOffset) // line 1, column 2
+
+        session.setSelection(anchorByte = 5, focusByte = 7)
+        handler.moveVertical(-1)
+        assertTrue(session.selection().isEmpty)
+        assertEquals(1, session.cursor().byteOffset)
+    }
+
+    @Test
+    fun `typing with a selection keeps one undo step`() {
+        val session = FakeEditorSession("hello world")
+        val handler = EditorInputHandler(session)
+        session.setSelection(anchorByte = 6, focusByte = 11)
+        val version = session.version()
+
+        handler.commitText("there", 1)
+        val afterTyping = session.version()
+        assertEquals(version + 1, afterTyping)
+
+        assertNotNull(session.undo())
+        assertEquals("hello world", session.text())
+        assertEquals(6, session.selection().startByte)
+        assertEquals(11, session.selection().endByte)
+    }
+
+    // endregion
 }

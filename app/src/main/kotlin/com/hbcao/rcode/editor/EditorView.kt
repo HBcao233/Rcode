@@ -1,8 +1,12 @@
 package com.hbcao.rcode.editor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.InputType
@@ -16,6 +20,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import android.widget.Toast
+import com.hbcao.rcode.R
 import com.hbcao.rcode.ui.theme.EditorColors
 import kotlin.math.roundToInt
 
@@ -31,6 +37,13 @@ import kotlin.math.roundToInt
  * offsets, single-finger drags move them, flings animate them through an
  * [OverScroller], and a tap moves the caret through `moveCursor`. Rust remains the
  * owner of the caret position; this view only asks for it.
+ *
+ * Since T-0031 the selection is painted and edited from this view: a long press
+ * selects a word and can be dragged to extend it, the two selection handles and the
+ * caret handle move endpoints through `setSelection` / `moveCursor`, and a floating
+ * Copy/Cut/Paste menu ([SelectionMenu]) acts on the selection. Selection changes do
+ * not change the document version, so they invalidate directly instead of waiting
+ * for [onVersionChanged].
  */
 class EditorView(
     context: Context,
@@ -62,6 +75,28 @@ class EditorView(
             strokeWidth = dp(1.5f)
             color = colors.composingUnderline
         }
+
+    /** Selection highlight; drawn under the text (Q-T31-3 supplies the alpha). */
+    private val selectionPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = colors.selection
+        }
+
+    /** Handles use the theme primary, which [EditorColors.caret] resolves to. */
+    private val handlePaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = colors.caret
+        }
+
+    /** Q-T31-2: drawn size 12 dp; touch target 32 dp; small gap under the line. */
+    private val handleSize: Float = dp(HANDLE_SIZE_DP)
+    private val handleHalfSize: Float = handleSize / 2f
+    private val handleGap: Float = dp(HANDLE_GAP_DP)
+    private val handleTouchRadius: Float = dp(HANDLE_TOUCH_DP) / 2f
+    private val handlePathLeft: Path = createHandlePath(mirrored = false)
+    private val handlePathRight: Path = createHandlePath(mirrored = true)
 
     private val lineHeight: Float = textPaint.fontSpacing
     private val caretWidth: Float = dp(2f)
@@ -123,6 +158,39 @@ class EditorView(
     private var caretRect: RectF? = null
     private var composingUnderlines: List<ComposingUnderline> = emptyList()
 
+    /** Selection from the last snapshot or session call; Rust stays authoritative. */
+    private var selection: EditorSelectionState = EditorSelectionState.collapsed(0)
+
+    /** Highlight rows in content coordinates, rebuilt off the draw path (T-0031). */
+    private var selectionRows: List<SelectionRowRect> = emptyList()
+
+    /** Cached handle centers in content coordinates; empty when nothing to draw. */
+    private var handleCenters: List<SelectionHandleCenter> = emptyList()
+
+    /** Reused while painting the highlight, so `onDraw` allocates nothing. */
+    private val selectionRowRect = RectF()
+
+    /** Active selection drag, or [DRAG_NONE]. */
+    private var selectionDrag: Int = DRAG_NONE
+
+    /** Endpoint byte offset that stays fixed while a handle drags the other one. */
+    private var dragFixedByte: Int = 0
+
+    /** Content y of the last drag event, used by the edge auto-scroll. */
+    private var dragTouchX: Float = 0f
+    private var dragTouchY: Float = 0f
+    private var dragAutoScrollY: Int = 0
+    private var dragAutoScrollX: Int = 0
+
+    /** Copies/cuts/pastes for the floating selection menu (T-0031, Q-T31-4). */
+    private val selectionMenu =
+        SelectionMenu(
+            anchor = this,
+            onCopy = { copySelection(deleteAfterCopy = false) },
+            onCut = { copySelection(deleteAfterCopy = true) },
+            onPaste = { pasteFromClipboard() },
+        )
+
     private val scroller = OverScroller(context)
 
     /** Which draggable scrollbar currently owns the touch stream (issue 3). */
@@ -143,8 +211,13 @@ class EditorView(
                     // the IME; a drag must not (it would pop the keyboard up on scroll).
                     if (!isFocused) requestFocus()
                     showKeyboard()
+                    dismissSelectionMenu()
                     moveCaretTo(e.x, e.y)
                     return true
+                }
+
+                override fun onLongPress(e: MotionEvent) {
+                    handleLongPress(e.x, e.y)
                 }
 
                 override fun onScroll(
@@ -154,6 +227,7 @@ class EditorView(
                     distanceY: Float,
                 ): Boolean {
                     // Content follows the finger: swiping up shows the lines below.
+                    dismissSelectionMenu()
                     scrollContentBy(distanceX, distanceY)
                     return true
                 }
@@ -165,6 +239,7 @@ class EditorView(
                     velocityY: Float,
                 ): Boolean {
                     if (e1 == null) return false
+                    dismissSelectionMenu()
                     scroller.fling(
                         scrollX.roundToInt(),
                         scrollY.roundToInt(),
@@ -194,7 +269,8 @@ class EditorView(
         // also implements `OnDoubleTapListener`, so the constructor installs it; then a
         // quick second touch after a tap is treated as a double tap, ACTION_MOVE goes to
         // `onDoubleTapEvent` and scrolling is suppressed until the double-tap window
-        // expires (tap-then-drag did not scroll). T-0016 can install its own listener.
+        // expires (tap-then-drag did not scroll). T-0031 only uses `onLongPress`, which
+        // does not need the double-tap listener: reinstalling it would regress that fix.
         gestureDetector.setOnDoubleTapListener(null)
     }
 
@@ -205,28 +281,31 @@ class EditorView(
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
-        val selection = session.cursorUtf16Offset()
-        outAttrs.initialSelStart = selection
-        outAttrs.initialSelEnd = selection
+        val (start, end) = selectionUtf16()
+        outAttrs.initialSelStart = start
+        outAttrs.initialSelEnd = end
         return EditorInputConnection(this)
     }
 
-    /** Applies `InputConnection.commitText` to the document. */
+    /** Applies `InputConnection.commitText` to the document (replaces a selection). */
     internal fun commitText(
         text: String,
         newCursorPosition: Int,
     ) {
         inputHandler.commitText(text, newCursorPosition)
         refreshViewport()
+        notifySelectionChanged()
+        dismissSelectionMenu()
     }
 
-    /** Applies `InputConnection.setComposingText` to the document. */
+    /** Applies `InputConnection.setComposingText` to the document (replaces a selection). */
     internal fun setComposingText(
         text: String,
         newCursorPosition: Int,
     ) {
         inputHandler.setComposingText(text, newCursorPosition)
         refreshViewport()
+        dismissSelectionMenu()
     }
 
     /** Ends composing without changing text. */
@@ -242,6 +321,7 @@ class EditorView(
     ) {
         inputHandler.deleteSurroundingText(beforeUtf16Units, afterUtf16Units)
         refreshViewport()
+        notifySelectionChanged()
     }
 
     internal fun deleteSurroundingTextInCodePoints(
@@ -250,6 +330,7 @@ class EditorView(
     ) {
         inputHandler.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
         refreshViewport()
+        notifySelectionChanged()
     }
 
     internal fun textBeforeCursor(maxUtf16Units: Int): CharSequence =
@@ -257,6 +338,54 @@ class EditorView(
 
     internal fun textAfterCursor(maxUtf16Units: Int): CharSequence =
         session.contextAfterCursor(maxUtf16Units.coerceIn(0, MAX_CONTEXT_UNITS))
+
+    /**
+     * `InputConnection.getSelectedText`: `null` when nothing is selected or when the
+     * selection exceeds the 1 MiB copy cap (Q-T31-6).
+     */
+    internal fun selectedTextForIme(): CharSequence? {
+        val state = session.selection()
+        if (state.isEmpty || state.byteCount > EditorSelectionState.MAX_SELECTED_TEXT_BYTES) return null
+        return session.selectedText(EditorSelectionState.MAX_SELECTED_TEXT_BYTES).ifEmpty { null }
+    }
+
+    /**
+     * `InputConnection.setSelection` in UTF-16 code units. Offsets are mapped to
+     * bytes relative to the caret, so the IME never needs the full document text.
+     */
+    internal fun setSelectionFromIme(
+        start: Int,
+        end: Int,
+    ): Boolean {
+        if (inputHandler.isComposing) inputHandler.finishComposingText()
+        val anchor = byteOffsetForUtf16(start)
+        val focus = byteOffsetForUtf16(end)
+        session.setSelection(anchor, focus)
+        dismissSelectionMenu()
+        // Reload the snapshot: the caret and selection changed without a version bump.
+        refreshViewport()
+        notifySelectionChanged()
+        return true
+    }
+
+    /**
+     * Byte offset of a UTF-16 document offset, computed from the caret.
+     *
+     * Walking at most [MAX_SELECTION_UTF16_WINDOW] units keeps a huge IME request
+     * from copying the document; farther offsets clamp to that window (known limit).
+     */
+    internal fun byteOffsetForUtf16(utf16Offset: Int): Int {
+        val caretUtf16 = session.cursorUtf16Offset()
+        val caretByte = session.cursor().byteOffset
+        if (utf16Offset == caretUtf16) return caretByte
+        return if (utf16Offset > caretUtf16) {
+            val window = (utf16Offset - caretUtf16).coerceAtMost(MAX_SELECTION_UTF16_WINDOW)
+            caretByte + Utf8Offsets.utf8Length(session.contextAfterCursor(window))
+        } else {
+            val window = (caretUtf16 - utf16Offset).coerceAtMost(MAX_SELECTION_UTF16_WINDOW)
+            (caretByte - Utf8Offsets.utf8Length(session.contextBeforeCursor(window))).coerceAtLeast(0)
+        }
+    }
 
     internal fun handleImeKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -289,28 +418,32 @@ class EditorView(
                 }
 
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    session.moveCursorHorizontal(-1)
+                    inputHandler.moveHorizontal(-1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    session.moveCursorHorizontal(1)
+                    inputHandler.moveHorizontal(1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    session.moveCursorVertical(-1)
+                    inputHandler.moveVertical(-1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    session.moveCursorVertical(1)
+                    inputHandler.moveVertical(1)
                     true
                 }
 
                 else -> false
             }
-        if (handled) refreshViewport()
+        if (handled) {
+            dismissSelectionMenu()
+            refreshViewport()
+            notifySelectionChanged()
+        }
         return handled
     }
 
@@ -367,18 +500,43 @@ class EditorView(
             return true
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN && beginScrollBarDrag(event.x, event.y)) {
+            dismissSelectionMenu()
             return true
         }
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            // Touching the editor stops an ongoing fling (S3). Focus and the IME wait for
-            // `onSingleTapUp`: a drag starts with the same ACTION_DOWN and must not open
-            // the keyboard.
-            scroller.forceFinished(true)
-            if (inputHandler.isComposing) {
-                // Keep the visible composing text, but do not scroll back to the caret:
-                // the user may be starting a drag (C6).
-                inputHandler.finishComposingText()
-                refreshViewport(followCaret = false)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dismissSelectionMenu()
+                // Touching the editor stops an ongoing fling (S3). Focus and the IME wait for
+                // `onSingleTapUp`: a drag starts with the same ACTION_DOWN and must not open
+                // the keyboard.
+                scroller.forceFinished(true)
+                if (inputHandler.isComposing) {
+                    // Keep the visible composing text, but do not scroll back to the caret:
+                    // the user may be starting a drag (C6).
+                    inputHandler.finishComposingText()
+                    refreshViewport(followCaret = false)
+                }
+                // A handle wins over tap/drag/fling (T-0031): the finger must not scroll
+                // or move the caret while a teardrop is being dragged.
+                val handle = handleAt(event.x, event.y)
+                if (handle != null) {
+                    beginHandleDrag(handle)
+                    return true
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (selectionDrag != DRAG_NONE) {
+                    trackSelectionDrag(event.x, event.y)
+                    return true
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (selectionDrag != DRAG_NONE) {
+                    finishSelectionDrag()
+                    return true
+                }
             }
         }
         gestureDetector.onTouchEvent(event)
@@ -403,7 +561,14 @@ class EditorView(
         previouslyFocusedRect: android.graphics.Rect?,
     ) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-        if (gainFocus) showKeyboard()
+        if (gainFocus) {
+            showKeyboard()
+        } else {
+            dismissSelectionMenu()
+        }
+        // The caret handle only exists while focused (Q-T31-1).
+        rebuildSelectionVisuals()
+        invalidate()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -417,6 +582,12 @@ class EditorView(
             if (!isFocused) requestFocus()
             showKeyboard()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        dismissSelectionMenu()
+        stopEdgeAutoScroll()
+        super.onDetachedFromWindow()
     }
 
     private fun showKeyboard() {
@@ -692,6 +863,7 @@ class EditorView(
         if (contentY > lineCount * lineHeight) {
             // Blank space below the last line: the end of the document (C3).
             session.moveCursor(Int.MAX_VALUE)
+            selection = session.selection()
             notifySelectionChanged()
             refreshViewport()
             return
@@ -701,6 +873,7 @@ class EditorView(
         val lineX = x + scrollX - paddingLeft
         val layout = layoutForTap(slice, lineX)
         session.moveCursor(EditorHitTest.byteOffsetFor(layout, lineX))
+        selection = session.selection()
         notifySelectionChanged()
         refreshViewport()
     }
@@ -727,11 +900,528 @@ class EditorView(
         return layoutBuilder.layout(slice, window)
     }
 
-    /** Tells the IME where the caret is after a tap (C7). */
+    /** Tells the IME about the caret and the selected range (T-0031, I1). */
     private fun notifySelectionChanged() {
-        val caret = session.cursorUtf16Offset()
+        selection = session.selection()
+        val (start, end) = selectionUtf16()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
-            ?.updateSelection(this, caret, caret, -1, -1)
+            ?.updateSelection(this, start, end, -1, -1)
+    }
+
+    /**
+     * Selection endpoints in UTF-16 code units for `updateSelection`.
+     *
+     * The caret is always one endpoint (T-0016), so the other one is derived from the
+     * selected text length; a selection past the 1 MiB copy cap only reports the
+     * caret, because its length cannot be measured without copying it.
+     */
+    private fun selectionUtf16(): Pair<Int, Int> {
+        val caret = session.cursorUtf16Offset()
+        val state = session.selection()
+        if (state.isEmpty) return caret to caret
+        if (state.byteCount > EditorSelectionState.MAX_SELECTED_TEXT_BYTES) return caret to caret
+        val length = session.selectedText(EditorSelectionState.MAX_SELECTED_TEXT_BYTES).length
+        val caretByte = session.cursor().byteOffset
+        return if (state.endByte == caretByte) {
+            (caret - length).coerceAtLeast(0) to caret
+        } else {
+            caret to caret + length
+        }
+    }
+
+    // endregion
+
+    // region selection (T-0031)
+
+    /**
+     * Long press: focus, end composing, select the word and start the extend drag.
+     *
+     * A long press on whitespace or below the last line only moves the caret
+     * (Q-T31-4): the selection stays empty and no menu opens (W4).
+     */
+    private fun handleLongPress(
+        touchX: Float,
+        touchY: Float,
+    ) {
+        performClick()
+        if (!isFocused) requestFocus()
+        showKeyboard()
+        dismissSelectionMenu()
+        if (inputHandler.isComposing) {
+            inputHandler.finishComposingText()
+            refreshViewport(followCaret = false)
+        }
+        if (width <= 0 || height <= 0) return
+        val contentY = touchY + scrollY - paddingTop
+        if (contentY > lineCount * lineHeight) {
+            session.moveCursor(Int.MAX_VALUE)
+            syncFromSession()
+            selectionDrag = DRAG_NONE
+            refreshSelectionVisual(followCaret = true)
+            notifySelectionChanged()
+            return
+        }
+        val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
+        val slice = sliceForLine(lineIndex) ?: return
+        val lineX = touchX + scrollX - paddingLeft
+        val layout = layoutForTap(slice, lineX)
+        session.selectWordAt(EditorHitTest.byteOffsetFor(layout, lineX))
+        syncFromSession()
+        if (selection.isEmpty) {
+            selectionDrag = DRAG_NONE
+            refreshSelectionVisual(followCaret = true)
+            notifySelectionChanged()
+            return
+        }
+        // The anchor stays at the pressed word start while the focus follows the finger.
+        dragFixedByte = selection.startByte
+        dragTouchX = touchX
+        dragTouchY = touchY
+        dragAutoScrollX = 0
+        dragAutoScrollY = 0
+        selectionDrag = DRAG_LONG_PRESS
+        refreshSelectionVisual(followCaret = false)
+        notifySelectionChanged()
+        showSelectionMenu()
+    }
+
+    /** Nearest handle under a screen point, respecting the 32 dp touch target. */
+    private fun handleAt(
+        x: Float,
+        y: Float,
+    ): SelectionHandleCenter? {
+        if (!isFocused) return null
+        return SelectionHandleGeometry.handleAt(handleCenters, x, y, scrollX, scrollY, handleTouchRadius)
+    }
+
+    private fun beginHandleDrag(handle: SelectionHandleCenter) {
+        dismissSelectionMenu()
+        stopEdgeAutoScroll()
+        dragAutoScrollX = 0
+        dragAutoScrollY = 0
+        when (handle.kind) {
+            SelectionHandleKind.CARET -> selectionDrag = DRAG_CARET_HANDLE
+            SelectionHandleKind.START -> {
+                selectionDrag = DRAG_HANDLE_START
+                dragFixedByte = selection.endByte
+            }
+
+            SelectionHandleKind.END -> {
+                selectionDrag = DRAG_HANDLE_END
+                dragFixedByte = selection.startByte
+            }
+        }
+        invalidate()
+    }
+
+    private fun trackSelectionDrag(
+        x: Float,
+        y: Float,
+    ) {
+        dragTouchX = x
+        dragTouchY = y
+        applyDragTo(x, y)
+        updateEdgeAutoScroll(x, y)
+    }
+
+    /** Moves the dragged endpoint to the character under the finger. */
+    private fun applyDragTo(
+        x: Float,
+        y: Float,
+    ) {
+        if (width <= 0 || height <= 0) return
+        val byte = byteAt(x, y) ?: return
+        when (selectionDrag) {
+            DRAG_CARET_HANDLE -> session.moveCursor(byte)
+            DRAG_HANDLE_START -> session.setSelection(byte, dragFixedByte)
+            DRAG_HANDLE_END -> session.setSelection(dragFixedByte, byte)
+            DRAG_LONG_PRESS -> session.setSelection(dragFixedByte, byte)
+            else -> return
+        }
+        syncFromSession()
+        // A drag that leaves the loaded three-screen window needs one `viewport` call;
+        // inside the window the drag never touches the session beyond the selection.
+        if (!selectionInLoadedWindow()) {
+            loadViewport(visibleRows, session.cursor().line)
+        }
+        refreshSelectionVisual(followCaret = false)
+    }
+
+    /** UTF-8 byte offset under a screen point, using the loaded lines only. */
+    private fun byteAt(
+        x: Float,
+        y: Float,
+    ): Int? {
+        val contentY = y + scrollY - paddingTop
+        if (contentY > lineCount * lineHeight) return Int.MAX_VALUE
+        val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
+        val slice = laidOutSlices.firstOrNull { it.index == lineIndex } ?: return null
+        val lineX = x + scrollX - paddingLeft
+        return EditorHitTest.byteOffsetFor(layoutForTap(slice, lineX), lineX)
+    }
+
+    private fun finishSelectionDrag() {
+        selectionDrag = DRAG_NONE
+        stopEdgeAutoScroll()
+        syncFromSession()
+        refreshSelectionVisual(followCaret = false)
+        notifySelectionChanged()
+        if (!selection.isEmpty) showSelectionMenu()
+    }
+
+    /**
+     * Refreshes the selection and the caret from the session without a `viewport`
+     * call: a handle drag can call `setSelection` once per frame, and the cached
+     * snapshot must still hold the current caret for the caret geometry.
+     */
+    private fun syncFromSession() {
+        selection = session.selection()
+        val snapshot = viewportSnapshot ?: return
+        viewportSnapshot = snapshot.copy(cursor = session.cursor(), selection = selection)
+    }
+
+    /** `true` when both endpoints are inside the lines currently in memory. */
+    private fun selectionInLoadedWindow(): Boolean {
+        if (selection.isEmpty || laidOutSlices.isEmpty()) return true
+        val first = laidOutSlices.first().startByte
+        val lastSlice = laidOutSlices.last()
+        val last = lastSlice.startByte + Utf8Offsets.utf8Length(lastSlice.text)
+        return selection.startByte >= first && selection.endByte <= last
+    }
+
+    // region edge auto-scroll
+
+    private var edgeScrollScheduled = false
+
+    private val edgeScrollRunnable =
+        object : Runnable {
+            override fun run() {
+                edgeScrollScheduled = false
+                if (selectionDrag == DRAG_NONE || (dragAutoScrollX == 0 && dragAutoScrollY == 0)) return
+                val beforeX = scrollX
+                val beforeY = scrollY
+                scrollContentBy(dragAutoScrollX * lineHeight, dragAutoScrollY * lineHeight)
+                if (scrollX != beforeX || scrollY != beforeY) applyDragTo(dragTouchX, dragTouchY)
+                if (scrollX != beforeX || scrollY != beforeY) startEdgeAutoScroll()
+            }
+        }
+
+    private fun updateEdgeAutoScroll(
+        x: Float,
+        y: Float,
+    ) {
+        if (selectionDrag == DRAG_LONG_PRESS) {
+            // W2: extending a long-press selection must not scroll the viewport.
+            dragAutoScrollX = 0
+            dragAutoScrollY = 0
+        } else {
+            val edge = dp(EDGE_SCROLL_DP)
+            dragAutoScrollY =
+                when {
+                    y < paddingTop + edge -> -1
+                    y > height - paddingBottom - edge -> 1
+                    else -> 0
+                }
+            dragAutoScrollX =
+                when {
+                    x < paddingLeft + edge -> -1
+                    x > width - paddingRight - edge -> 1
+                    else -> 0
+                }
+        }
+        if (dragAutoScrollX != 0 || dragAutoScrollY != 0) startEdgeAutoScroll() else stopEdgeAutoScroll()
+    }
+
+    private fun startEdgeAutoScroll() {
+        if (edgeScrollScheduled) return
+        edgeScrollScheduled = true
+        postOnAnimation(edgeScrollRunnable)
+    }
+
+    private fun stopEdgeAutoScroll() {
+        dragAutoScrollX = 0
+        dragAutoScrollY = 0
+        if (edgeScrollScheduled) {
+            removeCallbacks(edgeScrollRunnable)
+            edgeScrollScheduled = false
+        }
+    }
+
+    // endregion
+
+    /**
+     * Recomputes the highlight rows and handle centers from the current selection and
+     * line layouts. Runs on selection/layout changes, never from `onDraw`.
+     */
+    private fun rebuildSelectionVisuals() {
+        val snapshot = viewportSnapshot
+        if (snapshot == null) {
+            selectionRows = emptyList()
+            handleCenters = emptyList()
+            return
+        }
+        if (selection.isEmpty) {
+            selectionRows = emptyList()
+            handleCenters = if (isFocused) caretHandleCenter()?.let { listOf(it) } ?: emptyList() else emptyList()
+            return
+        }
+        val startLine = endpointLineIndex(selection.startByte, preferLast = false)
+        val endLine = endpointLineIndex(selection.endByte, preferLast = true)
+        selectionRows =
+            EditorSelectionGeometry.rows(
+                selection = selection,
+                slices = laidOutSlices,
+                layoutFor = { slice -> selectionLayout(slice, startLine, endLine) },
+                firstVisibleLine = layoutFirstLine,
+                visibleLineCount = laidOutSlices.size,
+                paddingLeft = paddingLeft.toFloat(),
+                paddingTop = paddingTop.toFloat(),
+                lineHeight = lineHeight,
+            )
+        handleCenters = buildHandleCenters(startLine, endLine)
+    }
+
+    /** Line index of the loaded line containing [byte], or -1 when outside the window. */
+    private fun endpointLineIndex(
+        byte: Int,
+        preferLast: Boolean,
+    ): Int {
+        var found = -1
+        for (slice in laidOutSlices) {
+            val end = slice.startByte + Utf8Offsets.utf8Length(slice.text)
+            if (byte in slice.startByte..end) {
+                found = slice.index
+                if (!preferLast) return found
+            }
+        }
+        return found
+    }
+
+    /**
+     * Layout for a line crossed by the selection: endpoint lines are measured once with
+     * the wide window so a selection past a truncated prefix maps to the real column
+     * (Q-T15-4); middle lines keep their cached (possibly truncated) layout.
+     */
+    private fun selectionLayout(
+        slice: EditorLineSlice,
+        startLine: Int,
+        endLine: Int,
+    ): LaidOutLine? {
+        val cached = layoutAt(slice.index) ?: return null
+        if (!cached.truncated || (slice.index != startLine && slice.index != endLine)) return cached
+        return layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX)
+    }
+
+    private fun buildHandleCenters(
+        startLine: Int,
+        endLine: Int,
+    ): List<SelectionHandleCenter> {
+        if (startLine < 0 || endLine < 0) return emptyList()
+        val firstVisible = firstLine
+        val lastVisibleExclusive = firstLine + visibleRows
+        val centers = ArrayList<SelectionHandleCenter>(2)
+        if (startLine in firstVisible until lastVisibleExclusive) {
+            endpointCenter(selection.startByte, startLine, SelectionHandleKind.START)?.let(centers::add)
+        }
+        if (endLine in firstVisible until lastVisibleExclusive) {
+            endpointCenter(selection.endByte, endLine, SelectionHandleKind.END)?.let(centers::add)
+        }
+        return centers
+    }
+
+    private fun endpointCenter(
+        byte: Int,
+        lineIndex: Int,
+        kind: SelectionHandleKind,
+    ): SelectionHandleCenter? {
+        val slice = laidOutSlices.firstOrNull { it.index == lineIndex } ?: return null
+        val cached = layoutAt(lineIndex) ?: return null
+        val layout = if (cached.truncated) layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX) else cached
+        val prefix = (byte - slice.startByte).coerceIn(0, Utf8Offsets.utf8Length(slice.text))
+        val x = paddingLeft + layout.xForTextIndex(Utf8Offsets.byteToUtf16Index(slice.text, prefix))
+        val top = lineTop(lineIndex)
+        return SelectionHandleCenter(kind = kind, x = x, y = top + lineHeight + handleGap)
+    }
+
+    private fun caretHandleCenter(): SelectionHandleCenter? {
+        val caret = caretRect ?: return null
+        return SelectionHandleGeometry.caretCenter(
+            caretX = caret.left + caretInset,
+            lineTop = caret.top,
+            lineHeight = lineHeight,
+            gap = handleGap,
+        )
+    }
+
+    /** Rebuilds the highlight/handles and optionally scrolls the caret into view. */
+    private fun refreshSelectionVisual(followCaret: Boolean) {
+        if (viewportSnapshot == null) return
+        updateCaretGeometry()
+        if (followCaret) {
+            val caret = caretRect
+            if (caret != null) {
+                val row = ((caret.top - paddingTop) / lineHeight).roundToInt()
+                scrollY =
+                    EditorScrollGeometry.scrollYToRevealRow(
+                        row = row,
+                        lineHeight = lineHeight,
+                        scrollY = scrollY,
+                        contentHeight = contentHeight(),
+                    )
+                clampScrollOffsets()
+                revealCaretHorizontally()
+                clampScrollOffsets()
+            }
+        }
+        invalidate()
+    }
+
+    // endregion
+
+    // region clipboard and floating menu (T-0031)
+
+    private fun dismissSelectionMenu() {
+        selectionMenu.dismiss()
+    }
+
+    /**
+     * Shows Copy/Cut/Paste above the selection, or below when there is no room.
+     *
+     * The menu only exists for a non-empty selection (Q-T31-4); Paste is disabled
+     * when the clipboard holds no plain text.
+     */
+    private fun showSelectionMenu() {
+        if (selection.isEmpty || width <= 0 || height <= 0 || !isAttachedToWindow) {
+            dismissSelectionMenu()
+            return
+        }
+        val firstVisible = firstLine
+        val lastVisibleExclusive = firstLine + visibleRows
+        var left = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        var top = Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (row in selectionRows) {
+            if (row.lineIndex < firstVisible || row.lineIndex >= lastVisibleExclusive) continue
+            left = minOf(left, row.left)
+            right = maxOf(right, row.right)
+            top = minOf(top, row.top)
+            bottom = maxOf(bottom, row.bottom)
+        }
+        if (left > right || top > bottom) {
+            dismissSelectionMenu()
+            return
+        }
+        val pasteEnabled = clipboardPlainText() != null
+        selectionMenu.show(pasteEnabled = pasteEnabled) { menuWidth, menuHeight ->
+            SelectionMenuGeometry.placement(
+                anchorLeft = left - scrollX,
+                anchorRight = right - scrollX,
+                anchorTop = top - scrollY,
+                anchorBottom = bottom - scrollY,
+                menuWidth = menuWidth,
+                menuHeight = menuHeight,
+                viewWidth = width,
+                viewHeight = height,
+                paddingTop = paddingTop,
+                paddingBottom = paddingBottom,
+                margin = dp(MENU_MARGIN_DP),
+            )
+        }
+    }
+
+    private fun clipboardManager(): ClipboardManager? = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+
+    /**
+     * Plain text on the clipboard, or `null` for an empty/URI/Intent clip.
+     *
+     * URI and Intent clips are ignored on purpose (T-0031): pasting a file path or a
+     * share target into a document is not a text edit.
+     */
+    private fun clipboardPlainText(): String? {
+        val clip =
+            try {
+                clipboardManager()?.primaryClip
+            } catch (error: SecurityException) {
+                Log.w(LOG_TAG, "clipboard read denied", error)
+                null
+            } ?: return null
+        if (clip.itemCount == 0) return null
+        val item = clip.getItemAt(0)
+        if (item.uri != null || item.intent != null) return null
+        return item.text?.toString()
+    }
+
+    /** Copy (or cut) the selection; Rust supplies the bounded text (Q-T31-6). */
+    private fun copySelection(deleteAfterCopy: Boolean) {
+        val state = session.selection()
+        selection = state
+        if (state.isEmpty) {
+            dismissSelectionMenu()
+            return
+        }
+        val text = session.selectedText(EditorSelectionState.MAX_SELECTED_TEXT_BYTES)
+        if (text.isEmpty()) {
+            Log.w(LOG_TAG, "selection copy produced no text (bytes=${state.byteCount})")
+            dismissSelectionMenu()
+            return
+        }
+        val manager = clipboardManager()
+        if (manager == null) {
+            toast(R.string.editor_clipboard_failed)
+            dismissSelectionMenu()
+            return
+        }
+        try {
+            manager.setPrimaryClip(ClipData.newPlainText(getContext().getString(R.string.app_name), text))
+        } catch (error: RuntimeException) {
+            Log.w(LOG_TAG, "clipboard write failed", error)
+            toast(R.string.editor_clipboard_failed)
+            dismissSelectionMenu()
+            return
+        }
+        dismissSelectionMenu()
+        val truncated = state.byteCount > EditorSelectionState.MAX_SELECTED_TEXT_BYTES
+        if (truncated) {
+            // A cut would delete more than it copied: copy the prefix, keep the text.
+            toast(
+                getContext().getString(
+                    R.string.editor_selection_too_large,
+                    android.text.format.Formatter.formatShortFileSize(
+                        getContext(),
+                        EditorSelectionState.MAX_SELECTED_TEXT_BYTES.toLong(),
+                    ),
+                ),
+            )
+            return
+        }
+        if (deleteAfterCopy) {
+            session.deleteRange(state.startByte, state.endByte)
+            refreshViewport()
+            notifySelectionChanged()
+        }
+    }
+
+    /** Insert clipboard text at the caret, replacing the selection (one undo step). */
+    private fun pasteFromClipboard() {
+        dismissSelectionMenu()
+        val text = clipboardPlainText()
+        if (text == null) {
+            toast(R.string.editor_paste_unsupported)
+            return
+        }
+        if (text.isEmpty()) return
+        session.insertText(text)
+        refreshViewport()
+        notifySelectionChanged()
+    }
+
+    private fun toast(message: Int) {
+        Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show()
     }
 
     // endregion
@@ -865,6 +1555,8 @@ class EditorView(
         val snapshot = viewportSnapshot ?: return
         caretRect = caretRect(snapshot)
         composingUnderlines = composingUnderlines(snapshot)
+        selection = snapshot.selection
+        rebuildSelectionVisuals()
     }
 
     private fun visibleRowsFor(height: Int): Int = ((height - paddingTop - paddingBottom).toFloat() / lineHeight).toInt().coerceAtLeast(1)
@@ -904,6 +1596,7 @@ class EditorView(
         x: Float,
         y: Float,
     ) {
+        dismissSelectionMenu()
         moveCaretTo(x, y)
     }
 
@@ -927,6 +1620,71 @@ class EditorView(
     /** Test hook (T-0015): caret x in view coordinates, or `null` when not loaded. */
     internal fun caretScreenXPixels(): Float? = caretRect?.let { it.left + caretInset - scrollX }
 
+    // region test hooks (T-0031)
+
+    /** Test hook: a long press without waiting for `GestureDetector`'s timeout. */
+    internal fun longPressForTest(
+        x: Float,
+        y: Float,
+    ) {
+        handleLongPress(x, y)
+    }
+
+    /** Test hook: the selection as Rust currently reports it. */
+    internal fun selectionForTest(): EditorSelectionState = session.selection()
+
+    /** Test hook: number of painted highlight rows. */
+    internal fun selectionRowCountForTest(): Int = selectionRows.size
+
+    /** Test hook: kinds of the currently drawn/hit-testable handles, in order. */
+    internal fun handleKindsForTest(): List<SelectionHandleKind> = handleCenters.map { it.kind }
+
+    /** Test hook: content-space handle center for [kind], or `null` when not drawn. */
+    internal fun handleCenterForTest(kind: SelectionHandleKind): SelectionHandleCenter? = handleCenters.firstOrNull { it.kind == kind }
+
+    /** Test hook: start dragging a handle and follow the finger to (x, y). */
+    internal fun dragHandleForTest(
+        kind: SelectionHandleKind,
+        x: Float,
+        y: Float,
+    ): Boolean {
+        val handle = handleCenters.firstOrNull { it.kind == kind } ?: return false
+        beginHandleDrag(handle)
+        trackSelectionDrag(x, y)
+        return true
+    }
+
+    /** Test hook: one more drag frame at screen (x, y). */
+    internal fun dragSelectionToForTest(
+        x: Float,
+        y: Float,
+    ) {
+        trackSelectionDrag(x, y)
+    }
+
+    /** Test hook: end the current selection drag. */
+    internal fun endSelectionDragForTest() {
+        if (selectionDrag != DRAG_NONE) finishSelectionDrag()
+    }
+
+    /** Test hook: `true` while the selection drag owns the touch stream. */
+    internal fun isSelectionDraggingForTest(): Boolean = selectionDrag != DRAG_NONE
+
+    /** Test hook: Copy; `deleteAfterCopy` mirrors Cut. */
+    internal fun copySelectionForTest(deleteAfterCopy: Boolean) {
+        copySelection(deleteAfterCopy)
+    }
+
+    /** Test hook: Paste from the primary clipboard. */
+    internal fun pasteForTest() {
+        pasteFromClipboard()
+    }
+
+    /** Test hook: `true` while the floating menu is showing. */
+    internal fun isSelectionMenuShowingForTest(): Boolean = selectionMenu.isShowing
+
+    // endregion
+
     /**
      * Resets rendering and the IME after the session replaced its document (T-0012).
      *
@@ -936,6 +1694,12 @@ class EditorView(
     fun onDocumentOpened() {
         firstViewportStartedNanos = System.nanoTime()
         inputHandler.finishComposingText()
+        dismissSelectionMenu()
+        stopEdgeAutoScroll()
+        selectionDrag = DRAG_NONE
+        selection = EditorSelectionState.collapsed(0)
+        selectionRows = emptyList()
+        handleCenters = emptyList()
         scrollX = 0f
         scrollY = 0f
         lineCount = 1
@@ -1053,6 +1817,13 @@ class EditorView(
         // Content coordinates are translated once per frame; nothing is allocated.
         canvas.save()
         canvas.translate(-scrollX, -scrollY)
+        // Selection highlight first, so the text and composing underline stay readable
+        // (T-0031). Rows were computed off the draw path; canvas clipping trims the
+        // prefetch rows for free.
+        for (row in selectionRows) {
+            selectionRowRect.set(row.left, row.top, row.right, row.bottom)
+            canvas.drawRect(selectionRowRect, selectionPaint)
+        }
         // Only fully visible rows are drawn; prefetch lines are laid out, not painted.
         val start = maxOf(firstLine, layoutFirstLine)
         val endExclusive = minOf(firstLine + visibleRows + 1, layoutFirstLine + laidOutLines.size)
@@ -1065,8 +1836,52 @@ class EditorView(
             canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, composingPaint)
         }
         caretRect?.let { canvas.drawRect(it, caretPaint) }
+        drawHandles(canvas)
         canvas.restore()
         drawScrollBars(canvas)
+    }
+
+    /**
+     * Draws the teardrops: two mirrored handles for a selection, otherwise one under
+     * the caret (Q-T31-1/Q-T31-2). Paths are pre-built and only translated, so a frame
+     * allocates nothing.
+     */
+    private fun drawHandles(canvas: Canvas) {
+        if (!isFocused) return
+        for (center in handleCenters) {
+            val path =
+                when (center.kind) {
+                    SelectionHandleKind.END -> handlePathRight
+                    SelectionHandleKind.START,
+                    SelectionHandleKind.CARET,
+                    -> handlePathLeft
+                }
+            val x = SelectionHandleGeometry.clampCenterX(center.x, scrollX, width, handleHalfSize)
+            canvas.save()
+            canvas.translate(x, center.y)
+            canvas.drawPath(path, handlePaint)
+            canvas.restore()
+        }
+    }
+
+    /**
+     * Builds one 12 dp teardrop pointing up: a rounded square with three 50% corners
+     * and one square corner, rotated 45°; [mirrored] flips it horizontally for the
+     * right-hand selection handle (Q-T31-2).
+     */
+    private fun createHandlePath(mirrored: Boolean): Path {
+        val half = dp(HANDLE_SIZE_DP) / 2f
+        val radii = FloatArray(8) { half }
+        // Top-right corner stays square: after the 45° rotation it is the tip.
+        radii[2] = 0f
+        radii[3] = 0f
+        val path = Path()
+        path.addRoundRect(RectF(-half, -half, half, half), radii, Path.Direction.CW)
+        val matrix = Matrix()
+        matrix.setRotate(45f)
+        if (mirrored) matrix.postScale(-1f, 1f)
+        path.transform(matrix)
+        return path
     }
 
     private class ComposingUnderline(
@@ -1109,5 +1924,26 @@ class EditorView(
         const val SCROLLBAR_NONE = 0
         const val SCROLLBAR_VERTICAL = 1
         const val SCROLLBAR_HORIZONTAL = 2
+
+        /** Selection drag modes (T-0031). */
+        const val DRAG_NONE = 0
+        const val DRAG_CARET_HANDLE = 1
+        const val DRAG_HANDLE_START = 2
+        const val DRAG_HANDLE_END = 3
+        const val DRAG_LONG_PRESS = 4
+
+        /** Q-T31-2: drawn teardrop size, touch target and gap under the line. */
+        const val HANDLE_SIZE_DP = 12f
+        const val HANDLE_TOUCH_DP = 32f
+        const val HANDLE_GAP_DP = 6f
+
+        /** Distance from a view edge where a dragged handle starts auto-scrolling. */
+        const val EDGE_SCROLL_DP = 24f
+
+        /** Gap between the selection and the floating menu. */
+        const val MENU_MARGIN_DP = 8f
+
+        /** Upper bound for converting an IME UTF-16 offset to bytes relative to the caret. */
+        const val MAX_SELECTION_UTF16_WINDOW = 1 shl 20
     }
 }

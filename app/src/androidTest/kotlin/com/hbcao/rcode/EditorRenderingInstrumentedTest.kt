@@ -220,6 +220,7 @@ class EditorRenderingInstrumentedTest {
             text = Color.BLACK,
             caret = Color.BLACK,
             composingUnderline = Color.BLACK,
+            selection = Color.argb(72, 0, 0, 0),
         )
 
     private inline fun measureNanos(block: () -> Unit): Long {

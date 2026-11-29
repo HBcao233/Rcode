@@ -30,4 +30,10 @@
     <string name="editor_save_backup_lost_title">Saving failed and the file could not be restored</string>
     <string name="editor_save_backup_lost_message">The original contents were saved in this backup file. Do not delete it:\n%1$s</string>
     <string name="editor_save_backup_lost_confirm">OK</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_cut">Cut</string>
+    <string name="action_paste">Paste</string>
+    <string name="editor_selection_too_large">The selection is larger than %1$s; only its beginning was copied.</string>
+    <string name="editor_paste_unsupported">This clipboard content is not plain text, so it was not pasted.</string>
+    <string name="editor_clipboard_failed">Could not access the clipboard.</string>
 </resources>

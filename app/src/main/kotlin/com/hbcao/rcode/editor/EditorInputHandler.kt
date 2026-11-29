@@ -3,8 +3,11 @@ package com.hbcao.rcode.editor
 /**
  * Translates Android IME operations into edits on an [EditorSessionApi].
  *
- * The composing span exists only on the Android side: the IME owns it, the Rust
- * document only knows text. Every IME callback is applied to the Rust session first;
+ * Since T-0031 a non-empty selection is the replace target: commit/composing text
+ * replaces it (one undo step), Backspace/Delete remove it (Rust `delete_backward` /
+ * `delete_forward` already delete a selection), and the arrow helpers collapse it to
+ * the start or end before moving. The composing span still exists only on the
+ * Android side: the IME owns it, the Rust document only knows text. Every IME callback is applied to the Rust session first;
  * this class only tracks where the composing span currently is so that subsequent
  * callbacks replace exactly that span (and so the view can underline it).
  *
@@ -26,15 +29,16 @@ class EditorInputHandler(
         get() = composingStartByte >= 0
 
     /**
-     * Replaces the current composing span (or the caret when not composing) with
-     * [text] and clears the composing state. Returns the new document version.
+     * Replaces the current composing span (or the selection, or the caret when
+     * neither exists) with [text] and clears the composing state. Returns the new
+     * document version.
      */
     fun commitText(
         text: String,
         newCursorPosition: Int,
     ): Long {
-        val start = if (isComposing) composingStartByte else session.cursor().byteOffset
-        val end = if (isComposing) composingEndByte else start
+        val start = if (isComposing) composingStartByte else editRangeStart()
+        val end = if (isComposing) composingEndByte else editRangeEnd(start)
         val wasComposing = isComposing
         clearComposing()
         val version = replaceAndPlaceCaret(start, end, text, newCursorPosition)
@@ -46,14 +50,14 @@ class EditorInputHandler(
 
     /**
      * Shows [text] as the current composing text, replacing any previous composing
-     * span. Returns the new document version.
+     * span or selection. Returns the new document version.
      */
     fun setComposingText(
         text: String,
         newCursorPosition: Int,
     ): Long {
-        val start = if (isComposing) composingStartByte else session.cursor().byteOffset
-        val end = if (isComposing) composingEndByte else start
+        val start = if (isComposing) composingStartByte else editRangeStart()
+        val end = if (isComposing) composingEndByte else editRangeEnd(start)
         if (!isComposing) session.beginComposition()
         val version = replaceAndPlaceCaret(start, end, text, newCursorPosition)
         composingStartByte = start
@@ -67,18 +71,43 @@ class EditorInputHandler(
         clearComposing()
     }
 
-    /** Deletes the character before the caret, keeping the composing span consistent. */
+    /** Deletes the character before the caret, or the whole selection (T-0016). */
     fun deleteBackward(): Long {
         val version = session.deleteBackward()
         clampComposingToCaret()
         return version
     }
 
-    /** Deletes the character after the caret, keeping the composing span consistent. */
+    /** Deletes the character after the caret, or the whole selection (T-0016). */
     fun deleteForward(): Long {
         val version = session.deleteForward()
         clampComposingToCaret()
         return version
+    }
+
+    /**
+     * Left/right arrow: collapses a selection to its start (negative) or end
+     * (positive) end first, so the key never extends it (T-0031, I3).
+     */
+    fun moveHorizontal(direction: Int) {
+        val selection = session.selection()
+        if (!selection.isEmpty) {
+            session.moveCursor(if (direction < 0) selection.startByte else selection.endByte)
+            return
+        }
+        session.moveCursorHorizontal(if (direction < 0) -1 else 1)
+    }
+
+    /**
+     * Up/down arrow: collapses a selection to its start (negative) or end
+     * (positive) end, then moves by one line (T-0031, I3).
+     */
+    fun moveVertical(direction: Int) {
+        val selection = session.selection()
+        if (!selection.isEmpty) {
+            session.moveCursor(if (direction < 0) selection.startByte else selection.endByte)
+        }
+        session.moveCursorVertical(if (direction < 0) -1 else 1)
     }
 
     /**
@@ -176,6 +205,18 @@ class EditorInputHandler(
         val utf16Index = cursorUtf16Index(text, newCursorPosition)
         session.moveCursor(start + Utf8Offsets.utf16ToByteOffset(text, utf16Index))
         return version
+    }
+
+    /** Start byte of the range a composing/commit replaces: the selection or the caret. */
+    private fun editRangeStart(): Int {
+        val selection = session.selection()
+        return if (selection.isEmpty) session.cursor().byteOffset else selection.startByte
+    }
+
+    /** End byte of that range: the selection end, or [start] when nothing is selected. */
+    private fun editRangeEnd(start: Int): Int {
+        val selection = session.selection()
+        return if (selection.isEmpty) start else selection.endByte
     }
 
     /**

@@ -370,6 +370,7 @@ class EditorTouchInstrumentedTest {
             text = Color.BLACK,
             caret = Color.BLACK,
             composingUnderline = Color.BLACK,
+            selection = Color.argb(72, 0, 0, 0),
         )
 
     /** Counts the calls that would run on the UI thread, like T-0014's test helper. */
