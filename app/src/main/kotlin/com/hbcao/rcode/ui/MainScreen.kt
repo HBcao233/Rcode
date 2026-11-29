@@ -287,12 +287,15 @@ fun MainScreen(viewModel: MainViewModel) {
     OpenRequestDialogs(openRequest = openRequest, viewModel = viewModel, context = context)
 
     shownCrashReport?.let { report ->
+        // Resolve strings in composition; `Context.getString` in a click callback would
+        // go stale on a configuration change (lint LocalContextGetResourceValueCall).
+        val reportTitle = stringResource(R.string.crash_report_title)
         AlertDialog(
             onDismissRequest = {
                 CrashLog.markSeen(context, report)
                 shownCrashReport = null
             },
-            title = { Text(stringResource(R.string.crash_report_title)) },
+            title = { Text(reportTitle) },
             text = {
                 SelectionContainer {
                     Text(
@@ -312,7 +315,7 @@ fun MainScreen(viewModel: MainViewModel) {
                             context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(
                             ClipData.newPlainText(
-                                context.getString(R.string.crash_report_title),
+                                reportTitle,
                                 report.text,
                             ),
                         )
