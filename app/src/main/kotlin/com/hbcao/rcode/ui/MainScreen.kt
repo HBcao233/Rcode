@@ -1161,7 +1161,7 @@ private class EditorViewHolder {
 /** Q-T28-5: dirty-dot geometry and the fixed 4-space Tab insert (range item 3). */
 private val DIRTY_DOT_SIZE_DP = 6.dp
 
-/** Distance from the icon's top-right corner; >= the dot size, so they never overlap. */
+/** Distance from the icon's top-right corner; keeps the dot clear of the drawn glyph. */
 private val DIRTY_DOT_OFFSET_DP = 3.dp
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
