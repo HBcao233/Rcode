@@ -31,9 +31,10 @@ All notable changes are documented here. Format follows Keep a Changelog.
   it is tapped again or another bottom-bar button is pressed. While Shift is on, a tap
   in the editor selects from the careted anchor to the tap, in either direction and
   across lines, with the usual highlight and teardrops.
-- The Save button shows a warm amber dot in the icon's top-right corner while the
-  document has unsaved changes, and the title shows the same dot instead of the
-  former `* ` prefix. Save is disabled while a save runs and for read-only documents;
+- The Save button shows a warm amber dot beside the icon's top-right corner while
+  the document has unsaved changes (drawn outside the icon, so it does not cover it),
+  and the title shows the same dot before the file name instead of the former `* `
+  prefix. Save is disabled while a save runs and for read-only documents;
   Search and More highlight only while pressed (their panels arrive in M2).
 - All bottom-bar labels and content descriptions moved to `strings.xml` (English and
   Simplified Chinese) and the buttons carry stable test tags.

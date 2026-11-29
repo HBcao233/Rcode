@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -529,24 +530,25 @@ private fun documentTitle(
             is DocumentUiState.Opened -> documentState.fileName
         }
     Row(verticalAlignment = Alignment.CenterVertically) {
+        // T-0028: the same dot as the Save button replaces the `* ` prefix; it
+        // precedes the file name so the name itself stays untouched.
+        if (dirty) {
+            val colors = actionBarColors()
+            Box(
+                modifier =
+                    Modifier
+                        .padding(end = TITLE_DIRTY_DOT_GAP_DP)
+                        .size(TITLE_DIRTY_DOT_SIZE_DP)
+                        .testTag(TITLE_DIRTY_DOT_TAG)
+                        .background(colors.dirtyDot, CircleShape),
+            )
+        }
         Text(
             text = name,
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // T-0028: the same dot as the Save button replaces the `* ` prefix.
-        if (dirty) {
-            val colors = actionBarColors()
-            Box(
-                modifier =
-                    Modifier
-                        .padding(start = TITLE_DIRTY_DOT_GAP_DP)
-                        .size(TITLE_DIRTY_DOT_SIZE_DP)
-                        .testTag(TITLE_DIRTY_DOT_TAG)
-                        .background(colors.dirtyDot, CircleShape),
-            )
-        }
     }
 }
 
@@ -1132,13 +1134,14 @@ private fun ActionBarButton(
         Box(contentAlignment = Alignment.Center) {
             item.icon(tint)
             if (item.showDirtyDot) {
-                // Q-T28-5: 6 dp warm dot inside the icon's top-right corner; the
-                // button keeps its size because the dot is drawn on top of the icon.
+                // Q-T28-5 (user feedback): the dot sits beside the icon's top-right
+                // corner instead of on top of it; it is drawn outside the icon bounds
+                // and the button keeps its size.
                 Box(
                     modifier =
                         Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = DIRTY_DOT_INSET_DP, end = DIRTY_DOT_INSET_DP)
+                            .offset(x = DIRTY_DOT_OFFSET_DP, y = -DIRTY_DOT_OFFSET_DP)
                             .size(DIRTY_DOT_SIZE_DP)
                             .testTag(DIRTY_DOT_TAG)
                             .background(colors.dirtyDot, CircleShape),
@@ -1155,7 +1158,9 @@ private class EditorViewHolder {
 
 /** Q-T28-5: dirty-dot geometry and the fixed 4-space Tab insert (range item 3). */
 private val DIRTY_DOT_SIZE_DP = 6.dp
-private val DIRTY_DOT_INSET_DP = 1.dp
+
+/** Distance from the icon's top-right corner; >= the dot size, so they never overlap. */
+private val DIRTY_DOT_OFFSET_DP = 7.dp
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
 private val BUTTON_HEIGHT_DP = 36.dp
