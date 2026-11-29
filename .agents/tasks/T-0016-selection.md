@@ -3,9 +3,9 @@
 - **ID**：T-0016
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Ready（Q-T16-1 / Q-T16-2 / Q-T16-4 已由人类确认；按 Q-T16-9 拆分为 T-0016 + T-0031）
-- **负责人**：（未领取）
-- **分支**：`feat/m1-t16-selection-core`（领取时从 `main` 切出）
+- **状态**：Review（实现与 Rust 测试完成，等待审查；`testDebugUnitTest` 的 1 项预存在失败见“阻塞”）
+- **负责人**：deepseek-v4p1-flash-1017 (2026-11-24 领取)
+- **分支**：`feat/m1-t16-selection-core`（自 `docs/t16-selection` 切出，该分支包含 `main` 与 T-0016 任务单提交）
 - **涉及模块**：buffer（`core/crates/rcode-buffer`）、ffi（`core/crates/rcode-ffi`）
 - **相关 skill**：rust-core、uniffi-bridge、testing-qa
 
@@ -158,35 +158,71 @@ pub struct EditorViewport {
 
 ## 验收标准
 
-- [ ] **S1 端点归一化与吸附**：`set_selection` 接受任意 `u32` 偏移，返回的 `start_byte <= end_byte`，两端都在字符边界上且在 `0..=len` 内；多字节字符（中文、emoji）中间偏移向下吸附；空文档返回 `(0,0)`、`is_empty == true`。
-- [ ] **S2 选词边界**：`word_range_at` / `select_word_at` 对下表成立（每项一条测试）：`foo_bar`、`$var`、`123`、`中文连续汉字`、`abc中文`（Word 连续？按分类断言）、emoji 相邻字母、`a+b`（标点分开）、连续空格、行尾、空行、`\n`（不跨行）、空文档、超界偏移；空白处返回空区间且光标落在该偏移。
-- [ ] **S3 复制文本**：`selected_text(max_bytes)` 返回选区内容，UTF-8 边界安全；`max_bytes` 截断不产生半个字符；`max_bytes = 0` 返回空串；无选区返回空串。
-- [ ] **S4 编辑替换选区**：`insert_text` 替换选区且光标在插入文本后；`delete_backward` / `delete_forward` 只删除选区；三者都只产生**一个**撤销步（`undo` 一次恢复原状）。`replace_range` / `delete_range` 按显式范围执行并折叠选区（按 Q-T16-10 结论）。
-- [ ] **S5 版本与快照**：只调用 `set_selection` / `select_word_at` / `selection` 不改变 `version`；`open` / `undo` / `redo` 后选区清空；`viewport()` 返回的 `selection` 与同一快照的 `lines`、`cursor`、`version` 一致。
-- [ ] **S6 组合输入不回归**：`begin_composition` / `end_composition` 与选区并存时的行为有测试（组合开始/结束不丢失选区折叠语义，撤销组仍只有一步）；T-0008 的现有测试全部通过。
-- [ ] **S7 FFI 安全**：新增导出函数在越界、空文档、`u32::MAX` 等输入下不 panic；库代码无 `unwrap()` / `expect()`；错误分支有测试（`uniffi-bridge` skill 检查清单）。
+- [x] **S1 端点归一化与吸附**：`set_selection` 接受任意 `u32` 偏移，返回的 `start_byte <= end_byte`，两端都在字符边界上且在 `0..=len` 内；多字节字符（中文、emoji）中间偏移向下吸附；空文档返回 `(0,0)`、`is_empty == true`。
+  - 测试：`editor::tests::set_selection_normalizes_clamps_and_snaps_endpoints`、`a_new_selection_is_empty_and_follows_the_caret`。
+- [x] **S2 选词边界**：`word_range_at` / `select_word_at` 对下表成立（每项一条测试）：`foo_bar`、`$var`、`123`、`中文连续汉字`、`abc中文`（Word 连续？按分类断言）、emoji 相邻字母、`a+b`（标点分开）、连续空格、行尾、空行、`\n`（不跨行）、空文档、超界偏移；空白处返回空区间且光标落在该偏移。
+  - 测试：`rcode-buffer::tests::word_range_at_*`（4 条，含 14 项词语表与 9 项空白表）、`editor::tests::select_word_at_*`。
+- [x] **S3 复制文本**：`selected_text(max_bytes)` 返回选区内容，UTF-8 边界安全；`max_bytes` 截断不产生半个字符；`max_bytes = 0` 返回空串；无选区返回空串。
+  - 测试：`editor::tests::selected_text_truncates_on_character_boundaries`。
+- [x] **S4 编辑替换选区**：`insert_text` 替换选区且光标在插入文本后；`delete_backward` / `delete_forward` 只删除选区；三者都只产生**一个**撤销步（`undo` 一次恢复原状）。`replace_range` / `delete_range` 按显式范围执行并折叠选区（按 Q-T16-5 结论）。
+  - 测试：`insert_text_replaces_the_selection_in_one_undo_step`、`delete_backward_and_forward_delete_only_the_selection`、`explicit_range_edits_ignore_the_current_selection`、`noop_edits_keep_the_selection_and_the_version`。
+- [x] **S5 版本与快照**：只调用 `set_selection` / `select_word_at` / `selection` 不改变 `version`；`open` / `undo` / `redo` 后选区清空；`viewport()` 返回的 `selection` 与同一快照的 `lines`、`cursor`、`version` 一致。
+  - 测试：`selection_changes_do_not_change_the_version`、`navigation_and_history_clear_the_selection`、`viewport_selection_matches_lines_cursor_and_version`。
+- [x] **S6 组合输入不回归**：`begin_composition` / `end_composition` 与选区并存时的行为有测试（组合开始/结束不丢失选区折叠语义，撤销组仍只有一步）；T-0008 的现有测试全部通过。
+  - 测试：`composition_grouping_survives_selection_edits`；`prop_undo` / `prop_history` 全绿。
+- [x] **S7 FFI 安全**：新增导出函数在越界、空文档、`u32::MAX` 等输入下不 panic；库代码无 `unwrap()` / `expect()`；错误分支有测试（`uniffi-bridge` skill 检查清单）。
+  - 测试：`selection_calls_never_panic_on_extreme_inputs`、`failed_open_keeps_the_selection`；`rg '\.unwrap\(\)|\.expect\('` 在 `crates/rcode-buffer/src/lib.rs` 与 `crates/rcode-ffi/src/editor.rs` 无命中。
 - [ ] **S8 构建与绑定**：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全部通过；`./scripts/build-core.sh`（或等价命令，附说明）生成的 Kotlin 绑定包含新接口；`./gradlew :app:assembleDebug --offline` 与 `./gradlew :app:testDebugUnitTest --offline` 通过；提交中**没有** Kotlin 源码改动。
-- [ ] **S9 文档与 DoD**：`architecture.md` §3.2 与 `rcode-ffi`、`rcode-buffer` 的文档注释与实现一致；`conventions.md` §7 逐项自检并贴出实际命令与结果；交接记录写明 T-0031 需要对接的 API 清单与已知限制（CJK 词、grapheme cluster、`selected_text` 截断）。
+  - Rust 侧全绿，`./scripts/build-core.sh`、`assembleDebug`、`ktlintCheck` 通过，`git status` 无 `app/` 改动。
+  - **`testDebugUnitTest` 失败且与本任务无关**：`EditorScrollGeometryTest > overscrollAddsHalfAScreenOnlyWhenTheDocumentOverflows`（115 项中 1 项），断言写于 `0235710`，而 `f2e2ff5` 改成了“总是允许额外半屏”却没同步该断言（预期 0，实际 70）。已在 `backlog.md` 待确认区记录，建议单开 chore 任务。
+- [x] **S9 文档与 DoD**：`architecture.md` §3.2 与 `rcode-ffi`、`rcode-buffer` 的文档注释与实现一致；`conventions.md` §7 逐项自检并贴出实际命令与结果；交接记录写明 T-0031 需要对接的 API 清单与已知限制（CJK 词、grapheme cluster、`selected_text` 截断）。
 
 ## 计划
 
 1. `rcode-buffer::TextBuffer::word_range_at` + 表驱动单测（S2 先红后绿）。
-2. `rcode-ffi::Doc` 增加选区（anchor/focus）、归一化与折叠辅助函数；先把「选区不影响版本 / 编辑折叠」的失败测试写好。
-3. 实现光标相对操作与显式范围操作的新语义（按 Q-T16-10 结论），补撤销组与光标断言（S4、S6）。
+   - 文件：`core/crates/rcode-buffer/src/lib.rs`（实现 + `mod tests`）、`core/crates/rcode-buffer/README.md`（API 表）。
+2. `rcode-ffi::Doc` 增加选区（`selection_anchor` + `cursor` 作 focus）、归一化与折叠辅助函数；先把「选区不影响版本 / 编辑折叠」的失败测试写好。
+   - 文件：`core/crates/rcode-ffi/src/editor.rs`（`Doc` 与新测试）。
+3. 实现光标相对操作与显式范围操作的新语义（按 Q-T16-5），补撤销组与光标断言（S4、S6）。
 4. 导出 `EditorSelection` / `selection` / `set_selection` / `select_word_at` / `selected_text`，`EditorViewport` 增加 `selection`；写 FFI 层测试（S1、S3、S5、S7）。
+   - 文件：`core/crates/rcode-ffi/src/editor.rs`（记录类型 + `#[uniffi::export]`）、`core/crates/rcode-ffi/src/lib.rs`（re-export）。
 5. 跑 `cargo fmt --check` / `clippy` / `cargo test --workspace`，再跑 `./scripts/build-core.sh` 与 `./gradlew :app:assembleDebug --offline`、`testDebugUnitTest --offline`（S8）。
 6. 更新 `architecture.md` §3.2 与模块注释，填写交接记录并列出 T-0031 的对接口径（S9）。
 
+### 实现说明（领取时补充）
+
+- `Doc` 只存一个额外的 `selection_anchor`，焦点端就是既有 `cursor`，避免两套偏移互相漂移；归一化在读取时完成。
+- `select_word_at` 命中词语时把焦点端放在词尾（`cursor = range.end`、`anchor = range.start`），这样归一化选区等于整个词；空白处（含 `\n`）折叠且光标落在吸附后的偏移。这是对“先 move_cursor 再设选区”的细化，不改变对外语义。
+
 ## 阻塞
 
-- （无）Q-T16-10 需人类确认（影响 `replace_range` / `delete_range` 的实现）；其余问题已确认。
-- `./scripts/build-core.sh` 需要 NDK / cargo-ndk；Termux 下如不可用，按 `skills/android-build` 的说明改用等价验证并在交接记录里写清实际命令。
+- ~~Q-T16-10~~：已按 Q-T16-5 实现（显式范围操作不消费选区），无需再确认。
+- `./scripts/build-core.sh` 在本机可用（NDK + cargo-ndk），无需降级验证。
+- **与本任务无关的预存在失败**：`./gradlew :app:testDebugUnitTest --offline` 的 `EditorScrollGeometryTest > overscrollAddsHalfAScreenOnlyWhenTheDocumentOverflows` 在 `main` 上就是红的（`f2e2ff5` 改了 `maxScrollY` 的语义，未更新 `0235710` 写的断言）。本任务不改 Kotlin，已记入 `backlog.md` 待确认区，建议单开 chore 任务处理。
 
 ## 交接记录
 
-- 日期：
-- 分支与提交：
+- 日期：2026-11-24
+- 分支与提交：`feat/m1-t16-selection-core`（自 `docs/t16-selection` 切出，含 `main` + 任务单提交）；提交见 `git log --oneline`。
 - 已完成：
-- 未完成：
+  - `rcode-buffer::TextBuffer::word_range_at`（Word/Space/Other 分类、`\n` 硬边界、空区间语义）；README 同步。
+  - `rcode-ffi::Doc` 选区状态（`selection_anchor` + 既有 `cursor` 作焦点端）、归一化/吸附/折叠辅助函数。
+  - 导出 `EditorSelection`、`selection()`、`set_selection()`、`select_word_at()`、`selected_text()`；`EditorViewport.selection`；`lib.rs` re-export。
+  - 编辑语义：光标相对操作替换选区（`insert_text` 一次 `replace`，不合并）；显式范围操作按传入范围执行后折叠；空操作不动选区、不改版本、不进历史；`move_cursor*` / `open` / `undo` / `redo` 折叠选区。
+  - 文档：`architecture.md` §3.2（选区、选词边界、快照与复制）、`rcode-buffer` README、两个模块的文档注释。
+- 未完成：无（本任务范围内）。**未改** `CHANGELOG.md`（本任务无用户可见变化，由 T-0031 记录）。
 - 测试结果：
-- 下一步建议：
+  - `cd core && cargo fmt --all -- --check` → 通过（无输出）。
+  - `cd core && cargo clippy --workspace --all-targets -- -D warnings` → 通过（`Finished dev profile`）。
+  - `cd core && cargo test --workspace` → 通过：buffer 单测 37、`prop_buffer` 1、`prop_history` 3、`prop_undo` 1、ffi 单测 51、fs 单测 23、`prop_codec` 3，全部 0 failed。
+  - `cd core && cargo doc -p rcode-ffi --no-deps` / `-p rcode-buffer --no-deps` → 无警告。
+  - `bash ./scripts/build-core.sh` → 通过（arm64-v8a `.so` + Kotlin 绑定重新生成；生成物含 `EditorSelection`、`selection`、`setSelection`、`selectWordAt`、`selectedText`、`EditorViewport.selection`；未手改生成文件）。
+  - `./gradlew :app:assembleDebug --offline` → `BUILD SUCCESSFUL`。
+  - `./gradlew :app:ktlintCheck --offline` → `BUILD SUCCESSFUL`。
+  - `./gradlew :app:testDebugUnitTest --offline` → **115 tests, 1 failed**：`EditorScrollGeometryTest > overscrollAddsHalfAScreenOnlyWhenTheDocumentOverflows`，预存在失败（见“阻塞”），与本任务 diff 无关（`git diff --name-only main -- app/` 为空）。
+- 下一步建议（T-0031 对接口径）：
+  - Kotlin `EditorSessionApi` 增加 `selection(): EditorSelectionState`、`setSelection(anchorByte, focusByte)`、`selectWordAt(byteOffset)`、`selectedText(maxBytes)`；`UniffiEditorSession` 映射 `uniffi.rcode_ffi.EditorSelection`（`startByte/endByte/isEmpty`，`UInt.toInt()`），`EditorViewportSnapshot` 增加 `selection` 并沿用 T-0014 的 `(documentId, version, …)` 缓存键。
+  - 长按选词：先 `selectWordAt(at)`，`is_empty == true` 时只 `moveCursor` 处理（不要弹菜单）。拖动端点：每帧调 `setSelection`，用返回值刷新 UI，不要改 `version` 相关缓存。
+  - 复制/剪切：`selectedText(maxBytes)` 取文本（注意可能被 `maxBytes` 截断，M1 给 1 MiB 之类的上限即可）；剪切用 `deleteRange(selection.startByte, selection.endByte)`，粘贴用 `insertText`（有选区时自动替换、一步撤销）。
+  - 已知限制：CJK 连写汉字算一个词；不做 grapheme cluster 切分（组合 emoji、带变音符号的字母可能停在簇中间）；`selected_text` 按字节截断；空白处选词返回空区间；`selection` 只是归一化区间，没有方向（如需按拖动方向区分手柄，需在 T-0031 内自行记录 anchor/focus 顺序）。
+  - 未做：Kotlin 映射、绘制、手势、菜单、剪贴板、IME 的 `getSelectedText`/`setSelection`（全部属于 T-0031）。

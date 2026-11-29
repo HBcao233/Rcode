@@ -34,12 +34,19 @@
 - [x] **Q15 Undo 内存上限**：
   - 大文件的撤销历史是否限制条数或字节数。**按字节上限 64 MB 截断最旧历史**。
 
+## 待确认
+
+- **预存在失败的 JVM 测试（T-0016 期间发现，未修）**：
+  - `./gradlew :app:testDebugUnitTest --offline` → 115 项中 `EditorScrollGeometryTest > overscrollAddsHalfAScreenOnlyWhenTheDocumentOverflows` 失败（断言预期 0，实际 70）。
+  - 原因：`f2e2ff5 fix(ui): overscrolls always allow one extra half screen` 改了 `maxScrollY` 的语义，但没同步 `0235710` 写的断言（文档不溢出时返回 0）。在 `main` 上就是红的，与本任务 diff 无关。
+  - 建议：人类确认语义（“总是额外半屏” vs “只在溢出时额外半屏”）后新建 `chore(editor)` 任务修测试或修实现；修好前 `testDebugUnitTest` 不可能全绿。
+
 ## Backlog
 
 ### 编辑器视图
 
 - [ ] **T-0016 选区核心（Rust + FFI）**（依赖 T-0015）
-  - 任务单 `T-0016-selection.md` - Ready（只做 Rust 与 FFI，不动 Kotlin UI；UI 拆到 T-0031）
+  - 任务单 `T-0016-selection.md` - Review（负责人 deepseek-v4p1-flash-1017，分支 `feat/m1-t16-selection-core`；只做 Rust 与 FFI，不动 Kotlin UI；UI 拆到 T-0031。Rust 全绿、绑定与 assembleDebug/ktlint 通过；`testDebugUnitTest` 的 1 项预存在失败见“待确认”）
   - 范围：Rust 选区权威状态（anchor/focus，UTF-8 字节、归一化与字符边界吸附，选区变化不改版本）；`rcode-buffer` 选词边界；FFI `selection` / `set_selection` / `select_word_at` / `selected_text`，`EditorViewport` 带选区；光标相对编辑替换选区、显式范围编辑按传入范围执行。
   - 验收：Rust 单测覆盖端点/选词/截断/编辑语义与版本不变；`app` 仍可编译且无 Kotlin 源码改动。
   - 相关 skill：rust-core、uniffi-bridge、testing-qa
