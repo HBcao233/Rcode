@@ -95,8 +95,9 @@ class EditorView(
     private val handleHalfSize: Float = handleSize / 2f
     private val handleGap: Float = dp(HANDLE_GAP_DP)
     private val handleTouchRadius: Float = dp(HANDLE_TOUCH_DP) / 2f
-    private val handlePathLeft: Path = createHandlePath(mirrored = false)
-    private val handlePathRight: Path = createHandlePath(mirrored = true)
+    private val handlePathCenter: Path = createHandlePath(rotate = true, mirrored = false)
+    private val handlePathLeft: Path = createHandlePath(rotate = false, mirrored = true)
+    private val handlePathRight: Path = createHandlePath(rotate = false, mirrored = false)
 
     private val lineHeight: Float = textPaint.fontSpacing
     private val caretWidth: Float = dp(2f)
@@ -1852,9 +1853,8 @@ class EditorView(
             val path =
                 when (center.kind) {
                     SelectionHandleKind.END -> handlePathRight
-                    SelectionHandleKind.START,
-                    SelectionHandleKind.CARET,
-                    -> handlePathLeft
+                    SelectionHandleKind.START -> handlePathLeft
+                    SelectionHandleKind.CARET -> handlePathCenter
                 }
             val x = SelectionHandleGeometry.clampCenterX(center.x, scrollX, width, handleHalfSize)
             canvas.save()
@@ -1869,16 +1869,20 @@ class EditorView(
      * and one square corner, rotated 45°; [mirrored] flips it horizontally for the
      * right-hand selection handle (Q-T31-2).
      */
-    private fun createHandlePath(mirrored: Boolean): Path {
+    private fun createHandlePath(
+        rotate: Boolean,
+        mirrored: Boolean,
+    ): Path {
         val half = dp(HANDLE_SIZE_DP) / 2f
         val radii = FloatArray(8) { half }
-        // Top-right corner stays square: after the 45° rotation it is the tip.
-        radii[2] = 0f
-        radii[3] = 0f
+        // Top-left corner stays square: after the 45° rotation it is the tip.
+        radii[0] = 0f
+        radii[1] = 0f
+
         val path = Path()
         path.addRoundRect(RectF(-half, -half, half, half), radii, Path.Direction.CW)
         val matrix = Matrix()
-        matrix.setRotate(45f)
+        if (rotate) matrix.setRotate(45f)
         if (mirrored) matrix.postScale(-1f, 1f)
         path.transform(matrix)
         return path
@@ -1933,9 +1937,9 @@ class EditorView(
         const val DRAG_LONG_PRESS = 4
 
         /** Q-T31-2: drawn teardrop size, touch target and gap under the line. */
-        const val HANDLE_SIZE_DP = 12f
+        const val HANDLE_SIZE_DP = 18f
         const val HANDLE_TOUCH_DP = 32f
-        const val HANDLE_GAP_DP = 6f
+        const val HANDLE_GAP_DP = 12f
 
         /** Distance from a view edge where a dragged handle starts auto-scrolling. */
         const val EDGE_SCROLL_DP = 24f
