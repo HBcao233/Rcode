@@ -26,6 +26,37 @@ class SelectionMenuGeometryTest {
     }
 
     @Test
+    fun menuBelowClearsTheSelectionHandles() {
+        // The teardrops hang under the last selected line: a menu placed at
+        // anchorBottom + margin covered them and swallowed their touches.
+        val clearance = 22f
+        val placement =
+            placement(
+                anchorTop = 4f,
+                anchorBottom = 20f,
+                viewHeight = 600,
+                belowClearance = clearance,
+            )
+
+        assertTrue(placement.below)
+        assertEquals(20f + margin + clearance, placement.y, 0f)
+    }
+
+    @Test
+    fun handleClearanceDoesNotMoveTheMenuAbove() {
+        val placement =
+            placement(
+                anchorTop = 200f,
+                anchorBottom = 216f,
+                viewHeight = 600,
+                belowClearance = 22f,
+            )
+
+        assertFalse(placement.below)
+        assertEquals(200f - margin - MENU_HEIGHT, placement.y, 0f)
+    }
+
+    @Test
     fun menuIsCenteredOnTheSelectionHorizontally() {
         val placement = placement(anchorLeft = 400f, anchorRight = 600f)
 
@@ -89,6 +120,7 @@ class SelectionMenuGeometryTest {
         anchorTop: Float = 100f,
         anchorBottom: Float = 116f,
         viewHeight: Int = VIEW_HEIGHT,
+        belowClearance: Float = 0f,
     ) = SelectionMenuGeometry.placement(
         anchorLeft = anchorLeft,
         anchorRight = anchorRight,
@@ -101,6 +133,7 @@ class SelectionMenuGeometryTest {
         paddingTop = 0,
         paddingBottom = 40,
         margin = margin,
+        belowClearance = belowClearance,
     )
 
     private companion object {

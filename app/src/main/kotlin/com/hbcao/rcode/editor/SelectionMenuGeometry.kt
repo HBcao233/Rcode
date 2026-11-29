@@ -31,6 +31,9 @@ internal object SelectionMenuGeometry {
      * @param paddingBottom bottom padding of the view.
      * @param margin gap between the selection and the menu, and the minimum inset
      *   from the view edges.
+     * @param belowClearance extra space below the selection when the menu flips
+     *   below it: the teardrops hang under the last selected line, so placing the
+     *   menu right under it would cover them and swallow their touches.
      */
     @Suppress("LongParameterList")
     fun placement(
@@ -45,6 +48,7 @@ internal object SelectionMenuGeometry {
         paddingTop: Int,
         paddingBottom: Int,
         margin: Float,
+        belowClearance: Float = 0f,
     ): Placement {
         val width = menuWidth.coerceAtLeast(1).toFloat()
         val height = menuHeight.coerceAtLeast(1).toFloat()
@@ -54,7 +58,7 @@ internal object SelectionMenuGeometry {
 
         val above = anchorTop - margin - height
         val bottomLimit = (viewHeight - paddingBottom - height).coerceAtLeast(paddingTop.toFloat())
-        val below = anchorBottom + margin
+        val below = anchorBottom + margin + belowClearance.coerceAtLeast(0f)
         return if (above >= paddingTop) {
             Placement(x, above, below = false)
         } else {

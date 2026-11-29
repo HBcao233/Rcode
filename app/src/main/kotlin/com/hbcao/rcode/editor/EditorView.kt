@@ -1382,6 +1382,9 @@ class EditorView(
                 paddingTop = paddingTop,
                 paddingBottom = paddingBottom,
                 margin = dp(MENU_MARGIN_DP),
+                // The teardrops hang `gap` plus half a shape below the last selected
+                // line; clear them so a flipped menu never covers the handles.
+                belowClearance = handleGap + handleHalfSize,
             )
         }
     }
