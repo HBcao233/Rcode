@@ -26,14 +26,14 @@
 - **选区/光标权威在 Rust**（T-0016/T-0031）：Shift+点击的选区必须通过 `EditorView` → `session.setSelection(anchor, tap)` 完成，Kotlin 不自行改文本；选区变化后走既有 `notifySelectionChanged()`（内部调用 `InputConnection.updateSelection`），不得另写一套。
 - **`EditorView` 已具备**：`refreshViewport()`（public，供外部在 undo/redo 后刷新）、`session.setSelection`/`moveCursor`、`ACTION_DOWN` 的手柄/滚动条优先级、`onSaveRequested` 回调。修饰键的“输入即取消”需要新的入口（见 Q-T28-7）。
 - **文案**：面向用户的字符串必须在 `strings.xml`（`values/` 英文 + `values-zh-rCN/` 中文）；现有底部栏的 `"Tab"`/`"Search"`/`"More"` 等 contentDescription 是硬编码，本任务涉及的按钮一并迁移。
-- **颜色**：选中色取 `ui/theme/ActionBarColors.kt` 的固定亮蓝色 `#1E88E5`（用户反馈主题 `primary` 偏暗，2026-11-29 覆盖原“取 `MaterialTheme.colorScheme.primary`”的决定；诊断色、禁用色仍来自主题）。当前 `MaterialTheme {}` 只有默认浅色方案（深色主题/动态色属 M2），脏点取固定的暖色。
+- **颜色**：选中/按下色取 `ui/theme/ActionBarColors.kt` 的固定亮蓝色 `#1E88E5`（用户反馈主题 `primary` 偏暗，2026-11-29 覆盖原“取 `MaterialTheme.colorScheme.primary`”的决定；禁用色与未选中色仍来自主题）。当前 `MaterialTheme {}` 只有默认浅色方案（深色主题/动态色属 M2），脏点取固定的暖色。
 - **Ctrl 的真正功能不在本任务**：`Ctrl+S` / `Ctrl+Z` 等由 T-0029 实现，本任务只做激活/取消的视觉与状态。
 
 ## 范围
 
 ### 包含
 
-1. **按钮选中态**：点击后按钮的图标/文字颜色变为亮蓝色 `#1E88E5`（见 `ActionBarColors.selected`）；Ctrl、Shift 都是切换（toggle）语义，再次点击恢复默认色。
+1. **按钮选中态**：点击后按钮的图标/文字颜色变为亮蓝色 `#1E88E5`（见 `ActionBarColors.selected`）；Ctrl、Shift 都是切换（toggle）语义，再次点击恢复默认色。**所有按钮**按下期间都变同款亮蓝色，松开恢复，并且去掉默认的点击背景（涟漪）效果（2026-11-29 用户反馈）。
 2. Undo/Redo（session 已有 `canUndo`/`canRedo`），并加禁用态
 3. Tab：目前固定输入 4 个空格，而不是 \t。M2 添加设置
 4. 方向键：移动光标，若有选区则先取消选区再移动光标
@@ -51,7 +51,7 @@
    - 保存成功后自动消失；不改变按钮本身的点击区域与高度。
    - 点击 Save 仍走 `viewModel.saveDocument()`（未命名文档走 SAF 另存为）。
    - title 顺便统一为同款圆点，删除 R.strings.editor_title_modified_prefix
-9. **Search / MoreHoriz**：只做按下变 primary 色松开恢复；不打开搜索面板、不弹菜单（M2）。
+9. **Search / MoreHoriz**：与其他按钮一样按下变亮蓝色、松开恢复；不打开搜索面板、不弹菜单（M2）。
 10. **enable 状态**：
    - Save：保存进行中（`saveRequest is SaveRequest.Saving`）禁用；按 Q-T28-6 决定非脏时是否禁用。
    - Undo/Redo：用 `session.canUndo()` / `canRedo()` 控制禁用态，并在执行后 `EditorView.refreshViewport()`。
@@ -96,7 +96,7 @@
 - [x] **Q-T28-3 Shift 选区的锚点**
   - 激活 Shift 时记下当时的光标位置作为锚点，激活期间的每次点击都从该锚点扩展/收缩（实体键盘语义）。
 - [x] **Q-T28-4 Search / MoreHoriz 的开关态**
-  - 仅按下时高亮，松开恢复（纯视觉反馈），M2 接真实功能时再改为“按下即开面板”。。
+  - 仅按下时高亮，松开恢复（纯视觉反馈），M2 接真实功能时再改为“按下即开面板”。2026-11-29 用户反馈后扩展到**所有**底栏按钮：按下即亮蓝、松开恢复，并去掉涟漪背景。
 - [x] **Q-T28-5 脏点颜色与几何**
   - `#FFB300`（Amber 600，暖金黄），直径 6 dp 圆点，画在图标右上角**外侧**（水平、垂直各偏移 3 dp，与图标不重叠）；标题的同款圆点在文件名**前面**；不使用动画。（2026-11-29 按用户反馈修正：原“内侧 1 dp、标题在名字后”改为当前几何）
 - [x] **Q-T28-6 Save 在非脏状态的行为**
@@ -113,7 +113,7 @@
 - [ ] **S1 Shift 开关**：点击 Shift → 变 `primary`；再点一次恢复；激活期间保持。
 - [ ] **S2 Shift+点击正向选区**：光标在 A，Shift 激活后点击 B（B 在 A 之后、同一行）→ 光标/选区等于 Rust 返回的 A..B，高亮与两端手柄出现，`updateSelection` 的 start/end 与之一致。
 - [ ] **S3 Shift+点击反向与跨行**：B 在 A 之前或在不同行 → 选区仍为 A..B（归一化），可继续点击扩展/收缩；行为符合 Q-T28-3 的锚点结论。
-- [ ] **B1 四个切换按钮**：Ctrl、Shift、Search、MoreHoriz 的选中色均为亮蓝色 `#1E88E5`（`ActionBarColors.selected`），未选中时与其它按钮一致。
+- [ ] **B1 底部按钮反馈**：Ctrl、Shift 激活时保持亮蓝色 `#1E88E5`（`ActionBarColors.selected`）；**所有**按钮按下期间也变亮蓝色，松开恢复；不再有默认的点击背景（涟漪）。
 - [ ] **B2 Search / More 无副作用**：点击只改变颜色，不打开面板/菜单、不改变文档、不收键盘。
 - [ ] **V1 Save 脏点**：编辑（`dirty == true`）后 Save 图标右上角出现暖色圆点；保存成功后消失；按钮尺寸/点击区域不变。
 - [ ] **V2 Save 接线与禁用**：点击 Save 走 `saveDocument()`；未命名文档弹 SAF 另存为；`saveRequest is Saving` 时不可点击；保存失败后仍为脏且圆点仍在；非脏行为符合 Q-T28-6。
@@ -174,3 +174,4 @@
 - 下一步建议：人类在真机执行 `./gradlew :app:connectedDebugAndroidTest`，逐项勾选验收标准；若颜色/脏点/键盘行为不符再回退到 In Progress。
 - 2026-11-29 用户反馈修正：Save 脏点改到图标右上角外侧（不与图标重叠）；标题脏点改到文件名前面。`connectedDebugAndroidTest` 仍需真机。
 - 2026-11-29 用户反馈：主题 `primary` 偏暗，底栏选中色改为 `ui/theme/ActionBarColors.kt` 中的亮蓝色 `#1E88E5`；编辑器光标/选区仍用主题 primary，如要统一需在 M2 主题任务里改 `colorScheme`。
+- 2026-11-29 用户反馈：所有 `ActionItem` 按下都变 `SelectedAction` 蓝色，并去掉默认点击背景；实现改为 `Box` + `Modifier.clickable(indication = null)`，`momentary` 字段删除。

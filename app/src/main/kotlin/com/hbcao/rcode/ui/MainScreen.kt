@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -833,10 +835,8 @@ private fun MoreMenuButton(
 private data class ActionItem(
     val id: String,
     val enabled: Boolean = true,
-    /** Modifier toggles (Ctrl/Shift) keep the primary tint while active. */
+    /** Modifier toggles (Ctrl/Shift) keep the SelectedAction tint while active. */
     val active: Boolean = false,
-    /** Search/More: primary tint only while the button is pressed (Q-T28-4). */
-    val momentary: Boolean = false,
     /** Save: show the unsaved-changes dot (Q-T28-5). */
     val showDirtyDot: Boolean = false,
     val onClick: () -> Unit,
@@ -851,14 +851,12 @@ private fun iconItem(
     onClick: () -> Unit,
     enabled: Boolean = true,
     active: Boolean = false,
-    momentary: Boolean = false,
     showDirtyDot: Boolean = false,
 ): ActionItem =
     ActionItem(
         id = id,
         enabled = enabled,
         active = active,
-        momentary = momentary,
         showDirtyDot = showDirtyDot,
         onClick = onClick,
         icon = { tint ->
@@ -961,7 +959,6 @@ private fun row1Items(
             id = "row1_5",
             contentDescription = stringResource(R.string.action_bar_search),
             imageVector = Search,
-            momentary = true,
             onClick = onOtherButton,
         ),
         iconItem(
@@ -979,7 +976,6 @@ private fun row1Items(
             id = "row1_7",
             contentDescription = stringResource(R.string.action_bar_more),
             imageVector = MoreHoriz,
-            momentary = true,
             onClick = onOtherButton,
         ),
     )
@@ -1109,8 +1105,8 @@ private fun ActionBarRow(
 }
 
 /**
- * One button: theme primary for the Ctrl/Shift toggles (and while Search/More is
- * pressed), the disabled content color when it cannot act (T-0028, B1/E1/V2).
+ * One button: the SelectedAction blue while pressed (every item) or while a modifier
+ * toggle is active, the disabled content color when it cannot act (T-0028, B1/E1/V2).
  */
 @Composable
 private fun ActionBarButton(
@@ -1123,32 +1119,37 @@ private fun ActionBarButton(
     val tint =
         when {
             !item.enabled -> colors.disabled
-            item.active -> colors.selected
-            item.momentary && pressed -> colors.selected
+            item.active || pressed -> colors.selected
             else -> LocalContentColor.current
         }
-    IconButton(
-        onClick = item.onClick,
-        enabled = item.enabled,
-        interactionSource = interactionSource,
-        modifier = modifier.testTag(item.id),
+    // A plain clickable box instead of IconButton: no ripple/background on press,
+    // the only press feedback is the SelectedAction tint (user request).
+    Box(
+        modifier =
+            modifier
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = item.enabled,
+                    role = Role.Button,
+                    onClick = item.onClick,
+                ).testTag(item.id),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            item.icon(tint)
-            if (item.showDirtyDot) {
-                // Q-T28-5 (user feedback): the dot sits beside the icon's top-right
-                // corner instead of on top of it; it is drawn outside the icon bounds
-                // and the button keeps its size.
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = DIRTY_DOT_OFFSET_DP, y = -DIRTY_DOT_OFFSET_DP)
-                            .size(DIRTY_DOT_SIZE_DP)
-                            .testTag(DIRTY_DOT_TAG)
-                            .background(colors.dirtyDot, CircleShape),
-                )
-            }
+        item.icon(tint)
+        if (item.showDirtyDot) {
+            // Q-T28-5 (user feedback): the dot sits beside the icon's top-right
+            // corner instead of on top of it; it is drawn outside the icon bounds
+            // and the button keeps its size.
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = DIRTY_DOT_OFFSET_DP, y = -DIRTY_DOT_OFFSET_DP)
+                        .size(DIRTY_DOT_SIZE_DP)
+                        .testTag(DIRTY_DOT_TAG)
+                        .background(colors.dirtyDot, CircleShape),
+            )
         }
     }
 }

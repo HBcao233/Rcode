@@ -36,7 +36,9 @@ All notable changes are documented here. Format follows Keep a Changelog.
   the document has unsaved changes (drawn outside the icon, so it does not cover it),
   and the title shows the same dot before the file name instead of the former `* `
   prefix. Save is disabled while a save runs and for read-only documents;
-  Search and More highlight only while pressed (their panels arrive in M2).
+  Search and More do nothing yet (their panels arrive in M2).
+- Every bottom-bar button turns the same blue while pressed and the default press
+  ripple is gone; a press is now expressed only by the tint.
 - All bottom-bar labels and content descriptions moved to `strings.xml` (English and
   Simplified Chinese) and the buttons carry stable test tags.
 
