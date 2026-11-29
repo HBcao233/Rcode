@@ -38,7 +38,7 @@ fun actionBarColors(): ActionBarColors {
  * Material Blue 600, `#1E88E5`. It is clearly brighter than the M3 primary while
  * still keeping ~3.7:1 contrast on the light surface.
  */
-private val SelectedAction = Color(0xFF1E88E5)
+private val SelectedAction = Color(0xFF4386F1)
 
 /** Q-T28-5: Amber 600, a warm golden yellow that reads on the light surface. */
 private val DirtyDot = Color(0xFFFFB300)
