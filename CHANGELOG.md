@@ -21,6 +21,22 @@ All notable changes are documented here. Format follows Keep a Changelog.
   dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
   visible handle wins over the scrollbar's edge touch strip.
 
+### T-0029 (hardware keyboard)
+- A physical (Bluetooth/USB/DeX) keyboard can now type: letters, digits, symbols,
+  space and `TAB` (four spaces) insert through the same IME handler as the soft
+  keyboard, so composing ranges and undo grouping stay identical. Auto-repeat works
+  for text and movement.
+- Shortcuts: `Ctrl+S` save, `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo,
+  `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `Ctrl+A`, `HOME` / `END` (line start / line end),
+  `Shift+HOME` / `Shift+END`, `Shift+arrows` select, and `Ctrl+HOME` / `Ctrl+END`
+  for the document edges. `Shift+arrows` selection was left over from T-0031.
+- Physical Ctrl/Shift light up the bottom-bar CTRL / SHFT buttons while held without
+  changing the touch toggles; releasing a key restores the touch state.
+- Unrelated keys (volume, Back, Alt/Meta combinations) are no longer consumed.
+- Added `EditorSession.line_edge_offset` / `byte_length` to the Rust FFI: `HOME`,
+  `END`, `Ctrl+END` and `Ctrl+A` no longer need the line/document text in Kotlin, so
+  a 10 MB single-line file is not copied across the bridge on every key press.
+
 ### T-0028 (bottom action bar)
 - Bottom bar buttons now act: Tab inserts four spaces, the arrows move the caret
   (collapsing a selection first), and `{ } [ ]` insert that character at the caret or

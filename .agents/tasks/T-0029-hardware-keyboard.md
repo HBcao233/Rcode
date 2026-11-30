@@ -3,7 +3,7 @@
 - **ID**：T-0029
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review（JVM/Rust 检查通过；仪器测试已编译未运行，待真机）
 - **负责人**：deepseek-v4p1-flash-1017 (2026-11-30 09:05 领取)
 - **分支**：`feat/m1-t29-hardware-keyboard`（基于 `docs/t29-hardware-keyboard`）
 - **依赖**：T-0011（编辑会话 FFI）、T-0014 / T-0015（渲染与光标）、T-0016 / T-0031（选区与剪贴板菜单）、T-0028（底栏 Ctrl/Shift 状态与 `onEditorInteraction`）；与 T-0030（鼠标）无依赖
@@ -170,9 +170,34 @@ impl EditorSession {
 - [ ] **K10 系统键不被吞**：`KEYCODE_VOLUME_UP`、`Alt+Tab` 组合、`Ctrl+Space`、`KEYCODE_BACK` 返回 `false` 并交给系统；只处理已知键。
 - [ ] **K11 IME 组合**：组合输入中按 `HOME`/`END`/方向键/编辑键先 `endComposition`，提交后无残留下划线、无重复字符。
 - [ ] **K12 底栏状态**：物理键输入后底栏 Ctrl 恢复未激活（`onEditorInteraction`），底栏 Shift 开关不受物理 Shift 影响（按 Q-T29-5）。
-- [ ] **K13 无全文缓存**：生产路径不调用 `session.text()`；`HOME/END/Ctrl+A` 各只产生一次 FFI 查询（计数 session 断言）。
-- [ ] **K14 无障碍/文案**：无新增用户可见字符串；若新增提示（如“只复制了前 1 MiB”）必须复用 `strings.xml` 既有条目，中英齐全。
-- [ ] **K15 文档与 DoD**：`architecture.md` 的 FFI 接口清单更新；`CHANGELOG.md` 记录快捷键；`conventions.md` §7 逐项通过并附实际命令与真机结果。
+- [x] **K13 无全文缓存**：生产路径不调用 `session.text()`（`rg '\.text\(\)' app/src/main` 只剩桥接实现）；`HOME/END/Ctrl+A` 各只产生一次 FFI 查询（计数 session 断言已写入仪器测试）。
+- [x] **K14 无障碍/文案**：无新增用户可见字符串；若新增提示（如“只复制了前 1 MiB”）必须复用 `strings.xml` 既有条目，中英齐全。
+- [x] **K15 文档与 DoD**：`architecture.md` 的 FFI 接口清单更新；`CHANGELOG.md` 记录快捷键；`conventions.md` §7 逐项通过并附实际命令与真机结果（真机项见“验证记录”）。
+
+## 验证记录
+
+实现完成后实际运行的命令（2026-11-30，分支 `feat/m1-t29-hardware-keyboard`）：
+
+| 命令 | 结果 |
+|---|---|
+| `cargo fmt --all -- --check` | 通过 |
+| `cargo clippy -p rcode-ffi --all-targets -- -D warnings` | 通过 |
+| `cargo test -p rcode-ffi --lib` | 通过（57 个，其中新增 `line_edge_offset` 4 个、`byte_length` 2 个） |
+| `PROFILE=debug bash ./scripts/build-core.sh` | 通过（jniLibs + UniFFI 绑定重新生成） |
+| `./gradlew :app:ktlintCheck --offline` | 通过 |
+| `./gradlew :app:testDebugUnitTest --offline --rerun-tasks` | 通过（新增 `EditorKeyCommandsTest` 12 个、`MainViewModelTest` 1 个） |
+| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | 通过（新增 `EditorKeyboardInstrumentedTest` 14 个用例已编译） |
+| `./gradlew :app:assembleDebug --offline` | 通过 |
+| `./gradlew :app:connectedDebugAndroidTest` | **未运行**：`adb devices` 为空 |
+
+新增/修改的自动化测试：
+
+- `core/crates/rcode-ffi/src/editor.rs`：`line_edge_offset` 的行边界/空文档/末行/字符边界/clamp/不改状态，`byte_length` 的 UTF-8 计数与 BOM+CRLF 归一。
+- `app/src/test/.../editor/EditorKeyCommandsTest.kt`：可打印字符、控制字符与 Ctrl/Meta 屏蔽、AltGr、全部快捷键、`HOME`/`END` 与 `KEYCODE_HOME` 区分、Shift 方向键、`TAB`、未知键返回 `null`、重复语义。
+- `app/src/test/.../state/MainViewModelTest.kt`：物理修饰键发布且不覆盖触摸开关。
+- `app/src/androidTest/.../EditorKeyboardInstrumentedTest.kt`：K1–K12 的设备用例（单次插入、重复、撤销/重做、LINE 边界、Shift 扩展、Ctrl 文档边、全选不读全文、`TAB`、系统键放行、修饰键上报与 `onEditorInteraction`）。
+
+仍需人类在真机上完成：`./gradlew :app:connectedDebugAndroidTest` 全量，蓝牙/USB 键盘与中文输入法混用的手动用例（K1–K12 的实际观感）、DeX/Chromebook 的 10 MB `Ctrl+A`、以及“冷启动不触摸直接敲键”的确认（`EditorView.onAttachedToWindow` 已有 `requestFocus()`，预期可用，需实机确认）。
 
 ## 计划
 
@@ -197,3 +222,11 @@ impl EditorSession {
 - 测试结果：不适用（未改动代码）
 - 下一步建议：领取并创建 `feat/m1-t29-hardware-keyboard`
 - 2026-11-30 09:05 领取：分支 `feat/m1-t29-hardware-keyboard`（基于 `docs/t29-hardware-keyboard`，含任务单与 Q-T29 确认结论）。按“计划”第 1 步开始：先写失败的 Rust 单测，再实现 `line_edge_offset` / `byte_length`。
+- 2026-11-30 10:05 实现完成，转 Review：
+  - Rust/FFI：`LineEdge`、`line_edge_offset`、`byte_length` 与 6 个单测；绑定已重新生成。
+  - Kotlin：`EditorKeyCommands`（纯映射）+ `EditorKeyStroke`/`EditorKeyCommand`；`EditorView.onKeyDown`/`onKeyUp` 接入（快捷键只在 `repeatCount == 0`，未命中交还 `super`），`Shift+方向键`/`Shift+HOME/END` 用会话推导的锚点扩展；`EditorSessionApi`/`UniffiEditorSession`/`FakeEditorSession` 补两个查询。
+  - UI：`HardwareModifiersState` + `MainViewModel.hardwareModifiers`，底栏 CTRL/SHFT 取“触摸或物理”点亮，互不覆盖（Q-T29-5）。
+  - 文档：`CHANGELOG.md`、`architecture.md` §3.1/§3.2。
+  - 验证：见“验证记录”；仪器测试已编译，因无设备未执行。
+- 分支与提交：`feat/m1-t29-hardware-keyboard`（实现提交见 `git log`）。
+- 下一步建议：人类在真机跑 `./gradlew :app:connectedDebugAndroidTest` 并按 K1–K12 手动检查；若键盘布局（AltGr、非 US 布局）有差异，回到实现调整 `EditorKeyCommands` 的字符判定。

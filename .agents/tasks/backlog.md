@@ -39,7 +39,7 @@
 ### 编辑器视图
 
 - [ ] **T-0029 实体键盘输入**
-  - 任务单 `T-0029-hardware-keyboard.md` - 待确认（Q-T29-1…Q-T29-8 待人类确认；FFI 需新增 `line_edge_offset` / `byte_length`）
+  - 任务单 `T-0029-hardware-keyboard.md` - Review（`feat/m1-t29-hardware-keyboard`；Rust/JVM 检查通过，真机仪器测试待人类）
   - 范围：A-Z、数字、符号输入；Ctrl+S/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl+C/Ctrl+V/Ctrl+X/Ctrl+A/HOME/END 等常见快捷键。
   - HOME: 光标跳到行首，END: 光标跳到行尾
   - Shift+方向键扩展选区（T-0031 留到本任务）
