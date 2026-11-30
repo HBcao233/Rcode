@@ -38,9 +38,11 @@
 
 ### 编辑器视图
 
-- [ ] **T-0030 实体鼠标输入**
-  - 任务单 `T-0030-mouse-input.md` - Ready
+- [ ] **T-0030 实体鼠标输入** — Review
+  - 任务单 `T-0030-mouse-input.md`
+  - 负责人：deepseek-v4p1-flash-1017；分支 `feat/m1-t30-mouse-input`
   - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动，Shift+滚轮左右滚动。
+  - 现状：代码与自动化测试完成（见任务单“验证记录”）；`connectedDebugAndroidTest` 与真机 U1–U8 待人类验证。
 
 ### 语法高亮
 

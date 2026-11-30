@@ -114,6 +114,96 @@ class SelectionMenuGeometryTest {
         assertEquals(24f, placement.y, 0f)
     }
 
+    // region pointer-anchored placement (T-0030)
+
+    @Test
+    fun pointMenuOpensBelowAndRightOfThePointer() {
+        val placement = pointPlacement(pointX = 100f, pointY = 200f)
+
+        assertEquals(100f + margin, placement.x, 0f)
+        assertEquals(200f + margin, placement.y, 0f)
+        assertTrue(placement.below)
+    }
+
+    @Test
+    fun pointMenuFlipsAboveThePointerNearTheBottom() {
+        val placement = pointPlacement(pointX = 100f, pointY = VIEW_HEIGHT - 10f)
+
+        assertFalse(placement.below)
+        // Above the pointer, clamped so the menu never overlaps the bottom padding.
+        assertEquals(VIEW_HEIGHT - 40f - MENU_HEIGHT, placement.y, 0f)
+    }
+
+    @Test
+    fun pointMenuStaysInsideTheViewAtTheRightEdge() {
+        val placement = pointPlacement(pointX = VIEW_WIDTH - 1f, pointY = 200f)
+
+        assertEquals(VIEW_WIDTH - margin - MENU_WIDTH, placement.x, 0f)
+    }
+
+    @Test
+    fun pointMenuStaysInsideTheViewAtTheLeftEdge() {
+        val placement = pointPlacement(pointX = 0f, pointY = 200f)
+
+        assertEquals(margin, placement.x, 0f)
+    }
+
+    @Test
+    fun pointMenuNeverOverlapsTheBottomPadding() {
+        // A menu taller than the room below the pointer would overflow the bottom bar.
+        val placement =
+            SelectionMenuGeometry.placementForPoint(
+                pointX = 100f,
+                pointY = VIEW_HEIGHT - 20f,
+                menuWidth = MENU_WIDTH,
+                menuHeight = 200,
+                viewWidth = VIEW_WIDTH,
+                viewHeight = VIEW_HEIGHT,
+                paddingTop = 0,
+                paddingBottom = 40,
+                margin = margin,
+            )
+
+        assertFalse(placement.below)
+        assertEquals(VIEW_HEIGHT - 40f - 200f, placement.y, 0f)
+        assertTrue(placement.y + 200 <= VIEW_HEIGHT - 40)
+    }
+
+    @Test
+    fun pointMenuNeverGoesAboveTheTopPadding() {
+        val placement =
+            SelectionMenuGeometry.placementForPoint(
+                pointX = 100f,
+                pointY = 50f,
+                menuWidth = MENU_WIDTH,
+                menuHeight = 560,
+                viewWidth = VIEW_WIDTH,
+                viewHeight = VIEW_HEIGHT,
+                paddingTop = 24,
+                paddingBottom = 0,
+                margin = margin,
+            )
+
+        assertEquals(24f, placement.y, 0f)
+    }
+
+    // endregion
+
+    private fun pointPlacement(
+        pointX: Float,
+        pointY: Float,
+    ) = SelectionMenuGeometry.placementForPoint(
+        pointX = pointX,
+        pointY = pointY,
+        menuWidth = MENU_WIDTH,
+        menuHeight = MENU_HEIGHT,
+        viewWidth = VIEW_WIDTH,
+        viewHeight = VIEW_HEIGHT,
+        paddingTop = 0,
+        paddingBottom = 40,
+        margin = margin,
+    )
+
     private fun placement(
         anchorLeft: Float = 100f,
         anchorRight: Float = 200f,

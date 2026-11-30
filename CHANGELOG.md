@@ -21,6 +21,22 @@ All notable changes are documented here. Format follows Keep a Changelog.
   dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
   visible handle wins over the scrollbar's edge touch strip.
 
+### T-0030 (mouse input)
+- A USB / Bluetooth / DeX / Chromebook mouse now works in the editor. The left button
+  places the caret and drags a selection anchored at the pressed character; holding a
+  physical `Shift` extends from the current selection end instead, and a drag past the
+  top or bottom edge keeps extending while the viewport auto-scrolls.
+- The right button opens the floating Copy/Cut/Paste menu at the pointer. Clicking
+  inside an existing selection keeps it, any other point moves the caret there first;
+  with nothing selected the menu still opens with Copy/Cut disabled. A right click
+  never focuses the editor or pops up the keyboard.
+- The wheel scrolls the viewport three lines per notch, `Shift`+wheel scrolls
+  horizontally one 48 dp step per notch, and a trackpad's horizontal axis works the
+  same way; fractional axis values from high-resolution wheels are accumulated. Wheel
+  scrolling never moves the caret, never edits and never starts a fling.
+- Touch input is unchanged: mouse events are dispatched before the touch gesture
+  chain, so a right click and a wheel turn cannot be mistaken for a tap or a drag.
+
 ### T-0033 (hardware keys and bottom-bar arrows)
 - A physical `TAB`, arrow or bracket key (`[` `]` `{` `}`) now lights the matching
   bottom-bar button while the key is held and for 150 ms after it is released, so

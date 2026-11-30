@@ -34,12 +34,17 @@ import com.hbcao.rcode.icons.ContentPaste
 import kotlin.math.roundToInt
 
 /**
- * Floating Copy / Cut / Paste menu for a non-empty selection (T-0031, Q-T31-5).
+ * Floating Copy / Cut / Paste menu for the current selection (T-0031, Q-T31-5).
  *
  * Implemented as a [PopupWindow] whose content is a [ComposeView], so the buttons
  * reuse Compose theming and the editor view stays a single custom `View` (no extra
  * child views, ADR-0002). The popup is not focusable: the IME keeps working, and an
  * outside touch dismisses it.
+ *
+ * Since T-0030 the menu is also the editor's right-click context menu: it can be
+ * placed at a pointer instead of over the selection, and Copy/Cut can be disabled
+ * when there is nothing selected (Q-T30-5). Placement is always supplied by the
+ * caller, because only the `EditorView` knows the anchor geometry.
  *
  * The content joins the anchor's composition through
  * [findViewTreeCompositionContext] so it does not need its own window recomposer,
@@ -50,7 +55,8 @@ import kotlin.math.roundToInt
  *
  * Placement is delegated to a lambda so the window can be measured first and the
  * final position computed from the real menu size (the `EditorView` supplies
- * [SelectionMenuGeometry.placement] with the selection block in view coordinates).
+ * [SelectionMenuGeometry.placement] with the selection block or the pointer in view
+ * coordinates).
  */
 internal class SelectionMenu(
     private val anchor: View,
@@ -59,11 +65,15 @@ internal class SelectionMenu(
     private val onPaste: () -> Unit,
 ) {
     private val pasteEnabled = mutableStateOf(true)
+    private val copyEnabled = mutableStateOf(true)
+    private val cutEnabled = mutableStateOf(true)
 
     private val content =
         ComposeView(anchor.context).apply {
             setContent {
                 SelectionMenuContent(
+                    copyEnabled = copyEnabled.value,
+                    cutEnabled = cutEnabled.value,
                     pasteEnabled = pasteEnabled.value,
                     onCopy = onCopy,
                     onCut = onCut,
@@ -87,6 +97,10 @@ internal class SelectionMenu(
     /**
      * Shows the menu at the position computed by [place].
      *
+     * [copyEnabled] / [cutEnabled] default to `true` for the selection menu; the
+     * right-click entry point passes `false` when nothing is selected, so the menu can
+     * still offer Paste (Q-T30-5).
+     *
      * The content is composed by the anchor's recomposer (with the activity's view
      * tree owners copied over), measured first, and only then placed with absolute
      * screen coordinates. `PopupWindow.update(View, ...)` must not be used here: it
@@ -97,6 +111,8 @@ internal class SelectionMenu(
      */
     fun show(
         pasteEnabled: Boolean,
+        copyEnabled: Boolean = true,
+        cutEnabled: Boolean = true,
         place: (menuWidth: Int, menuHeight: Int) -> SelectionMenuGeometry.Placement,
     ) {
         val parent = anchor.findViewTreeCompositionContext()
@@ -105,6 +121,8 @@ internal class SelectionMenu(
         try {
             prepareComposition(parent, lifecycleOwner)
             this.pasteEnabled.value = pasteEnabled
+            this.copyEnabled.value = copyEnabled
+            this.cutEnabled.value = cutEnabled
             // Build composition eagerly so the menu can be measured and placed before
             // its first frame; fall back to an estimate if the platform refuses to
             // compose a detached view, and correct it once attached.
@@ -196,6 +214,8 @@ internal class SelectionMenu(
 /** Buttons of the selection menu; only plain text actions for M1 (Q-T31-4). */
 @Composable
 private fun SelectionMenuContent(
+    copyEnabled: Boolean,
+    cutEnabled: Boolean,
     pasteEnabled: Boolean,
     onCopy: () -> Unit,
     onCut: () -> Unit,
@@ -206,14 +226,14 @@ private fun SelectionMenuContent(
         color = MaterialTheme.colorScheme.surfaceContainerHigh, // rgb(236, 230, 240)
     ) {
         Row {
-            IconButton(onClick = onCopy) {
+            IconButton(onClick = onCopy, enabled = copyEnabled) {
                 Icon(
                     imageVector = ContentCopy,
                     contentDescription = stringResource(R.string.action_copy),
                     modifier = Modifier.size(18.dp),
                 )
             }
-            IconButton(onClick = onCut) {
+            IconButton(onClick = onCut, enabled = cutEnabled) {
                 Icon(
                     imageVector = ContentCut,
                     contentDescription = stringResource(R.string.action_cut),

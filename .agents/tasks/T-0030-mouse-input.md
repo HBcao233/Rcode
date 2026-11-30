@@ -3,9 +3,9 @@
 - **ID**：T-0030
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：起草 `docs/t30-mouse-input`；实现建议从 `main` 切 `feat/m1-t30-mouse-input`
+- **状态**：Review（自动化检查通过；真机 U1–U8 手动验证待做）
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`feat/m1-t30-mouse-input`（从 `docs/t30-mouse-input` 切出，含任务单提交 `92313c3`）
 - **依赖**：T-0015（视口与触摸滚动）、T-0016（选区 FFI）、T-0031（选区 UI 与浮动菜单）、T-0028（Shift 锚点语义可参考）；与 T-0029（实体键盘）、T-0033（底栏点亮）无依赖
 - **涉及模块**：editor（`EditorView` 的鼠标分流与新 `onGenericMotionEvent`、新增 `editor/MouseInput.kt`、`SelectionMenu` 的按点定位/空选区）
 - **相关 skill**：editor-rendering、testing-qa
@@ -114,6 +114,40 @@
 - [ ] **U8 触摸/键盘回归**：触摸点击、拖动滚动、惯性、长按/双击选词、手柄拖动、实体键盘与底栏行为与现在一致（现有仪器测试全绿）。
 - [ ] **U9 性能与 DoD**：滚轮/拖动不产生全文读取（计数 session 断言无 `text()`）；无新增依赖/FFI/字符串；`CHANGELOG.md` 更新，`conventions.md` §7 逐项通过并附实际命令与真机结果。
 
+## 验证记录
+
+实现完成后实际运行的命令（2026-11-30，分支 `feat/m1-t30-mouse-input`）：
+
+| 命令 | 结果 |
+|---|---|
+| `./gradlew --offline :app:testDebugUnitTest --rerun-tasks` | 通过（240 个；新增 `MouseInputTest` 19 个、`SelectionMenuGeometryTest` +6 个按点定位） |
+| `./gradlew --offline :app:ktlintMainSourceSetCheck :app:ktlintAndroidTestSourceSetCheck :app:ktlintTestSourceSetCheck --rerun-tasks` | 通过 |
+| `./gradlew --offline :app:compileDebugAndroidTestKotlin` | 通过（新增 `EditorMouseInstrumentedTest` 20 个用例已编译） |
+| `./gradlew --offline :app:assembleDebug` | 通过 |
+| `./gradlew :app:connectedDebugAndroidTest` | **未运行**：`adb devices` 为空，本次会话无设备可取 |
+
+实现要点：
+
+- `editor/MouseInput.kt`（新增）：`isMouse`（`SOURCE_MOUSE` / `TOOL_TYPE_MOUSE`）、`buttonFor`（`actionButton` 与 `buttonState` 两源，右键优先，中键/侧键归 `NONE`）、`Wheel`（每格 3 行 / 48 dp，Shift 转水平，H 轴优先且不二次换算，小数轴值累积，每事件读当前 `lineHeight`）。纯 Kotlin，无 `android.view` 依赖。
+- `EditorView.onTouchEvent`：鼠标在触摸链之前分流；`handleMouseEvent` 处理左键（`beginMousePress`：焦点 + 软键盘按 Q-T30-2、按下点为锚、`Shift` 用 `selectionAnchorForExtension()`）、右键（`showContextMenuAt`：选区内保留、区外折叠、不聚焦/不弹输入法）、释放（`mouseButton` 记住按下的键，鼠标拖动结束不弹菜单，Q-T30-4）。
+- `DRAG_MOUSE`：复用 `selectionDrag` 锚点模型与边缘自动滚动（`updateEdgeAutoScroll` 只排除 `DRAG_LONG_PRESS`），拖动本身不滚视口。
+- `EditorView.onGenericMotionEvent`：`ACTION_SCROLL` → `MouseInput.Wheel` → `scrollContentBy` + `postInvalidateOnAnimation`，不启动惯性、不碰光标/版本/撤销。
+- `moveCaretTo` 抽出 `byteOffsetAt(x, y)`，点击/右键/拖动共用同一点击→字节映射。
+- `SelectionMenu`：新增 `copyEnabled` / `cutEnabled`（空选区时禁用，Paste 保留）；`SelectionMenuGeometry.placementForPoint` 提供“靠近指针、下方优先、越界翻转/夹紧”的放置。
+- 测试钩子：`scrollOffsetsForTest()`、`keyboardShowCountForTest()`（项目无 mock 库，用于 U5 “右键不弹键盘”）。
+
+新增/修改的自动化测试：
+
+- `app/src/test/.../editor/MouseInputTest.kt`：按键分类两源一致、中/侧键归平台、常量与平台值对齐、滚轮方向/步长/Shift/水平轴优先/小数累积/字号变化/`reset`。
+- `app/src/test/.../editor/SelectionMenuGeometryTest.kt`：按点放置（右下、底部翻转、左右/下内边距夹紧）。
+- `app/src/androidTest/.../EditorMouseInstrumentedTest.kt`：左键单击/行尾/末行之后/空行、左键拖动选区、拖动不滚视口与边缘自动滚动、`Shift+单击` 扩展与收缩、右键两个事件变体、右键不聚焦/不弹键盘/不滚/不编辑、滚轮一/多格与上下界、小数累积、`Shift+滚轮`、原生 H 轴、滚轮与拖动均不读全文（计数 session）。
+
+仍需人类完成（无设备）：
+
+- `./gradlew :app:connectedDebugAndroidTest` 全量（含现有触摸/选区/键盘回归）。
+- 真机 / DeX，USB 与蓝牙鼠标各一次：U1–U8；尤其 Q-T30-1 实际走 `ACTION_BUTTON_PRESS` 还是 `ACTION_DOWN`+`buttonState`，以及 `SOURCE_MOUSE` 是否能接上 DeX/Chromebook 触控板（若走 `SOURCE_MOUSE_RELATIVE`，还需扩大 `MouseInput.isMouse`）。
+- 真机确认 `EditorMouseInstrumentedTest` 中边缘自动滚动用例（依赖下一帧）不会在慢设备上抖动。
+
 ## 计划
 
 1. 先写 JVM 失败测试：`MouseInput` 的按键分类与滚轮映射（含 Shift、水平轴、小数累积）。
@@ -135,3 +169,14 @@
 - 未完成：全部实现与验证
 - 测试结果：不适用（未改动代码）
 - 下一步建议：再从 `docs/t30-mouse-input` 切 `feat/m1-t30-mouse-input` 领取。
+
+- 2026-11-30 14:12 领取：从 `docs/t30-mouse-input`（`92313c3`）切 `feat/m1-t30-mouse-input`，负责人 deepseek-v4p1-flash-1017。
+- 2026-11-30 实现完成，转 Review：
+  - 新增 `editor/MouseInput.kt`（纯逻辑）+ `EditorView` 鼠标分流 / `onGenericMotionEvent` / `DRAG_MOUSE` / `byteOffsetAt`；`SelectionMenu` 可禁用 Copy/Cut，`SelectionMenuGeometry.placementForPoint` 按点定位。
+  - 验证：见“验证记录”（ktlint / 240 个 JVM 单测 / `compileDebugAndroidTestKotlin` / `assembleDebug` 均通过）。
+- 未完成：`connectedDebugAndroidTest` 与真机 U1–U8（`adb devices` 为空），U1–U9 复选框均未勾选。
+- 已知限制 / 待真机确认：
+  - 鼠标事件只认 `SOURCE_MOUSE` 或 `TOOL_TYPE_MOUSE`；DeX/Chromebook 触控板若只报 `SOURCE_MOUSE_RELATIVE`，需在 `MouseInput.isMouse` 中补一条（属 Q-T30-1 真机确认范围）。
+  - 鼠标不接管选区手柄/滚动条（任务范围明确排除）；鼠标左键单击按 Q-T30-2 仍会弹软键盘。
+  - 同一右键若设备同时发 `ACTION_DOWN(buttonState)` 与 `ACTION_BUTTON_PRESS`，菜单会重算两次（无害）。
+- 下一步建议：真机跑 `connectedDebugAndroidTest` 与手动用例后勾选 U1–U9，再合并到 `main`。

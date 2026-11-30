@@ -47,6 +47,12 @@ import kotlin.math.roundToInt
  * Copy/Cut/Paste menu ([SelectionMenu]) acts on the selection. Selection changes do
  * not change the document version, so they invalidate directly instead of waiting
  * for [onVersionChanged].
+ *
+ * Since T-0030 a mouse or DeX/Chromebook pointer is handled in [onTouchEvent] and
+ * [onGenericMotionEvent]: the left button places the caret and drag-selects from the
+ * pressed character (Shift extends from the current end), the right button opens the
+ * floating menu at the pointer without focusing or opening the IME, and the wheel
+ * scrolls the viewport. Touch sources keep the original gesture chain untouched.
  */
 class EditorView(
     context: Context,
@@ -208,6 +214,12 @@ class EditorView(
 
     private var dragAutoScrollY: Int = 0
     private var dragAutoScrollX: Int = 0
+
+    /** Mouse button that started the current press, or [MouseInput.Button.NONE] (T-0030). */
+    private var mouseButton: MouseInput.Button = MouseInput.Button.NONE
+
+    /** Banks the fractional axis values of a high-resolution wheel or trackpad. */
+    private val mouseWheel = MouseInput.Wheel()
 
     /** Copies/cuts/pastes for the floating selection menu (T-0031, Q-T31-4). */
     private val selectionMenu =
@@ -747,6 +759,10 @@ class EditorView(
     // endregion
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // A mouse is dispatched before the touch chain (T-0030): its buttons and drags must
+        // not reach the gesture detector, where a right click would be taken as a tap that
+        // moves the caret and opens the IME.
+        if (MouseInput.isMouse(event.source, event.getToolType(0))) return handleMouseEvent(event)
         if (scrollBarDragAxis != SCROLLBAR_NONE) {
             handleScrollBarTouch(event)
             return true
@@ -806,6 +822,197 @@ class EditorView(
         return true
     }
 
+    /**
+     * Mouse wheel scrolling (T-0030, Q-T30-6 / Q-T30-7).
+     *
+     * `ACTION_SCROLL` is only delivered here, never to [onTouchEvent], and carries the
+     * movement as axis values. The wheel moves the viewport directly and never starts a
+     * fling; it must also not move the caret or touch the document, so a scroll is never
+     * an undo step.
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!MouseInput.isMouse(event.source, event.getToolType(0)) ||
+            event.actionMasked != MotionEvent.ACTION_SCROLL
+        ) {
+            return super.onGenericMotionEvent(event)
+        }
+        val delta =
+            mouseWheel.consume(
+                verticalAxis = event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                horizontalAxis = event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                shift = isShiftHeld(event),
+                lineHeightPx = lineHeight,
+                horizontalNotchPx = dp(MouseInput.HORIZONTAL_NOTCH_DP),
+            )
+        if (!delta.isZero) {
+            // A wheel turn is a deliberate scroll: stop a running fling and close a menu
+            // that would otherwise hang over the text that just moved.
+            scroller.forceFinished(true)
+            dismissSelectionMenu()
+            scrollContentBy(delta.dx, delta.dy)
+            postInvalidateOnAnimation()
+        }
+        // Always consumed: the editor owns the wheel even while a fraction of a notch is
+        // still banked, so no parent view starts panning instead.
+        return true
+    }
+
+    // region mouse input (T-0030)
+
+    /**
+     * Dispatches a mouse event that arrived through [onTouchEvent] (T-0030).
+     *
+     * The platform delivers `ACTION_DOWN` / `ACTION_UP` with `getButtonState()`, and on
+     * some devices `ACTION_BUTTON_PRESS` / `ACTION_BUTTON_RELEASE` with
+     * `getActionButton()` (Q-T30-1). The press is remembered so its release still ends
+     * the drag even though a release no longer reports a pressed button. Buttons the
+     * editor does not use (middle, side, hover-only moves) go to `super` instead of the
+     * touch gesture chain.
+     */
+    private fun handleMouseEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        val classified = MouseInput.buttonFor(event.buttonState, event.actionButton)
+        val button = if (classified == MouseInput.Button.NONE) mouseButton else classified
+        return when (action) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_BUTTON_PRESS ->
+                when (button) {
+                    MouseInput.Button.PRIMARY -> {
+                        mouseButton = MouseInput.Button.PRIMARY
+                        beginMousePress(event.x, event.y, isShiftHeld(event))
+                        true
+                    }
+
+                    MouseInput.Button.SECONDARY -> {
+                        mouseButton = MouseInput.Button.SECONDARY
+                        showContextMenuAt(event.x, event.y)
+                        true
+                    }
+
+                    MouseInput.Button.NONE -> super.onTouchEvent(event)
+                }
+
+            MotionEvent.ACTION_MOVE -> {
+                // A mouse drag extends the selection; a move without a press is hover
+                // noise and must not be turned into a scroll or a caret move.
+                if (selectionDrag == DRAG_MOUSE) trackSelectionDrag(event.x, event.y)
+                true
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.ACTION_CANCEL -> {
+                val pressed = mouseButton
+                mouseButton = MouseInput.Button.NONE
+                when {
+                    // Q-T30-4: a mouse drag ends silently; only the right button opens
+                    // the menu.
+                    selectionDrag == DRAG_MOUSE -> {
+                        finishSelectionDrag(showMenu = false)
+                        true
+                    }
+
+                    pressed != MouseInput.Button.NONE -> true
+                    else -> super.onTouchEvent(event)
+                }
+            }
+
+            else -> super.onTouchEvent(event)
+        }
+    }
+
+    /** `true` when a physical Shift is held for this pointer event (Q-T30-3 / Q-T30-7). */
+    private fun isShiftHeld(event: MotionEvent): Boolean = event.metaState and KeyEvent.META_SHIFT_ON != 0
+
+    /**
+     * Left button pressed: focus, place the caret and start the drag selection.
+     *
+     * Q-T30-2 keeps the current behaviour for the IME: a left click still focuses the
+     * editor and opens the soft keyboard, like a tap. Q-T30-3 anchors the drag at the
+     * pressed character (not at the old caret); `Shift` instead extends from the current
+     * selection end, and a drag after `Shift` keeps that anchor.
+     */
+    private fun beginMousePress(
+        x: Float,
+        y: Float,
+        shift: Boolean,
+    ) {
+        performClick()
+        if (!isFocused) requestFocus()
+        showKeyboard()
+        dismissSelectionMenu()
+        scroller.forceFinished(true)
+        // A mouse click is not a tap: it must not complete a double tap that a previous
+        // touch tap started, and it must not inherit an edge auto-scroll still queued.
+        doubleTapDetector.reset()
+        stopEdgeAutoScroll()
+        if (inputHandler.isComposing) {
+            inputHandler.finishComposingText()
+            refreshViewport(followCaret = false)
+        }
+        val byte = byteOffsetAt(x, y) ?: return
+        val anchor = if (shift) selectionAnchorForExtension() else byte
+        if (shift) session.setSelection(anchor, byte) else session.moveCursor(byte)
+        syncFromSession()
+        dragFixedByte = anchor
+        dragTouchX = x
+        dragTouchY = y
+        dragAutoScrollX = 0
+        dragAutoScrollY = 0
+        selectionDrag = DRAG_MOUSE
+        refreshSelectionVisual(followCaret = true)
+        notifySelectionChanged()
+    }
+
+    /**
+     * Right button: show the context menu at the pointer (T-0030, Q-T30-5).
+     *
+     * A point inside the current selection keeps it (so Copy acts on the visible block);
+     * any other point first collapses the selection here. The menu is shown either way —
+     * with nothing selected Copy/Cut are disabled and only Paste stays available. Unlike
+     * a left click this never focuses the editor, opens the IME or starts a drag.
+     */
+    private fun showContextMenuAt(
+        x: Float,
+        y: Float,
+    ) {
+        if (width <= 0 || height <= 0 || !isAttachedToWindow) return
+        scroller.forceFinished(true)
+        val byte = byteOffsetAt(x, y)
+        if (byte != null && !isInsideSelection(byte)) {
+            finishComposingForCaretMove()
+            session.moveCursor(byte)
+            syncFromSession()
+            refreshSelectionVisual(followCaret = false)
+        }
+        // Read the selection from the session: a right click on the selection keeps it,
+        // and the menu must reflect the current state either way.
+        notifySelectionChanged()
+        val copyEnabled = !selection.isEmpty
+        selectionMenu.show(
+            pasteEnabled = clipboardPlainText() != null,
+            copyEnabled = copyEnabled,
+            cutEnabled = copyEnabled,
+        ) { menuWidth, menuHeight ->
+            SelectionMenuGeometry.placementForPoint(
+                pointX = x,
+                pointY = y,
+                menuWidth = menuWidth,
+                menuHeight = menuHeight,
+                viewWidth = width,
+                viewHeight = height,
+                paddingTop = paddingTop,
+                paddingBottom = paddingBottom,
+                margin = dp(MENU_MARGIN_DP),
+            )
+        }
+    }
+
+    /** `true` when [byte] lies inside the current, non-empty selection. */
+    private fun isInsideSelection(byte: Int): Boolean {
+        val state = session.selection()
+        return !state.isEmpty && byte in state.startByte..state.endByte
+    }
+
+    // endregion
+
     /** Wraps the inertial scroll started by [GestureDetector.SimpleOnGestureListener.onFling]. */
     override fun computeScroll() {
         if (!scroller.computeScrollOffset()) return
@@ -846,15 +1053,25 @@ class EditorView(
     override fun onDetachedFromWindow() {
         dismissSelectionMenu()
         stopEdgeAutoScroll()
+        mouseButton = MouseInput.Button.NONE
         resetHardwareModifiers()
         super.onDetachedFromWindow()
     }
 
     private fun showKeyboard() {
         if (!isFocused) return
+        keyboardShowCount += 1
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
         manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
     }
+
+    /**
+     * Number of times this view asked the IME to open.
+     *
+     * Only read by tests: U5 of T-0030 requires a right click to open no keyboard, and
+     * there is no mocking library in the project to spy on `showSoftInput`.
+     */
+    private var keyboardShowCount: Int = 0
 
     // endregion
 
@@ -1121,18 +1338,31 @@ class EditorView(
         x: Float,
         y: Float,
     ) {
-        if (width <= 0 || height <= 0) return
+        placeCaretOrExtend(byteOffsetAt(x, y) ?: return)
+    }
+
+    /**
+     * UTF-8 byte offset of the character boundary at screen (x, y).
+     *
+     * Blank space below the last line counts as the end of the document (C3), and a point
+     * outside the loaded window returns `null`. Shared by the touch tap, the mouse press
+     * and the right click so all three stack identically.
+     */
+    private fun byteOffsetAt(
+        x: Float,
+        y: Float,
+    ): Int? {
+        if (width <= 0 || height <= 0) return null
         val contentY = y + scrollY - paddingTop
         if (contentY > lineCount * lineHeight) {
             // Blank space below the last line: the end of the document (C3).
-            placeCaretOrExtend(Int.MAX_VALUE)
-            return
+            return Int.MAX_VALUE
         }
         val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
-        val slice = sliceForLine(lineIndex) ?: return
+        val slice = sliceForLine(lineIndex) ?: return null
         val lineX = x + scrollX - paddingLeft
         val layout = layoutForTap(slice, lineX)
-        placeCaretOrExtend(EditorHitTest.byteOffsetFor(layout, lineX))
+        return EditorHitTest.byteOffsetFor(layout, lineX)
     }
 
     /** Moves the caret, or extends the Shift anchor to [byteOffset]; Rust clamps both (T-0028). */
@@ -1360,7 +1590,7 @@ class EditorView(
             DRAG_CARET_HANDLE -> session.moveCursor(byte)
             DRAG_HANDLE_START -> session.setSelection(byte, dragFixedByte)
             DRAG_HANDLE_END -> session.setSelection(dragFixedByte, byte)
-            DRAG_LONG_PRESS -> session.setSelection(dragFixedByte, byte)
+            DRAG_LONG_PRESS, DRAG_MOUSE -> session.setSelection(dragFixedByte, byte)
             else -> return
         }
         syncFromSession()
@@ -1420,13 +1650,14 @@ class EditorView(
         return EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
     }
 
-    private fun finishSelectionDrag() {
+    private fun finishSelectionDrag(showMenu: Boolean = true) {
         selectionDrag = DRAG_NONE
         stopEdgeAutoScroll()
         syncFromSession()
         refreshSelectionVisual(followCaret = false)
         notifySelectionChanged()
-        if (!selection.isEmpty) showSelectionMenu()
+        // Q-T30-4: the mouse opens the menu only on a right click, a drag ends silently.
+        if (showMenu && !selection.isEmpty) showSelectionMenu()
     }
 
     /**
@@ -2011,6 +2242,12 @@ class EditorView(
     internal val scrollYPixels: Float
         get() = scrollY
 
+    /** Test hook (T-0030): current `(scrollX, scrollY)` of the wheel and drag tests. */
+    internal fun scrollOffsetsForTest(): Pair<Float, Float> = scrollX to scrollY
+
+    /** Test hook (T-0030): how often the view asked the IME to open (U5). */
+    internal fun keyboardShowCountForTest(): Int = keyboardShowCount
+
     /**
      * Test hook (T-0014): drawable text of [lineIndex] when it is currently drawn.
      *
@@ -2154,6 +2391,9 @@ class EditorView(
         laidOutLines = emptyList()
         layoutFirstLine = 0
         layoutCache.invalidateAll()
+        // A banked wheel fraction belongs to the previous document/font (T-0030).
+        mouseWheel.reset()
+        mouseButton = MouseInput.Button.NONE
         // The old anchor points into the previous document; a new one starts at 0
         // (`open` puts the caret at offset 0, so no extra FFI call is needed).
         shiftAnchorByte = 0
@@ -2391,6 +2631,9 @@ class EditorView(
         const val DRAG_HANDLE_START = 2
         const val DRAG_HANDLE_END = 3
         const val DRAG_LONG_PRESS = 4
+
+        /** Mouse drag-select (T-0030): press point is the anchor, edges auto-scroll. */
+        const val DRAG_MOUSE = 5
 
         /** Q-T31-2: drawn teardrop size, touch target and gap under the line. */
         const val HANDLE_SIZE_DP = 20f
