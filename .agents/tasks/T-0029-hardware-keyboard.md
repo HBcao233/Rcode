@@ -3,7 +3,7 @@
 - **ID**：T-0029
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：待确认（Q-T29-1 … Q-T29-7 待人类确认；其余字段已完整）
+- **状态**：Ready
 - **负责人**：未领取
 - **分支**：`feat/m1-t29-hardware-keyboard`（任务单提交在 `docs/t29-hardware-keyboard`，基于 `main`）
 - **依赖**：T-0011（编辑会话 FFI）、T-0014 / T-0015（渲染与光标）、T-0016 / T-0031（选区与剪贴板菜单）、T-0028（底栏 Ctrl/Shift 状态与 `onEditorInteraction`）；与 T-0030（鼠标）无依赖
@@ -139,31 +139,22 @@ impl EditorSession {
 
 ## 待确认
 
-- [ ] **Q-T29-1 HOME/END 的 FFI 形态**
-  - **推荐**：新增 2 个查询方法 `line_edge_offset(byte_offset, edge)` + `byte_length()`（见“FFI 缺口”）。理由：`END`/`Ctrl+End`/`Ctrl+A` 无现有接口可零成本实现；查询式接口让 `Shift+HOME/END` 一次 `setSelection` 完成；Rust 端 O(log n)、不复制文本；无需 ADR（不是新模块/新分层）。
-  - 备选 A：零 FFI，Kotlin 用 `viewport(line, 1)` 的行文本字节长度推算行尾、`viewport(lastLine, 1)` 推算文档尾。放弃原因：10 MB 单行文件每按一次 END 复制 10 MB 过 FFI；且把行边界算法复制到 Kotlin。
-  - 备选 B：只加一个 `move_cursor_to_line_edge(edge)`（直接移动光标）+ `select_all()`。缺点：`Shift+HOME/END` 要先移动再 `setSelection`，多一次视口刷新；`Ctrl+A` 与 `Ctrl+End` 需要两个不同接口。
-- [ ] **Q-T29-2 `TAB` 键**
-  - **推荐**：插入 4 个空格，与底栏 `Tab` 按钮一致（T-0028）。
-  - 备选：不处理（交给系统焦点导航，可能把焦点移出编辑器）；或插入 `\t`（与底栏不一致）。
-- [ ] **Q-T29-3 `HOME` 落点**
-  - **推荐**：M1 一律跳到行首第 0 列（可预测、易测）；“智能 HOME”（首个非空白字符，再按一次到第 0 列）留到 M2 设置项。
-  - 备选：现在就做智能 HOME（需要在 Rust 行内容里扫空白，或新增接口返回首个非空白偏移）。
-- [ ] **Q-T29-4 按住键的重复行为**
-  - **推荐**：方向键/退格/删除/可打印字符允许重复（`onKeyDown` 的重复回调直接处理）；所有快捷键只在 `repeatCount == 0` 执行。
-  - 备选：可打印字符禁止重复（部分外接键盘的重复速率不可控）。
-- [ ] **Q-T29-5 物理修饰键与底栏 Ctrl/Shift 的关系**
-  - **推荐**：物理 Ctrl/Shift 只影响当前按键事件，不点亮/熄灭底栏 toggle；但任何物理输入都调用 `onEditorInteraction()` 释放底栏 Ctrl（沿用 Q-T28-7）。
-  - 备选：物理 Ctrl 按住期间底栏 Ctrl 同步显示为激活（视觉一致，但要在 `onKeyUp` 里正确复位，且与触摸开关冲突）。
-- [ ] **Q-T29-6 冷启动后的焦点**
-  - **推荐**：保持现状（触摸编辑区后聚焦），并在 `EditorView` 首次 `onAttachedToWindow` 或首次收到快捷键时补一次 `requestFocus()`（仅当当前没有焦点且没有其它输入框）。先在真机确认不点屏幕能否打字，再决定是否需要改动。
-  - 备选：不做改动，仅在任务单记录“需先点一下编辑区”。
-- [ ] **Q-T29-7 单词级操作是否纳入本任务**
-  - **推荐**：不纳入。`Ctrl+Backspace`/`Ctrl+Delete`/`Ctrl+←/→` 需要 `rcode-buffer` 的词边界 API（T-0016 的 `select_word_at` 只适合“选中”，不适合“删除到词边界”），单开 M2 任务更清晰。
-  - 备选：本任务一并做，需扩展 `rcode-buffer` 与 FFI（范围与风险显著变大）。
-- [ ] **Q-T29-8 无选区时 `Ctrl+C` / `Ctrl+X`**
-  - **推荐**：no-op（不复制整行），与现有浮动菜单（无选区时 Copy/Cut 不可用）一致。
-  - 备选：复制/剪切当前整行（需要额外读取行文本，行为也更“IDE 化”）。
+- [x] **Q-T29-1 HOME/END 的 FFI 形态**
+  - 新增 2 个查询方法 `line_edge_offset(byte_offset, edge)` + `byte_length()`（见“FFI 缺口”）。理由：`END`/`Ctrl+End`/`Ctrl+A` 无现有接口可零成本实现；查询式接口让 `Shift+HOME/END` 一次 `setSelection` 完成；Rust 端 O(log n)、不复制文本；无需 ADR（不是新模块/新分层）。
+- [x] **Q-T29-2 `TAB` 键**
+  - 插入 4 个空格，与底栏 `Tab` 按钮一致（T-0028）。
+- [x] **Q-T29-3 `HOME` 落点**
+  - M1 一律跳到行首第 0 列（可预测、易测）；“智能 HOME”（首个非空白字符，再按一次到第 0 列）留到 M2 设置项。
+- [x] **Q-T29-4 按住键的重复行为**
+  - 方向键/退格/删除/可打印字符允许重复（`onKeyDown` 的重复回调直接处理）；所有快捷键只在 `repeatCount == 0` 执行。
+- [x] **Q-T29-5 物理修饰键与底栏 Ctrl/Shift 的关系**
+  - 物理 Ctrl/Shift 按住期间底栏 Ctrl/Shift 显示为激活（纯视觉效果），如果已经通过触摸激活在 `onKeyUp` 时不修改激活状态。
+- [x] **Q-T29-6 冷启动后的焦点**
+  - 保持现状（触摸编辑区后聚焦），并在 `EditorView` 首次 `onAttachedToWindow` 或首次收到快捷键时补一次 `requestFocus()`（仅当当前没有焦点且没有其它输入框）。先在真机确认不点屏幕能否打字，再决定是否需要改动。
+- [x] **Q-T29-7 单词级操作是否纳入本任务**
+  - 不纳入。`Ctrl+Backspace`/`Ctrl+Delete`/`Ctrl+←/→` 需要 `rcode-buffer` 的词边界 API（T-0016 的 `select_word_at` 只适合“选中”，不适合“删除到词边界”），单开 M2 任务更清晰。
+- [x] **Q-T29-8 无选区时 `Ctrl+C` / `Ctrl+X`**
+  - no-op（不复制整行），与现有浮动菜单（无选区时 Copy/Cut 不可用）一致。
 
 ## 验收标准
 
@@ -195,13 +186,13 @@ impl EditorSession {
 
 ## 阻塞
 
-- Q-T29-1（FFI 形态）未确认前不开始第 1 步；其余问题不阻塞骨架实现。
+- 无
 
 ## 交接记录
 
-- 日期：2026-11-30
+- 日期：2026-11-30 09:02
 - 分支与提交：任务单在 `docs/t29-hardware-keyboard`（仅文档，未实现）
 - 已完成：任务拆解、现状调研、FFI 缺口分析、验收标准草案
 - 未完成：全部实现与验证
 - 测试结果：不适用（未改动代码）
-- 下一步建议：人类确认 Q-T29-1…Q-T29-8；确认后把状态改为 Ready，领取并创建 `feat/m1-t29-hardware-keyboard`
+- 下一步建议：领取并创建 `feat/m1-t29-hardware-keyboard`
