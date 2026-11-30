@@ -1375,6 +1375,7 @@ class EditorView(
         selection = session.selection()
         notifySelectionChanged()
         refreshViewport()
+        if (shiftSelecting) showSelectionMenu()
     }
 
     /** Slice of [lineIndex] from the loaded window, or a one-line FFI read on a miss. */
