@@ -39,7 +39,8 @@
 ### 编辑器视图
 
 - [ ] **T-0029 实体键盘输入**
-  - 范围：A-Z、数字、符号输入；Ctrl+S/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y 等常见快捷键。
+  - 范围：A-Z、数字、符号输入；Ctrl+S/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl+C/Ctrl+V/Ctrl+X/Ctrl+A/HOME/END 等常见快捷键。
+  - HOME: 光标跳到行首，END: 光标跳到行尾
 - [ ] **T-0030 实体鼠标输入**
   - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动。
 
