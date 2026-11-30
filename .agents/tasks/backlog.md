@@ -40,9 +40,6 @@
 
 - [ ] **T-0030 实体鼠标输入**
   - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动。
-- [ ] **T-0032 底栏按下反馈最短显示时长**
-  - 任务单 `T-0032-bottom-bar-feedback.md` - Review（`feat/m1-t32-bottom-bar-feedback`；JVM 检查通过，视觉待真机）
-  - 范围：所有底栏按钮按下后高亮至少 150 ms；长按松开不拖尾；Ctrl/Shift 的开/关语义不变。
 
 ### 语法高亮
 
@@ -172,6 +169,10 @@
   - 范围：A-Z、数字、符号输入；Ctrl+S/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl+C/Ctrl+V/Ctrl+X/Ctrl+A/HOME/END 等常见快捷键。
   - HOME: 光标跳到行首，END: 光标跳到行尾
   - Shift+方向键扩展选区（T-0031 留到本任务）
+
+- [x] **T-0032 底栏按下反馈最短显示时长**
+  - 任务单 `T-0032-bottom-bar-feedback.md` - Reviewed（`feat/m1-t32-bottom-bar-feedback`）
+  - 范围：所有底栏按钮按下后高亮至少 150 ms；长按松开不拖尾；Ctrl/Shift 的开/关语义不变。
 
 ## 阻塞
 
