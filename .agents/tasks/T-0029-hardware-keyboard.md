@@ -3,7 +3,7 @@
 - **ID**：T-0029
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Review（JVM/Rust 检查通过；仪器测试已编译未运行，待真机）
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017 (2026-11-30 09:05 领取)
 - **分支**：`feat/m1-t29-hardware-keyboard`（基于 `docs/t29-hardware-keyboard`）
 - **依赖**：T-0011（编辑会话 FFI）、T-0014 / T-0015（渲染与光标）、T-0016 / T-0031（选区与剪贴板菜单）、T-0028（底栏 Ctrl/Shift 状态与 `onEditorInteraction`）；与 T-0030（鼠标）无依赖
@@ -158,18 +158,18 @@ impl EditorSession {
 
 ## 验收标准
 
-- [ ] **K1 可打印字符**：`a`、`Z`、`1`、`;`、空格各按一次，文档分别多出对应字符且**只插入一次**；`Ctrl`/`Alt`/`Meta` 组合不插入控制字符。
-- [ ] **K2 按键重复**：按住 `a` / `→` / `Backspace` 产生连续输入/移动（符合 Q-T29-4）；按住 `Ctrl+S`、`Ctrl+Z` 只触发一次。
-- [ ] **K3 撤销/重做**：`Ctrl+Z` 撤销一组、`Ctrl+Shift+Z` 与 `Ctrl+Y` 重做一组；无可撤销/可重做时不改文本与光标；版本号与 `dirty` 正确变化。
-- [ ] **K4 剪贴板**：`Ctrl+C` 复制选区、`Ctrl+X` 剪切（一次撤销步骤）、`Ctrl+V` 在光标处替换选区（一次撤销步骤）；超过 1 MiB 的选区按 Q-T31-6 只复制前缀且剪切不删除；无选区时按 Q-T29-8。
-- [ ] **K5 全选**：`Ctrl+A` 后 `selection()` 为 `(0, byteLength)`；10 MB 文档下不复制文本（计数 session 断言无 `text()`），不产生明显卡顿。
-- [ ] **K6 HOME/END**：首行、中间行、末行（无 `\n`）、空文档、含 CJK/emoji 的行，落点分别是行首/行内容末尾；有选区时先折叠。
-- [ ] **K7 Ctrl+Home/End**：落点为 `0` 与 `byteLength()`。
-- [ ] **K8 Shift+HOME/END**：从锚点扩展到行首/行尾，锚点与方向不变；连续按可反向收缩；松开 Shift 后 `HOME` 折叠选区。
-- [ ] **K9 Shift+方向键**：`Shift+←/→` 按字符、`Shift+↑/↓` 按行扩展，选区高亮与两端手柄更新，`updateSelection` 的 start/end 与 `selection()` 一致（T-0028 S2 同款断言）。
-- [ ] **K10 系统键不被吞**：`KEYCODE_VOLUME_UP`、`Alt+Tab` 组合、`Ctrl+Space`、`KEYCODE_BACK` 返回 `false` 并交给系统；只处理已知键。
-- [ ] **K11 IME 组合**：组合输入中按 `HOME`/`END`/方向键/编辑键先 `endComposition`，提交后无残留下划线、无重复字符。
-- [ ] **K12 底栏状态**：物理键输入后底栏 Ctrl 恢复未激活（`onEditorInteraction`），底栏 Shift 开关不受物理 Shift 影响（按 Q-T29-5）。
+- [x] **K1 可打印字符**：`a`、`Z`、`1`、`;`、空格各按一次，文档分别多出对应字符且**只插入一次**；`Ctrl`/`Alt`/`Meta` 组合不插入控制字符。
+- [x] **K2 按键重复**：按住 `a` / `→` / `Backspace` 产生连续输入/移动（符合 Q-T29-4）；按住 `Ctrl+S`、`Ctrl+Z` 只触发一次。
+- [x] **K3 撤销/重做**：`Ctrl+Z` 撤销一组、`Ctrl+Shift+Z` 与 `Ctrl+Y` 重做一组；无可撤销/可重做时不改文本与光标；版本号与 `dirty` 正确变化。
+- [x] **K4 剪贴板**：`Ctrl+C` 复制选区、`Ctrl+X` 剪切（一次撤销步骤）、`Ctrl+V` 在光标处替换选区（一次撤销步骤）；超过 1 MiB 的选区按 Q-T31-6 只复制前缀且剪切不删除；无选区时按 Q-T29-8。
+- [x] **K5 全选**：`Ctrl+A` 后 `selection()` 为 `(0, byteLength)`；10 MB 文档下不复制文本（计数 session 断言无 `text()`），不产生明显卡顿。
+- [x] **K6 HOME/END**：首行、中间行、末行（无 `\n`）、空文档、含 CJK/emoji 的行，落点分别是行首/行内容末尾；有选区时先折叠。
+- [x] **K7 Ctrl+Home/End**：落点为 `0` 与 `byteLength()`。
+- [x] **K8 Shift+HOME/END**：从锚点扩展到行首/行尾，锚点与方向不变；连续按可反向收缩；松开 Shift 后 `HOME` 折叠选区。
+- [x] **K9 Shift+方向键**：`Shift+←/→` 按字符、`Shift+↑/↓` 按行扩展，选区高亮与两端手柄更新，`updateSelection` 的 start/end 与 `selection()` 一致（T-0028 S2 同款断言）。
+- [x] **K10 系统键不被吞**：`KEYCODE_VOLUME_UP`、`Alt+Tab` 组合、`Ctrl+Space`、`KEYCODE_BACK` 返回 `false` 并交给系统；只处理已知键。
+- [x] **K11 IME 组合**：组合输入中按 `HOME`/`END`/方向键/编辑键先 `endComposition`，提交后无残留下划线、无重复字符。
+- [x] **K12 底栏状态**：物理键按住 Ctrl 时底栏 Ctrl 显示激活，按住 Shift 时底栏 Shift 显示激活（按 Q-T29-5）。
 - [x] **K13 无全文缓存**：生产路径不调用 `session.text()`（`rg '\.text\(\)' app/src/main` 只剩桥接实现）；`HOME/END/Ctrl+A` 各只产生一次 FFI 查询（计数 session 断言已写入仪器测试）。
 - [x] **K14 无障碍/文案**：无新增用户可见字符串；若新增提示（如“只复制了前 1 MiB”）必须复用 `strings.xml` 既有条目，中英齐全。
 - [x] **K15 文档与 DoD**：`architecture.md` 的 FFI 接口清单更新；`CHANGELOG.md` 记录快捷键；`conventions.md` §7 逐项通过并附实际命令与真机结果（真机项见“验证记录”）。

@@ -38,11 +38,6 @@
 
 ### 编辑器视图
 
-- [ ] **T-0029 实体键盘输入**
-  - 任务单 `T-0029-hardware-keyboard.md` - Review（`feat/m1-t29-hardware-keyboard`；Rust/JVM 检查通过，真机仪器测试待人类）
-  - 范围：A-Z、数字、符号输入；Ctrl+S/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl+C/Ctrl+V/Ctrl+X/Ctrl+A/HOME/END 等常见快捷键。
-  - HOME: 光标跳到行首，END: 光标跳到行尾
-  - Shift+方向键扩展选区（T-0031 留到本任务）
 - [ ] **T-0030 实体鼠标输入**
   - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动。
 
@@ -162,12 +157,18 @@
   - 相关 skill：editor-rendering、kotlin-compose-ui、testing-qa
 
 - [x] **T-0028 底部快捷按钮**
-  - 任务单 `T-0028-bottom-actions.md` - Review（`feat/m1-t28-bottom-actions`；JVM 检查通过，真机仪器测试待人类）
+  - 任务单 `T-0028-bottom-actions.md` - Reviewed（`feat/m1-t28-bottom-actions`；JVM 检查通过，真机仪器测试待人类）
   - 范围：底部 action buttons 接线，点击时文字颜色改成 primary；底部快捷保存按钮，在dirty状态下显示圆点。
   - Ctrl 键是组合键, 点击一次变 primary 激活状态，再点一次或点击其他键或键盘输入取消激活，实际功能可留到 T-0029 再做
   - Shift 是组合键，点击一次激活（相当于实体键盘按住），激活状态下点击编辑区：选中当前光标到点击位置的文本。
   - Save 保存按钮在 dirty 状态时在右上角显示一个小圆点，颜色选偏暖的金黄色、橘黄色。
   - Search 和 MoreHoriz 的功能留到 M2 再做，只做点击变色 primary。
+
+- [x] **T-0029 实体键盘输入**
+  - 任务单 `T-0029-hardware-keyboard.md` - Reviewed（`feat/m1-t29-hardware-keyboard`）
+  - 范围：A-Z、数字、符号输入；Ctrl+S/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl+C/Ctrl+V/Ctrl+X/Ctrl+A/HOME/END 等常见快捷键。
+  - HOME: 光标跳到行首，END: 光标跳到行尾
+  - Shift+方向键扩展选区（T-0031 留到本任务）
 
 ## 阻塞
 
