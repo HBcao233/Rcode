@@ -3,7 +3,7 @@
 - **ID**：T-0033
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017 (2026-11-30 领取)
 - **分支**：`feat/m1-t33-keyboard-bar-buttons`（基于 `docs/t33-keyboard-bar-buttons`；任务单与 Q 确认保留在该分支历史中）
 - **依赖**：T-0028（底栏按钮、Ctrl/Shift 开关、`onOtherButton`）、T-0029（`handleHardwareKey` 分派、`EditorKeyCommands`、`onHardwareModifiersChanged`）、T-0032（`PressTint` 与 150 ms 最短按下反馈）、T-0015 / T-0016 / T-0031（光标与选区语义）
