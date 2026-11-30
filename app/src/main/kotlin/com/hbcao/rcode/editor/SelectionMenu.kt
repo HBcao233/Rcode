@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.widget.PopupWindow
@@ -38,8 +39,13 @@ import kotlin.math.roundToInt
  *
  * Implemented as a [PopupWindow] whose content is a [ComposeView], so the buttons
  * reuse Compose theming and the editor view stays a single custom `View` (no extra
- * child views, ADR-0002). The popup is not focusable: the IME keeps working, and an
- * outside touch dismisses it.
+ * child views, ADR-0002). The popup is not focusable, so the IME keeps working.
+ *
+ * Outside touches never dismiss the popup: only the `EditorView` decides when the menu
+ * goes away (tap/drag/scroll in the editor, selection or text change, focus loss). A
+ * touch on the title bar, the bottom action bar or the IME is not a reason to drop a
+ * selection menu that is still valid, yet a watch-outside-touch popup did exactly that:
+ * the platform delivers `ACTION_OUTSIDE` to it for every touch elsewhere on the display.
  *
  * Since T-0030 the menu is also the editor's right-click context menu: it can be
  * placed at a pointer instead of over the selection, and Copy/Cut can be disabled
@@ -84,10 +90,19 @@ internal class SelectionMenu(
 
     private val popup =
         PopupWindow(content).apply {
-            isOutsideTouchable = true
+            // The editor owns the selection, so it also owns the dismissal (see the class
+            // doc): a watch-outside-touch popup closes on a title-bar click, a bottom-bar
+            // press or an IME key that changes nothing. The popup stays touchable — its
+            // own buttons must work — and only its own bounds consume touches, so the
+            // title bar, the bottom bar and the IME still receive theirs.
+            isOutsideTouchable = false
             isFocusable = false
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             elevation = anchor.resources.displayMetrics.density * 8f
+            // Defence in depth: should a platform still deliver an outside event, consume
+            // it instead of letting `PopupDecorView` dismiss the menu on it. The test
+            // replays exactly that event, so this branch is covered on device.
+            setTouchInterceptor { _, event -> event.actionMasked == MotionEvent.ACTION_OUTSIDE }
         }
 
     /** `true` while the popup is attached. */
@@ -147,6 +162,20 @@ internal class SelectionMenu(
     fun dismiss() {
         if (popup.isShowing) popup.dismiss()
     }
+
+    /**
+     * Window view that hosts the popup content, for tests only.
+     *
+     * Dispatching [MotionEvent.ACTION_OUTSIDE] to it replays the event the platform sends
+     * to a watch-outside-touch popup when a touch lands on the title bar, the bottom bar or
+     * the IME; that event must no longer close the menu. [View.rootView] is the decor view
+     * (the content may sit inside an extra background wrapper), which is what the window
+     * dispatches to, and `null` means the popup is not attached.
+     */
+    internal fun rootViewForTest(): View? = if (content.parent == null) null else content.rootView
+
+    /** Test hook: `true` when the platform may deliver outside touches to the popup. */
+    internal fun isOutsideTouchableForTest(): Boolean = popup.isOutsideTouchable
 
     /**
      * Joins the anchor's composition and copies the view tree owners onto the popup

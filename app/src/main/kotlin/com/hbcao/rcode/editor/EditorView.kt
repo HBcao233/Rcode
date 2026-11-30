@@ -2364,6 +2364,12 @@ class EditorView(
     /** Test hook: `true` while the floating menu is showing. */
     internal fun isSelectionMenuShowingForTest(): Boolean = selectionMenu.isShowing
 
+    /** Test hook: window view of the floating menu, to replay an outside touch. */
+    internal fun selectionMenuRootViewForTest(): View? = selectionMenu.rootViewForTest()
+
+    /** Test hook: `true` when the menu popup watches outside touches (it must not). */
+    internal fun isSelectionMenuOutsideTouchableForTest(): Boolean = selectionMenu.isOutsideTouchableForTest()
+
     // endregion
 
     /**

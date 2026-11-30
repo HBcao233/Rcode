@@ -15,6 +15,12 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - GitHub Actions workflow: Rust fmt/clippy/test, ktlint, unit tests, assembleDebug.
 
 ### Fixed
+- The floating selection menu no longer closes on a touch that cannot change the
+  selection: pressing the title bar, a bottom-bar button that neither edits nor moves
+  the caret, or the IME area keeps the menu (and its selection) on screen. The menu was
+  a watch-outside-touch popup, so the platform delivered `ACTION_OUTSIDE` for every
+  touch elsewhere on the display; the editor is now the only owner of the dismissal
+  (tap, drag or scroll in the text, an edit, a selection change, focus loss).
 - The floating selection menu no longer covers the selection handles when it flips
   below the selection: below placement now clears the space the teardrops hang in.
 - Selection/caret handles at the left or right edge of the viewport can be grabbed and

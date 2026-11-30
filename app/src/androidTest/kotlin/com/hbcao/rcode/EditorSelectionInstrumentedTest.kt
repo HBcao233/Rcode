@@ -332,6 +332,33 @@ class EditorSelectionInstrumentedTest {
         }
     }
 
+    /**
+     * A touch outside the menu (title bar, bottom action bar, IME) must keep it open.
+     *
+     * The popup used to be watch-outside-touch, so the platform delivered
+     * `ACTION_OUTSIDE` for every touch elsewhere on the display and the menu closed even
+     * though the selection was untouched. The editor now owns the dismissal.
+     */
+    @Test
+    fun outsideTouchKeepsTheMenuOpen() {
+        withEditor(TEXT) { view, session, columns ->
+            view.longPressForTest(x = columns[5] + 1f, y = halfLine(view))
+            view.endSelectionDragForTest()
+            assertTrue("a selection must show the menu", view.isSelectionMenuShowingForTest())
+
+            val root = view.selectionMenuRootViewForTest()
+            assertNotNull("the popup must be attached to a window", root)
+            assertFalse(
+                "the popup must not watch outside touches",
+                view.isSelectionMenuOutsideTouchableForTest(),
+            )
+            dispatch(root!!, MotionEvent.ACTION_OUTSIDE, 1f, 1f)
+
+            assertTrue("an outside touch must not close the menu", view.isSelectionMenuShowingForTest())
+            assertEquals("bar", session.selectedText(64))
+        }
+    }
+
     @Test
     fun draggingTheCaretHandleKeepsTheLineUnderTheHandle() {
         withEditor("short\nsecond") { view, session, _ ->
