@@ -186,7 +186,7 @@ impl EditorSession {
 | `PROFILE=debug bash ./scripts/build-core.sh` | 通过（jniLibs + UniFFI 绑定重新生成） |
 | `./gradlew :app:ktlintCheck --offline` | 通过 |
 | `./gradlew :app:testDebugUnitTest --offline --rerun-tasks` | 通过（新增 `EditorKeyCommandsTest` 10 个、`MainViewModelTest` 1 个） |
-| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | 通过（新增 `EditorKeyboardInstrumentedTest` 13 个用例已编译） |
+| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | 通过（新增 `EditorKeyboardInstrumentedTest` 15 个用例已编译） |
 | `./gradlew :app:assembleDebug --offline` | 通过 |
 | `./gradlew :app:connectedDebugAndroidTest` | **未运行**：`adb devices` 为空 |
 
@@ -195,7 +195,9 @@ impl EditorSession {
 - `core/crates/rcode-ffi/src/editor.rs`：`line_edge_offset` 的行边界/空文档/末行/字符边界/clamp/不改状态，`byte_length` 的 UTF-8 计数与 BOM+CRLF 归一。
 - `app/src/test/.../editor/EditorKeyCommandsTest.kt`：可打印字符、控制字符与 Ctrl/Meta 屏蔽、AltGr、全部快捷键、`HOME`/`END` 与 `KEYCODE_HOME` 区分、Shift 方向键、`TAB`、未知键返回 `null`、重复语义。
 - `app/src/test/.../state/MainViewModelTest.kt`：物理修饰键发布且不覆盖触摸开关。
-- `app/src/androidTest/.../EditorKeyboardInstrumentedTest.kt`：K1–K12 的设备用例（单次插入、重复、撤销/重做、LINE 边界、Shift 扩展、Ctrl 文档边、全选不读全文、`TAB`、系统键放行、修饰键上报与 `onEditorInteraction`）。
+- `app/src/androidTest/.../EditorKeyboardInstrumentedTest.kt`：K1–K12 的设备用例（单次插入、重复、撤销/重做、LINE 边界、Shift 扩展、Ctrl 文档边、全选不读全文、`TAB`、系统键放行、修饰键上报与 `onEditorInteraction`），以及 IME 转发路径（`sendKeyEvent`）的字母/编辑键/快捷键用例。
+
+真机反馈（2026-11-30，蓝牙键盘）：只有方向键与回车可用，字母/数字/符号打不出来。按症状定位为“物理键被输入法消费后经 `InputConnection.sendKeyEvent` 转发”，而该路径原来只跑 `performEditorKey`（方向键/回车/退格）——已改成与 `onKeyDown` 共用 `handleHardwareKey` 分派，并给未处理的键加了 `rcode-editor` 日志，便于在下一次真机反馈时区分“没收到键”与“键映射为 0”。
 
 仍需人类在真机上完成：`./gradlew :app:connectedDebugAndroidTest` 全量，蓝牙/USB 键盘与中文输入法混用的手动用例（K1–K12 的实际观感）、DeX/Chromebook 的 10 MB `Ctrl+A`、以及“冷启动不触摸直接敲键”的确认（`EditorView.onAttachedToWindow` 已有 `requestFocus()`，预期可用，需实机确认）。
 
@@ -230,3 +232,4 @@ impl EditorSession {
   - 验证：见“验证记录”；仪器测试已编译，因无设备未执行。
 - 分支与提交：`feat/m1-t29-hardware-keyboard`（实现提交见 `git log`）。
 - 下一步建议：人类在真机跑 `./gradlew :app:connectedDebugAndroidTest` 并按 K1–K12 手动检查；若键盘布局（AltGr、非 US 布局）有差异，回到实现调整 `EditorKeyCommands` 的字符判定。
+- 2026-11-30 真机反馈蓝牙键盘打不出字母/数字/符号（方向键、回车可用）：推断键事件经 `InputConnection.sendKeyEvent` 转发，原实现只处理了 `performEditorKey` 认识的键。修复：`onKeyDown` / `onKeyUp` / `handleImeKeyEvent` 统一走 `handleHardwareKey`（映射 → 原有编辑键 → 交还平台），未处理的键输出 `rcode-editor` 日志。新增 2 个设备用例覆盖转发路径。若下次真机仍不行，用 `adb logcat -s rcode-editor` 查看 `unhandled key:` 行（含 keyCode/metaState/unicodeChar）。

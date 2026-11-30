@@ -435,12 +435,12 @@ class EditorView(
         }
     }
 
-    internal fun handleImeKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            return performEditorKey(event.keyCode)
-        }
-        return isEditorKey(event.keyCode)
-    }
+    /**
+     * `InputConnection.sendKeyEvent`: the IME can forward hardware keys (Gboard does
+     * this for a Bluetooth keyboard), so this path must use the same dispatcher as
+     * `onKeyDown` or letters would be dropped (T-0029).
+     */
+    internal fun handleImeKeyEvent(event: KeyEvent): Boolean = handleHardwareKey(event, viaIme = true)
 
     private fun performEditorKey(keyCode: Int): Boolean {
         if (isArrowKey(keyCode) && inputHandler.isComposing) {
@@ -525,42 +525,59 @@ class EditorView(
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean {
-        reportHardwareModifiers(event)
-        val command = EditorKeyCommands.commandFor(strokeOf(event, keyCode))
-        if (command != null) {
-            // Q-T29-4: movement and text repeat while the key is held; shortcuts run once.
-            if (event.repeatCount == 0 || command.repeatable) performKeyCommand(command)
-            return true
-        }
-        return performEditorKey(keyCode) || super.onKeyDown(keyCode, event)
-    }
+    ): Boolean = handleHardwareKey(event, viaIme = false) || super.onKeyDown(keyCode, event)
 
     override fun onKeyUp(
         keyCode: Int,
         event: KeyEvent,
+    ): Boolean = handleHardwareKey(event, viaIme = false) || super.onKeyUp(keyCode, event)
+
+    /**
+     * Single dispatcher for hardware keys, whichever way they arrive (T-0029).
+     *
+     * A physical keyboard usually reaches `onKeyDown`, but an active IME may consume
+     * the keys first and forward them through `InputConnection.sendKeyEvent`; before
+     * this unified path, only the keys that `performEditorKey` knew worked in that
+     * case and letters/symbols disappeared.
+     */
+    private fun handleHardwareKey(
+        event: KeyEvent,
+        viaIme: Boolean,
     ): Boolean {
         reportHardwareModifiers(event)
+        val command = EditorKeyCommands.commandFor(strokeOf(event))
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (command != null) {
+                // Q-T29-4: movement and text repeat while held; shortcuts run once.
+                if (event.repeatCount == 0 || command.repeatable) performKeyCommand(command)
+                return true
+            }
+            if (performEditorKey(event.keyCode)) return true
+            // Never swallowed silently: this line is what tells a dropped-key bug
+            // (e.g. an unknown key map) apart from a key the platform handles.
+            Log.d(
+                LOG_TAG,
+                "unhandled key: keyCode=${event.keyCode} meta=${event.metaState} " +
+                    "unicode=${event.getUnicodeChar(event.metaState)} fromIme=$viaIme",
+            )
+            return false
+        }
         // Consume the release of every key whose press was consumed (the command is
         // not executed again here), so keyboards never see an unbalanced pair.
-        return EditorKeyCommands.commandFor(strokeOf(event, keyCode)) != null ||
-            isEditorKey(keyCode) ||
-            super.onKeyUp(keyCode, event)
+        return command != null || isEditorKey(event.keyCode)
     }
 
     /** Platform-neutral view of [event] for [EditorKeyCommands] (T-0029). */
-    private fun strokeOf(
-        event: KeyEvent,
-        keyCode: Int = event.keyCode,
-    ) = EditorKeyStroke(
-        keyCode = keyCode,
-        ctrl = event.isCtrlPressed,
-        shift = event.isShiftPressed,
-        alt = event.isAltPressed,
-        meta = event.isMetaPressed,
-        unicodeChar = event.getUnicodeChar(event.metaState),
-        repeatCount = event.repeatCount,
-    )
+    private fun strokeOf(event: KeyEvent) =
+        EditorKeyStroke(
+            keyCode = event.keyCode,
+            ctrl = event.isCtrlPressed,
+            shift = event.isShiftPressed,
+            alt = event.isAltPressed,
+            meta = event.isMetaPressed,
+            unicodeChar = event.getUnicodeChar(event.metaState),
+            repeatCount = event.repeatCount,
+        )
 
     /**
      * Runs a hardware-keyboard command (T-0029). Commands share the bottom bar's

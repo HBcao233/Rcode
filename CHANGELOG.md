@@ -33,6 +33,10 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Physical Ctrl/Shift light up the bottom-bar CTRL / SHFT buttons while held without
   changing the touch toggles; releasing a key restores the touch state.
 - Unrelated keys (volume, Back, Alt/Meta combinations) are no longer consumed.
+- Fixed: letters, digits and symbols from a Bluetooth keyboard were dropped when the
+  active IME consumed the keys first and forwarded them through
+  `InputConnection.sendKeyEvent`; that path now uses the same dispatcher as
+  `onKeyDown`, so only Enter/Delete/arrows worked before.
 - Added `EditorSession.line_edge_offset` / `byte_length` to the Rust FFI: `HOME`,
   `END`, `Ctrl+END` and `Ctrl+A` no longer need the line/document text in Kotlin, so
   a 10 MB single-line file is not copied across the bridge on every key press.

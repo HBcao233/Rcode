@@ -191,6 +191,38 @@ class EditorKeyboardInstrumentedTest {
     }
 
     @Test
+    fun imeForwardedLettersInsertText() {
+        // Gboard forwards a Bluetooth keyboard through InputConnection.sendKeyEvent;
+        // this path used to drop everything but Enter/Delete/arrows.
+        withEditor("") { view, session ->
+            assertTrue(view.handleImeKeyEvent(event(KeyEvent.KEYCODE_A)))
+            assertEquals("a", session.text())
+
+            assertTrue(view.handleImeKeyEvent(event(KeyEvent.KEYCODE_A, KeyEvent.ACTION_UP)))
+            assertEquals("a", session.text())
+
+            view.handleImeKeyEvent(event(KeyEvent.KEYCODE_1))
+            assertEquals("a1", session.text())
+        }
+    }
+
+    @Test
+    fun imeForwardedEditingKeysAndShortcutsWork() {
+        withEditor("") { view, session ->
+            view.handleImeKeyEvent(event(KeyEvent.KEYCODE_A))
+            view.handleImeKeyEvent(event(KeyEvent.KEYCODE_ENTER))
+            assertEquals("a\n", session.text())
+
+            // Ctrl+Z through the IME path undoes the newline group (Q9 breaks it).
+            view.handleImeKeyEvent(event(KeyEvent.KEYCODE_Z, metaState = KeyEvent.META_CTRL_ON))
+            assertEquals("a", session.text())
+
+            view.handleImeKeyEvent(event(KeyEvent.KEYCODE_DEL))
+            assertEquals("", session.text())
+        }
+    }
+
+    @Test
     fun unhandledKeysFallThroughToThePlatform() {
         withEditor("") { view, _ ->
             assertFalse(view.onKeyDown(KeyEvent.KEYCODE_VOLUME_UP, event(KeyEvent.KEYCODE_VOLUME_UP)))
