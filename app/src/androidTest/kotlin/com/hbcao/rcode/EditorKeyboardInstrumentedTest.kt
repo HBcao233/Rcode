@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hbcao.rcode.bridge.UniffiEditorSession
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EditorView
+import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.ui.theme.EditorColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -249,6 +250,63 @@ class EditorKeyboardInstrumentedTest {
         }
     }
 
+    /** H1–H4: the physical keys the bottom bar also has as buttons light that button. */
+    @Test
+    fun mappedHardwareKeysLightTheirBarButton() {
+        val reported = mutableListOf<ActionBarItemId?>()
+        withEditor("", onHardwareAction = { reported += it }) { view, _ ->
+            press(view, KeyEvent.KEYCODE_TAB)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.Tab, null), reported)
+            reported.clear()
+
+            press(view, KeyEvent.KEYCODE_DPAD_RIGHT)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.MoveRight, null), reported)
+            reported.clear()
+
+            // Shift+arrow still lights the arrow it moves the caret to.
+            press(view, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.META_SHIFT_ON)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.MoveRight, null), reported)
+            reported.clear()
+
+            press(view, KeyEvent.KEYCODE_DPAD_UP)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.MoveUp, null), reported)
+            reported.clear()
+
+            // Shift+[ is `{`, Shift+] is `}` (Q-T33-2).
+            press(view, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.META_SHIFT_ON)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.BraceOpen, null), reported)
+            reported.clear()
+
+            press(view, KeyEvent.KEYCODE_RIGHT_BRACKET, KeyEvent.META_SHIFT_ON)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.BraceClose, null), reported)
+            reported.clear()
+
+            press(view, KeyEvent.KEYCODE_LEFT_BRACKET)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.BracketOpen, null), reported)
+            reported.clear()
+
+            press(view, KeyEvent.KEYCODE_RIGHT_BRACKET)
+            assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.BracketClose, null), reported)
+        }
+    }
+
+    /** H4: keys without a bar button (and keys the platform owns) stay unlit. */
+    @Test
+    fun unmappedHardwareKeysDoNotLightAnything() {
+        val reported = mutableListOf<ActionBarItemId?>()
+        withEditor("", onHardwareAction = { reported += it }) { view, _ ->
+            press(view, KeyEvent.KEYCODE_A)
+            press(view, KeyEvent.KEYCODE_1)
+            press(view, KeyEvent.KEYCODE_ENTER)
+            press(view, KeyEvent.KEYCODE_DEL)
+            press(view, KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON)
+            press(view, KeyEvent.KEYCODE_MOVE_HOME)
+            press(view, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.META_CTRL_ON)
+
+            assertTrue("unmapped keys must not light a button: $reported", reported.isEmpty())
+        }
+    }
+
     private fun press(
         view: EditorView,
         keyCode: Int,
@@ -273,11 +331,12 @@ class EditorKeyboardInstrumentedTest {
         onSave: () -> Unit = {},
         onInteraction: () -> Unit = {},
         onModifiers: (Boolean, Boolean) -> Unit = { _, _ -> },
+        onHardwareAction: (ActionBarItemId?) -> Unit = {},
         block: (EditorView, EditorSessionApi) -> Unit,
     ) {
         val session = UniffiEditorSession()
         try {
-            withSession(session, text, onSave, onInteraction, onModifiers, block)
+            withSession(session, text, onSave, onInteraction, onModifiers, onHardwareAction, block)
         } finally {
             session.close()
         }
@@ -289,6 +348,7 @@ class EditorKeyboardInstrumentedTest {
         onSave: () -> Unit = {},
         onInteraction: () -> Unit = {},
         onModifiers: (Boolean, Boolean) -> Unit = { _, _ -> },
+        onHardwareAction: (ActionBarItemId?) -> Unit = {},
         block: (EditorView, EditorSessionApi) -> Unit,
     ) {
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
@@ -303,6 +363,7 @@ class EditorKeyboardInstrumentedTest {
                         onSaveRequested = onSave,
                         onEditorInteraction = onInteraction,
                         onHardwareModifiersChanged = onModifiers,
+                        onHardwareActionChanged = onHardwareAction,
                     )
                 activity.setContentView(view)
                 view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT)

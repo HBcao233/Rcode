@@ -21,6 +21,16 @@ All notable changes are documented here. Format follows Keep a Changelog.
   dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
   visible handle wins over the scrollbar's edge touch strip.
 
+### T-0033 (hardware keys and bottom-bar arrows)
+- A physical `TAB`, arrow or bracket key (`[` `]` `{` `}`) now lights the matching
+  bottom-bar button while the key is held and for 150 ms after it is released, so
+  the bar shows which button the keyboard is standing in for. Keys without a button
+  (letters, `Enter`, backspace, `HOME`/`END`, shortcuts) light nothing.
+- Holding one of the four bottom-bar arrows moves the caret continuously: after
+  400 ms it repeats every 60 ms until the finger is lifted or slides off the button.
+  A tap still moves exactly one step, and the release after a repeat does not add
+  one more (Q-T33-5).
+
 ### T-0032 (bottom bar press feedback)
 - Every bottom-bar button now keeps its blue press tint visible for 150 ms after the
   last release (Q-T32-4): a quick tap no longer flashes by unseen, a long press ends

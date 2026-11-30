@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +85,15 @@ class MainViewModel(
     /** Physical Ctrl/Shift held on a hardware keyboard (T-0029, Q-T29-5). */
     private val _hardwareModifiers = MutableStateFlow(HardwareModifiersState())
     val hardwareModifiers: StateFlow<HardwareModifiersState> = _hardwareModifiers.asStateFlow()
+
+    /**
+     * Bottom-bar button lit by a non-modifier hardware key (T-0033), e.g. the Tab
+     * button while the physical Tab is held. `null` means nothing is highlighted.
+     */
+    private val _hardwareAction = MutableStateFlow<ActionBarItemId?>(null)
+    val hardwareAction: StateFlow<ActionBarItemId?> = _hardwareAction.asStateFlow()
+
+    private var hardwareActionClearJob: Job? = null
 
     /** Undo / Redo availability of the bottom action bar (T-0028, E1). */
     private val _editHistoryState = MutableStateFlow(EditHistoryState())
@@ -213,6 +223,28 @@ class MainViewModel(
     ) {
         val state = HardwareModifiersState(ctrl = ctrl, shift = shift)
         if (_hardwareModifiers.value != state) _hardwareModifiers.value = state
+    }
+
+    /**
+     * Lights [item] for a physical key the editor consumed (T-0033). `null` means the
+     * key went up: the tint stays for [ACTION_BAR_TINT_MILLIS] after the release, the
+     * same minimum as the touch feedback (T-0032), so a quick keypress is seen.
+     *
+     * A new key cancels a pending clear immediately, so only the current key lights.
+     */
+    fun onHardwareActionChanged(item: ActionBarItemId?) {
+        hardwareActionClearJob?.cancel()
+        hardwareActionClearJob = null
+        if (item != null) {
+            if (_hardwareAction.value != item) _hardwareAction.value = item
+            return
+        }
+        if (_hardwareAction.value == null) return
+        hardwareActionClearJob =
+            viewModelScope.launch {
+                delay(ACTION_BAR_TINT_MILLIS)
+                _hardwareAction.value = null
+            }
     }
 
     /** Recomputes [editHistoryState] from the session (T-0028, E1). */

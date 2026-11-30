@@ -13,7 +13,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -58,14 +59,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -73,6 +80,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -112,6 +122,7 @@ import com.hbcao.rcode.icons.Undo
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.document.toDocumentKey
+import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.state.ActionBarState
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.EditHistoryState
@@ -153,6 +164,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val dirty by viewModel.dirty.collectAsStateWithLifecycle()
     val actionBarState by viewModel.actionBarState.collectAsStateWithLifecycle()
     val hardwareModifiers by viewModel.hardwareModifiers.collectAsStateWithLifecycle()
+    val hardwareAction by viewModel.hardwareAction.collectAsStateWithLifecycle()
     val editHistoryState by viewModel.editHistoryState.collectAsStateWithLifecycle()
     val coreStatus = coreStatusText(state)
     val editorColors = editorColors()
@@ -300,6 +312,7 @@ fun MainScreen(viewModel: MainViewModel) {
                     row1Items(
                         state = actionBarState,
                         hardwareModifiers = hardwareModifiers,
+                        hardwareAction = hardwareAction,
                         history = editHistoryState,
                         dirty = dirty,
                         saveEnabled = saveEnabled,
@@ -313,6 +326,7 @@ fun MainScreen(viewModel: MainViewModel) {
                     ),
                 row2Items =
                     row2Items(
+                        hardwareAction = hardwareAction,
                         onOtherButton = viewModel::onActionBarButtonPressed,
                         onMoveHorizontal = moveHorizontal,
                         onMoveVertical = moveVertical,
@@ -336,6 +350,7 @@ fun MainScreen(viewModel: MainViewModel) {
                     onSaveRequested = viewModel::saveDocument,
                     onEditorInteraction = viewModel::onEditorInteraction,
                     onHardwareModifiersChanged = viewModel::onHardwareModifiersChanged,
+                    onHardwareActionChanged = viewModel::onHardwareActionChanged,
                 ).also { editorHolder.view = it }
             },
             update = { view ->
@@ -840,7 +855,7 @@ private fun MoreMenuButton(
 
 /** One bottom-bar button; the list is rebuilt whenever the editor state changes (T-0028). */
 private data class ActionItem(
-    val id: String,
+    val id: ActionBarItemId,
     val enabled: Boolean = true,
     /** Modifier toggles (Ctrl/Shift) keep the SelectedAction tint while active. */
     val active: Boolean = false,
@@ -848,17 +863,23 @@ private data class ActionItem(
     val showDirtyDot: Boolean = false,
     val onClick: () -> Unit,
     val icon: @Composable (Color) -> Unit,
+    /**
+     * T-0033: action repeated while the button is held (Q-T33-4). Only the four
+     * arrows set it; `null` keeps the button a plain tap.
+     */
+    val onRepeatStep: (() -> Unit)? = null,
 )
 
 /** Icon button; [contentDescription] is the TalkBack name and comes from strings.xml. */
 private fun iconItem(
-    id: String,
+    id: ActionBarItemId,
     contentDescription: String,
     imageVector: ImageVector,
     onClick: () -> Unit,
     enabled: Boolean = true,
     active: Boolean = false,
     showDirtyDot: Boolean = false,
+    onRepeatStep: (() -> Unit)? = null,
 ): ActionItem =
     ActionItem(
         id = id,
@@ -874,11 +895,12 @@ private fun iconItem(
                 modifier = Modifier.size(20.dp),
             )
         },
+        onRepeatStep = onRepeatStep,
     )
 
 /** Text button (CTRL, SHFT, brackets); the visible label also names the button. */
 private fun textItem(
-    id: String,
+    id: ActionBarItemId,
     label: String,
     contentDescription: String,
     onClick: () -> Unit,
@@ -908,6 +930,7 @@ private fun textItem(
 private fun row1Items(
     state: ActionBarState,
     hardwareModifiers: HardwareModifiersState,
+    hardwareAction: ActionBarItemId?,
     history: EditHistoryState,
     dirty: Boolean,
     saveEnabled: Boolean,
@@ -921,30 +944,31 @@ private fun row1Items(
 ): List<ActionItem> =
     listOf(
         textItem(
-            id = "row1_0",
+            id = ActionBarItemId.Ctrl,
             label = stringResource(R.string.action_bar_ctrl_label),
             contentDescription = stringResource(R.string.action_bar_ctrl),
             active = state.ctrlActive || hardwareModifiers.ctrl,
             onClick = onToggleCtrl,
         ),
         iconItem(
-            id = "row1_1",
+            id = ActionBarItemId.Tab,
             contentDescription = stringResource(R.string.action_bar_tab),
             imageVector = KeyboardTab,
+            active = hardwareAction == ActionBarItemId.Tab,
             onClick = {
                 onOtherButton()
                 onTab()
             },
         ),
         textItem(
-            id = "row1_2",
+            id = ActionBarItemId.Shift,
             label = stringResource(R.string.action_bar_shift_label),
             contentDescription = stringResource(R.string.action_bar_shift),
             active = state.shiftActive || hardwareModifiers.shift,
             onClick = onToggleShift,
         ),
         iconItem(
-            id = "row1_3",
+            id = ActionBarItemId.Undo,
             contentDescription = stringResource(R.string.action_bar_undo),
             imageVector = Undo,
             enabled = history.canUndo,
@@ -954,7 +978,7 @@ private fun row1Items(
             },
         ),
         iconItem(
-            id = "row1_4",
+            id = ActionBarItemId.Redo,
             contentDescription = stringResource(R.string.action_bar_redo),
             imageVector = Redo,
             enabled = history.canRedo,
@@ -964,13 +988,13 @@ private fun row1Items(
             },
         ),
         iconItem(
-            id = "row1_5",
+            id = ActionBarItemId.Search,
             contentDescription = stringResource(R.string.action_bar_search),
             imageVector = Search,
             onClick = onOtherButton,
         ),
         iconItem(
-            id = "row1_6",
+            id = ActionBarItemId.Save,
             contentDescription = stringResource(R.string.action_bar_save),
             imageVector = Save,
             enabled = saveEnabled,
@@ -981,7 +1005,7 @@ private fun row1Items(
             },
         ),
         iconItem(
-            id = "row1_7",
+            id = ActionBarItemId.More,
             contentDescription = stringResource(R.string.action_bar_more),
             imageVector = MoreHoriz,
             onClick = onOtherButton,
@@ -990,6 +1014,7 @@ private fun row1Items(
 
 @Composable
 private fun row2Items(
+    hardwareAction: ActionBarItemId?,
     onOtherButton: () -> Unit,
     onMoveHorizontal: (Int) -> Unit,
     onMoveVertical: (Int) -> Unit,
@@ -1001,72 +1026,96 @@ private fun row2Items(
     val bracketClose = stringResource(R.string.action_bar_bracket_close_label)
     return listOf(
         iconItem(
-            id = "row2_0",
+            id = ActionBarItemId.MoveLeft,
             contentDescription = stringResource(R.string.action_bar_move_left),
             imageVector = KeyboardArrowLeft,
+            active = hardwareAction == ActionBarItemId.MoveLeft,
             onClick = {
+                onOtherButton()
+                onMoveHorizontal(-1)
+            },
+            onRepeatStep = {
                 onOtherButton()
                 onMoveHorizontal(-1)
             },
         ),
         iconItem(
-            id = "row2_1",
+            id = ActionBarItemId.MoveRight,
             contentDescription = stringResource(R.string.action_bar_move_right),
             imageVector = KeyboardArrowRight,
+            active = hardwareAction == ActionBarItemId.MoveRight,
             onClick = {
+                onOtherButton()
+                onMoveHorizontal(1)
+            },
+            onRepeatStep = {
                 onOtherButton()
                 onMoveHorizontal(1)
             },
         ),
         iconItem(
-            id = "row2_2",
+            id = ActionBarItemId.MoveUp,
             contentDescription = stringResource(R.string.action_bar_move_up),
             imageVector = KeyboardArrowUp,
+            active = hardwareAction == ActionBarItemId.MoveUp,
             onClick = {
+                onOtherButton()
+                onMoveVertical(-1)
+            },
+            onRepeatStep = {
                 onOtherButton()
                 onMoveVertical(-1)
             },
         ),
         iconItem(
-            id = "row2_3",
+            id = ActionBarItemId.MoveDown,
             contentDescription = stringResource(R.string.action_bar_move_down),
             imageVector = KeyboardArrowDown,
+            active = hardwareAction == ActionBarItemId.MoveDown,
             onClick = {
+                onOtherButton()
+                onMoveVertical(1)
+            },
+            onRepeatStep = {
                 onOtherButton()
                 onMoveVertical(1)
             },
         ),
         textItem(
-            id = "row2_4",
+            id = ActionBarItemId.BraceOpen,
             label = braceOpen,
             contentDescription = stringResource(R.string.action_bar_brace_open),
+            active = hardwareAction == ActionBarItemId.BraceOpen,
             onClick = {
                 onOtherButton()
                 onInsertText(braceOpen)
             },
         ),
         textItem(
-            id = "row2_5",
+            id = ActionBarItemId.BraceClose,
             label = braceClose,
             contentDescription = stringResource(R.string.action_bar_brace_close),
+            active = hardwareAction == ActionBarItemId.BraceClose,
             onClick = {
                 onOtherButton()
                 onInsertText(braceClose)
             },
         ),
         textItem(
-            id = "row2_6",
+            id = ActionBarItemId.BracketOpen,
             label = bracketOpen,
             contentDescription = stringResource(R.string.action_bar_bracket_open),
+            active = hardwareAction == ActionBarItemId.BracketOpen,
             onClick = {
                 onOtherButton()
                 onInsertText(bracketOpen)
             },
         ),
         textItem(
-            id = "row2_7",
+            id = ActionBarItemId.BracketClose,
             label = bracketClose,
             contentDescription = stringResource(R.string.action_bar_bracket_close),
+            active = hardwareAction == ActionBarItemId.BracketClose,
             onClick = {
                 onOtherButton()
                 onInsertText(bracketClose)
@@ -1116,10 +1165,14 @@ private fun ActionBarRow(
  * One button: the SelectedAction blue while pressed (every item) or while a modifier
  * toggle is active, the disabled content color when it cannot act (T-0028, B1/E1/V2).
  *
- * The press tint is held for [ActionBarFeedback.TINT_AFTER_RELEASE_MILLIS] after the
- * last release (Q-T32-4), so a quick tap does not flash by unseen and a long press
- * still ends with a visible flash; the click callback itself fires on release
- * without extra delay.
+ * The press itself is one `pointerInput` gesture (T-0033, Q-T33-6) instead of
+ * `clickable`, because a held arrow has to repeat: the gesture emits
+ * [PressInteraction]s manually so the tint still works (T-0032), runs [HoldRepeat]
+ * through the four arrows, and exposes `role` + `onClick` semantics so TalkBack and
+ * `performClick()` keep working. The press tint is held for
+ * [ActionBarFeedback.TINT_AFTER_RELEASE_MILLIS] after the last release (Q-T32-4), so
+ * a quick tap does not flash by unseen; the click itself fires on release without
+ * extra delay.
  */
 @Composable
 private fun ActionBarButton(
@@ -1129,24 +1182,54 @@ private fun ActionBarButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val momentarilyTinted = rememberPressTint(interactionSource)
+    // The rows are rebuilt on every state change; the gesture must keep calling the
+    // latest callbacks without restarting mid-press, hence `rememberUpdatedState`
+    // instead of `pointerInput` keys.
+    val click by rememberUpdatedState(item.onClick)
+    val repeatStep by rememberUpdatedState(item.onRepeatStep)
     val tint =
         when {
             !item.enabled -> colors.disabled
             item.active || momentarilyTinted -> colors.selected
             else -> LocalContentColor.current
         }
-    // A plain clickable box instead of IconButton: no ripple/background on press,
-    // the only press feedback is the SelectedAction tint (user request).
     Box(
         modifier =
             modifier
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    enabled = item.enabled,
-                    role = Role.Button,
-                    onClick = item.onClick,
-                ).testTag(item.id),
+                .semantics {
+                    role = Role.Button
+                    if (item.enabled) {
+                        onClick {
+                            click()
+                            true
+                        }
+                    } else {
+                        disabled()
+                    }
+                }.pointerInput(item.enabled) {
+                    if (!item.enabled) return@pointerInput
+                    val touchSlop = viewConfiguration.touchSlop
+                    val hold = HoldRepeat()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val press = PressInteraction.Press(down.position)
+                        interactionSource.tryEmit(press)
+                        var outcome = HoldOutcome(end = PressEnd.Cancelled, stepped = false)
+                        try {
+                            outcome = awaitPress(down, hold, touchSlop, repeatStep)
+                        } finally {
+                            interactionSource.tryEmit(
+                                if (outcome.end == PressEnd.Released) {
+                                    PressInteraction.Release(press)
+                                } else {
+                                    PressInteraction.Cancel(press)
+                                },
+                            )
+                        }
+                        // Q-T33-5: a hold that already repeated must not click again.
+                        if (outcome.end == PressEnd.Released && !outcome.stepped) click()
+                    }
+                }.testTag(item.id.tag),
         contentAlignment = Alignment.Center,
     ) {
         item.icon(tint)
@@ -1207,6 +1290,59 @@ private fun rememberPressTint(interactionSource: InteractionSource): Boolean {
         }
     }
     return tinted
+}
+
+/**
+ * One bottom-bar press: a tap clicks on release; a held arrow repeats every
+ * [HoldRepeat.delayForStep] until the pointer is released or cancelled (T-0033).
+ *
+ * The waits use [AwaitPointerEventScope.withTimeoutOrNull], the timeout that is
+ * allowed inside Compose's restricted pointer coroutine. [onStep] is `null` for
+ * buttons that must not repeat: a long press on them still clicks on release.
+ */
+private suspend fun AwaitPointerEventScope.awaitPress(
+    down: PointerInputChange,
+    hold: HoldRepeat,
+    touchSlop: Float,
+    onStep: (() -> Unit)?,
+): HoldOutcome {
+    var end: PressEnd? = null
+    var step = 0
+    var stepped = false
+    while (end == null) {
+        end =
+            withTimeoutOrNull(hold.delayForStep(step)) {
+                awaitPressEnd(down.id, down.position, touchSlop)
+            }
+        if (end == null) {
+            step += 1
+            if (onStep != null) {
+                onStep()
+                stepped = true
+            }
+        }
+    }
+    return HoldOutcome(end = end, stepped = stepped)
+}
+
+/**
+ * Waits until [pointerId] is released ([PressEnd.Released]) or the press is cancelled
+ * ([PressEnd.Cancelled]). A move beyond [touchSlop] from the down position is a
+ * cancel: that is how a held arrow stops when the finger slides off the button, and
+ * how an unconsumed down lets the parent `LazyRow` take over the drag (T-0033).
+ */
+private suspend fun AwaitPointerEventScope.awaitPressEnd(
+    pointerId: PointerId,
+    downPosition: Offset,
+    touchSlop: Float,
+): PressEnd {
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == pointerId } ?: return PressEnd.Cancelled
+        if (!change.pressed) return PressEnd.Released
+        if (change.isConsumed) return PressEnd.Cancelled
+        if ((change.position - downPosition).getDistance() > touchSlop) return PressEnd.Cancelled
+    }
 }
 
 /** Holds the editor view for the bottom-bar callbacks; not observable state. */

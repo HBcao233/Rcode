@@ -1,5 +1,7 @@
 package com.hbcao.rcode.ui
 
+import com.hbcao.rcode.state.ACTION_BAR_TINT_MILLIS
+
 /**
  * Press-tint timing for the bottom action bar (T-0028 / T-0032).
  *
@@ -45,7 +47,8 @@ internal object ActionBarFeedback {
     /**
      * How long the press tint stays visible after the last release (Q-T32-4):
      * 150 ms ≈ 9 frames at 60 Hz, long enough to be seen and short enough not to
-     * feel laggy.
+     * feel laggy. Single source: [ACTION_BAR_TINT_MILLIS] (also used by the hardware
+     * key highlight, T-0033).
      */
-    const val TINT_AFTER_RELEASE_MILLIS: Long = 150L
+    const val TINT_AFTER_RELEASE_MILLIS: Long = ACTION_BAR_TINT_MILLIS
 }

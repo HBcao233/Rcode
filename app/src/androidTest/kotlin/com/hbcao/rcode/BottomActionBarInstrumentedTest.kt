@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hbcao.rcode.bridge.UniffiCoreBridge
 import com.hbcao.rcode.bridge.UniffiEditorSession
@@ -189,6 +190,48 @@ class BottomActionBarInstrumentedTest {
         }
     }
 
+    /** H6: a tap on an arrow still moves exactly one step (no repeat). */
+    @Test
+    fun arrowTapMovesOneStep() {
+        showScreen()
+        composeRule.runOnIdle {
+            viewModel.editorSession.insertText("abcdef")
+            viewModel.editorSession.moveCursor(2)
+        }
+
+        composeRule.onNodeWithTag(MOVE_RIGHT).performClick()
+        composeRule.waitUntil(SAVE_TIMEOUT_MILLIS) { viewModel.editorSession.cursor().byteOffset == 3 }
+
+        Thread.sleep(200)
+        composeRule.waitForIdle()
+        assertEquals("a tap must not repeat", 3, viewModel.editorSession.cursor().byteOffset)
+    }
+
+    /**
+     * H7/H8: holding an arrow repeats, and the release stops it without one more step
+     * (Q-T33-5). The repeat waits on real time, so the hold is a real 800 ms pause
+     * between the injected down and up events.
+     */
+    @Test
+    fun holdingAnArrowRepeatsUntilRelease() {
+        showScreen()
+        composeRule.runOnIdle {
+            viewModel.editorSession.insertText("abcdefgh")
+            viewModel.editorSession.moveCursor(0)
+        }
+
+        composeRule.onNodeWithTag(MOVE_RIGHT).performTouchInput { down(center) }
+        composeRule.waitUntil(3_000) { viewModel.editorSession.cursor().byteOffset >= 2 }
+        Thread.sleep(400)
+        composeRule.onNodeWithTag(MOVE_RIGHT).performTouchInput { up() }
+
+        val afterRelease = viewModel.editorSession.cursor().byteOffset
+        Thread.sleep(300)
+        composeRule.waitForIdle()
+        assertEquals("the release must stop the repeat", afterRelease, viewModel.editorSession.cursor().byteOffset)
+        assertTrue("holding must move more than one step", afterRelease >= 2)
+    }
+
     private fun showScreen() {
         composeRule.setContent {
             MaterialTheme {
@@ -213,6 +256,7 @@ class BottomActionBarInstrumentedTest {
         const val REDO = "row1_4"
         const val SEARCH = "row1_5"
         const val SAVE = "row1_6"
+        const val MOVE_RIGHT = "row2_1"
         const val OPEN_TIMEOUT_MILLIS = 5_000L
         const val SAVE_TIMEOUT_MILLIS = 5_000L
     }

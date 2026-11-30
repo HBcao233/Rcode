@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -497,6 +498,50 @@ class MainViewModelTest {
             viewModel.onHardwareModifiersChanged(ctrl = false, shift = false)
             assertEquals(HardwareModifiersState(), viewModel.hardwareModifiers.value)
             assertEquals(ActionBarState(ctrlActive = true), viewModel.actionBarState.value)
+        }
+
+    @Test
+    fun `hardware action lights a bar button and clears after the tint window`() =
+        runTest {
+            // The release tail runs on the ViewModel's Main scope: share this test's
+            // virtual clock with it.
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val viewModel = newViewModel(FakeDocumentIo())
+            assertNull(viewModel.hardwareAction.value)
+
+            viewModel.onHardwareActionChanged(ActionBarItemId.Tab)
+            assertEquals(ActionBarItemId.Tab, viewModel.hardwareAction.value)
+
+            viewModel.onHardwareActionChanged(null)
+            assertEquals(
+                "the highlight stays for the release window",
+                ActionBarItemId.Tab,
+                viewModel.hardwareAction.value,
+            )
+
+            advanceTimeBy(149)
+            assertEquals(ActionBarItemId.Tab, viewModel.hardwareAction.value)
+            advanceTimeBy(2)
+            assertNull(viewModel.hardwareAction.value)
+        }
+
+    @Test
+    fun `a new hardware key replaces the pending highlight immediately`() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val viewModel = newViewModel(FakeDocumentIo())
+
+            viewModel.onHardwareActionChanged(ActionBarItemId.MoveLeft)
+            viewModel.onHardwareActionChanged(null)
+            viewModel.onHardwareActionChanged(ActionBarItemId.BraceOpen)
+            assertEquals(ActionBarItemId.BraceOpen, viewModel.hardwareAction.value)
+
+            advanceTimeBy(1_000)
+            assertEquals(
+                "the old release must not clear the new key's highlight",
+                ActionBarItemId.BraceOpen,
+                viewModel.hardwareAction.value,
+            )
         }
 
     @Test

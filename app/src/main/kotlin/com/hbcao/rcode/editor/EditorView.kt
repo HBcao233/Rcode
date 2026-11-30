@@ -23,6 +23,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
 import android.widget.Toast
 import com.hbcao.rcode.R
+import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.ui.theme.EditorColors
 import kotlin.math.roundToInt
 
@@ -62,6 +63,11 @@ class EditorView(
      * (Q-T29-5). Not called for touch toggles.
      */
     private val onHardwareModifiersChanged: (ctrl: Boolean, shift: Boolean) -> Unit = { _, _ -> },
+    /**
+     * A non-modifier hardware key that the bottom bar also has as a button went down
+     * or up (T-0033); the bar lights that button. `null` means "released".
+     */
+    private val onHardwareActionChanged: (ActionBarItemId?) -> Unit = {},
 ) : View(context) {
     private val inputHandler = EditorInputHandler(session)
 
@@ -550,9 +556,13 @@ class EditorView(
             if (command != null) {
                 // Q-T29-4: movement and text repeat while held; shortcuts run once.
                 if (event.repeatCount == 0 || command.repeatable) performKeyCommand(command)
+                reportHardwareAction(event.keyCode, EditorKeyCommands.barItemFor(command))
                 return true
             }
-            if (performEditorKey(event.keyCode)) return true
+            if (performEditorKey(event.keyCode)) {
+                reportHardwareAction(event.keyCode, EditorKeyCommands.barItemForKeyCode(event.keyCode))
+                return true
+            }
             // Never swallowed silently: this line is what tells a dropped-key bug
             // (e.g. an unknown key map) apart from a key the platform handles.
             Log.d(
@@ -562,8 +572,10 @@ class EditorView(
             )
             return false
         }
-        // Consume the release of every key whose press was consumed (the command is
-        // not executed again here), so keyboards never see an unbalanced pair.
+        // The matching release ends the bottom-bar highlight (T-0033) and consumes the
+        // release of every key whose press was consumed, so keyboards never see an
+        // unbalanced pair (the command is not executed again here).
+        releaseHardwareAction(event.keyCode)
         return command != null || isEditorKey(event.keyCode)
     }
 
@@ -692,10 +704,44 @@ class EditorView(
     }
 
     private fun resetHardwareModifiers() {
+        resetHardwareAction()
         if (!reportedCtrl && !reportedShift) return
         reportedCtrl = false
         reportedShift = false
         onHardwareModifiersChanged(false, false)
+    }
+
+    // endregion
+
+    // region hardware action highlight (T-0033)
+
+    /** Key code whose press lit a bottom-bar button, or `null`. */
+    private var reportedBarKeyCode: Int? = null
+
+    /**
+     * Lights [item] for [keyCode] (T-0033). Unmapped keys leave the current
+     * highlight alone: a still-held arrow followed by a letter keeps the arrow lit.
+     */
+    private fun reportHardwareAction(
+        keyCode: Int,
+        item: ActionBarItemId?,
+    ) {
+        if (item == null) return
+        reportedBarKeyCode = keyCode
+        onHardwareActionChanged(item)
+    }
+
+    private fun releaseHardwareAction(keyCode: Int) {
+        if (reportedBarKeyCode != keyCode) return
+        reportedBarKeyCode = null
+        onHardwareActionChanged(null)
+    }
+
+    /** Focus loss / detach: nothing can still be held, so stop lighting the bar. */
+    private fun resetHardwareAction() {
+        if (reportedBarKeyCode == null) return
+        reportedBarKeyCode = null
+        onHardwareActionChanged(null)
     }
 
     // endregion

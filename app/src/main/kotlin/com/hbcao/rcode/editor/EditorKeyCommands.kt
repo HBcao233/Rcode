@@ -1,6 +1,7 @@
 package com.hbcao.rcode.editor
 
 import android.view.KeyEvent
+import com.hbcao.rcode.state.ActionBarItemId
 
 /**
  * One hardware key event, reduced to the values [EditorKeyCommands] needs.
@@ -174,6 +175,46 @@ internal object EditorKeyCommands {
         return EditorKeyCommand.InsertText(String(Character.toChars(printable)))
     }
 
+    /**
+     * Bottom-bar button a [command] should light up while its key is held (T-0033),
+     * or `null` when the command has no bar counterpart (shortcuts, HOME/END, other
+     * printable characters).
+     */
+    fun barItemFor(command: EditorKeyCommand): ActionBarItemId? =
+        when (command) {
+            is EditorKeyCommand.InsertText ->
+                when (command.text) {
+                    TAB_TEXT -> ActionBarItemId.Tab
+                    BRACE_OPEN -> ActionBarItemId.BraceOpen
+                    BRACE_CLOSE -> ActionBarItemId.BraceClose
+                    BRACKET_OPEN -> ActionBarItemId.BracketOpen
+                    BRACKET_CLOSE -> ActionBarItemId.BracketClose
+                    else -> null
+                }
+
+            is EditorKeyCommand.MoveHorizontal ->
+                if (command.delta > 0) ActionBarItemId.MoveRight else ActionBarItemId.MoveLeft
+
+            is EditorKeyCommand.MoveVertical ->
+                if (command.deltaLines > 0) ActionBarItemId.MoveDown else ActionBarItemId.MoveUp
+
+            else -> null
+        }
+
+    /**
+     * Bar button for a plain arrow key (T-0033). Unshifted arrows do not produce an
+     * [EditorKeyCommand]; [EditorView] dispatches them through `performEditorKey`, so
+     * the highlight mapping needs this key-code fallback.
+     */
+    fun barItemForKeyCode(keyCode: Int): ActionBarItemId? =
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> ActionBarItemId.MoveLeft
+            KeyEvent.KEYCODE_DPAD_RIGHT -> ActionBarItemId.MoveRight
+            KeyEvent.KEYCODE_DPAD_UP -> ActionBarItemId.MoveUp
+            KeyEvent.KEYCODE_DPAD_DOWN -> ActionBarItemId.MoveDown
+            else -> null
+        }
+
     /** `Ctrl` shortcuts; `Ctrl+Shift+Z` redoes, `Ctrl+Shift+<anything else>` is unused. */
     private fun shortcutFor(
         keyCode: Int,
@@ -189,6 +230,14 @@ internal object EditorKeyCommands {
             KeyEvent.KEYCODE_S -> if (shift) null else EditorKeyCommand.Save
             else -> null
         }
+
+    // Bracket characters the bottom bar can show (T-0033). They match the labels in
+    // `strings.xml` (`action_bar_*_label`); a layout that produces a different
+    // character does not light a bar button.
+    private const val BRACE_OPEN = "{"
+    private const val BRACE_CLOSE = "}"
+    private const val BRACKET_OPEN = "["
+    private const val BRACKET_CLOSE = "]"
 
     /** First code point that may be typed as text (space). */
     private const val FIRST_PRINTABLE = 0x20
