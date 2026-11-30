@@ -39,7 +39,7 @@
 ### 编辑器视图
 
 - [ ] **T-0033 实体键盘与底栏按钮**
-  - 任务单 `T-0033-keyboard-bar-buttons.md` - 待确认（Q-T33-1..6）
+  - 任务单 `T-0033-keyboard-bar-buttons.md` - Review（`feat/m1-t33-keyboard-bar-buttons`；JVM/编译/ktlint 通过，仪器测试待真机）
   - 范围：Tab 键、方向键、括号键，实体键盘按下后底栏视觉上显示激活。底栏方向键可以触摸按住连续移动光标。
 - [ ] **T-0030 实体鼠标输入**
   - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动，Shift+滚轮左右滚动。
