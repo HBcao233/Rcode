@@ -2,7 +2,19 @@
 
 A native Android code editor. Kotlin + Jetpack Compose for the UI, Rust for the core logic, connected via [UniFFI](https://mozilla.github.io/uniffi-rs/).
 
-> Status: **M1.0 (minimal editor)**. The app opens `untitled.txt` with an IME-capable canvas editor. File open/save lands later in M1.
+English | [简体中文](README-zh_CN.md)
+
+> Status: **M1 (In progress)**. The app opens `untitled.txt` with an IME-capable canvas editor.
+
+- [x] Open/Save file
+- [x] Canvas line rendering
+- [x] Cursor and tap
+- [x] Selection
+- [x] Bottom actions buttons
+- [x] Hardware keyboard
+- [ ] Hardware mouse
+- [ ] Line number display
+- [ ] Soft line break
 
 ## Layout
 
@@ -48,6 +60,7 @@ Humans collaborating with coding agents on this project follow these steps:
 
 ## Documentation
 
+- [`README-zh_CN.md`](README-zh_CN.md): 简体中文版说明
 - [`docs/development.md`](docs/development.md): environment setup and troubleshooting
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): workflow and definition of done
 - [`CHANGELOG.md`](CHANGELOG.md)
