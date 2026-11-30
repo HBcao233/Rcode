@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.os.SystemClock
 import android.text.format.Formatter
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -13,8 +14,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -125,6 +127,7 @@ import com.hbcao.rcode.ui.theme.ActionBarColors
 import com.hbcao.rcode.ui.theme.EditorColors
 import com.hbcao.rcode.ui.theme.actionBarColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1112,6 +1115,11 @@ private fun ActionBarRow(
 /**
  * One button: the SelectedAction blue while pressed (every item) or while a modifier
  * toggle is active, the disabled content color when it cannot act (T-0028, B1/E1/V2).
+ *
+ * The press tint is held for [ActionBarFeedback.TINT_AFTER_RELEASE_MILLIS] after the
+ * last release (Q-T32-4), so a quick tap does not flash by unseen and a long press
+ * still ends with a visible flash; the click callback itself fires on release
+ * without extra delay.
  */
 @Composable
 private fun ActionBarButton(
@@ -1120,11 +1128,11 @@ private fun ActionBarButton(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+    val momentarilyTinted = rememberPressTint(interactionSource)
     val tint =
         when {
             !item.enabled -> colors.disabled
-            item.active || pressed -> colors.selected
+            item.active || momentarilyTinted -> colors.selected
             else -> LocalContentColor.current
         }
     // A plain clickable box instead of IconButton: no ripple/background on press,
@@ -1157,6 +1165,48 @@ private fun ActionBarButton(
             )
         }
     }
+}
+
+/**
+ * `true` while a button should be tinted: during the press and for the rest of the
+ * window after the last release (Q-T32-4).
+ *
+ * The raw interaction stream is collected instead of `collectIsPressedAsState()`:
+ * a quick tap delivers Press and Release before the next frame, so the derived
+ * `pressed` state may never be `true` in composition and the tint would be lost.
+ * Every release restarts the window, so a rapid second tap extends it.
+ */
+@Composable
+private fun rememberPressTint(interactionSource: InteractionSource): Boolean {
+    var tinted by remember { mutableStateOf(false) }
+    LaunchedEffect(interactionSource) {
+        val tint = PressTint()
+        var clearJob: Job? = null
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    clearJob?.cancel()
+                    tint.onPress(SystemClock.elapsedRealtime())
+                    tinted = true
+                }
+
+                is PressInteraction.Release,
+                is PressInteraction.Cancel,
+                -> {
+                    clearJob?.cancel()
+                    val releasedAtMillis = SystemClock.elapsedRealtime()
+                    tint.onRelease(releasedAtMillis)
+                    clearJob =
+                        launch {
+                            val remaining = tint.remainingMillis(releasedAtMillis)
+                            if (remaining > 0) delay(remaining)
+                            tinted = false
+                        }
+                }
+            }
+        }
+    }
+    return tinted
 }
 
 /** Holds the editor view for the bottom-bar callbacks; not observable state. */

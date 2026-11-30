@@ -21,6 +21,13 @@ All notable changes are documented here. Format follows Keep a Changelog.
   dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
   visible handle wins over the scrollbar's edge touch strip.
 
+### T-0032 (bottom bar press feedback)
+- Every bottom-bar button now keeps its blue press tint visible for 150 ms after the
+  last release (Q-T32-4): a quick tap no longer flashes by unseen, a long press ends
+  with the same flash, and a rapid second tap restarts the window. The click still
+  runs at release with no added delay. Ctrl / Shift keep their separate on/off
+  highlight.
+
 ### T-0029 (hardware keyboard)
 - A physical (Bluetooth/USB/DeX) keyboard can now type: letters, digits, symbols,
   space and `TAB` (four spaces) insert through the same IME handler as the soft
