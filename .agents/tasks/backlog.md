@@ -36,14 +36,6 @@
 
 ## Backlog
 
-### 编辑器视图
-
-- [ ] **T-0030 实体鼠标输入** — Review
-  - 任务单 `T-0030-mouse-input.md`
-  - 负责人：deepseek-v4p1-flash-1017；分支 `feat/m1-t30-mouse-input`
-  - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动，Shift+滚轮左右滚动。
-  - 现状：代码与自动化测试完成（见任务单“验证记录”）；`connectedDebugAndroidTest` 与真机 U1–U8 待人类验证。
-
 ### 语法高亮
 
 - [ ] **T-0017 高亮框架与 JSON/Rust 首批 grammar**（依赖 Q11、Q13）
@@ -120,8 +112,6 @@
   - 范围：通过 `rcode-ffi` 暴露 open / edit / 批量取行 / 当前版本号（undo / redo 已由 T-0008 导出，本任务复用并按需重组签名）。`open` 内部调用 `clear_history()`，加载本身不得成为可撤销步骤。Kotlin 侧不缓存完整文本（architecture §3.1）。
   - 验收：Kotlin 仪器测试可完成“打开 → 插入 → 撤销 → 取行”；FFI 层不 panic（`catch_unwind` 或等价保证）。
 
-### 文件读写
-
 - [x] **T-0012 SAF 打开文件**（依赖 T-0009、T-0011、Q14）
   - 任务单 `T-0012-saf-open.md` - Reviewed
   - 分支 `feat/m1-t12-saf-open`，负责人 deepseek-v4p1-flash-1017
@@ -133,8 +123,6 @@
   - 任务单 `T-0013-save-ui.md` - Reviewed
   - 范围：保存菜单/工具栏 → Rust `encode(format)` → `AtomicDocumentSaver`；成功/失败反馈、脏状态改为“最近保存版本”、未命名与只读文档的另存为入口。
   - 验收：保存按钮与快捷路径可用；保存成功/失败有反馈；A6、A7 的仪器测试通过。
-
-### 编辑器视图
 
 - [x] **T-0014 Canvas 可见行渲染**（依赖已满足：T-0011、T-0012、T-0013 均 Reviewed）
   - 任务单 `T-0014-canvas-line-rendering.md` - Reviewed
@@ -180,6 +168,11 @@
 - [x] **T-0033 实体键盘与底栏按钮**
   - 任务单 `T-0033-keyboard-bar-buttons.md` - Reviewed（`feat/m1-t33-keyboard-bar-buttons`）
   - 范围：Tab 键、方向键、括号键，实体键盘按下后底栏视觉上显示激活。底栏方向键可以触摸按住连续移动光标。
+
+- [x] **T-0030 实体鼠标输入** — Review
+  - 任务单 `T-0030-mouse-input.md` - Reviewed
+  - 负责人：deepseek-v4p1-flash-1017；分支 `feat/m1-t30-mouse-input`
+  - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动，Shift+滚轮左右滚动。
 
 ## 阻塞
 
