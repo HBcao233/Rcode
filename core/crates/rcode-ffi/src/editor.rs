@@ -215,6 +215,19 @@ pub struct EditorSelection {
     pub is_empty: bool,
 }
 
+/// Which end of a logical line a caret query should return.
+///
+/// Used by hardware-keyboard `HOME` / `END` (and their `Ctrl`/`Shift` forms):
+/// the query returns an offset, it never moves the caret or changes the
+/// selection, version or undo history (T-0029, Q-T29-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LineEdge {
+    /// Byte offset of the first character of the line (its start byte).
+    Start,
+    /// Byte offset just past the last character, excluding the `\n` terminator.
+    End,
+}
+
 /// One logical line of the document, without its trailing newline.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct EditorLine {
@@ -891,6 +904,38 @@ impl EditorSession {
         to_u32(target)
     }
 
+    /// Byte offset of the requested [`LineEdge`] of the line containing
+    /// `byte_offset`.
+    ///
+    /// `byte_offset` is clamped to the document and floored to a character
+    /// boundary, so a caller does not have to pre-snap it. [`LineEdge::End`]
+    /// excludes the `\n` terminator (the caret cannot sit past it on the same
+    /// line). Does not move the caret and does not change the selection, the
+    /// version or the undo history (T-0029, Q-T29-1).
+    pub fn line_edge_offset(&self, byte_offset: u32, edge: LineEdge) -> u32 {
+        let doc = self.lock();
+        let offset = doc.buffer.floor_char_boundary(byte_offset as usize);
+        let line = doc.buffer.byte_to_line(offset).unwrap_or(0);
+        let target = match edge {
+            LineEdge::Start => doc.buffer.line_to_byte(line).unwrap_or(offset),
+            LineEdge::End => doc
+                .buffer
+                .line_content_range(line)
+                .map(|content| content.end)
+                .unwrap_or(offset),
+        };
+        to_u32(target)
+    }
+
+    /// Length of the current document in UTF-8 bytes.
+    ///
+    /// The value after decoding: the BOM is stripped and `\r\n` is normalized to
+    /// `\n`. `Ctrl+End` and `Ctrl+A` use it as the document edge without ever
+    /// copying the text to Kotlin (T-0029, Q-T29-1).
+    pub fn byte_length(&self) -> u32 {
+        to_u32(self.lock().buffer.len_bytes())
+    }
+
     /// Returns up to `max_lines` consecutive lines starting at `first_line`.
     ///
     /// `first_line` is clamped to the document, and `max_lines` to `1..=10000`.
@@ -1084,6 +1129,95 @@ mod tests {
         let end = session.move_cursor_vertical(10);
         assert_eq!(end, "abcdef\nab\n".len() as u32 + 2);
         assert_eq!(session.move_cursor_vertical(-10), 2);
+    }
+
+    #[test]
+    fn line_edge_offset_reports_line_bounds() {
+        let session = session_with("one\ntwo\nthree");
+        assert_eq!(session.line_edge_offset(2, LineEdge::Start), 0);
+        assert_eq!(session.line_edge_offset(2, LineEdge::End), 3);
+        // A newline byte belongs to the line it terminates.
+        assert_eq!(session.line_edge_offset(3, LineEdge::End), 3);
+        assert_eq!(session.line_edge_offset(5, LineEdge::Start), 4);
+        assert_eq!(session.line_edge_offset(5, LineEdge::End), 7);
+        // The last line has no terminator.
+        assert_eq!(session.line_edge_offset(9, LineEdge::Start), 8);
+        assert_eq!(session.line_edge_offset(9, LineEdge::End), 13);
+        // Document end and out-of-range offsets clamp to the last line.
+        assert_eq!(session.line_edge_offset(13, LineEdge::End), 13);
+        assert_eq!(session.line_edge_offset(999, LineEdge::Start), 8);
+        assert_eq!(session.line_edge_offset(999, LineEdge::End), 13);
+    }
+
+    #[test]
+    fn line_edge_offset_handles_empty_and_trailing_newline_documents() {
+        let session = EditorSession::new();
+        assert_eq!(session.line_edge_offset(0, LineEdge::Start), 0);
+        assert_eq!(session.line_edge_offset(0, LineEdge::End), 0);
+
+        let session = session_with("abc\n");
+        assert_eq!(session.line_edge_offset(0, LineEdge::End), 3);
+        // The empty last line after the final newline.
+        assert_eq!(session.line_edge_offset(4, LineEdge::Start), 4);
+        assert_eq!(session.line_edge_offset(4, LineEdge::End), 4);
+    }
+
+    #[test]
+    fn line_edge_offset_snaps_offsets_to_character_boundaries() {
+        let session = session_with("中🙂x\nab");
+        // "中" = 3 bytes, "🙂" = 4 bytes, "x" = 1: line 0 is 8 bytes long.
+        assert_eq!(session.line_edge_offset(1, LineEdge::Start), 0);
+        assert_eq!(session.line_edge_offset(1, LineEdge::End), 8);
+        assert_eq!(session.line_edge_offset(4, LineEdge::Start), 0);
+        assert_eq!(session.line_edge_offset(4, LineEdge::End), 8);
+        assert_eq!(session.line_edge_offset(9, LineEdge::Start), 9);
+        assert_eq!(session.line_edge_offset(9, LineEdge::End), 11);
+    }
+
+    #[test]
+    fn line_edge_queries_do_not_change_caret_selection_or_version() {
+        let session = session_with("one\ntwo");
+        session.set_selection(0, 2);
+        let before = (
+            session.version(),
+            session.cursor(),
+            session.selection(),
+            session.can_undo(),
+            session.can_redo(),
+        );
+        let _ = session.line_edge_offset(5, LineEdge::Start);
+        let _ = session.line_edge_offset(5, LineEdge::End);
+        let _ = session.byte_length();
+        assert_eq!(
+            (
+                session.version(),
+                session.cursor(),
+                session.selection(),
+                session.can_undo(),
+                session.can_redo(),
+            ),
+            before
+        );
+    }
+
+    #[test]
+    fn byte_length_counts_utf8_bytes_of_the_buffer() {
+        let session = EditorSession::new();
+        assert_eq!(session.byte_length(), 0);
+
+        let session = session_with("a中🙂");
+        assert_eq!(session.byte_length(), 8);
+    }
+
+    #[test]
+    fn byte_length_reflects_bom_and_newline_normalization() {
+        let session = EditorSession::new();
+        let opened = open_ok(&session, b"\xEF\xBB\xBFa\r\nb");
+        assert_eq!(opened.version, session.version());
+        assert_eq!(session.byte_length(), 3);
+        assert_eq!(session.line_edge_offset(0, LineEdge::End), 1);
+        assert_eq!(session.line_edge_offset(0, LineEdge::Start), 0);
+        assert_eq!(session.line_edge_offset(3, LineEdge::Start), 2);
     }
 
     #[test]
