@@ -69,13 +69,13 @@ internal object SelectionMenuGeometry {
     /**
      * Placement for a menu anchored at a pointer (right click, T-0030 Q-T30-5).
      *
-     * The menu opens just below and right of the pointer, like a desktop context menu,
-     * and flips above the pointer when there is no room below. It is clamped inside the
-     * view and never overlaps the padding, so it cannot cover the bottom bar or leave
-     * the window. Deliberately not centred on the pointer: the click point must stay
-     * visible, and the menu must not sit under the cursor.
+     * The menu opens just above the pointer, centred on it, like a desktop context menu;
+     * when the top of the view is too close it flips below the pointer, and when neither
+     * side has room it is clamped inside the padding so it can never cover the bottom bar
+     * or leave the window. Above is preferred because the pointer usually sits on the line
+     * of interest: a menu below the click would cover the following lines.
      *
-     * @param pointX pointer x in view coordinates.
+     * @param pointX pointer x in view coordinates; the menu's horizontal midpoint.
      * @param pointY pointer y in view coordinates.
      * @param menuWidth measured menu width.
      * @param menuHeight measured menu height.
@@ -101,15 +101,13 @@ internal object SelectionMenuGeometry {
         val width = menuWidth.coerceAtLeast(1).toFloat()
         val height = menuHeight.coerceAtLeast(1).toFloat()
         val maxX = (viewWidth - margin - width).coerceAtLeast(margin)
-        val x = (pointX + margin).coerceIn(margin, maxX)
+        val x = (pointX - width / 2f).coerceIn(margin, maxX)
+        val above = pointY - margin - height
         val maxY = (viewHeight - paddingBottom - height).coerceAtLeast(paddingTop.toFloat())
-        val below = pointY + margin
-        val y =
-            if (below <= maxY) {
-                below
-            } else {
-                (pointY - margin - height).coerceIn(paddingTop.toFloat(), maxY)
-            }
-        return Placement(x, y, below = y >= pointY)
+        return if (above >= paddingTop) {
+            Placement(x, above, below = false)
+        } else {
+            Placement(x, (pointY + margin).coerceIn(paddingTop.toFloat(), maxY), below = true)
+        }
     }
 }

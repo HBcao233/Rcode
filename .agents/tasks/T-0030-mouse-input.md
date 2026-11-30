@@ -95,9 +95,11 @@
 
 - [x] **Q-T30-5 右键菜单的定位与空选区**
   - 给 `SelectionMenu` 增加“按点定位”入口（不改现有包围盒入口）；右键先按 Q-T30-3 的命中规则定位，菜单始终显示，空选区时 Copy/Cut 禁用、Paste 可用。
+  - **2026-11-30 真机反馈后修订**：菜单在点击位置**上方**（底边 = `pointY - margin`），上方不够才放下方；横向**中点对齐 `pointX`**（`x = pointX - width/2`，仅夹紧到视图内边距）。
 
 - [x] **Q-T30-6 滚轮步长与方向**
-  - 垂直每格 **3 行**（`3 * lineHeight`），水平每格 **48 dp**；累积小数轴值（触控板/高精度滚轮）；方向：`AXIS_VSCROLL` 负值向上、正值向下（水平同理按平台语义换算）；字号变化后按当前 `lineHeight` 重新计算。
+  - 垂直每格 **3 行**（`3 * lineHeight`），水平每格 **48 dp**；累积小数轴值（触控板/高精度滚轮）；字号变化后按当前 `lineHeight` 重新计算。
+  - **2026-11-30 真机反馈后修订**：轴值表示滚轮运动方向而非内容偏移，实现取反（与 Compose `calculateMouseWheelScroll` 一致）：滚轮向下（`AXIS_VSCROLL` 负值）内容向下，水平轴负值向右。
 
 - [x] **Q-T30-7 水平滚动来源**
   - `Shift + AXIS_VSCROLL` → 水平（backlog 明确要求），同时原生 `AXIS_HSCROLL`（触控板 / 倾斜滚轮）也生效；同一事件两者都有时以 H 轴为准，Shift 不再二次换算。
@@ -180,3 +182,8 @@
   - 鼠标不接管选区手柄/滚动条（任务范围明确排除）；鼠标左键单击按 Q-T30-2 仍会弹软键盘。
   - 同一右键若设备同时发 `ACTION_DOWN(buttonState)` 与 `ACTION_BUTTON_PRESS`，菜单会重算两次（无害）。
 - 下一步建议：真机跑 `connectedDebugAndroidTest` 与手动用例后勾选 U1–U9，再合并到 `main`。
+
+- 2026-11-30 14:40 真机反馈后的两个修复（网络中断后继续，同一负责人）：
+  - `b99478b` 滚轮方向取反：`AXIS_VSCROLL` / `AXIS_HSCROLL` 是滚轮运动方向而非内容偏移，`MouseInput.Wheel` 统一取反；滚轮向下内容向下，`Shift+滚轮向下` 向右，触控板水平轴同语义。单测与仪器用例同步改轴值。
+  - `SelectionMenuGeometry.placementForPoint` 改为“上方优先 + 横向中点对齐点击处”，上方不够才翻到下方，仍夹紧在视图内边距内；U4 的放置断言待真机复核。
+  - 其余待办不变（`connectedDebugAndroidTest`、U1–U8 真机用例）。

@@ -117,44 +117,43 @@ class SelectionMenuGeometryTest {
     // region pointer-anchored placement (T-0030)
 
     @Test
-    fun pointMenuOpensBelowAndRightOfThePointer() {
-        val placement = pointPlacement(pointX = 100f, pointY = 200f)
+    fun pointMenuOpensAboveThePointerCentredOnIt() {
+        val placement = pointPlacement(pointX = 500f, pointY = 300f)
 
-        assertEquals(100f + margin, placement.x, 0f)
-        assertEquals(200f + margin, placement.y, 0f)
-        assertTrue(placement.below)
-    }
-
-    @Test
-    fun pointMenuFlipsAboveThePointerNearTheBottom() {
-        val placement = pointPlacement(pointX = 100f, pointY = VIEW_HEIGHT - 10f)
-
+        assertEquals(500f - MENU_WIDTH / 2f, placement.x, 0f)
+        assertEquals(300f - margin - MENU_HEIGHT, placement.y, 0f)
         assertFalse(placement.below)
-        // Above the pointer, clamped so the menu never overlaps the bottom padding.
-        assertEquals(VIEW_HEIGHT - 40f - MENU_HEIGHT, placement.y, 0f)
     }
 
     @Test
-    fun pointMenuStaysInsideTheViewAtTheRightEdge() {
-        val placement = pointPlacement(pointX = VIEW_WIDTH - 1f, pointY = 200f)
+    fun pointMenuFlipsBelowThePointerWhenTheTopIsTooClose() {
+        val placement = pointPlacement(pointX = 500f, pointY = 40f)
+
+        assertTrue(placement.below)
+        assertEquals(40f + margin, placement.y, 0f)
+    }
+
+    @Test
+    fun pointMenuIsClampedAtTheRightEdgeButStaysCentredWhenItFits() {
+        val placement = pointPlacement(pointX = VIEW_WIDTH - 1f, pointY = 300f)
 
         assertEquals(VIEW_WIDTH - margin - MENU_WIDTH, placement.x, 0f)
     }
 
     @Test
-    fun pointMenuStaysInsideTheViewAtTheLeftEdge() {
-        val placement = pointPlacement(pointX = 0f, pointY = 200f)
+    fun pointMenuIsClampedAtTheLeftEdge() {
+        val placement = pointPlacement(pointX = 0f, pointY = 300f)
 
         assertEquals(margin, placement.x, 0f)
     }
 
     @Test
-    fun pointMenuNeverOverlapsTheBottomPadding() {
-        // A menu taller than the room below the pointer would overflow the bottom bar.
+    fun pointMenuAboveNeverOverlapsTheBottomPadding() {
+        // A menu taller than the room above flips below; it must still fit.
         val placement =
             SelectionMenuGeometry.placementForPoint(
                 pointX = 100f,
-                pointY = VIEW_HEIGHT - 20f,
+                pointY = 50f,
                 menuWidth = MENU_WIDTH,
                 menuHeight = 200,
                 viewWidth = VIEW_WIDTH,
@@ -164,13 +163,14 @@ class SelectionMenuGeometryTest {
                 margin = margin,
             )
 
-        assertFalse(placement.below)
-        assertEquals(VIEW_HEIGHT - 40f - 200f, placement.y, 0f)
+        assertTrue(placement.below)
+        assertEquals(50f + margin, placement.y, 0f)
         assertTrue(placement.y + 200 <= VIEW_HEIGHT - 40)
     }
 
     @Test
     fun pointMenuNeverGoesAboveTheTopPadding() {
+        // Flipping below a pointer near the top would still overflow a tall menu.
         val placement =
             SelectionMenuGeometry.placementForPoint(
                 pointX = 100f,
@@ -184,7 +184,8 @@ class SelectionMenuGeometryTest {
                 margin = margin,
             )
 
-        assertEquals(24f, placement.y, 0f)
+        assertTrue("a menu that does not fit either side is clamped", placement.y >= 24f)
+        assertEquals(40f, placement.y, 0f)
     }
 
     // endregion
