@@ -33,6 +33,19 @@ bash ./scripts/build-core.sh
 ./gradlew :app:ktlintCheck :app:testDebugUnitTest
 ```
 
+## AI-Assisted Development
+
+This project is developed with the assistance of AI/LLM. If you are not comfortable with that, please do not use it.
+
+## Working with Agents (Human Workflow)
+
+Humans collaborating with coding agents on this project follow these steps:
+
+1. **Draft the task sheet.** Ask the agent to draft a task sheet and submit it to a `docs/t233-xxx` branch. The task sheet is a draft for discussion, not yet approved.
+2. **Confirm the task sheet.** The human reviews the content, the open questions / options to be decided, and the implementation plan, and makes sure the stated requirements match the intended ones. Once everything is confirmed, submit the task sheet to a `docs/t233-xxx` branch.
+3. **Claim the task.** Ask the agent to claim the task from the approved task sheet and create a new branch to start working on it.
+4. **Review the result.** The human reviews the code the agent changed and verifies it on a real device.
+
 ## Documentation
 
 - [`docs/development.md`](docs/development.md): environment setup and troubleshooting
