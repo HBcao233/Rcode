@@ -3,9 +3,9 @@
 - **ID**：T-0029
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：`feat/m1-t29-hardware-keyboard`（任务单提交在 `docs/t29-hardware-keyboard`，基于 `main`）
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017 (2026-11-30 09:05 领取)
+- **分支**：`feat/m1-t29-hardware-keyboard`（基于 `docs/t29-hardware-keyboard`）
 - **依赖**：T-0011（编辑会话 FFI）、T-0014 / T-0015（渲染与光标）、T-0016 / T-0031（选区与剪贴板菜单）、T-0028（底栏 Ctrl/Shift 状态与 `onEditorInteraction`）；与 T-0030（鼠标）无依赖
 - **涉及模块**：ffi（`core/crates/rcode-ffi/src/editor.rs`）、bridge（`UniffiEditorSession`）、editor（`EditorView`、`EditorInputHandler`、新增按键映射）、ui（`MainViewModel` 的修饰键状态）
 - **相关 skill**：editor-rendering、uniffi-bridge、rust-core、testing-qa
@@ -196,3 +196,4 @@ impl EditorSession {
 - 未完成：全部实现与验证
 - 测试结果：不适用（未改动代码）
 - 下一步建议：领取并创建 `feat/m1-t29-hardware-keyboard`
+- 2026-11-30 09:05 领取：分支 `feat/m1-t29-hardware-keyboard`（基于 `docs/t29-hardware-keyboard`，含任务单与 Q-T29 确认结论）。按“计划”第 1 步开始：先写失败的 Rust 单测，再实现 `line_edge_offset` / `byte_length`。
