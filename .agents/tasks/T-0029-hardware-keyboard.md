@@ -185,8 +185,8 @@ impl EditorSession {
 | `cargo test -p rcode-ffi --lib` | 通过（57 个，其中新增 `line_edge_offset` 4 个、`byte_length` 2 个） |
 | `PROFILE=debug bash ./scripts/build-core.sh` | 通过（jniLibs + UniFFI 绑定重新生成） |
 | `./gradlew :app:ktlintCheck --offline` | 通过 |
-| `./gradlew :app:testDebugUnitTest --offline --rerun-tasks` | 通过（新增 `EditorKeyCommandsTest` 12 个、`MainViewModelTest` 1 个） |
-| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | 通过（新增 `EditorKeyboardInstrumentedTest` 14 个用例已编译） |
+| `./gradlew :app:testDebugUnitTest --offline --rerun-tasks` | 通过（新增 `EditorKeyCommandsTest` 10 个、`MainViewModelTest` 1 个） |
+| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | 通过（新增 `EditorKeyboardInstrumentedTest` 13 个用例已编译） |
 | `./gradlew :app:assembleDebug --offline` | 通过 |
 | `./gradlew :app:connectedDebugAndroidTest` | **未运行**：`adb devices` 为空 |
 
