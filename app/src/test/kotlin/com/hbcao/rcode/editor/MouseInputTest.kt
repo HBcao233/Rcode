@@ -83,20 +83,18 @@ class MouseInputTest {
     // region wheel scrolling (Q-T30-6, Q-T30-7)
 
     @Test
-    fun verticalNotchScrollsThreeLines() {
+    fun turningTheWheelDownScrollsDown() {
         val wheel = MouseInput.Wheel()
 
-        assertEquals(60f, wheel.consume(1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
-        assertEquals(
-            -60f,
-            wheel.consume(-1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy,
-            0f,
-        )
+        // The axis value is the wheel movement, not an offset: turning the wheel down
+        // reports a negative axis value and must increase the vertical offset.
+        assertEquals(-60f, wheel.consume(1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
+        assertEquals(60f, wheel.consume(-1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
     }
 
     @Test
     fun verticalNotchDoesNotScrollSideways() {
-        val delta = MouseInput.Wheel().consume(1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        val delta = MouseInput.Wheel().consume(-1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
 
         assertEquals(0f, delta.dx, 0f)
         assertFalse(delta.isZero)
@@ -106,11 +104,12 @@ class MouseInputTest {
     fun shiftTurnsAVerticalNotchIntoAHorizontalScroll() {
         val wheel = MouseInput.Wheel()
 
-        val down = wheel.consume(1f, 0f, shift = true, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        // Wheel down with Shift must scroll to the right.
+        val down = wheel.consume(-1f, 0f, shift = true, lineHeightPx = 20f, horizontalNotchPx = 96f)
         assertEquals(96f, down.dx, 0f)
         assertEquals("Shift+wheel must not scroll vertically", 0f, down.dy, 0f)
 
-        val up = wheel.consume(-1f, 0f, shift = true, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        val up = wheel.consume(1f, 0f, shift = true, lineHeightPx = 20f, horizontalNotchPx = 96f)
         assertEquals(-96f, up.dx, 0f)
     }
 
@@ -118,20 +117,21 @@ class MouseInputTest {
     fun theNativeHorizontalAxisScrollsOneNotchPerStep() {
         val wheel = MouseInput.Wheel()
 
-        assertEquals(96f, wheel.consume(0f, 1f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dx, 0f)
-        assertEquals(-96f, wheel.consume(0f, -1f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dx, 0f)
+        // A trackpad swipe left scrolls the content to the right (negative axis).
+        assertEquals(96f, wheel.consume(0f, -1f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dx, 0f)
+        assertEquals(-96f, wheel.consume(0f, 1f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dx, 0f)
     }
 
     @Test
     fun theHorizontalAxisWinsAndShiftDoesNotConvertItAgain() {
         val wheel = MouseInput.Wheel()
 
-        val both = wheel.consume(1f, 1f, shift = true, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        val both = wheel.consume(-1f, -1f, shift = true, lineHeightPx = 20f, horizontalNotchPx = 96f)
 
         assertEquals(96f, both.dx, 0f)
         assertEquals("the vertical axis is ignored when H is present", 0f, both.dy, 0f)
         // The ignored vertical value must not be banked for a later event either.
-        val next = wheel.consume(1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        val next = wheel.consume(-1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
         assertEquals(60f, next.dy, 0f)
     }
 
@@ -139,15 +139,15 @@ class MouseInputTest {
     fun fractionalAxisValuesAccumulateIntoWholeNotches() {
         val wheel = MouseInput.Wheel()
 
-        assertEquals(0f, wheel.consume(0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
-        val half = wheel.consume(0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        assertEquals(0f, wheel.consume(-0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
+        val half = wheel.consume(-0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
         assertEquals(60f, half.dy, 0f)
 
         // Three thirds are one notch, not zero and not three.
         val horizontal = MouseInput.Wheel()
-        horizontal.consume(0f, 1f / 3f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
-        horizontal.consume(0f, 1f / 3f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
-        assertEquals(96f, horizontal.consume(0f, 1f / 3f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dx, 0f)
+        horizontal.consume(0f, -1f / 3f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        horizontal.consume(0f, -1f / 3f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        assertEquals(96f, horizontal.consume(0f, -1f / 3f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dx, 0f)
     }
 
     @Test
@@ -164,8 +164,8 @@ class MouseInputTest {
         val wheel = MouseInput.Wheel()
 
         // A fast wheel tick reports 2.5 notches: two now, half banked.
-        assertEquals(120f, wheel.consume(2.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
-        assertEquals(60f, wheel.consume(0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
+        assertEquals(120f, wheel.consume(-2.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
+        assertEquals(60f, wheel.consume(-0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
     }
 
     @Test
@@ -174,15 +174,15 @@ class MouseInputTest {
         // font-size change (T-0021) applies to the next notch.
         val wheel = MouseInput.Wheel()
 
-        assertEquals(60f, wheel.consume(1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
-        assertEquals(120f, wheel.consume(1f, 0f, shift = false, lineHeightPx = 40f, horizontalNotchPx = 96f).dy, 0f)
+        assertEquals(60f, wheel.consume(-1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
+        assertEquals(120f, wheel.consume(-1f, 0f, shift = false, lineHeightPx = 40f, horizontalNotchPx = 96f).dy, 0f)
     }
 
     @Test
     fun anInvalidLineHeightDoesNotScroll() {
         assertEquals(
             0f,
-            MouseInput.Wheel().consume(1f, 0f, shift = false, lineHeightPx = 0f, horizontalNotchPx = 96f).dy,
+            MouseInput.Wheel().consume(-1f, 0f, shift = false, lineHeightPx = 0f, horizontalNotchPx = 96f).dy,
             0f,
         )
     }
@@ -190,11 +190,11 @@ class MouseInputTest {
     @Test
     fun resetDropsTheBankedFraction() {
         val wheel = MouseInput.Wheel()
-        wheel.consume(0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
+        wheel.consume(-0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f)
 
         wheel.reset()
 
-        assertEquals(0f, wheel.consume(0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
+        assertEquals(0f, wheel.consume(-0.5f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)
     }
 
     // endregion

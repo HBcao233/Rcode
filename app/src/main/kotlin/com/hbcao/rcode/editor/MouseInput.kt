@@ -82,11 +82,17 @@ internal object MouseInput {
      * [lineHeightPx] (Q-T30-6).
      *
      * Rules, from Q-T30-6 / Q-T30-7:
-     * - vertical notch: [LINES_PER_NOTCH] lines, positive axis = down;
+     * - vertical notch: [LINES_PER_NOTCH] lines;
      * - `Shift` + vertical: horizontal, one [HORIZONTAL_NOTCH_DP] step per notch;
-     * - native horizontal axis (`AXIS_HSCROLL`): same step size, positive = right;
+     * - native horizontal axis (`AXIS_HSCROLL`): same step size;
      * - when both axes are present, the horizontal one wins and the vertical value is
      *   dropped (not banked) so `Shift` does not convert it a second time.
+     *
+     * The axis values are **not** scroll offsets: the platform reports the wheel
+     * movement, so the sign is inverted (a wheel turned down yields a negative
+     * `AXIS_VSCROLL`, like Compose's `calculateMouseWheelScroll`). Scrolling down and to
+     * the right therefore increases the returned `dy` / `dx`, which is what
+     * `EditorView` adds to its offsets.
      */
     class Wheel {
         private var pendingVertical = 0f
@@ -114,7 +120,7 @@ internal object MouseInput {
                 pendingHorizontal += horizontalAxis
                 val notches = pendingHorizontal.toInt()
                 pendingHorizontal -= notches
-                return ScrollDelta(dx = notches * horizontalNotchPx, dy = 0f)
+                return ScrollDelta(dx = -notches * horizontalNotchPx, dy = 0f)
             }
             if (verticalAxis == 0f) return ScrollDelta(0f, 0f)
             pendingVertical += verticalAxis
@@ -122,9 +128,9 @@ internal object MouseInput {
             pendingVertical -= notches
             if (notches == 0) return ScrollDelta(0f, 0f)
             return if (shift) {
-                ScrollDelta(dx = notches * horizontalNotchPx, dy = 0f)
+                ScrollDelta(dx = -notches * horizontalNotchPx, dy = 0f)
             } else {
-                ScrollDelta(dx = 0f, dy = notches * LINES_PER_NOTCH * lineHeightPx)
+                ScrollDelta(dx = 0f, dy = -notches * LINES_PER_NOTCH * lineHeightPx)
             }
         }
 

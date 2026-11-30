@@ -212,7 +212,8 @@ class EditorMouseInstrumentedTest {
     @Test
     fun oneWheelNotchScrollsThreeLines() {
         withEditor(manyLines(200)) { view, _, _ ->
-            wheel(view, vertical = 1f)
+            // Turning the wheel down reports a negative axis value and scrolls down.
+            wheel(view, vertical = -1f)
 
             assertEquals(3 * view.lineHeightPx(), view.scrollOffsetsForTest().second, 0.5f)
         }
@@ -221,10 +222,10 @@ class EditorMouseInstrumentedTest {
     @Test
     fun wheelUpScrollsBackTowardsTheTop() {
         withEditor(manyLines(200)) { view, _, _ ->
-            wheel(view, vertical = 2f)
+            wheel(view, vertical = -2f)
             val scrolled = view.scrollOffsetsForTest().second
 
-            wheel(view, vertical = -1f)
+            wheel(view, vertical = 1f)
 
             assertEquals(scrolled - 3 * view.lineHeightPx(), view.scrollOffsetsForTest().second, 0.5f)
         }
@@ -233,10 +234,10 @@ class EditorMouseInstrumentedTest {
     @Test
     fun fractionalAxisValuesScrollOneNotchTogether() {
         withEditor(manyLines(200)) { view, _, _ ->
-            wheel(view, vertical = 0.5f)
+            wheel(view, vertical = -0.5f)
             assertEquals(0f, view.scrollOffsetsForTest().second, 0f)
 
-            wheel(view, vertical = 0.5f)
+            wheel(view, vertical = -0.5f)
 
             assertEquals(3 * view.lineHeightPx(), view.scrollOffsetsForTest().second, 0.5f)
         }
@@ -245,7 +246,8 @@ class EditorMouseInstrumentedTest {
     @Test
     fun shiftWheelScrollsHorizontallyOnly() {
         withEditor(LONG_LINE) { view, _, _ ->
-            wheel(view, vertical = 1f, shift = true)
+            // Wheel down + Shift scrolls to the right.
+            wheel(view, vertical = -1f, shift = true)
 
             val (x, y) = view.scrollOffsetsForTest()
             assertEquals(horizontalNotch(view), x, 0.5f)
@@ -256,7 +258,8 @@ class EditorMouseInstrumentedTest {
     @Test
     fun theNativeHorizontalAxisScrollsRight() {
         withEditor(LONG_LINE) { view, _, _ ->
-            wheel(view, horizontal = 1f)
+            // A trackpad swipe left reports a negative H axis and scrolls right.
+            wheel(view, horizontal = -1f)
 
             val (x, y) = view.scrollOffsetsForTest()
             assertEquals(horizontalNotch(view), x, 0.5f)
@@ -267,10 +270,10 @@ class EditorMouseInstrumentedTest {
     @Test
     fun wheelStopsAtTheFirstAndLastLine() {
         withEditor(manyLines(200)) { view, _, _ ->
-            repeat(200) { wheel(view, vertical = 1f) }
+            repeat(200) { wheel(view, vertical = -1f) }
             assertEquals(view.maxScrollYPixels(), view.scrollOffsetsForTest().second, 0f)
 
-            repeat(200) { wheel(view, vertical = -1f) }
+            repeat(200) { wheel(view, vertical = 1f) }
             assertEquals(0f, view.scrollOffsetsForTest().second, 0f)
         }
     }
@@ -288,8 +291,8 @@ class EditorMouseInstrumentedTest {
                 val caret = session.cursor()
                 val textCalls = session.textCalls
 
-                wheel(view, vertical = 1f)
-                wheel(view, horizontal = 1f)
+                wheel(view, vertical = -1f)
+                wheel(view, horizontal = -1f)
 
                 assertEquals(caret, session.cursor())
                 assertEquals(version, session.version())
@@ -481,7 +484,7 @@ class EditorMouseInstrumentedTest {
         dispatchTouch(view, MotionEvent.ACTION_BUTTON_RELEASE, x, y, buttons = 0, actionButton = BUTTON_SECONDARY)
     }
 
-    /** One wheel event with the given axis values (`ACTION_SCROLL`). */
+    /** One wheel event with the given axis values (`ACTION_SCROLL`); negative = down / left. */
     private fun wheel(
         view: View,
         vertical: Float = 0f,
