@@ -8,6 +8,7 @@ import com.hbcao.rcode.editor.EditorSelectionState
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EditorViewportSnapshot
 import com.hbcao.rcode.editor.EncodedDocument
+import com.hbcao.rcode.editor.LineEdge
 import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.editor.OpenedDocumentState
 import com.hbcao.rcode.editor.UnsupportedEncodingKind
@@ -19,6 +20,7 @@ import uniffi.rcode_ffi.EditorSession
 import uniffi.rcode_ffi.EditorViewport
 import uniffi.rcode_ffi.OpenedDocument
 import uniffi.rcode_ffi.DocumentFormat as NativeDocumentFormat
+import uniffi.rcode_ffi.LineEdge as NativeLineEdge
 import uniffi.rcode_ffi.LineEnding as NativeLineEnding
 import uniffi.rcode_ffi.UnsupportedEncodingKind as NativeUnsupportedEncodingKind
 
@@ -112,6 +114,13 @@ class UniffiEditorSession(
 
     override fun moveCursorVertical(deltaLines: Int): Int = native.moveCursorVertical(deltaLines).toInt()
 
+    override fun lineEdgeOffset(
+        byteOffset: Int,
+        edge: LineEdge,
+    ): Int = native.lineEdgeOffset(byteOffset.offset(), edge.toNative()).toInt()
+
+    override fun byteLength(): Int = native.byteLength().toInt()
+
     override fun viewport(
         firstLine: Int,
         maxLines: Int,
@@ -131,6 +140,12 @@ class UniffiEditorSession(
     override fun close() {
         native.close()
     }
+
+    private fun LineEdge.toNative() =
+        when (this) {
+            LineEdge.Start -> NativeLineEdge.START
+            LineEdge.End -> NativeLineEdge.END
+        }
 
     private fun DocumentFormat.toNative() =
         NativeDocumentFormat(

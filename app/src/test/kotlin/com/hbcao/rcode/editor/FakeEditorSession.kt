@@ -344,6 +344,24 @@ class FakeEditorSession(
         return cursor().byteOffset
     }
 
+    override fun lineEdgeOffset(
+        byteOffset: Int,
+        edge: LineEdge,
+    ): Int {
+        val index = Utf8Offsets.byteToUtf16Index(document, byteOffset)
+        val start = lineStartIndex(index)
+        val target =
+            if (edge == LineEdge.Start) {
+                start
+            } else {
+                val newline = document.indexOf('\n', start)
+                if (newline < 0) document.length else newline
+            }
+        return Utf8Offsets.utf8Length(document.substring(0, target))
+    }
+
+    override fun byteLength(): Int = Utf8Offsets.utf8Length(document)
+
     override fun viewport(
         firstLine: Int,
         maxLines: Int,

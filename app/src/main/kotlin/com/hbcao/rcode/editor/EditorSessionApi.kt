@@ -17,6 +17,15 @@ data class EditorLineSlice(
     val text: String,
 )
 
+/** Which end of a logical line [EditorSessionApi.lineEdgeOffset] returns (T-0029). */
+enum class LineEdge {
+    /** Byte offset of the first character of the line (its start byte). */
+    Start,
+
+    /** Byte offset just past the last character, excluding the `\n` terminator. */
+    End,
+}
+
 /**
  * Normalized selection in document coordinates, in UTF-8 bytes.
  *
@@ -246,6 +255,28 @@ interface EditorSessionApi : AutoCloseable {
 
     /** Moves the caret by [deltaLines] and returns the offset. */
     fun moveCursorVertical(deltaLines: Int): Int
+
+    /**
+     * Byte offset of [LineEdge.Start] or [LineEdge.End] of the line containing
+     * [byteOffset] (UTF-8 bytes).
+     *
+     * Rust clamps [byteOffset] to the document and floors it to a character
+     * boundary; [LineEdge.End] excludes the `\n` terminator. Does not move the
+     * caret and does not change the selection, version or undo history (T-0029).
+     */
+    fun lineEdgeOffset(
+        byteOffset: Int,
+        edge: LineEdge,
+    ): Int
+
+    /**
+     * Length of the document in UTF-8 bytes (BOM stripped, `\r\n` normalized to
+     * `\n`).
+     *
+     * Hardware-keyboard `Ctrl+End` / `Ctrl+A` use it as the document edge without
+     * copying the text to Kotlin (T-0029, Q-T29-1).
+     */
+    fun byteLength(): Int
 
     /**
      * Returns up to [maxLines] lines starting at [firstLine], plus the caret, in one

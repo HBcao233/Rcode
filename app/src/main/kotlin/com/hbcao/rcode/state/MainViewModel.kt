@@ -81,6 +81,10 @@ class MainViewModel(
     private val _actionBarState = MutableStateFlow(ActionBarState())
     val actionBarState: StateFlow<ActionBarState> = _actionBarState.asStateFlow()
 
+    /** Physical Ctrl/Shift held on a hardware keyboard (T-0029, Q-T29-5). */
+    private val _hardwareModifiers = MutableStateFlow(HardwareModifiersState())
+    val hardwareModifiers: StateFlow<HardwareModifiersState> = _hardwareModifiers.asStateFlow()
+
     /** Undo / Redo availability of the bottom action bar (T-0028, E1). */
     private val _editHistoryState = MutableStateFlow(EditHistoryState())
     val editHistoryState: StateFlow<EditHistoryState> = _editHistoryState.asStateFlow()
@@ -196,6 +200,19 @@ class MainViewModel(
     /** IME or hardware-key input in the editor releases Ctrl, not Shift (Q-T28-7). */
     fun onEditorInteraction() {
         _actionBarState.update { it.editorInputReceived() }
+    }
+
+    /**
+     * Mirrors a physical Ctrl/Shift press or release (Q-T29-5). Only the visual
+     * highlight changes: the touch toggles in [actionBarState] are untouched, so a
+     * touch-activated Ctrl stays active after the physical key is released.
+     */
+    fun onHardwareModifiersChanged(
+        ctrl: Boolean,
+        shift: Boolean,
+    ) {
+        val state = HardwareModifiersState(ctrl = ctrl, shift = shift)
+        if (_hardwareModifiers.value != state) _hardwareModifiers.value = state
     }
 
     /** Recomputes [editHistoryState] from the session (T-0028, E1). */

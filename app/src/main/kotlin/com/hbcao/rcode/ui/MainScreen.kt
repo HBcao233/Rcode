@@ -113,6 +113,7 @@ import com.hbcao.rcode.platform.document.toDocumentKey
 import com.hbcao.rcode.state.ActionBarState
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.EditHistoryState
+import com.hbcao.rcode.state.HardwareModifiersState
 import com.hbcao.rcode.state.MainUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.OpenFailure
@@ -148,6 +149,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val saveOutcome by viewModel.saveOutcome.collectAsStateWithLifecycle()
     val dirty by viewModel.dirty.collectAsStateWithLifecycle()
     val actionBarState by viewModel.actionBarState.collectAsStateWithLifecycle()
+    val hardwareModifiers by viewModel.hardwareModifiers.collectAsStateWithLifecycle()
     val editHistoryState by viewModel.editHistoryState.collectAsStateWithLifecycle()
     val coreStatus = coreStatusText(state)
     val editorColors = editorColors()
@@ -294,6 +296,7 @@ fun MainScreen(viewModel: MainViewModel) {
                 row1Items =
                     row1Items(
                         state = actionBarState,
+                        hardwareModifiers = hardwareModifiers,
                         history = editHistoryState,
                         dirty = dirty,
                         saveEnabled = saveEnabled,
@@ -329,6 +332,7 @@ fun MainScreen(viewModel: MainViewModel) {
                     onVersionChanged = viewModel::onDocumentVersionChanged,
                     onSaveRequested = viewModel::saveDocument,
                     onEditorInteraction = viewModel::onEditorInteraction,
+                    onHardwareModifiersChanged = viewModel::onHardwareModifiersChanged,
                 ).also { editorHolder.view = it }
             },
             update = { view ->
@@ -900,6 +904,7 @@ private fun textItem(
 @Composable
 private fun row1Items(
     state: ActionBarState,
+    hardwareModifiers: HardwareModifiersState,
     history: EditHistoryState,
     dirty: Boolean,
     saveEnabled: Boolean,
@@ -916,7 +921,7 @@ private fun row1Items(
             id = "row1_0",
             label = stringResource(R.string.action_bar_ctrl_label),
             contentDescription = stringResource(R.string.action_bar_ctrl),
-            active = state.ctrlActive,
+            active = state.ctrlActive || hardwareModifiers.ctrl,
             onClick = onToggleCtrl,
         ),
         iconItem(
@@ -932,7 +937,7 @@ private fun row1Items(
             id = "row1_2",
             label = stringResource(R.string.action_bar_shift_label),
             contentDescription = stringResource(R.string.action_bar_shift),
-            active = state.shiftActive,
+            active = state.shiftActive || hardwareModifiers.shift,
             onClick = onToggleShift,
         ),
         iconItem(

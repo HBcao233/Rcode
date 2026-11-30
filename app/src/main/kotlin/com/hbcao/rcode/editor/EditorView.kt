@@ -57,6 +57,11 @@ class EditorView(
     private val onSaveRequested: () -> Unit = {},
     /** IME or hardware-key input happened; the bottom bar releases Ctrl (Q-T28-7). */
     private val onEditorInteraction: () -> Unit = {},
+    /**
+     * Physical Ctrl/Shift went down or up; the bottom bar mirrors it visually
+     * (Q-T29-5). Not called for touch toggles.
+     */
+    private val onHardwareModifiersChanged: (ctrl: Boolean, shift: Boolean) -> Unit = { _, _ -> },
 ) : View(context) {
     private val inputHandler = EditorInputHandler(session)
 
@@ -521,10 +526,11 @@ class EditorView(
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
-        if (isSaveShortcut(event)) {
-            // Key repeat must not queue several saves; the view model also ignores
-            // triggers while a transaction runs.
-            if (event.repeatCount == 0) onSaveRequested()
+        reportHardwareModifiers(event)
+        val command = EditorKeyCommands.commandFor(strokeOf(event, keyCode))
+        if (command != null) {
+            // Q-T29-4: movement and text repeat while the key is held; shortcuts run once.
+            if (event.repeatCount == 0 || command.repeatable) performKeyCommand(command)
             return true
         }
         return performEditorKey(keyCode) || super.onKeyDown(keyCode, event)
@@ -533,10 +539,149 @@ class EditorView(
     override fun onKeyUp(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = isSaveShortcut(event) || isEditorKey(keyCode) || super.onKeyUp(keyCode, event)
+    ): Boolean {
+        reportHardwareModifiers(event)
+        // Consume the release of every key whose press was consumed (the command is
+        // not executed again here), so keyboards never see an unbalanced pair.
+        return EditorKeyCommands.commandFor(strokeOf(event, keyCode)) != null ||
+            isEditorKey(keyCode) ||
+            super.onKeyUp(keyCode, event)
+    }
 
-    /** Q-T13-1: `Ctrl+S` saves; hardware keys reach this focused view first. */
-    private fun isSaveShortcut(event: KeyEvent): Boolean = event.keyCode == KeyEvent.KEYCODE_S && event.isCtrlPressed
+    /** Platform-neutral view of [event] for [EditorKeyCommands] (T-0029). */
+    private fun strokeOf(
+        event: KeyEvent,
+        keyCode: Int = event.keyCode,
+    ) = EditorKeyStroke(
+        keyCode = keyCode,
+        ctrl = event.isCtrlPressed,
+        shift = event.isShiftPressed,
+        alt = event.isAltPressed,
+        meta = event.isMetaPressed,
+        unicodeChar = event.getUnicodeChar(event.metaState),
+        repeatCount = event.repeatCount,
+    )
+
+    /**
+     * Runs a hardware-keyboard command (T-0029). Commands share the bottom bar's
+     * refresh path: the Rust session stays authoritative, cursor-only changes do
+     * not touch the document version, and input releases the bottom-bar Ctrl.
+     */
+    private fun performKeyCommand(command: EditorKeyCommand) {
+        when (command) {
+            is EditorKeyCommand.InsertText -> commitText(command.text, 1)
+
+            EditorKeyCommand.Save -> onSaveRequested()
+
+            EditorKeyCommand.Undo,
+            EditorKeyCommand.Redo,
+            -> {
+                finishComposingForCaretMove()
+                val changed =
+                    if (command == EditorKeyCommand.Undo) session.undo() != null else session.redo() != null
+                // A no-op undo/redo must not reload the viewport (K3).
+                if (changed) finishBarAction(editorInteraction = true) else onEditorInteraction()
+            }
+
+            EditorKeyCommand.Copy -> {
+                onEditorInteraction()
+                copySelection(deleteAfterCopy = false)
+            }
+
+            EditorKeyCommand.Cut -> {
+                onEditorInteraction()
+                copySelection(deleteAfterCopy = true)
+            }
+
+            EditorKeyCommand.Paste -> {
+                onEditorInteraction()
+                pasteFromClipboard()
+            }
+
+            EditorKeyCommand.SelectAll -> {
+                finishComposingForCaretMove()
+                // K5: one byte-length query, never the document text.
+                session.setSelection(0, session.byteLength())
+                finishBarAction(editorInteraction = true)
+            }
+
+            is EditorKeyCommand.MoveHorizontal -> extendCaretBy { session.moveCursorHorizontal(command.delta) }
+            is EditorKeyCommand.MoveVertical -> extendCaretBy { session.moveCursorVertical(command.deltaLines) }
+
+            is EditorKeyCommand.GoToLineEdge -> {
+                moveCaretToTarget(command.extend) {
+                    session.lineEdgeOffset(session.cursor().byteOffset, command.edge)
+                }
+            }
+
+            is EditorKeyCommand.GoToDocumentEdge -> {
+                moveCaretToTarget(command.extend) {
+                    if (command.toEnd) session.byteLength() else 0
+                }
+            }
+        }
+    }
+
+    /** `Shift+arrow`: keeps the current anchor and moves the focus (K9). */
+    private fun extendCaretBy(move: () -> Unit) {
+        finishComposingForCaretMove()
+        val anchor = selectionAnchorForExtension()
+        move()
+        session.setSelection(anchor, session.cursor().byteOffset)
+        finishBarAction(editorInteraction = true)
+    }
+
+    /** `HOME`/`END` and their document variants, with or without `Shift` (K6–K8). */
+    private fun moveCaretToTarget(
+        extend: Boolean,
+        target: () -> Int,
+    ) {
+        finishComposingForCaretMove()
+        val anchor = if (extend) selectionAnchorForExtension() else 0
+        val offset = target()
+        if (extend) session.setSelection(anchor, offset) else session.moveCursor(offset)
+        finishBarAction(editorInteraction = true)
+    }
+
+    /**
+     * Anchor for a keyboard selection extension: the far end of a non-empty
+     * selection, or the caret when there is none. Deriving it from the session
+     * keeps `Shift+arrow` repeatable without extra view state.
+     */
+    private fun selectionAnchorForExtension(): Int {
+        val selection = session.selection()
+        if (selection.isEmpty) return session.cursor().byteOffset
+        val caret = session.cursor().byteOffset
+        return if (caret == selection.startByte) selection.endByte else selection.startByte
+    }
+
+    /** K11: a caret move or edit ends an IME composition first. */
+    private fun finishComposingForCaretMove() {
+        if (inputHandler.isComposing) inputHandler.finishComposingText()
+    }
+
+    // region hardware modifier mirroring (Q-T29-5)
+
+    private var reportedCtrl = false
+    private var reportedShift = false
+
+    private fun reportHardwareModifiers(event: KeyEvent) {
+        val ctrl = event.isCtrlPressed
+        val shift = event.isShiftPressed
+        if (ctrl == reportedCtrl && shift == reportedShift) return
+        reportedCtrl = ctrl
+        reportedShift = shift
+        onHardwareModifiersChanged(ctrl, shift)
+    }
+
+    private fun resetHardwareModifiers() {
+        if (!reportedCtrl && !reportedShift) return
+        reportedCtrl = false
+        reportedShift = false
+        onHardwareModifiersChanged(false, false)
+    }
+
+    // endregion
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (scrollBarDragAxis != SCROLLBAR_NONE) {
@@ -615,6 +760,7 @@ class EditorView(
             showKeyboard()
         } else {
             dismissSelectionMenu()
+            resetHardwareModifiers()
         }
         // The caret handle only exists while focused (Q-T31-1).
         rebuildSelectionVisuals()
@@ -637,6 +783,7 @@ class EditorView(
     override fun onDetachedFromWindow() {
         dismissSelectionMenu()
         stopEdgeAutoScroll()
+        resetHardwareModifiers()
         super.onDetachedFromWindow()
     }
 
@@ -1856,6 +2003,9 @@ class EditorView(
 
     /** Test hook: the selection as Rust currently reports it. */
     internal fun selectionForTest(): EditorSelectionState = session.selection()
+
+    /** Test hook: `true` while the IME owns a composing span (T-0029, K11). */
+    internal fun isComposingForTest(): Boolean = inputHandler.isComposing
 
     /** Test hook: number of painted highlight rows. */
     internal fun selectionRowCountForTest(): Int = selectionRows.size

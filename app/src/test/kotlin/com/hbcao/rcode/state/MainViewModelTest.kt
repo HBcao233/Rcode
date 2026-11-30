@@ -483,6 +483,23 @@ class MainViewModelTest {
         }
 
     @Test
+    fun `hardware modifiers are published without touching the touch toggles`() =
+        runTest {
+            val viewModel = newViewModel(FakeDocumentIo())
+            assertEquals(HardwareModifiersState(), viewModel.hardwareModifiers.value)
+
+            viewModel.onHardwareModifiersChanged(ctrl = true, shift = true)
+            assertEquals(HardwareModifiersState(ctrl = true, shift = true), viewModel.hardwareModifiers.value)
+            assertEquals(ActionBarState(), viewModel.actionBarState.value)
+
+            // Releasing the physical keys must not clear a touch-activated Ctrl (Q-T29-5).
+            viewModel.toggleCtrl()
+            viewModel.onHardwareModifiersChanged(ctrl = false, shift = false)
+            assertEquals(HardwareModifiersState(), viewModel.hardwareModifiers.value)
+            assertEquals(ActionBarState(ctrlActive = true), viewModel.actionBarState.value)
+        }
+
+    @Test
     fun `edit history follows the version callback`() =
         runTest {
             val session = FakeEditorSession()
