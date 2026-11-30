@@ -2,6 +2,8 @@
 
 Android 原生高性能代码编辑器。UI 使用 Kotlin + Jetpack Compose，核心逻辑使用 Rust，两者通过 [UniFFI](https://mozilla.github.io/uniffi-rs/) 连接。
 
+[English](README.md) | 简体中文
+
 > 状态：**M1 (进行中)**。应用启动自动打开 `untitled.txt`。
 
 - [x] 打开文件/保存文件
