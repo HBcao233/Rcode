@@ -100,6 +100,9 @@ internal object SelectionHandleGeometry {
      * measured from [drawnCenterX], not from the raw endpoint, so a handle clamped
      * to a view edge is grabbed where it is painted. Touches above the handle's line
      * bottom are ignored so the teardrop never steals a tap on text.
+     *
+     * [leftLimitX] is the left edge of the text area in screen coordinates (0 with
+     * the line-number gutter hidden), matching the drawn shape (T-0035).
      */
     @Suppress("LongParameterList")
     fun handleAt(
@@ -111,13 +114,14 @@ internal object SelectionHandleGeometry {
         viewWidth: Int,
         halfSize: Float,
         touchRadius: Float,
+        leftLimitX: Float = 0f,
     ): SelectionHandleCenter? {
         if (touchRadius <= 0f) return null
         var best: SelectionHandleCenter? = null
         var bestDistance = touchRadius * touchRadius
         for (handle in handles) {
             if (y < handle.lineBottom - scrollY) continue
-            val screenX = drawnCenterX(handle.x, handle.kind, scrollX, viewWidth, halfSize) - scrollX
+            val screenX = drawnCenterX(handle.x, handle.kind, scrollX, viewWidth, halfSize, leftLimitX) - scrollX
             val dx = screenX - x
             val dy = handle.y - scrollY - y
             val distance = dx * dx + dy * dy
@@ -162,7 +166,8 @@ internal object SelectionHandleGeometry {
         scrollX: Float,
         viewWidth: Int,
         halfSize: Float,
-    ): Float = clampCenterX(endpointContentX + centerOffset(kind, halfSize), scrollX, viewWidth, halfSize)
+        leftLimitX: Float = 0f,
+    ): Float = clampCenterX(endpointContentX + centerOffset(kind, halfSize), scrollX, viewWidth, halfSize, leftLimitX)
 
     /**
      * Line reached by a handle drag that grabbed the handle on [grabLine].
@@ -187,16 +192,24 @@ internal object SelectionHandleGeometry {
         return (grabLine + steps).coerceIn(0, last)
     }
 
-    /** Clamps a handle center (content x) so the whole shape stays inside the view. */
+    /**
+     * Clamps a handle center (content x) so the whole shape stays inside the view.
+     *
+     * [leftLimitX] narrows the allowed window to the right of a fixed strip: with the
+     * line-number gutter visible it is the text area's left edge, so a teardrop pinned
+     * to the left edge sits next to the gutter instead of half inside it (T-0035,
+     * Q-T35-2). With `leftLimitX = 0` the result is exactly the pre-T-0035 behaviour.
+     */
     fun clampCenterX(
         centerX: Float,
         scrollX: Float,
         viewWidth: Int,
         halfSize: Float,
+        leftLimitX: Float = 0f,
     ): Float {
-        val min = scrollX + halfSize
+        val min = scrollX + leftLimitX + halfSize
         val max = scrollX + viewWidth - halfSize
-        if (max < min) return scrollX + viewWidth / 2f
+        if (max < min) return scrollX + (leftLimitX + viewWidth) / 2f
         return centerX.coerceIn(min, max)
     }
 }

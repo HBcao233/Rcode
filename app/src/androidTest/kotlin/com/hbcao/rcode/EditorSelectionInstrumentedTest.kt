@@ -420,6 +420,38 @@ class EditorSelectionInstrumentedTest {
         }
     }
 
+    /**
+     * T-0035 / V3: with the line-number gutter on, a START handle whose endpoint is
+     * scrolled past the left edge is pinned against the text area instead of half
+     * inside the gutter, and it is grabbable at its painted position.
+     */
+    @Test
+    fun startHandleStaysRightOfTheGutterAfterScrollingRight() {
+        withEditor("x".repeat(200)) { view, session, _ ->
+            view.setLineNumbersVisible(true)
+            view.requestFocus()
+            session.setSelection(0, 4)
+            view.refreshViewport()
+            view.scrollContentForTest(400f, 0f)
+            assertTrue("expected a horizontal scroll", view.scrollXPixels > 0f)
+
+            val origin = view.textOriginXPixels()
+            val x = view.handleScreenXForTest(SelectionHandleKind.START)
+            val handle = view.handleCenterForTest(SelectionHandleKind.START)
+            assertNotNull("the START handle must be drawn", handle)
+            assertNotNull("the START handle must have a drawn position", x)
+            assertTrue(
+                "the teardrop must stay right of the gutter (x=$x, origin=$origin)",
+                x!! >= origin,
+            )
+
+            val y = handle!!.y - view.scrollYPixels
+            dispatch(view, MotionEvent.ACTION_DOWN, x, y)
+            assertTrue("a handle pinned to the text area must be grabbable", view.isSelectionDraggingForTest())
+            dispatch(view, MotionEvent.ACTION_UP, x, y)
+        }
+    }
+
     @Test
     fun caretHandleAtTheRightEdgeBeatsTheScrollbarTouchStrip() {
         // Tall enough for the vertical scrollbar, wide enough for the caret to reach

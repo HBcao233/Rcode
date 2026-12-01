@@ -215,6 +215,111 @@ class SelectionHandleGeometryTest {
     }
 
     @Test
+    fun leftLimitZeroKeepsThePreT0035Values() {
+        // Passing the default explicitly must not change any result (T-0035, V4).
+        for (center in listOf(-5f, 6f, 50f, 94f, 500f)) {
+            assertEquals(
+                SelectionHandleGeometry.clampCenterX(center, scrollX = 0f, viewWidth = 100, halfSize = 6f),
+                SelectionHandleGeometry.clampCenterX(center, scrollX = 0f, viewWidth = 100, halfSize = 6f, leftLimitX = 0f),
+                0f,
+            )
+        }
+        assertEquals(
+            SelectionHandleGeometry.clampCenterX(250f, scrollX = 100f, viewWidth = 100, halfSize = 6f),
+            SelectionHandleGeometry.clampCenterX(250f, scrollX = 100f, viewWidth = 100, halfSize = 6f, leftLimitX = 0f),
+            0f,
+        )
+    }
+
+    @Test
+    fun leftLimitPinsTheHandleAgainstTheTextAreaEdge() {
+        // Gutter 40 px wide, viewport scrolled by 100: screen 40 is the text origin.
+        // The left half of the teardrop may not cross into the gutter.
+        assertEquals(
+            146f,
+            SelectionHandleGeometry.clampCenterX(120f, scrollX = 100f, viewWidth = 100, halfSize = 6f, leftLimitX = 40f),
+            0f,
+        )
+        // Anything already right of the limit keeps its place.
+        assertEquals(
+            180f,
+            SelectionHandleGeometry.clampCenterX(180f, scrollX = 100f, viewWidth = 100, halfSize = 6f, leftLimitX = 40f),
+            0f,
+        )
+        // The right edge is unchanged by the left limit.
+        assertEquals(
+            194f,
+            SelectionHandleGeometry.clampCenterX(500f, scrollX = 100f, viewWidth = 100, halfSize = 6f, leftLimitX = 40f),
+            0f,
+        )
+    }
+
+    @Test
+    fun leftLimitIsAppliedWhenTheTextAreaIsNarrowerThanTheHandle() {
+        // viewWidth 0 with a 40 px limit: the degenerate fallback stays inside the text area.
+        val clamped = SelectionHandleGeometry.clampCenterX(10f, scrollX = 0f, viewWidth = 0, halfSize = 6f, leftLimitX = 40f)
+        assertTrue(clamped.isFinite())
+        assertEquals(20f, clamped, 0f)
+    }
+
+    @Test
+    fun drawnStartHandleStaysRightOfTheGutter() {
+        // Endpoint content x 140 is exactly the text origin when scrolled by 100 and the
+        // gutter is 40: the START teardrop (endpoint minus halfSize) is clamped back.
+        assertEquals(
+            146f,
+            SelectionHandleGeometry.drawnCenterX(140f, SelectionHandleKind.START, 100f, 400, 6f, leftLimitX = 40f),
+            0f,
+        )
+        // Its screen center is the text origin plus half the shape: fully visible.
+        assertEquals(46f, 146f - 100f, 0f)
+    }
+
+    @Test
+    fun hitTestUsesTheSameLeftLimitAsTheDrawing() {
+        val handles =
+            SelectionHandleGeometry.selectionCenters(
+                startX = 140f,
+                startLineTop = 0f,
+                startLineIndex = 0,
+                endX = 300f,
+                endLineTop = 0f,
+                endLineIndex = 0,
+                lineHeight = lineHeight,
+                gap = gap,
+            )
+
+        // Content 146 is the clamped START center: screen 46 with scrollX = 100.
+        val hit =
+            SelectionHandleGeometry.handleAt(
+                handles = handles,
+                x = 46f,
+                y = lineHeight + gap,
+                scrollX = 100f,
+                scrollY = 0f,
+                viewWidth = 400,
+                halfSize = 6f,
+                touchRadius = 16f,
+                leftLimitX = 40f,
+            )
+        assertEquals(SelectionHandleKind.START, hit?.kind)
+        // A touch in the gutter itself is not on the painted teardrop.
+        assertNull(
+            SelectionHandleGeometry.handleAt(
+                handles = handles,
+                x = 20f,
+                y = lineHeight + gap,
+                scrollX = 100f,
+                scrollY = 0f,
+                viewWidth = 400,
+                halfSize = 6f,
+                touchRadius = 16f,
+                leftLimitX = 40f,
+            ),
+        )
+    }
+
+    @Test
     fun drawnCenterAppliesTheKindOffsetBeforeClamping() {
         // START sits just left of its endpoint, END just right of it.
         assertEquals(44f, SelectionHandleGeometry.drawnCenterX(50f, SelectionHandleKind.START, 0f, 400, 6f), 0f)

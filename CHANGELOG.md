@@ -15,6 +15,12 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - GitHub Actions workflow: Rust fmt/clippy/test, ktlint, unit tests, assembleDebug.
 
 ### Fixed
+- Line numbers stay in the gutter while the text scrolls horizontally. With the
+  line-number gutter on and soft wrap off, the numbers were painted inside the scroll
+  translation, so a left swipe dragged them out of the view and scrolled-in text was
+  drawn on top of them. They are now painted in screen coordinates after the content,
+  the content is clipped at the text area's left edge, and a selection handle pinned to
+  that edge is clamped against the gutter instead of half inside it.
 - The floating selection menu no longer closes on a touch that cannot change the
   selection: pressing the title bar, a bottom-bar button that neither edits nor moves
   the caret, or the IME area keeps the menu (and its selection) on screen. The menu was
