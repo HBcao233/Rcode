@@ -1729,8 +1729,6 @@ class EditorView(
             viewWidth = width,
             halfSize = handleHalfSize,
             touchRadius = handleTouchRadius,
-            // T-0035: the drawn shape is clamped to the text area's left edge.
-            leftLimitX = textOriginX(),
         )
     }
 
@@ -2798,7 +2796,7 @@ class EditorView(
     /** Test hook: screen x where the teardrop is painted and can be grabbed, or `null` when not drawn. */
     internal fun handleScreenXForTest(kind: SelectionHandleKind): Float? {
         val handle = handleCenters.firstOrNull { it.kind == kind } ?: return null
-        return SelectionHandleGeometry.drawnCenterX(handle.x, handle.kind, scrollX, width, handleHalfSize, textOriginX()) - scrollX
+        return SelectionHandleGeometry.drawnCenterX(handle.x, handle.kind, scrollX, width, handleHalfSize) - scrollX
     }
 
     /** Test hook: start dragging a handle and follow the finger to (x, y). */
@@ -3192,7 +3190,6 @@ class EditorView(
      */
     private fun drawHandles(canvas: Canvas) {
         if (!isFocused) return
-        val leftLimitX = textOriginX()
         for (center in handleCenters) {
             val path =
                 when (center.kind) {
@@ -3200,7 +3197,7 @@ class EditorView(
                     SelectionHandleKind.START -> handlePathLeft
                     SelectionHandleKind.CARET -> handlePathCenter
                 }
-            val x = SelectionHandleGeometry.drawnCenterX(center.x, center.kind, scrollX, width, handleHalfSize, leftLimitX) - scrollX
+            val x = SelectionHandleGeometry.drawnCenterX(center.x, center.kind, scrollX, width, handleHalfSize) - scrollX
             canvas.save()
             canvas.translate(x, center.y - scrollY)
             canvas.drawPath(path, handlePaint)
