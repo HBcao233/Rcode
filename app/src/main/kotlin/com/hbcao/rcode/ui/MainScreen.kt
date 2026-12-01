@@ -756,6 +756,7 @@ private fun EditorSettingsMenuButton(
             contentDescription = stringResource(R.string.action_bar_edit),
         )
     }
+
     DropdownMenu(
         expanded = showMenu,
         onDismissRequest = { showMenu = false },
@@ -763,7 +764,7 @@ private fun EditorSettingsMenuButton(
     ) {
         DropdownMenuItem(
             text = { Text(stringResource(R.string.editor_settings_line_numbers)) },
-            leadingIcon = {
+            trailingIcon = {
                 Checkbox(
                     checked = settings.lineNumbers,
                     onCheckedChange = onLineNumbersChange,
@@ -773,7 +774,12 @@ private fun EditorSettingsMenuButton(
             onClick = { onLineNumbersChange(!settings.lineNumbers) },
             modifier = Modifier.testTag(LINE_NUMBERS_ITEM_TAG),
         )
-        HorizontalDivider()
+
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.editor_settings_font_size)) },
+            onClick = {}
+        )
+
         Row(
             modifier =
                 Modifier

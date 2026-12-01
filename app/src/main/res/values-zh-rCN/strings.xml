@@ -30,6 +30,7 @@
     <string name="editor_settings_font_decrease_label">A\u2212</string>
     <string name="editor_settings_font_increase">增大字号</string>
     <string name="editor_settings_font_increase_label">A+</string>
+    <string name="editor_settings_font_size">字号</string>
     <string name="editor_settings_font_size_value">%1$d sp</string>
     <string name="editor_core_error">核心错误：%1$s</string>
     <string name="editor_reading">正在打开…</string>

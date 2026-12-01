@@ -30,6 +30,7 @@
     <string name="editor_settings_font_decrease_label">A\u2212</string>
     <string name="editor_settings_font_increase">Increase font size</string>
     <string name="editor_settings_font_increase_label">A+</string>
+    <string name="editor_settings_font_size">Font size</string>
     <string name="editor_settings_font_size_value">%1$d sp</string>
     <string name="editor_core_error">core error: %1$s</string>
     <string name="editor_reading">Opening…</string>

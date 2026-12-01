@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 @Immutable
 data class EditorViewSettings(
     val textSizeSp: Int = DEFAULT_TEXT_SIZE_SP,
-    val lineNumbers: Boolean = false,
+    val lineNumbers: Boolean = true,
 ) {
     /** `true` while the font size can still shrink; the menu disables `A−` otherwise. */
     val canDecreaseTextSize: Boolean get() = textSizeSp > MIN_TEXT_SIZE_SP
