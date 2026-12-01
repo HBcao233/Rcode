@@ -88,7 +88,7 @@
 
 ## 验收标准
 
-- [ ] **V1 折行布局**：长行按可用宽度折成多个视觉行，每个视觉行占一个 `lineHeight`；断行符合 Q-T34-1；空行、tab、CJK、emoji、超长 token 均正确。
+- [x] **V1 折行布局**：长行按可用宽度折成多个视觉行，每个视觉行占一个 `lineHeight`；断行符合 Q-T34-1；空行、tab、CJK、emoji、超长 token 均正确。
 - [ ] **V2 命中与光标**：任意视觉行的任意位置点击命中正确 UTF-8 字节；光标、IME 组合下划线、选区端点显示在正确视觉行与列。
 - [ ] **V3 选区**：跨折行选区高亮连续、无缺口、不覆盖行号槽；两端手柄位置正确、可拖动并自动滚动。
 - [ ] **V4 光标移动**：上下移动按 Q-T34-3 的结论；左右移动跨折行时位置连续；HOME/END 与 Ctrl+Home/End 行为明确。
@@ -123,7 +123,7 @@
 | `cd core && cargo fmt --check` | 通过（无输出） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 通过（`Finished dev profile`） |
 | `cargo test --workspace` | 全部通过：buffer 69、prop_buffer 1、prop_history 3、prop_undo 1、**prop_visual 2**、ffi 63、fs 23、prop_codec 3 |
-| `./gradlew :app:testDebugUnitTest --offline` | 288 tests，0 failed（含 `SoftWrapTest` 20 个） |
+| `./gradlew :app:testDebugUnitTest --offline` | 293 tests，0 failed（含 `SoftWrapTest` 20 个、新增 `EditorWrappedSelectionGeometryTest` 5 个） |
 | `./gradlew :app:ktlintCheck --offline` | 通过 |
 | `./gradlew :app:compileDebugAndroidTestKotlin` | 通过（新增 `SoftWrapInstrumentedTest` 4 例，未执行） |
 | `./gradlew :app:assembleDebug --offline` | BUILD SUCCESSFUL |
@@ -132,7 +132,9 @@
 
 **顺带修复的既有红灯**（不属本任务范围，但阻隔 DoD）：`EditorViewSettingsTest` / `MainViewModelTest` 仍按 `lineNumbers` 默认 `false` 断言，而 `0337fb6` 已把默认改为 `true`。已按现行默认修正断言并补上软换行默认值断言。
 
-未执行（环境限制，需人类在真机）：ADR-0003 §10 的等宽字体 spike；`connectedDebugAndroidTest`（`SoftWrapInstrumentedTest`）；V1–V8 的真机手动用例与截图；10 MB 下 A2/A3 与切开关耗时。
+未执行（环境限制，需人类在真机）：ADR-0003 §10 的等宽字体 spike；`connectedDebugAndroidTest`（`SoftWrapInstrumentedTest` 6 例）；V1–V8 的真机手动用例与截图；10 MB 下 A2/A3 与切开关耗时。
+
+**实现后修复（人类真机反馈「软换行开启时选区高亮不显示」）**：`EditorView.wrappedSelectionRows()` 给 `EditorSelectionGeometry.rows` 传的 `firstVisibleLine` 是 `0`，而合成切片的 `index` 是**全局视觉行号**（从 `layoutFirstRow` 开始）；`rows()` 会丢掉 `index < firstVisibleLine` 的切片，因此只要加载窗口不是从第 0 行开始（滚动两屏以上，或光标在文档中段），高亮矩形和浮菜单锚点全部为空。已改为 `firstVisibleLine = layoutFirstRow`，并新增 JVM 回归测试 `EditorWrappedSelectionGeometryTest`（全局行号、窗口不从 0 开始、行边界、空行、选区不在窗口内）与仪器测试 `selectionHighlightSurvivesAScrolledWindowAndFindsTheEndpoints`。
 
 ## 交接记录
 
@@ -144,5 +146,5 @@
   - 后续提交：FFI / Kotlin 几何 / 菜单开关 / 文档
 - 已完成：ADR-0003 方案 A 的 Rust 侧（`rcode-buffer::wrap`、`VisualIndex`、增量更新、checkpoint）、FFI 扩展（`set_wrap_columns`、`visual_row_of_line`、`line_at_visual_row`、`visual_row_count`、`viewport` 新字段）、Kotlin 折行纯逻辑（`SoftWrap`/`IcuWrapMeasurer`）、`EditorView` 视觉行几何（命中/光标/组合下划线/选区/手柄/拖拽/滚动/行号/上下移动）、设置菜单复选框与后台重建（`MainViewModel.requestWrapColumns`，Q-T34-6）、单元/仪器测试、CHANGELOG、architecture §3.3、buffer README。
 - 未完成：真机 spike 与 A2/A3 数值；`connectedDebugAndroidTest`；真机手动用例（V1–V8）；若 spike 显示段宽系统性溢出，按 ADR §10 调整 `columnsPerRow` 安全余量。
-- 风险／待观察：两侧折行一致性目前只由单元测试与共享语义保证（fixture 目录尚未建立）；`set_wrap_columns` 重建期间 Kotlin 用旧 `activeColumns` 布局（ADR §5.7 允许的短暂空白）；超长单行中段编辑仍为 `O(行剩余文本)`（ADR 已记录）。
+- 风险／待观察：两侧折行一致性目前只由单元测试与共享语义保证（fixture 目录尚未建立）；`set_wrap_columns` 重建期间 Kotlin 用旧 `activeColumns` 布局（ADR §5.7 允许的短暂空白）；超长单行中段编辑仍为 `O(行剩余文本)`（ADR 已记录）。已修复真机反馈的“折行后选区高亮不显示”（`wrappedSelectionRows` 的窗口起点），见验证记录。
 - 下一步建议：在真机执行 `connectedDebugAndroidTest` 与 spike，补 `core/tests/fixtures/soft-wrap/` 共享 fixture，然后请审查 agent 对照 DoD 复核。
