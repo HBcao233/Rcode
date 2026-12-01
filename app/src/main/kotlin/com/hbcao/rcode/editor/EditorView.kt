@@ -1943,7 +1943,11 @@ class EditorView(
             selection = selection,
             slices = slices,
             layoutFor = { slice -> layouts[slice.index] },
-            firstVisibleLine = 0,
+            // The synthetic slices are indexed by *global* visual row, so the visible
+            // window must start at the first loaded row rather than at 0: `rows()`
+            // drops `slice.index < firstVisibleLine`, which would hide every row once
+            // the window does not begin at the top of the document.
+            firstVisibleLine = layoutFirstRow,
             visibleLineCount = slices.size,
             paddingLeft = textOriginX(),
             paddingTop = paddingTop.toFloat(),

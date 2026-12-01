@@ -111,6 +111,29 @@ class SoftWrapInstrumentedTest {
         }
     }
 
+    @Test
+    fun selectionHighlightSurvivesAScrolledWindowAndFindsTheEndpoints() {
+        // 300 lines of a wrapped line: the loaded row window no longer starts at row 0
+        // once the viewport is scrolled down, which is what hid the highlight (the
+        // synthetic row slices are indexed by global row).
+        val text = (0 until 300).joinToString("\n") { "abcdefghij" }
+        wrapped(text, columns = 4) { session, view ->
+            instrumentation.runOnMainSync {
+                view.scrollContentForTest(0f, 4 * view.lineHeightPx() * view.visibleRowsForTest())
+                view.refreshViewport()
+                val x = view.textOriginXPixels() + 2f
+                val y = view.lineHeightPx() * 2f
+                view.longPressForTest(x, y)
+            }
+            assertTrue("long press must select a word", !view.selectionForTest().isEmpty)
+            assertTrue(
+                "the selection must have highlight rows, was ${view.selectionRowCountForTest()}",
+                view.selectionRowCountForTest() > 0,
+            )
+            assertTrue(view.isSelectionMenuShowingForTest())
+        }
+    }
+
     private fun colors() =
         EditorColors(
             background = 0xFFFFFFFF.toInt(),
