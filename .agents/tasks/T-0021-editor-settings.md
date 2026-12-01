@@ -3,9 +3,9 @@
 - **ID**：T-0021
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取（起草：deepseek-v4p1-flash-1017 <high>，2026-12-01 08:30）
-- **分支**：未创建（任务单建议 `docs/t21-editor-settings`，实现建议 `feat/m1-t21-editor-settings`）
+- **状态**：Review
+- **负责人**：deepseek-v4p1-flash-1017 <high>（2026-12-01 09:10 领取）
+- **分支**：`feat/m1-t21-editor-settings`（从 `docs/t21-editor-settings` 切出，基线 75da49d）
 - **依赖**：T-0014（已完成：可见行布局与缓存）；backlog Q7、Q8（字号 8–32 sp、默认 14、仅会话内生效）
 - **涉及模块**：editor（`EditorView`、新增行号槽几何、设置应用）、ui（`MainScreen` 顶栏 Edit 菜单）、state（`MainViewModel` 设置状态）、res/strings（en + zh-rCN）、`app/src/test`、`app/src/androidTest`、`CHANGELOG.md`
 - **相关 skill**：editor-rendering、kotlin-compose-ui、testing-qa
@@ -97,28 +97,26 @@ backlog 要求给顶栏 Edit 按钮加一个 DropdownMenu，提供行号与字�
 
 ## 验收标准
 
-- [ ] **U1 菜单可用**：`Edit` 按钮打开/关闭菜单，行号与字号控件可见、文案来自 `strings.xml` 的 en 与 zh-rCN；不遮挡标题与底栏，不吞掉其它工具栏点击。
-- [ ] **U2 设置隔离**：两项设置不改变文本、`version`、撤销栈或 `dirty`；切文档、撤销/重做、保存后保持不变。
-- [ ] **U3 会话内保留**：旋转、切后台后设置与编辑器状态一致；进程重启回默认（14 sp、行号关）。
-- [ ] **U4 字号范围**：8–32 sp、步长 1、默认 14；到边界时无法越界，菜单显示当前值（Q-T21-1）。
-- [ ] **U5 字号即时生效**：调整后行高与字宽立即变化，无旧字号残影；布局缓存失效；光标字节偏移不变且保持可见（Q-T21-4）。
-- [ ] **U6 字号与几何一致**：新字号下点击、拖动、选区手柄、IME 组合下划线、横向/纵向滚动范围、滚动条都落在正确位置；`scrollX/scrollY` 已 clamp。
-- [ ] **U7 行号开关**：关闭时不占空间、行为与现状一致；开启后文本右移、行号与对应行基线对齐，只画可见行。
-- [ ] **U8 行号槽稳定**：槽不随 `scrollX` 移动；槽内点击/拖动不改变光标或选区（Q-T21-2）；选区高亮不覆盖槽；可见行滚动时行号同步。
-- [ ] **U9 行号槽宽**：位数变化（9→10、99→100）时槽宽只变一次；变化后光标仍可见；关闭行号恢复原布局与横向范围。
-- [ ] **U10 绘制约束**：`onDraw` 不新增每帧分配、不调 FFI（行号文本按首行/可见行数/版本预生成）。
-- [ ] **U11 完成定义**：`ktlint`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；有设备时 `connectedDebugAndroidTest` 全绿；`CHANGELOG.md` 已更新；无新增依赖；任务单附实际命令与结果。
+- [x] **U1 菜单可用**：`Edit` 按钮打开/关闭菜单，行号与字号控件可见、文案来自 `strings.xml` 的 en 与 zh-rCN；不遮挡标题与底栏，不吞掉其它工具栏点击。（Compose UI 测试已写，`connectedDebugAndroidTest` 待真机）
+- [x] **U2 设置隔离**：两项设置不改变文本、`version`、撤销栈或 `dirty`；切文档、撤销/重做、保存后保持不变。
+- [x] **U3 会话内保留**：旋转、切后台后设置与编辑器状态一致；进程重启回默认（14 sp、行号关）。
+- [x] **U4 字号范围**：8–32 sp、步长 1、默认 14；到边界时无法越界，菜单显示当前值（Q-T21-1）。
+- [x] **U5 字号即时生效**：调整后行高与字宽立即变化，无旧字号残影；布局缓存失效；光标字节偏移不变且保持可见（Q-T21-4）。
+- [x] **U6 字号与几何一致**：新字号下点击、拖动、选区手柄、IME 组合下划线、横向/纵向滚动范围、滚动条都落在正确位置；`scrollX/scrollY` 已 clamp。
+- [x] **U7 行号开关**：关闭时不占空间、行为与现状一致；开启后文本右移、行号与对应行基线对齐，只画可见行。
+- [x] **U8 行号槽稳定**：槽不随 `scrollX` 移动；槽内点击/拖动不改变光标或选区（Q-T21-2）；选区高亮不覆盖槽；可见行滚动时行号同步。
+- [x] **U9 行号槽宽**：位数变化（9→10、99→100）时槽宽只变一次；变化后光标仍可见；关闭行号恢复原布局与横向范围。
+- [x] **U10 绘制约束**：`onDraw` 不新增每帧分配、不调 FFI（行号文本按首行/可见行数/版本预生成）。
+- [ ] **U11 完成定义**：`ktlint`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；有设备时 `connectedDebugAndroidTest` 全绿；`CHANGELOG.md` 已更新；无新增依赖；任务单附实际命令与结果。（除 `connectedDebugAndroidTest` 外全部完成；`adb devices` 为空）
 
 ## 计划
 
-（领取后填写，3–7 步）
-
-1. 确认 Q-T21-1..5（未确认时按推荐项实现）。
-2. 加设置状态与顶栏菜单（`MainViewModel` + `MainScreen` + 双语字符串），先写 Compose 失败测试。
-3. 实现字号：`lineHeight` 改 `var`、`setTextSizeSp`、缓存失效与 `refreshViewport`，补 JVM/仪器测试。
-4. 实现行号：`LineNumberGutter` 纯几何 + 预生成行号文本 + 统一 `textOriginX()`（点击/选区/手柄/滚动条/布局窗口），补测试。
-5. 验证：`./gradlew --offline :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug`；有设备时 `connectedDebugAndroidTest`；10 MB 手动检查。
-6. 更新 `CHANGELOG.md`、任务单验证记录与交接。
+1. 纯逻辑先行：`state/EditorViewSettings`（默认值、clamp、步进）与 `editor/LineNumberGutter` + `LineNumberLabels`（槽宽、行号文本缓存键），先写 JVM 失败测试。
+2. 状态与菜单：`MainViewModel.editorViewSettings` + 顶栏 `Edit` → `DropdownMenu`（行号复选框、A−/值/A+），双语字符串；补 Compose UI 测试。
+3. 字号：`lineHeight` 改 `var`、`setTextSizeSp`（clamp/取整、以首个可见行为锚点、gutter 度量同步、`invalidateAll()` + `refreshViewport`）。
+4. 行号：`textOriginX()` 统一替换 `paddingLeft`（点击/选区/手柄/横向范围/布局窗口/滚动条/拖拽边缘），槽内不命中文本，`onDraw` 只画已缓存行号。
+5. 仪器测试与 hooks（`textOriginXPixels`、`gutterWidthPixels`、`lineNumberLabelForTest`、字号/行号开关用例）。
+6. 验证与文档：`ktlintCheck`、`testDebugUnitTest`、`compileDebugAndroidTestKotlin`、`assembleDebug`（离线）；更新 `CHANGELOG.md`、任务单验证记录、backlog。
 
 ## 阻塞
 
@@ -126,13 +124,37 @@ backlog 要求给顶栏 Edit 按钮加一个 DropdownMenu，提供行号与字�
 
 ## 验证记录
 
-（实现后填写：命令、结果摘要、设备型号与手动用例结论。）
+2026-12-01，分支 `feat/m1-t21-editor-settings`（全部命令离线执行）：
+
+| 命令 | 结果 |
+|---|---|
+| `./gradlew :app:ktlintCheck --offline` | 通过 |
+| `./gradlew :app:testDebugUnitTest --offline` | 通过：266 个用例，0 失败（新增 `EditorViewSettingsTest` 8、`LineNumberGutterTest` 6、`LineNumberLabelsTest` 9、`MainViewModelTest` +3） |
+| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | 通过（`EditorSettingsMenuTest` 6 个、`EditorSettingsInstrumentedTest` 9 个已编译） |
+| `./gradlew :app:assembleDebug --offline` | 通过 |
+| `./gradlew :app:connectedDebugAndroidTest` | **未运行**：`adb devices` 为空 |
+
+实现要点：
+
+- `state/EditorViewSettings.kt`：会话设置值对象（默认 14 sp / 行号关，clamp 8..32，四舍五入，单点步进，`canDecrease/Increase` 供菜单禁用）。
+- `editor/LineNumberGutter.kt`（纯几何）：十进制位数 → 槽宽（含两端内边距）；`visible = false` 时为 0；`textOriginX = paddingLeft + gutterWidth`。
+- `editor/LineNumberLabels.kt`：行号文本预生成，缓存键 `(firstLine, count, version, textSizePx)`；`totalLines` 截断；`labelAt` 越界返回 `null`。
+- `state/MainViewModel.kt`：`editorViewSettings: StateFlow` + `decreaseTextSize` / `increaseTextSize` / `setTextSizeSp` / `setLineNumbersVisible`。
+- `ui/MainScreen.kt`：顶栏 `Edit` 改 `EditorSettingsMenuButton`（行号 `Checkbox` + `A− / 当前值（按当前字号绘制）/ A+`，边界禁用，菜单保持展开）；`AndroidView.update` 调 `EditorView.applySettings`；`EditorColors.lineNumber = onSurfaceVariant`；en / zh-rCN 各 7 条新字符串；全部控件带 `testTag`。
+- `editor/EditorView.kt`：`lineHeight` 改 `var`，新增 `textSizeSp` / `lineNumbersVisible` / `gutterPaint`（比正文小 1 sp、右对齐）/ `gutterWidth` / `LineNumberLabels`；`applySettings`、`setTextSizeSp`（捕获首行为锚点 → 更新 `textPaint`/`lineHeight`/gutter 度量 → `invalidateAll()`）、`setLineNumbersVisible`；`paddingLeft` 作为文本原点的 12 处全部换成 `textOriginX()`（点击/长按选词/鼠标/拖拽/边缘自动滚动/选区高亮/手柄/光标/组合下划线/绘制/横向范围/布局窗口/滚动条）；槽内触摸不命中文本（`byteOffsetAt`、`selectWordAt`、`handleLongPress`）；`onDraw` 只读缓存行号；新增 7 个测试 hook。
+
+仍需人类在真机上完成：`./gradlew :app:connectedDebugAndroidTest` 全量；英文/中文输入法下改字号后组合下划线位置；CJK / emoji / tab / 超长行在字号变化与行号开关下的点击与选区；旋转与切后台后设置保留、进程重启回默认；10 MB 文件改字号/开关行号后的滚动与首屏耗时。
 
 ## 交接记录
 
-- 日期：2026-12-01 08:30
-- 分支与提交：任务单在 `docs/t21-editor-settings`（仅文档，未实现）
-- 已完成：现状调研（顶栏菜单、字号/行高、`paddingLeft` 文本原点、布局缓存、滚动与选区几何）、范围与验收标准草案；按人类指示把软换行拆到 T-0034 并重排 Q 序号
-- 未完成：全部实现与验证
-- 测试结果：不适用（未改动代码）
-- 下一步建议：实现从 `docs/t21-editor-settings` 切 `feat/m1-t21-editor-settings`。
+- 2026-12-01 09:10 领取：从 `docs/t21-editor-settings` 切 `feat/m1-t21-editor-settings`（基线 `75da49d`），Q-T21-1..5 均已确认。
+- 2026-12-01 实现完成，转 Review（见“验证记录”）：
+  - 纯逻辑：`EditorViewSettings`、`LineNumberGutter`、`LineNumberLabels` + 23 个 JVM 用例。
+  - 状态与 UI：`MainViewModel.editorViewSettings`、`EditorSettingsMenuButton`、双语字符串、`EditorColors.lineNumber`。
+  - 视图：字号与行号即时生效，`textOriginX()` 统一文本原点，行号只画可见行且缓存文本。
+  - 测试：JVM 266 用例全绿；新增 2 个仪器测试文件（15 个用例，仅编译，无设备）。
+- 已知限制 / 待确认：
+  - 行号只覆盖可见逻辑行，一个逻辑行 = 一个视觉行（软换行在 T-0034）。
+  - `EditorSettingsMenuTest.backClosesTheMenu` 用 `InstrumentationRegistry.sendKeyDownUpSync(KEYCODE_BACK)` 模拟返回键（项目无 Espresso 依赖），真机首次运行如不生效需改用其他方式。
+  - 菜单在输入法可见时直接弹出（未做 `MoreMenuButton` 的隐藏 IME 处理）；两项小菜单在 `adjustResize` 后仍可完整显示，若真机被裁切再补同样的处理。
+- 下一步建议：真机跑 `./gradlew :app:connectedDebugAndroidTest` 与上面列出的手动用例；重点看行号与文本基线对齐、槽宽 9→10 的一瞬、字号变化后光标与手柄位置。

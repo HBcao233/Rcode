@@ -52,7 +52,7 @@
 
 ### 编辑器设置（会话内）
 - [ ] **T-0021 行号、字号**（依赖 T-0014，Q8）
-  - 任务单 `T-0021-editor-settings.md` - 待确认（Q-T21-1..5；软换行已拆到 T-0034）
+  - 任务单 `T-0021-editor-settings.md` - **Review**（负责人 deepseek-v4p1-flash-1017 <high>，分支 `feat/m1-t21-editor-settings`；实现完成，待真机跑 `connectedDebugAndroidTest` 与手动用例）
   - 范围：给 TopAppBar 的 Edit 按钮添加 DropdownMenu，其中添加行号显示复选框、字号大小，设置只对当前会话生效
   - 验收：两项开关/调整即时生效；字号范围符合 Q8；行号槽不参与文本命中、不随横向滚动移动。
 - [ ] **T-0034 软换行（折行渲染与视觉行坐标）**（依赖 T-0021、ADR-0003，Q7）
