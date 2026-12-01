@@ -1,4 +1,7 @@
-# Rcode
+<div align="center">
+  <h1>Rcode - Android 代码编辑器</h1>
+  <img src=".github/logo.png" width="250">
+</div>
 
 Android 原生高性能代码编辑器。UI 使用 Kotlin + Jetpack Compose，核心逻辑使用 Rust，两者通过 [UniFFI](https://mozilla.github.io/uniffi-rs/) 连接。
 

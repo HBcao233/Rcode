@@ -1,4 +1,7 @@
-# Rcode
+<div align="center">
+  <h1>Rcode - Code Editor for Android</h1>
+  <img src=".github/logo.png" width="250">
+</div>
 
 A native Android code editor. Kotlin + Jetpack Compose for the UI, Rust for the core logic, connected via [UniFFI](https://mozilla.github.io/uniffi-rs/).
 
