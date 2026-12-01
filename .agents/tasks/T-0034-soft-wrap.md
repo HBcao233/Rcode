@@ -134,6 +134,8 @@
 
 **实现后修复（人类真机反馈「定位光标时有时候部分文本会消失」）**：`refreshViewport()` 刷新时总以**刷新前的旧光标行**为锚点去 `loadViewport`，而用户可能已经滚离光标；光标随后只被“最小幅度 reveal”，加载窗口却没跟着视口走，于是屏幕上未被旧窗口覆盖的行没有布局、不绘制。改为始终以当前视口顶部 `firstVisibleRow()` 为锚点加载，reveal 后再调 `ensureVisibleLinesLaidOut()` 补裁到新视口（`refreshSelectionVisual()` 同样补上）；另外 `sliceForLine()` 去除 `layoutFirstRow` 做行偏移的错误（折行后它是视觉行号，不是行号），改用快照的 `firstLine`。仪器测试 `positioningTheCaretAfterScrollingKeepsTheVisibleRowsLoaded` 覆盖“滚动后定位光标”。
 
+**实现后修复（人类真机反馈「开键盘时快速滚动后 tap 定位光标，部分文本不显示」，开关软换行均复现）**：三个共享漏洞：(1) `refreshViewport(followCaret = false)`（ACTION_DOWN 结束 IME 组合走这条）加载后不校验窗口，而 `loadViewport` 末尾的 `clampScrollOffsets()` 可能再改 `scrollY`；(2) `ensureVisibleLinesLaidOut()` 只检查一次，clamp 之后的错位不会修复；(3) 行不在已加载窗口时点击命中返回 `null`（快速 fling 的帧间、IME 改变高度），tap 静默失效；拖拽路径同样只返回 `null`，且用逻辑行号当视觉行号传给 `loadViewport`。修复：`refreshViewport` 两条分支都以收敛的窗口检查收尾；`refreshSelectionVisual` / `applyDragTo` 同样；命中改 `byteAtRow()`，未加载的行按需求值（一次 FFI）；拖拽重载改用光标行。仪器测试 `shrinkingTheViewportForTheImeThenTappingKeepsTheRowsLoaded` 覆盖“键盘缩小视图 + 快速滚动 + tap”。
+
 未执行（环境限制，需人类在真机）：ADR-0003 §10 的等宽字体 spike；`connectedDebugAndroidTest`（`SoftWrapInstrumentedTest` 6 例）；V1–V8 的真机手动用例与截图；10 MB 下 A2/A3 与切开关耗时。
 
 **实现后修复（人类真机反馈「软换行开启时选区高亮不显示」）**：`EditorView.wrappedSelectionRows()` 给 `EditorSelectionGeometry.rows` 传的 `firstVisibleLine` 是 `0`，而合成切片的 `index` 是**全局视觉行号**（从 `layoutFirstRow` 开始）；`rows()` 会丢掉 `index < firstVisibleLine` 的切片，因此只要加载窗口不是从第 0 行开始（滚动两屏以上，或光标在文档中段），高亮矩形和浮菜单锚点全部为空。已改为 `firstVisibleLine = layoutFirstRow`，并新增 JVM 回归测试 `EditorWrappedSelectionGeometryTest`（全局行号、窗口不从 0 开始、行边界、空行、选区不在窗口内）与仪器测试 `selectionHighlightSurvivesAScrolledWindowAndFindsTheEndpoints`。
@@ -148,5 +150,5 @@
   - 后续提交：FFI / Kotlin 几何 / 菜单开关 / 文档
 - 已完成：ADR-0003 方案 A 的 Rust 侧（`rcode-buffer::wrap`、`VisualIndex`、增量更新、checkpoint）、FFI 扩展（`set_wrap_columns`、`visual_row_of_line`、`line_at_visual_row`、`visual_row_count`、`viewport` 新字段）、Kotlin 折行纯逻辑（`SoftWrap`/`IcuWrapMeasurer`）、`EditorView` 视觉行几何（命中/光标/组合下划线/选区/手柄/拖拽/滚动/行号/上下移动）、设置菜单复选框与后台重建（`MainViewModel.requestWrapColumns`，Q-T34-6）、单元/仪器测试、CHANGELOG、architecture §3.3、buffer README。
 - 未完成：真机 spike 与 A2/A3 数值；`connectedDebugAndroidTest`；真机手动用例（V1–V8）；若 spike 显示段宽系统性溢出，按 ADR §10 调整 `columnsPerRow` 安全余量。
-- 风险／待观察：两侧折行一致性目前只由单元测试与共享语义保证（fixture 目录尚未建立）；`set_wrap_columns` 重建期间 Kotlin 用旧 `activeColumns` 布局（ADR §5.7 允许的短暂空白）；超长单行中段编辑仍为 `O(行剩余文本)`（ADR 已记录）。已修复真机反馈的两个问题（“折行后选区高亮不显示”的窗口起点、“定位光标时部分文本消失”的加载锚点与 `sliceForLine` 行偏移），见验证记录。
+- 风险／待观察：两侧折行一致性目前只由单元测试与共享语义保证（fixture 目录尚未建立）；`set_wrap_columns` 重建期间 Kotlin 用旧 `activeColumns` 布局（ADR §5.7 允许的短暂空白）；超长单行中段编辑仍为 `O(行剩余文本)`（ADR 已记录）。已修复真机反馈的三个问题（“折行后选区高亮不显示”的窗口起点、“定位光标时部分文本消失”的加载锚点与 `sliceForLine` 行偏移、“键盘开启快速滚动后 tap 文本不显示”的三处窗口校验与按需命中），见验证记录。
 - 下一步建议：在真机执行 `connectedDebugAndroidTest` 与 spike，补 `core/tests/fixtures/soft-wrap/` 共享 fixture，然后请审查 agent 对照 DoD 复核。
