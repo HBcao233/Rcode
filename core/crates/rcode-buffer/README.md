@@ -31,6 +31,55 @@ Built on [`ropey`](https://docs.rs/ropey) 1.6 with default features disabled, so
 | `History::undo(apply)` / `redo(apply)` | Replay the newest group through a closure; `None` when empty |
 | `History::can_undo()` / `can_redo()` / `byte_len()` | Queries used by the session and tests |
 | `UndoGroup` | One undo step: `start_byte`, `removed`, `inserted`, `cursor_before`, `bytes` |
+| `wrap_line(&str, columns_per_row)` | Soft-wrap one logical line into `Segment { start_byte, end_byte }` ranges |
+| `wrap_line_metrics(&str, columns_per_row)` | `LineWrap { display_columns, rows, checkpoints }` in one pass |
+| `display_columns(&str)` / `char_columns(char)` | Display-column width (ADR-0003 §1) |
+| `is_break_character(char)` | `White_Space` or general category `P*` |
+| `VisualIndex` | Document-wide visual row index: `rebuild`, `apply_edit`, `rows`, `visual_row_of_line`, `line_at_visual_row`, `line_metrics`, `checkpoints` |
+| `LineMetrics` / `VisualRowLocation` | Per-line `display_columns` + `rows`; `(line, segment)` of a row |
+
+## Soft wrap (`wrap`, `visual`) — T-0034, ADR-0003
+
+Soft wrap turns one logical line into one or more **visual rows**. Two modules
+split the work:
+
+- `wrap` holds the pure rules (ADR-0003 §1–§2). A *column* is one display cell of a
+  monospace font: tab = 4, East Asian Wide/Fullwidth scalar = 2, combining/format/
+  control = 0, everything else (ambiguity included) = 1. A grapheme cluster is the
+  atomic unit of a break; a break never splits a surrogate pair or a combining
+  sequence. `columns_per_row` is clamped to at least 1; `wrap_line` never returns
+  an empty list (an empty line is one empty segment).
+- `visual::VisualIndex` is the document-level state. It keeps `display_columns` and
+  `rows` for every line in blocks of 512 (split above 1024, merged below 256) with
+  per-block `lines_before` / `rows_before` prefix sums, so total height, the
+  scrollbar and "the last row is reachable" never need a viewport call.
+  `columns_per_row == 0` means soft wrap is off: every line reports one row, zero
+  columns and the text is not scanned.
+
+Wrapping rules (identical on the Kotlin side, `editor/SoftWrap.kt`):
+
+1. Fill a segment cluster by cluster until the next cluster would exceed
+   `columns_per_row`.
+2. Before breaking, retreat over at most 8 code points to the most recent cluster
+   whose last scalar is whitespace or punctuation and break after it.
+3. Otherwise break before the overflowing cluster (hard break).
+4. A cluster wider than the row gets its own segment and overflows.
+
+`VisualIndex::apply_edit` only re-measures the lines an edit touched: it derives the
+new line range from `Edit::start_byte` / `new_end_byte` and the document line-count
+delta, so a newline split or a merge is exact. Cost per edit is
+`O(B + n/B + edited text)` and never scans the whole document (ADR-0003 §9).
+`rebuild` / `set_columns_per_row` are `O(document)` and belong off the UI thread.
+
+A line with more than 64 visual rows gets checkpoints every 64 segments
+(`WrapCheckpoint { segment, utf16_offset }`), which lets a renderer resume deep in a
+very long line instead of scanning from its start.
+
+The index is view state only: it never changes the text, the version, the undo
+history or `dirty`.
+
+Known limitation (ADR-0003 §1): a ZWJ emoji sequence counts every emoji scalar as two
+columns, so it may wrap earlier than it is drawn.
 
 ## Units
 
@@ -105,7 +154,7 @@ the UTF-16 context helpers are `O(log n + output)`. `Display` (full text) is
 
 ```bash
 cd core
-cargo test -p rcode-buffer        # unit tests + 1000-case proptests (buffer/undo/history)
+cargo test -p rcode-buffer        # unit tests + 1000-case proptests (buffer/undo/history/visual)
 cargo bench -p rcode-buffer       # 10 MB synthetic document
 ```
 
