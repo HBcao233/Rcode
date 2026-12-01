@@ -3,9 +3,9 @@
 - **ID**：T-0034
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取（起草：deepseek-v4p1-flash-1017 <high>，2026-12-01 08:30）
-- **分支**：未创建（领取时创建 `feat/m1-t34-soft-wrap`）
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017 <high>（领取 2026-12-01；起草 2026-12-01 08:30）
+- **分支**：`feat/m1-t34-soft-wrap`
 - **依赖**：T-0021（先提供设置菜单、`EditorViewSettings` 与字号/行号的视图通道）、ADR-0003（软换行坐标系，Accepted 后才实现）；backlog Q7（软换行默认关闭）
 - **涉及模块**：editor（折行布局、视觉行坐标、命中/光标/选区/滚动）、state（`softWrap` 设置）、`app/src/test`、`app/src/androidTest`、`CHANGELOG.md`；若走 Q-T34-2 方案 A 还涉及 core / ffi（uniffi-bridge）
 - **相关 skill**：editor-rendering、perf-benchmark、testing-qa；方案 A 另需 rust-core、uniffi-bridge
@@ -100,15 +100,15 @@
 
 ## 计划
 
-（领取后填写，3–7 步；ADR-0003 Accepted 前不写实现代码）
+（领取后填写，3–7 步；ADR-0003 已 Accepted，2026-12-01 10:02）
 
-1. 确认 Q-T34-1..6；起草 ADR-0003（Q-T34-2 方案），附 1 次 spike：核对等宽字体下 CJK/emoji 的列数换算与 `Paint` 宽度是否一致。
-2. ADR 通过后实现折行布局与 JVM 纯函数测试（断行、映射、滚动）。
-3. 把 `EditorView` 的几何改为视觉行（命中、光标、选区、手柄、滚动条、自动滚动），实现 Q-T34-4/Q-T34-5。
-4. 实现文档级行索引与增量失效（按 ADR-0003 的方案），必要时改 core / ffi 并补 Rust 测试。
-5. 菜单加软换行复选框，实现切换语义（Q-T34-6）。
-6. 仪器测试 + 10 MB 基准（A2）+ 真机手动验证。
-7. 更新 `CHANGELOG.md`、任务单验证记录与交接。
+1. 依赖审批：`unicode-width`、`unicode-segmentation` 按 `conventions.md` §6 提交人类批准（ADR-0003 未预先批准）；等待期间不改 core 依赖。
+2. Rust：`rcode-buffer::wrap` 纯函数（显示列、折行段）+ 单测 / proptest；`rcode-ffi::Doc` 的 `VisualIndex`（分块、增量更新、checkpoint）+ `set_wrap_columns` / `visual_row_of_line` / `line_at_visual_row` / `viewport` 字段。
+3. Kotlin 纯逻辑：`editor/SoftWrap.kt`（android.icu 生产实现 + 可注入假实现）、`EditorWrapGeometry` 视觉行映射/滚动纯函数 + JVM 测试 + 共享 fixture。
+4. 视觉行几何：`EditorView` 的 `lineTop`、命中、光标/IME、选区/手柄、滚动/滚动条/自动滚动改为视觉行；Q-T34-4/Q-T34-5。
+5. 冲突与失效：编辑/撤销后仅失效受影响行、`columnsPerRow` 变化的后台重建与锚点、关闭软换行回到旧路径。
+6. 菜单加软换行复选框（复用 T-0021 通道），切换语义 Q-T34-6。
+7. 仪器测试 + 10 MB 基准（A2）+ 真机手动验证；更新 `CHANGELOG.md`、`architecture.md` §3.3、buffer README 与交接记录。
 
 ## 阻塞
 
