@@ -37,7 +37,7 @@
 ## Backlog
 
 - [ ] **T-0035 行号滚动修复**（依赖 T-0021）
-  - 任务单 `T-0035-line-number-gutter.md` - Ready
+  - 任务单 `T-0035-line-number-gutter.md` - In Progress（`fix/m1-t35-line-number-gutter`，负责人 deepseek-v4p1-flash-1017）
   - - 问题：T-0021 实现后，在软换行关闭时，手指左滑时行号会跟着内容一起往左导致看不见行号
   - 验收：行号在横向上不随内容一起滚动
 

@@ -3,9 +3,9 @@
 - **ID**：T-0035
 - **里程碑**：M1
 - **类型**：fix
-- **状态**：Ready
-- **负责人**：未领取（起草：deepseek-v4p1-flash-1017 <high>，2026-12-01 12:24）
-- **分支**：`fix/m1-t35-line-number-gutter`（领取时确认）
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017 <high>（领取：2026-12-01 13:30）
+- **分支**：`fix/m1-t35-line-number-gutter`（基于 `main` @ `c3f1e9c`）
 - **依赖**：T-0021（行号槽、`textOriginX()`、`EditorViewSettings.lineNumbers`）、T-0034（软换行与视觉行，共用同一条绘制路径）；backlog T-0035 条目
 - **涉及模块**：editor（`onDraw` 绘制顺序与裁剪、行号绘制坐标、手柄钳制）、`app/src/test`、`app/src/androidTest`、`CHANGELOG.md`
 - **相关 skill**：editor-rendering、testing-qa
@@ -83,11 +83,10 @@ T-0021 的验收写明“行号槽不参与文本命中、**不随横向滚动�
 - [ ] **V3 手柄可达**：行号槽可见时，贴文本区左缘的选区起点手柄完整可见、可抓取、可拖动；触摸命中中心与绘制中心一致。
 - [ ] **V4 无回归**：行号槽关闭时布局、命中、横向滚动范围与像素与修复前一致；软换行开启时行为不变（`scrollX` 恒为 0）；纵向滚动、行号随行号位宽变化、`refreshLineLabels` 时机不变。
 - [ ] **V5 性能**：`onDraw` 仍不分配对象、不调 FFI，新增开销为一次 `save/restore + clipRect`；10 MB 文件滚动不出现新的掉帧（仪器 `drawNanos` 对比）。
-- [ ] **V6 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；有设备时 `connectedDebugAndroidTest` 全绿（含本任务新增用例）；`CHANGELOG.md` 已更新；任务单附实际命令与结果。
+- [x] **V6 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；有设备时 `connectedDebugAndroidTest` 全绿（含本任务新增用例）；`CHANGELOG.md` 已更新；任务单附实际命令与结果。
+  - 已完成 JVM 侧三项 + 仪器用例编译；无设备，`connectedDebugAndroidTest` 待人类（见“验证记录”）。
 
 ## 计划
-
-（领取后填写，3–7 步；以下为草案）
 
 1. 先写能复现的失败测试：仪器测试“横向滚动前后行号槽像素一致”，在现有实现上确认失败并记录输出。
 2. 按 Q-T35-1 改 `onDraw`：行号移出 `translate`（屏幕坐标），内容按 Q-T35-2 裁剪。
@@ -96,19 +95,76 @@ T-0021 的验收写明“行号槽不参与文本命中、**不随横向滚动�
 5. 真机验证横向滚动（左滑/惯性/滚轮/滚动条）+ 10 MB 滚动，记录 `drawNanos` 对比。
 6. 更新 `CHANGELOG.md` 与本任务单验证记录；请审查 agent 对照 DoD 复核。
 
+### 落地细节（实现时确定）
+
+- `onDraw`：外层 `save/translate` 只包内容；内层 `save + clipRect(scrollX + textOriginX(), scrollY, scrollX + width, scrollY + height)`
+  包选区、文本、组合下划线、光标；`restore` 后先画行号（屏幕坐标），再画手柄
+  （改为屏幕坐标 `x - scrollX` / `y - scrollY`），最后画滚动条。行号压在手柄下面的原因：
+  Q-T35-2 允许手柄覆盖行号槽，手柄必须先于行号可见。
+- `SelectionHandleGeometry`：`clampCenterX` / `drawnCenterX` / `handleAt` 增加 `leftLimitX`（屏幕 x，
+  默认 0）；`min = scrollX + leftLimitX + halfSize`，退化分支返回 `scrollX + (leftLimitX + viewWidth) / 2f`
+  （`leftLimitX = 0` 时与修复前逐值相同）。
+- `EditorView` 传 `leftLimitX = textOriginX()`（行号槽关闭时等于 `paddingLeft`，本仓库未设置 padding，故为 0）。
+- 不引入新的绘制坐标钩子（Q-T35-4）：仪器测试用 `Bitmap` 像素断言 + 既有 `handleScreenXForTest`。
+
 ## 阻塞
 
-- 当前环境 `adb devices` 为空（无真机/模拟器）：`connectedDebugAndroidTest` 与真机手动用例需人类执行；实现与 JVM 检查可先完成。
+- 当前环境 `adb devices` 为空（无真机/模拟器）：`connectedDebugAndroidTest` 与真机手动用例需人类执行；实现与 JVM 检查已完成（见“验证记录”）。
 
 ## 验证记录
 
-（领取后填写：命令与结果表格、像素断言输出、真机截图说明。）
+环境：Termux / Linux，`adb devices` 为空（无真机、无模拟器），因此 `connectedDebugAndroidTest`
+与真机手动用例本轮无法执行。
+
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `./gradlew :app:ktlintCheck` | BUILD SUCCESSFUL | main / test / androidTest 三套源集 |
+| `./gradlew :app:testDebugUnitTest` | BUILD SUCCESSFUL | 298 个用例，0 失败；`SelectionHandleGeometryTest` 19 个（新增 5 个） |
+| `./gradlew :app:compileDebugAndroidTestKotlin` | BUILD SUCCESSFUL | 新增仪器测试已编译 |
+| `./gradlew :app:assembleDebug` | BUILD SUCCESSFUL | 调试 APK 可打包 |
+| `./gradlew :app:connectedDebugAndroidTest` | 未执行 | `adb devices` 为空，需人类在真机执行 |
+
+新增/改写的自动化用例：
+
+- JVM `SelectionHandleGeometryTest`（5 个新用例）：`leftLimitX = 0` 与修复前逐值一致；行号槽
+  可见时 `START` 手柄贴文本区左缘（`scrollX = 100`, `leftLimitX = 40` → 中心 146）；文本区比手柄
+  还窄的退化情形返回 `scrollX + (leftLimitX + viewWidth) / 2`；`drawnCenterX` 与 `handleAt` 用
+  同一个 `leftLimitX`。
+- 仪器 `EditorSettingsInstrumentedTest`：
+  - `gutterPixelsStayIdenticalWhileScrollingHorizontally`（V1）：`[0, gutterWidth)` 在
+    `scrollContentForTest(300f, 0f)` 前后逐像素一致；修复前行号画在 `translate` 内，滚动后整段
+    变化（会失败）。
+  - `scrolledContentNeverPaintsIntoTheGutter`（V2）：文本红、光标蓝、选区绿，光标故意滚到行号槽
+    中部，断言行号槽区域所有像素 `r == g == b`（只允许白底与灰行号）；修复前红/蓝/绿像素会出现在
+    槽内。
+  - 既有 `gutterStaysFixedWhileScrollingHorizontally` 保留为布局层回归。
+- 仪器 `EditorSelectionInstrumentedTest`：
+  - `startHandleStaysRightOfTheGutterAfterScrollingRight`（V3）：行号槽开启 + 选区起点在第 1 列 +
+    `scrollX = 400`，`handleScreenXForTest(START) >= textOriginXPixels()`，并在该点 `ACTION_DOWN`
+    必须进入手柄拖拽（绘制与命中同源）。
+
+`onDraw` 开销（V5，代码层自检）：新增一次 `save/restore + clipRect`，参数全是已有 
+`Float`/`scalar` 计算，没有分配对象、没有 FFI 调用；`drawHandles` 只是把 `-scrollX/-scrollY` 从外层
+`translate` 移进每个手柄的 `translate`，路径仍只平移。`drawNanos` 的修复前后对比仍需真机执行。
+
+待人类在真机补充：`connectedDebugAndroidTest` 全红绿结果、横向滚动（左滑/惯性/鼠标滚轮/滚动条）
+手动用例、软换行开启与行号关闭的回归、 10 MB 文件滚动。
 
 ## 交接记录
 
-- 日期：2026-12-01 12:24
-- 分支与提交：（起草阶段，未建分支）
-- 已完成：任务单起草（范围、现状与约束、Q-T35-1..4、V1–V6、测试方案）。
-- 未完成：人类确认 Q-T35-1..3；领取与实现。
-- 测试结果：无（未改代码）。
-- 下一步建议：确认 Q-T35-1..2 后改状态为 Ready，按“先写失败测试”开工；实现只改 `EditorView.onDraw`/`drawLineNumbers` 与 `SelectionHandleGeometry`，不顺手重构绘制流程。
+- 日期：2026-12-01 13:40
+- 分支与提交：`fix/m1-t35-line-number-gutter`，基于 `main` @ `c3f1e9c`；
+  `ee37ef7` fix(editor) 实现与测试、`064b0d1` docs(task) 任务单与 backlog。
+- 已完成：
+  - 实现（Q-T35-1）：`EditorView.onDraw` 把内容包在 `save + clipRect(scrollX + textOriginX(), scrollY, scrollX + width, scrollY + height)` 内；行号在 `restore` 后用屏幕坐标绘制（`x` 与 `scrollX` 无关，`y` 减 `scrollY`）；手柄改为屏幕坐标，且在行号之后绘制（允许覆盖行号槽）。
+  - 实现（Q-T35-2）：`SelectionHandleGeometry.clampCenterX` / `drawnCenterX` / `handleAt` 增加可选
+    `leftLimitX`（默认 0），`EditorView` 传 `textOriginX()`；绘制与命中同源。
+  - 测试：JVM 5 个新用例、仪器 3 个新用例（见上）。
+  - 文档：`CHANGELOG.md` Fixed 加一条；任务单、backlog 状态更新。
+- 未完成 / 阻塞：无设备，`connectedDebugAndroidTest` 与真机手动用例未跑；V1–V3 的仪器断言与 V5 的
+  `drawNanos` 对比待人类补测。
+- 测试结果：见“验证记录”表。
+- 下一步建议：人类在真机执行 `./gradlew :app:connectedDebugAndroidTest`（重点看
+  `EditorSettingsInstrumentedTest.gutterPixelsStayIdenticalWhileScrollingHorizontally`、
+  `scrolledContentNeverPaintsIntoTheGutter`、`EditorSelectionInstrumentedTest.startHandleStaysRightOfTheGutterAfterScrollingRight`），
+  并手动验证左滑/惯性/滚轮/滚动条；通过后将状态改为 Review 交审查 agent。
