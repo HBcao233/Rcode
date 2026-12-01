@@ -1268,15 +1268,20 @@ class EditorView(
 
     /** Fetches the three-screen window only when the visible rows left it. */
     private fun ensureVisibleLinesLaidOut() {
-        if (laidOutRows.isEmpty()) {
-            loadViewport(visibleRows, firstVisibleRow())
-            return
-        }
-        val top = firstVisibleRow()
-        // The overscroll region below the last row does not need more rows.
-        val last = minOf(top + visibleRows, (rowCount() - 1).coerceAtLeast(0))
-        val laidOutLast = layoutFirstRow + laidOutRows.size - 1
-        if (top < layoutFirstRow || last > laidOutLast) {
+        // Two passes: `loadViewport` ends with a clamp, and clamping can move the top
+        // out of the window that was just loaded (a shrinking document, an IME height
+        // change). A third pass would mean the geometry cannot converge, so stop there
+        // rather than loop on the UI thread.
+        repeat(2) {
+            if (laidOutRows.isEmpty()) {
+                loadViewport(visibleRows, firstVisibleRow())
+                return
+            }
+            val top = firstVisibleRow()
+            // The overscroll region below the last row does not need more rows.
+            val last = minOf(top + visibleRows, (rowCount() - 1).coerceAtLeast(0))
+            val laidOutLast = layoutFirstRow + laidOutRows.size - 1
+            if (top >= layoutFirstRow && last <= laidOutLast) return
             loadViewport(visibleRows, top)
         }
     }
@@ -1497,8 +1502,34 @@ class EditorView(
             // Blank space below the last row: the end of the document (C3).
             return Int.MAX_VALUE
         }
-        val entry = rowAt(rowUnderFinger(y)) ?: return null
-        return byteInRow(entry, x)
+        val row = rowUnderFinger(y)
+        return byteAtRow(row, x)
+    }
+
+    /**
+     * UTF-8 byte offset of the character at screen x in [row] (T-0034 §7).
+     *
+     * A row that is not loaded is resolved on demand (one FFI call): dropping the hit
+     * would leave the tap silently dead, which reads as "the caret does not go there".
+     */
+    private fun byteAtRow(
+        row: Int,
+        x: Float,
+    ): Int? {
+        rowAt(row)?.let { entry -> return byteInRow(entry, x) }
+        val lineX = x + scrollX - textOriginX()
+        if (softWrapEnabled) {
+            val location = session.lineAtVisualRow(row)
+            val line = sliceForLine(location.line) ?: return null
+            val (base, segments) = segmentsFrom(line, location.segment)
+            val segment = segments.getOrNull((location.segment - base).coerceAtLeast(0)) ?: return null
+            val layout = segmentLayout(line, segment)
+            val utf16 = segment.startUtf16 + layout.textIndexForX(lineX)
+            return line.startByte + Utf8Offsets.utf8Length(line.text.substring(0, utf16.coerceIn(0, line.text.length)))
+        }
+        // Wrap off: row == line.
+        val slice = sliceForLine(row) ?: return null
+        return EditorHitTest.byteOffsetFor(layoutForTap(slice, lineX), lineX)
     }
 
     /** UTF-8 byte offset of the character at screen x inside [entry] (T-0034 §7). */
@@ -1672,8 +1703,8 @@ class EditorView(
         if (x < textOriginX()) return false
         val contentY = y + scrollY - paddingTop
         if (contentY > rowCount() * lineHeight) return false
-        val entry = rowAt(rowUnderFinger(y)) ?: return false
-        session.selectWordAt(byteInRow(entry, x))
+        val byte = byteOffsetAt(x, y) ?: return false
+        session.selectWordAt(byte)
         syncFromSession()
         return !selection.isEmpty
     }
@@ -1751,9 +1782,12 @@ class EditorView(
         syncFromSession()
         // A drag that leaves the loaded three-screen window needs one `viewport` call;
         // inside the window the drag never touches the session beyond the selection.
+        // The anchor is a *row*: passing the logical line index would load the wrong
+        // window once soft wrap is on.
         if (!selectionInLoadedWindow()) {
-            loadViewport(visibleRows, session.cursor().line)
+            loadViewport(visibleRows, caretRow() ?: firstVisibleRow())
         }
+        ensureVisibleLinesLaidOut()
         refreshSelectionVisual(followCaret = false)
     }
 
@@ -1771,12 +1805,9 @@ class EditorView(
         y: Float,
     ): Int? {
         val row = rowForDrag(y)
-        rowAt(row)?.let { entry -> return byteInRow(entry, x) }
-        if (softWrapEnabled || selectionDrag == DRAG_LONG_PRESS) return null
-        // Wrap off: row == line, and a drag may need one line outside the window.
-        val slice = sliceForLine(row) ?: return null
-        val lineX = x + scrollX - textOriginX()
-        return EditorHitTest.byteOffsetFor(layoutForTap(slice, lineX), lineX)
+        // W2: a long-press drag only extends inside the loaded rows (it must not scroll).
+        if (selectionDrag == DRAG_LONG_PRESS && rowAt(row) == null) return null
+        return byteAtRow(row, x)
     }
 
     /** Row an active drag targets; see [byteForDrag]. */
@@ -2079,11 +2110,12 @@ class EditorView(
                 clampScrollOffsets()
                 revealCaretHorizontally()
                 clampScrollOffsets()
-                // Revealing a selection endpoint can move the viewport outside the
-                // loaded rows (a handle drag or a Shift-tap from far away).
-                ensureVisibleLinesLaidOut()
             }
         }
+        // Revealing a selection endpoint can move the viewport outside the loaded rows
+        // (a handle drag or a Shift-tap from far away); a drag can also clamp the scroll
+        // while the selection was already loaded.
+        ensureVisibleLinesLaidOut()
         refreshLineLabels()
         invalidate()
     }
@@ -2412,10 +2444,11 @@ class EditorView(
             clampScrollOffsets()
             revealCaretHorizontally()
             clampScrollOffsets()
-            // The caret may be farther than one screen from the old viewport (Home/End,
-            // a programmatic jump, a tap after scrolling); load the rows it moved to.
-            ensureVisibleLinesLaidOut()
         }
+        // Load whatever the (possibly clamped, possibly revealed) viewport needs. This
+        // covers the caret jump case, a clamp after the document or the view height
+        // changed, and the `followCaret = false` refresh at the start of a touch.
+        ensureVisibleLinesLaidOut()
         invalidate()
     }
 

@@ -162,6 +162,47 @@ class SoftWrapInstrumentedTest {
         }
     }
 
+    @Test
+    fun shrinkingTheViewportForTheImeThenTappingKeepsTheRowsLoaded() {
+        // Wrap off, IME open (shorter view), a fast scroll, then a tap: every visible
+        // row must still have a layout, and the tap must land on a character.
+        val text = (0 until 400).joinToString("\n") { "line $it with some text" }
+        val session = UniffiEditorSession()
+        try {
+            session.open(text.toByteArray(Charsets.UTF_8))
+            instrumentation.runOnMainSync {
+                val view = EditorView(instrumentation.targetContext, session, colors())
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT)
+                view.refreshViewport()
+                // A fast scroll (two flings' worth of rows at once).
+                view.scrollContentForTest(0f, 30f * view.lineHeightPx())
+                // The IME opens: adjustResize shrinks the view and onSizeChanged runs.
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT / 2)
+                val scrollY = view.scrollOffsetsForTest().second
+                val topRow = (scrollY / view.lineHeightPx()).toInt()
+                assertNotNull("rows must stay loaded after the resize", view.visibleRowTextAt(topRow + 1))
+
+                session.moveCursor(0)
+                view.refreshViewport()
+                val topAfterRefresh = (view.scrollOffsetsForTest().second / view.lineHeightPx()).toInt()
+                assertNotNull(
+                    "a refresh must not unload the visible rows",
+                    view.visibleRowTextAt(topAfterRefresh + 1),
+                )
+
+                view.moveCaretForTest(view.textOriginXPixels() + 2f, view.lineHeightPx() * 2f)
+                assertTrue("the tap must place the caret", session.cursor().byteOffset > 0)
+                val topAfterTap = (view.scrollOffsetsForTest().second / view.lineHeightPx()).toInt()
+                assertNotNull(
+                    "the tap must leave the visible rows loaded",
+                    view.visibleRowTextAt(topAfterTap + 1),
+                )
+            }
+        } finally {
+            session.close()
+        }
+    }
+
     private fun colors() =
         EditorColors(
             background = 0xFFFFFFFF.toInt(),
