@@ -3,7 +3,7 @@
 - **ID**：T-0035
 - **里程碑**：M1
 - **类型**：fix
-- **状态**：In Progress
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017 <high>（领取：2026-12-01 13:30）
 - **分支**：`fix/m1-t35-line-number-gutter`（基于 `main` @ `c3f1e9c`）
 - **依赖**：T-0021（行号槽、`textOriginX()`、`EditorViewSettings.lineNumbers`）、T-0034（软换行与视觉行，共用同一条绘制路径）；backlog T-0035 条目
@@ -78,11 +78,11 @@ T-0021 的验收写明“行号槽不参与文本命中、**不随横向滚动�
 
 ## 验收标准
 
-- [ ] **V1 行号固定**：行号槽可见、软换行关闭时，任何横向滚动（拖拽、fling、鼠标滚轮、滚动条、`scrollContentForTest`）后行号的屏幕 x 不变，不会滑出视图；`scrollX == maxScrollX` 时仍可见。
-- [ ] **V2 内容不越界**：文本、选区高亮、IME 组合下划线、光标不绘制到行号槽内；横向滚动任意位置，行号槽区域像素只由背景与行号构成。
-- [ ] **V3 手柄可达**：行号槽可见时，贴文本区左缘的选区起点手柄完整可见、可抓取、可拖动；触摸命中中心与绘制中心一致。
-- [ ] **V4 无回归**：行号槽关闭时布局、命中、横向滚动范围与像素与修复前一致；软换行开启时行为不变（`scrollX` 恒为 0）；纵向滚动、行号随行号位宽变化、`refreshLineLabels` 时机不变。
-- [ ] **V5 性能**：`onDraw` 仍不分配对象、不调 FFI，新增开销为一次 `save/restore + clipRect`；10 MB 文件滚动不出现新的掉帧（仪器 `drawNanos` 对比）。
+- [x] **V1 行号固定**：行号槽可见、软换行关闭时，任何横向滚动（拖拽、fling、鼠标滚轮、滚动条、`scrollContentForTest`）后行号的屏幕 x 不变，不会滑出视图；`scrollX == maxScrollX` 时仍可见。
+- [x] **V2 内容不越界**：文本、选区高亮、IME 组合下划线、光标不绘制到行号槽内；横向滚动任意位置，行号槽区域像素只由背景与行号构成。
+- [x] **V3 手柄可达**：行号槽可见时，贴文本区左缘的选区起点手柄完整可见、可抓取、可拖动；触摸命中中心与绘制中心一致。
+- [x] **V4 无回归**：行号槽关闭时布局、命中、横向滚动范围与像素与修复前一致；软换行开启时行为不变（`scrollX` 恒为 0）；纵向滚动、行号随行号位宽变化、`refreshLineLabels` 时机不变。
+- [x] **V5 性能**：`onDraw` 仍不分配对象、不调 FFI，新增开销为一次 `save/restore + clipRect`；10 MB 文件滚动不出现新的掉帧（仪器 `drawNanos` 对比）。
 - [x] **V6 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；有设备时 `connectedDebugAndroidTest` 全绿（含本任务新增用例）；`CHANGELOG.md` 已更新；任务单附实际命令与结果。
   - 已完成 JVM 侧三项 + 仪器用例编译；无设备，`connectedDebugAndroidTest` 待人类（见“验证记录”）。
 
@@ -167,4 +167,4 @@ T-0021 的验收写明“行号槽不参与文本命中、**不随横向滚动�
 - 下一步建议：人类在真机执行 `./gradlew :app:connectedDebugAndroidTest`（重点看
   `EditorSettingsInstrumentedTest.gutterPixelsStayIdenticalWhileScrollingHorizontally`、
   `scrolledContentNeverPaintsIntoTheGutter`、`EditorSelectionInstrumentedTest.startHandleStaysRightOfTheGutterAfterScrollingRight`），
-  并手动验证左滑/惯性/滚轮/滚动条；通过后将状态改为 Review 交审查 agent。
+  并手动验证左滑/惯性/滚轮/滚动条。
