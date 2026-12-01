@@ -2163,9 +2163,10 @@ class EditorView(
         }
         val pasteEnabled = clipboardPlainText() != null
         selectionMenu.show(pasteEnabled = pasteEnabled) { menuWidth, menuHeight ->
+            val w = width.toFloat()
             SelectionMenuGeometry.placement(
-                anchorLeft = left - scrollX,
-                anchorRight = right - scrollX,
+                anchorLeft = (left - scrollX).coerceIn(0f, w),
+                anchorRight = (right - scrollX).coerceIn(0f, w),
                 anchorTop = top - scrollY,
                 anchorBottom = bottom - scrollY,
                 menuWidth = menuWidth,
