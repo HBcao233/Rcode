@@ -82,7 +82,7 @@ T-0016 在 Rust 侧提供选区权威状态与 FFI（`selection` / `set_selectio
 - **双击**（`GestureDetector.onSingleTapUp` 自行判定，不安装 `OnDoubleTapListener`，避免回归 tap-then-drag）：间隔在 `ViewConfiguration.getDoubleTapMinTime()` 与 `getDoubleTapTimeout()` 之间且位移不超过 `scaledDoubleTapSlop` 时，与长按一样 `selectWordAt` 并弹出菜单（Q-T31-7）；在空白区/最后一行下方双击只保持光标，不选词。
 - **拖手柄**：左右水滴分别移动 start / end，可越过另一端（由 Rust 归一化）；光标水滴拖动 = `moveCursor`。
 - **单击**：先 `setSelection(caret, caret)` 清空选区再定位光标（现有行为），菜单随之关闭。
-- **普通拖动/fling**：选区存在时仍按 T-0015 滚动；手势开始即关闭浮动菜单；手柄拖动期间不触发 fling。
+- **普通拖动/fling**：选区存在时仍按 T-0015 滚动；手势开始即关闭浮动菜单，滚动停止（手指抬起且无 fling，或 fling 结束）后再重新弹出；手柄拖动期间不触发 fling。
 - 选区变化后光标跟随规则不变（只有编辑/移动光标/尺寸变化后最小幅度滚到可见）。
 
 #### 5. 浮动菜单（Copy / Cut / Paste，按 Q-T31-4、Q-T31-5）

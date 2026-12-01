@@ -32,6 +32,9 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Selection/caret handles at the left or right edge of the viewport can be grabbed and
   dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
   visible handle wins over the scrollbar's edge touch strip.
+- The floating selection menu no longer chases the text while scrolling: a drag or
+  fling hides it, and it reopens once the content stops moving (finger lifted with no
+  fling, or the fling settled) instead of being repositioned on every frame.
 
 ### T-0021 (editor view settings)
 - The top-bar `Edit` button now opens a menu with two session-only view settings:

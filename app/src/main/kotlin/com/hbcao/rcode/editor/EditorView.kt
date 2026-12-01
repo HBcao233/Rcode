@@ -322,6 +322,12 @@ class EditorView(
 
     private val scroller = OverScroller(context)
 
+    /**
+     * `true` while a drag or fling has hidden the menu and must reopen it once the
+     * content stops moving.
+     */
+    private var selectionMenuPending = false
+
     /** Which draggable scrollbar currently owns the touch stream (issue 3). */
     private var scrollBarDragAxis: Int = SCROLLBAR_NONE
 
@@ -364,7 +370,7 @@ class EditorView(
                 ): Boolean {
                     // Content follows the finger: swiping up shows the lines below.
                     doubleTapDetector.reset()
-                    dismissSelectionMenu()
+                    hideSelectionMenuForScroll()
                     scrollContentBy(distanceX, distanceY)
                     return true
                 }
@@ -376,7 +382,7 @@ class EditorView(
                     velocityY: Float,
                 ): Boolean {
                     if (e1 == null) return false
-                    dismissSelectionMenu()
+                    hideSelectionMenuForScroll()
                     scroller.fling(
                         scrollX.roundToInt(),
                         scrollY.roundToInt(),
@@ -896,6 +902,13 @@ class EditorView(
             }
         }
         gestureDetector.onTouchEvent(event)
+        // The drag ends here; a fling started by this same event reopens the menu from
+        // `computeScroll` once the content settles (T-0031).
+        if ((event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) &&
+            scroller.isFinished
+        ) {
+            showPendingSelectionMenu()
+        }
         return true
     }
 
@@ -1099,7 +1112,7 @@ class EditorView(
     override fun computeScroll() {
         if (!scroller.computeScrollOffset()) return
         scrollContentTo(scroller.currX.toFloat(), scroller.currY.toFloat())
-        if (!scroller.isFinished) postInvalidateOnAnimation()
+        if (scroller.isFinished) showPendingSelectionMenu() else postInvalidateOnAnimation()
     }
 
     override fun onFocusChanged(
@@ -1432,10 +1445,14 @@ class EditorView(
 
     private fun handleScrollBarTouch(event: MotionEvent) {
         when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE ->
+            MotionEvent.ACTION_MOVE -> {
+                hideSelectionMenuForScroll()
                 dragScrollBarTo(if (scrollBarDragAxis == SCROLLBAR_VERTICAL) event.y else event.x)
-
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scrollBarDragAxis = SCROLLBAR_NONE
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                scrollBarDragAxis = SCROLLBAR_NONE
+                showPendingSelectionMenu()
+            }
             else -> Unit
         }
     }
@@ -2130,7 +2147,27 @@ class EditorView(
     // region clipboard and floating menu (T-0031)
 
     private fun dismissSelectionMenu() {
+        selectionMenuPending = false
         selectionMenu.dismiss()
+    }
+
+    /**
+     * Hides the menu while the finger or a fling moves the content (T-0031).
+     *
+     * Showing it again on every dragged frame made it chase the text, so a scroll only
+     * records that the menu is pending; [showPendingSelectionMenu] reopens it when the
+     * drag ends or the fling settles.
+     */
+    private fun hideSelectionMenuForScroll() {
+        selectionMenuPending = !selection.isEmpty
+        selectionMenu.dismiss()
+    }
+
+    /** Reopens the menu after a scroll, when a selection is still around. */
+    private fun showPendingSelectionMenu() {
+        if (!selectionMenuPending) return
+        selectionMenuPending = false
+        showSelectionMenu()
     }
 
     /**

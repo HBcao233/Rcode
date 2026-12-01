@@ -333,6 +333,45 @@ class EditorSelectionInstrumentedTest {
     }
 
     /**
+     * A scroll gesture hides the menu while the content moves and reopens it only once
+     * the content stops (T-0031).
+     */
+    @Test
+    fun menuHidesWhileDraggingAndReopensWhenTheScrollStops() {
+        val document = (0 until 200).joinToString("\n") { TEXT }
+        withEditor(document) { view, session, columns ->
+            val lineHeight = view.lineHeightPx()
+            view.scrollContentForTest(0f, lineHeight * 30f)
+            view.longPressForTest(x = columns[5] + 1f, y = lineHeight * 8.5f)
+            view.endSelectionDragForTest()
+            assertTrue("a selection must show the menu", view.isSelectionMenuShowingForTest())
+
+            // A one-line drag far from the selected line. Every event shares one
+            // timestamp, so the gesture carries no velocity and cannot become a fling:
+            // the scroll stops on ACTION_UP.
+            val time = SystemClock.uptimeMillis()
+            val dragX = columns[1]
+            val startY = lineHeight * 12.5f
+            val draggedY = startY - lineHeight
+            val scrollBefore = view.scrollYPixels
+
+            dispatchEvent(view, MotionEvent.ACTION_DOWN, dragX, startY, time)
+            dispatchEvent(view, MotionEvent.ACTION_MOVE, dragX, draggedY, time)
+            assertTrue("the drag must scroll", view.scrollYPixels > scrollBefore)
+            assertFalse(
+                "the menu must stay hidden while the content moves",
+                view.isSelectionMenuShowingForTest(),
+            )
+
+            dispatchEvent(view, MotionEvent.ACTION_UP, dragX, draggedY, time)
+            assertTrue(
+                "the menu must reopen once the scroll stops",
+                view.isSelectionMenuShowingForTest(),
+            )
+        }
+    }
+
+    /**
      * A touch outside the menu (title bar, bottom action bar, IME) must keep it open.
      *
      * The popup used to be watch-outside-touch, so the platform delivered
