@@ -3,7 +3,7 @@
 - **ID**：T-0034
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review（自动化检查全绿；真机仪器测试、A2 基准与手动用例待人类执行）
 - **负责人**：deepseek-v4p1-flash-1017 <high>（领取 2026-12-01；起草 2026-12-01 08:30）
 - **分支**：`feat/m1-t34-soft-wrap`
 - **依赖**：T-0021（先提供设置菜单、`EditorViewSettings` 与字号/行号的视图通道）、ADR-0003（软换行坐标系，Accepted 后才实现）；backlog Q7（软换行默认关闭）
@@ -112,17 +112,37 @@
 
 ## 阻塞
 
-- Q-T34-1..6 未确认、ADR-0003 未 Accepted 前不开始实现（Q-T34-2 阻塞）。
+- 无阻塞项。待人类执行（本环境 `adb devices` 为空、无中端真机）：ADR-0003 §10 的真机 spike（CJK/emoji 的 `Paint` advance 与列模型一致性）、`connectedDebugAndroidTest`、V9 真机手动用例、A2/A3 性能数据。
 
 ## 验证记录
 
-（实现后填写：命令、结果摘要、设备型号、A2 数值与手动用例结论。）
+2026-12-01，分支 `feat/m1-t34-soft-wrap`，作者 `deepseek-v4p1-flash-1017 <high>`。
+
+| 命令 | 结果 |
+|---|---|
+| `cd core && cargo fmt --check` | 通过（无输出） |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 通过（`Finished dev profile`） |
+| `cargo test --workspace` | 全部通过：buffer 69、prop_buffer 1、prop_history 3、prop_undo 1、**prop_visual 2**、ffi 63、fs 23、prop_codec 3 |
+| `./gradlew :app:testDebugUnitTest --offline` | 288 tests，0 failed（含 `SoftWrapTest` 20 个） |
+| `./gradlew :app:ktlintCheck --offline` | 通过 |
+| `./gradlew :app:compileDebugAndroidTestKotlin` | 通过（新增 `SoftWrapInstrumentedTest` 4 例，未执行） |
+| `./gradlew :app:assembleDebug --offline` | BUILD SUCCESSFUL |
+
+依赖审批记录：`unicode-width` 0.2.3、`unicode-segmentation` 1.13.3、`unicode-general-category` 1.1.0，已获人类批准（2026-12-01）。§6 清单答案：均为 MIT/Apache-2.0，unicode-rs 维护（近期发布）；纯表、编译后几十 KB、仅 arm64；替代方案是手写 EAW/UAX#29 表（易错且与 Kotlin ICU 漂移）或改用方案 C；不新增 FFI/线程。
+
+**顺带修复的既有红灯**（不属本任务范围，但阻隔 DoD）：`EditorViewSettingsTest` / `MainViewModelTest` 仍按 `lineNumbers` 默认 `false` 断言，而 `0337fb6` 已把默认改为 `true`。已按现行默认修正断言并补上软换行默认值断言。
+
+未执行（环境限制，需人类在真机）：ADR-0003 §10 的等宽字体 spike；`connectedDebugAndroidTest`（`SoftWrapInstrumentedTest`）；V1–V8 的真机手动用例与截图；10 MB 下 A2/A3 与切开关耗时。
 
 ## 交接记录
 
-- 日期：2026-12-01 08:30
-- 分支与提交：任务单在 `docs/t21-editor-settings` 分支（与 T-0021 拆分同一次文档提交，仅文档）
-- 已完成：现状调研（行高模型、布局缓存、命中/选区/滚动几何、文档级行索引缺口）、范围与验收标准草案
-- 未完成：全部实现与验证
-- 测试结果：不适用（未改动代码）
-- 下一步建议：先写 ADR-0003；实现从 `main` 切 `feat/m1-t34-soft-wrap`。
+- 日期：2026-12-01
+- 分支与提交：`feat/m1-t34-soft-wrap`
+  - `82c2a63` docs(task): claim T-0034 soft wrap
+  - `8117c00` feat(editor): add display-column soft-wrap segmentation（Kotlin 纯逻辑 + 20 个 JVM 用例）
+  - `be87c3d` feat(buffer): add soft-wrap rules and visual row index（Rust wrap + VisualIndex + proptest）
+  - 后续提交：FFI / Kotlin 几何 / 菜单开关 / 文档
+- 已完成：ADR-0003 方案 A 的 Rust 侧（`rcode-buffer::wrap`、`VisualIndex`、增量更新、checkpoint）、FFI 扩展（`set_wrap_columns`、`visual_row_of_line`、`line_at_visual_row`、`visual_row_count`、`viewport` 新字段）、Kotlin 折行纯逻辑（`SoftWrap`/`IcuWrapMeasurer`）、`EditorView` 视觉行几何（命中/光标/组合下划线/选区/手柄/拖拽/滚动/行号/上下移动）、设置菜单复选框与后台重建（`MainViewModel.requestWrapColumns`，Q-T34-6）、单元/仪器测试、CHANGELOG、architecture §3.3、buffer README。
+- 未完成：真机 spike 与 A2/A3 数值；`connectedDebugAndroidTest`；真机手动用例（V1–V8）；若 spike 显示段宽系统性溢出，按 ADR §10 调整 `columnsPerRow` 安全余量。
+- 风险／待观察：两侧折行一致性目前只由单元测试与共享语义保证（fixture 目录尚未建立）；`set_wrap_columns` 重建期间 Kotlin 用旧 `activeColumns` 布局（ADR §5.7 允许的短暂空白）；超长单行中段编辑仍为 `O(行剩余文本)`（ADR 已记录）。
+- 下一步建议：在真机执行 `connectedDebugAndroidTest` 与 spike，补 `core/tests/fixtures/soft-wrap/` 共享 fixture，然后请审查 agent 对照 DoD 复核。

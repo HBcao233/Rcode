@@ -45,6 +45,30 @@ All notable changes are documented here. Format follows Keep a Changelog.
   and only changes width when the line count gains a digit (9→10, 99→100). Turning it
   off restores the previous layout and scroll range.
 
+### T-0034 (soft wrap)
+- The `Edit` menu has a **Soft wrap** checkbox, off by default (Q7). Turning it on
+  wraps long lines to the text area, so there is no horizontal scrolling: `scrollX`
+  is pinned to 0 and the horizontal scrollbar is hidden (Q-T34-4). Turning it off
+  restores the previous unwrapped layout and scroll range exactly.
+- Wrapping follows display columns, not characters: a tab is four columns, East Asian
+  wide characters take two, combining marks and format characters take none, and a
+  break retracts to the nearest whitespace or punctuation within eight code points
+  before falling back to a hard break (ADR-0003 §2). Grapheme clusters are never
+  split.
+- Rust keeps a document-wide visual row index (`rcode-buffer::VisualIndex`), updated
+  incrementally after every edit, undo and redo. Total height, the scrollbar, "scroll
+  to the last row" and `line_at_visual_row` therefore never need a full-document scan;
+  very long lines get a checkpoint every 64 rows so drawing a deep row does not scan
+  the line from its start.
+- Hit testing, the caret, the IME composing underline, the selection highlight, the
+  handles, drag auto-scroll and the scrollbar all work in visual rows. Up/down arrows
+  and the bottom-bar arrows move one visual row and keep the caret x (Q-T34-3);
+  `HOME`/`END` stay per logical line. Line numbers are drawn only on the first row of
+  a logical line; continuation rows are blank (Q-T34-5).
+- A width, font size or gutter change recomputes the columns per row and rebuilds the
+  index off the UI thread, keeping the checkbox disabled until it is installed
+  (Q-T34-6); typing is never blocked and the old index stays valid in the meantime.
+
 ### T-0030 (mouse input)
 - A USB / Bluetooth / DeX / Chromebook mouse now works in the editor. The left button
   places the caret and drags a selection anchored at the pressed character; holding a
