@@ -53,6 +53,7 @@ class EditorDocumentOpenInstrumentedTest {
             caret = Color.BLACK,
             composingUnderline = Color.BLACK,
             selection = Color.argb(72, 0, 0, 0),
+            lineNumber = Color.GRAY,
         )
 
     private companion object {

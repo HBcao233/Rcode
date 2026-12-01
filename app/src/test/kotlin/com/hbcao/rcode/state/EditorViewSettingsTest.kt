@@ -1,0 +1,88 @@
+package com.hbcao.rcode.state
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * T-0021 U4 / U3: defaults, clamping and the one-point step of the session settings.
+ *
+ * The settings never touch the document, so everything here is pure state arithmetic.
+ */
+class EditorViewSettingsTest {
+    @Test
+    fun `defaults are 14 sp with line numbers off`() {
+        val settings = EditorViewSettings()
+
+        assertEquals(14, settings.textSizeSp)
+        assertFalse(settings.lineNumbers)
+        assertTrue(settings.canDecreaseTextSize)
+        assertTrue(settings.canIncreaseTextSize)
+    }
+
+    @Test
+    fun `text size is clamped to the supported range`() {
+        assertEquals(8, EditorViewSettings().withTextSize(7f).textSizeSp)
+        assertEquals(8, EditorViewSettings().withTextSize(-100f).textSizeSp)
+        assertEquals(32, EditorViewSettings().withTextSize(33f).textSizeSp)
+        assertEquals(32, EditorViewSettings().withTextSize(1000f).textSizeSp)
+        assertEquals(14, EditorViewSettings().withTextSize(14f).textSizeSp)
+    }
+
+    @Test
+    fun `fractional sizes round to the nearest point`() {
+        assertEquals(14, EditorViewSettings().withTextSize(14.4f).textSizeSp)
+        assertEquals(15, EditorViewSettings().withTextSize(14.6f).textSizeSp)
+        assertEquals(9, EditorViewSettings().withTextSize(8.5f).textSizeSp)
+    }
+
+    @Test
+    fun `stepping changes exactly one point`() {
+        val settings = EditorViewSettings(textSizeSp = 14)
+
+        val smaller = settings.decreasedTextSize()
+        val larger = settings.increasedTextSize()
+
+        assertEquals(13, smaller.textSizeSp)
+        assertEquals(15, larger.textSizeSp)
+        assertEquals(14, settings.textSizeSp)
+    }
+
+    @Test
+    fun `stepping stops at the bounds`() {
+        val smallest = EditorViewSettings(textSizeSp = EditorViewSettings.MIN_TEXT_SIZE_SP)
+        val largest = EditorViewSettings(textSizeSp = EditorViewSettings.MAX_TEXT_SIZE_SP)
+
+        assertEquals(EditorViewSettings.MIN_TEXT_SIZE_SP, smallest.decreasedTextSize().textSizeSp)
+        assertEquals(EditorViewSettings.MAX_TEXT_SIZE_SP, largest.increasedTextSize().textSizeSp)
+        assertFalse(smallest.canDecreaseTextSize)
+        assertFalse(largest.canIncreaseTextSize)
+    }
+
+    @Test
+    fun `out of range values are clamped, never stored`() {
+        assertEquals(EditorViewSettings.DEFAULT_TEXT_SIZE_SP, EditorViewSettings.normalizeTextSize(Float.NaN))
+        assertEquals(8, EditorViewSettings.normalizeTextSize(0f))
+        assertEquals(32, EditorViewSettings.normalizeTextSize(99f))
+    }
+
+    @Test
+    fun `line numbers toggle keeps the font size`() {
+        val settings = EditorViewSettings(textSizeSp = 20)
+
+        val visible = settings.withLineNumbers(true)
+
+        assertTrue(visible.lineNumbers)
+        assertEquals(20, visible.textSizeSp)
+        assertFalse(visible.withLineNumbers(false).lineNumbers)
+    }
+
+    @Test
+    fun `an unchanged value returns the same instance`() {
+        val settings = EditorViewSettings()
+
+        assertTrue(settings === settings.withTextSize(14f))
+        assertTrue(settings === settings.withLineNumbers(false))
+    }
+}

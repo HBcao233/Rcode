@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -126,6 +128,7 @@ import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.state.ActionBarState
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.EditHistoryState
+import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.state.HardwareModifiersState
 import com.hbcao.rcode.state.MainUiState
 import com.hbcao.rcode.state.MainViewModel
@@ -166,6 +169,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val hardwareModifiers by viewModel.hardwareModifiers.collectAsStateWithLifecycle()
     val hardwareAction by viewModel.hardwareAction.collectAsStateWithLifecycle()
     val editHistoryState by viewModel.editHistoryState.collectAsStateWithLifecycle()
+    val editorViewSettings by viewModel.editorViewSettings.collectAsStateWithLifecycle()
     val coreStatus = coreStatusText(state)
     val editorColors = editorColors()
     val context = LocalContext.current
@@ -284,12 +288,12 @@ fun MainScreen(viewModel: MainViewModel) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = {}) {
-                        Icon(
-                            imageVector = Edit,
-                            contentDescription = "Edit",
-                        )
-                    }
+                    EditorSettingsMenuButton(
+                        settings = editorViewSettings,
+                        onDecreaseTextSize = viewModel::decreaseTextSize,
+                        onIncreaseTextSize = viewModel::increaseTextSize,
+                        onLineNumbersChange = viewModel::setLineNumbersVisible,
+                    )
                     MoreMenuButton(
                         saveEnabled = !isSaving,
                         onSave = viewModel::saveDocument,
@@ -357,6 +361,8 @@ fun MainScreen(viewModel: MainViewModel) {
                 view.showDocument(documentId)
                 // Idempotent: the view records the anchor only when Shift turns on.
                 view.setShiftSelecting(actionBarState.shiftActive)
+                // T-0021: font size and line numbers, applied only when they changed.
+                view.applySettings(editorViewSettings)
             },
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         )
@@ -711,11 +717,103 @@ private fun editorColors(): EditorColors {
         composingUnderline = scheme.primary.toArgb(), // rgb(103, 80, 164)
         // T-0031 Q-T31-3: theme primary at 28% opacity, readable on both themes.
         selection = (scheme.primary.toArgb() and 0x00FFFFFF) or (SELECTION_ALPHA shl 24),
+        // T-0021 Q-T21-3: line numbers are de-emphasised against the code.
+        lineNumber = scheme.onSurfaceVariant.toArgb(),
     )
 }
 
 /** 28% alpha for the selection highlight (Q-T31-3 window is 24%–32%). */
 private const val SELECTION_ALPHA = 72
+
+/**
+ * T-0021: the `Edit` top-bar button and its session-only view settings menu.
+ *
+ * The menu holds the line-number checkbox (Q-T21-2) and the font-size stepper
+ * (Q-T21-1: `A−`, the current size in its own size, `A+`, step 1, disabled at the
+ * bounds). It stays open while the stepper is used so the size can be adjusted
+ * repeatedly; a touch outside, Back or a menu item that closes it dismisses it.
+ *
+ * The values live in the view model (Q-T21-5), so rotation keeps them; nothing is
+ * written to disk.
+ */
+@Composable
+private fun EditorSettingsMenuButton(
+    settings: EditorViewSettings,
+    onDecreaseTextSize: () -> Unit,
+    onIncreaseTextSize: () -> Unit,
+    onLineNumbersChange: (Boolean) -> Unit,
+) {
+    // Saved state: the menu reopens after a rotation with the same settings visible.
+    var showMenu by rememberSaveable { mutableStateOf(false) }
+    val decreaseLabel = stringResource(R.string.editor_settings_font_decrease)
+    val increaseLabel = stringResource(R.string.editor_settings_font_increase)
+    IconButton(
+        onClick = { showMenu = true },
+        modifier = Modifier.testTag(EDIT_MENU_BUTTON_TAG),
+    ) {
+        Icon(
+            imageVector = Edit,
+            contentDescription = stringResource(R.string.action_bar_edit),
+        )
+    }
+    DropdownMenu(
+        expanded = showMenu,
+        onDismissRequest = { showMenu = false },
+        modifier = Modifier.width(IntrinsicSize.Max),
+    ) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.editor_settings_line_numbers)) },
+            leadingIcon = {
+                Checkbox(
+                    checked = settings.lineNumbers,
+                    onCheckedChange = onLineNumbersChange,
+                    modifier = Modifier.testTag(LINE_NUMBERS_CHECKBOX_TAG),
+                )
+            },
+            onClick = { onLineNumbersChange(!settings.lineNumbers) },
+            modifier = Modifier.testTag(LINE_NUMBERS_ITEM_TAG),
+        )
+        HorizontalDivider()
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = MENU_ROW_MIN_HEIGHT_DP.dp)
+                    .padding(horizontal = MENU_ROW_PADDING_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TextButton(
+                onClick = onDecreaseTextSize,
+                enabled = settings.canDecreaseTextSize,
+                modifier =
+                    Modifier
+                        .testTag(FONT_DECREASE_TAG)
+                        .semantics { contentDescription = decreaseLabel },
+            ) {
+                Text(stringResource(R.string.editor_settings_font_decrease_label))
+            }
+            Text(
+                text = stringResource(R.string.editor_settings_font_size_value, settings.textSizeSp),
+                fontSize = settings.textSizeSp.sp,
+                modifier =
+                    Modifier
+                        .testTag(FONT_VALUE_TAG)
+                        .padding(horizontal = MENU_VALUE_PADDING_DP.dp),
+            )
+            TextButton(
+                onClick = onIncreaseTextSize,
+                enabled = settings.canIncreaseTextSize,
+                modifier =
+                    Modifier
+                        .testTag(FONT_INCREASE_TAG)
+                        .semantics { contentDescription = increaseLabel },
+            ) {
+                Text(stringResource(R.string.editor_settings_font_increase_label))
+            }
+        }
+    }
+}
 
 @Composable
 private fun MoreMenuButton(
@@ -1363,3 +1461,16 @@ private const val TAB_INSERT_TEXT = "    "
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
 internal const val DIRTY_DOT_TAG = "dirty_dot"
 internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
+
+/** Test tags for the T-0021 settings menu (Compose UI tests). */
+internal const val EDIT_MENU_BUTTON_TAG = "editor_settings_button"
+internal const val LINE_NUMBERS_ITEM_TAG = "editor_settings_line_numbers"
+internal const val LINE_NUMBERS_CHECKBOX_TAG = "editor_settings_line_numbers_checkbox"
+internal const val FONT_DECREASE_TAG = "editor_settings_font_decrease"
+internal const val FONT_VALUE_TAG = "editor_settings_font_value"
+internal const val FONT_INCREASE_TAG = "editor_settings_font_increase"
+
+/** Stepper row metrics: a 48 dp tap target and a small gap around the value. */
+private const val MENU_ROW_MIN_HEIGHT_DP = 48
+private const val MENU_ROW_PADDING_DP = 4
+private const val MENU_VALUE_PADDING_DP = 8

@@ -588,6 +588,49 @@ class MainViewModelTest {
 
     // endregion
 
+    // region editor view settings (T-0021)
+
+    @Test
+    fun `editor view settings start at the documented defaults`() =
+        runTest {
+            val viewModel = newViewModel(FakeDocumentIo())
+
+            assertEquals(EditorViewSettings(), viewModel.editorViewSettings.value)
+            assertEquals(14, viewModel.editorViewSettings.value.textSizeSp)
+            assertFalse(viewModel.editorViewSettings.value.lineNumbers)
+        }
+
+    @Test
+    fun `the font stepper moves one point and stops at the bounds`() =
+        runTest {
+            val viewModel = newViewModel(FakeDocumentIo())
+
+            repeat(6) { viewModel.decreaseTextSize() }
+            assertEquals(8, viewModel.editorViewSettings.value.textSizeSp)
+            viewModel.decreaseTextSize()
+            assertEquals(8, viewModel.editorViewSettings.value.textSizeSp)
+
+            repeat(24) { viewModel.increaseTextSize() }
+            assertEquals(32, viewModel.editorViewSettings.value.textSizeSp)
+            viewModel.increaseTextSize()
+            assertEquals(32, viewModel.editorViewSettings.value.textSizeSp)
+        }
+
+    @Test
+    fun `the line number toggle keeps the font size`() =
+        runTest {
+            val viewModel = newViewModel(FakeDocumentIo())
+            viewModel.setTextSizeSp(18f)
+
+            viewModel.setLineNumbersVisible(true)
+
+            assertEquals(18, viewModel.editorViewSettings.value.textSizeSp)
+            assertTrue(viewModel.editorViewSettings.value.lineNumbers)
+            assertFalse(viewModel.dirty.value)
+        }
+
+    // endregion
+
     private fun TestScope.newViewModel(
         io: DocumentIo,
         session: FakeEditorSession = FakeEditorSession(),

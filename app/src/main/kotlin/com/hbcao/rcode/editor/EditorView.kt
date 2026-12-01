@@ -24,6 +24,7 @@ import android.widget.OverScroller
 import android.widget.Toast
 import com.hbcao.rcode.R
 import com.hbcao.rcode.state.ActionBarItemId
+import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.ui.theme.EditorColors
 import kotlin.math.roundToInt
 
@@ -53,6 +54,10 @@ import kotlin.math.roundToInt
  * pressed character (Shift extends from the current end), the right button opens the
  * floating menu at the pointer without focusing or opening the IME, and the wheel
  * scrolls the viewport. Touch sources keep the original gesture chain untouched.
+ *
+ * Since T-0021 the body font size and the optional line-number gutter are session
+ * settings ([applySettings]): the text area starts at [textOriginX] instead of the
+ * view padding, so every coordinate conversion goes through it.
  */
 class EditorView(
     context: Context,
@@ -77,11 +82,29 @@ class EditorView(
 ) : View(context) {
     private val inputHandler = EditorInputHandler(session)
 
+    /** Session font size in sp; mirrored from [EditorViewSettings] (T-0021, Q-T21-1). */
+    private var textSizeSp: Int = EditorViewSettings.DEFAULT_TEXT_SIZE_SP
+
+    /** Whether the line-number gutter is drawn (Q-T21-2); default off. */
+    private var lineNumbersVisible: Boolean = false
+
     private val textPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.MONOSPACE
-            textSize = sp(DEFAULT_TEXT_SIZE_SP)
+            textSize = sp(textSizeSp.toFloat())
             color = colors.text
+        }
+
+    /**
+     * Line numbers: one point smaller than the body text (Q-T21-3), right aligned at
+     * the end of the gutter so no measurement is needed while drawing.
+     */
+    private val gutterPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = sp((textSizeSp - GUTTER_SIZE_STEP_SP).toFloat())
+            color = colors.lineNumber
+            textAlign = Paint.Align.RIGHT
         }
 
     private val caretPaint =
@@ -120,9 +143,29 @@ class EditorView(
     private val handlePathLeft: Path = createHandlePath(rotate = false, mirrored = true)
     private val handlePathRight: Path = createHandlePath(rotate = false, mirrored = false)
 
-    private val lineHeight: Float = textPaint.fontSpacing
+    private var lineHeight: Float = textPaint.fontSpacing
     private val caretWidth: Float = dp(2f)
     private val caretInset: Float = dp(1f)
+
+    /** Left and right padding inside the line-number gutter (T-0021). */
+    private val gutterPaddingStart: Float = dp(LineNumberGutter.PADDING_START_DP)
+    private val gutterPaddingEnd: Float = dp(LineNumberGutter.PADDING_END_DP)
+
+    /** Advance of one gutter digit; measured once per font size (Q-T21-3). */
+    private var gutterDigitWidth: Float = gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
+
+    /** Current gutter width in px; `0` when line numbers are off (Q-T21-2). */
+    private var gutterWidth: Float =
+        LineNumberGutter.widthPx(
+            lineCount = 1,
+            digitWidthPx = gutterDigitWidth,
+            paddingStartPx = gutterPaddingStart,
+            paddingEndPx = gutterPaddingEnd,
+            visible = false,
+        )
+
+    /** Line-number strings for the drawn rows, generated off the draw path (U10). */
+    private val lineNumberLabels = LineNumberLabels()
 
     /** Drawn scrollbar thumb; semi-transparent so it does not hide code underneath. */
     private val scrollBarPaint =
@@ -1097,6 +1140,8 @@ class EditorView(
         scrollY = clampedY
         relayoutIfWindowChanged()
         ensureVisibleLinesLaidOut()
+        // The drawn row range moved, so the line numbers must follow (U8).
+        refreshLineLabels()
         invalidate()
     }
 
@@ -1104,7 +1149,7 @@ class EditorView(
         EditorScrollGeometry.maxScrollX(
             maxLineWidth = maxLineWidth,
             caretWidth = caretWidth,
-            contentWidth = width - paddingLeft - paddingRight,
+            contentWidth = textAreaWidthPx(),
         )
 
     private fun maxScrollY(): Float =
@@ -1119,6 +1164,53 @@ class EditorView(
         )
 
     private fun contentHeight(): Float = (height - paddingTop - paddingBottom).toFloat()
+
+    /**
+     * Content x where the first character of a line is drawn (T-0021, Q-T21-2).
+     *
+     * Equal to the view's left padding while the gutter is hidden, so the pre-T-0021
+     * layout and hit testing are unchanged.
+     */
+    private fun textOriginX(): Float = LineNumberGutter.textOriginX(paddingLeft.toFloat(), gutterWidth)
+
+    /** Width available to the text: the view minus horizontal padding and the gutter. */
+    private fun textAreaWidthPx(): Int =
+        (width.toFloat() - textOriginX() - paddingRight)
+            .roundToInt()
+            .coerceAtLeast(0)
+
+    /**
+     * Recomputes the gutter width after the line count, the font or the visibility
+     * changed. The width only changes when the digit count does (U9).
+     */
+    private fun updateGutterWidth() {
+        gutterWidth =
+            LineNumberGutter.widthPx(
+                lineCount = lineCount,
+                digitWidthPx = gutterDigitWidth,
+                paddingStartPx = gutterPaddingStart,
+                paddingEndPx = gutterPaddingEnd,
+                visible = lineNumbersVisible,
+            )
+    }
+
+    /**
+     * Regenerates the line-number strings for the drawn rows when their key changed
+     * (U10). Never called from `onDraw`, so drawing only reads cached strings.
+     */
+    private fun refreshLineLabels() {
+        if (!lineNumbersVisible) return
+        val start = maxOf(firstLine, layoutFirstLine)
+        val endExclusive = minOf(firstLine + visibleRows + 1, layoutFirstLine + laidOutLines.size, lineCount)
+        if (endExclusive <= start) return
+        lineNumberLabels.refresh(
+            firstLine = start,
+            count = endExclusive - start,
+            version = laidOutVersion,
+            textSizePx = textPaint.textSize,
+            totalLines = lineCount,
+        )
+    }
 
     /**
      * Re-lays out the loaded lines when [scrollX] crossed a layout-window bucket.
@@ -1167,7 +1259,7 @@ class EditorView(
     private fun revealCaretHorizontally() {
         val caret = caretRect ?: return
         val caretX = caret.left + caretInset
-        val leftLimit = paddingLeft.toFloat()
+        val leftLimit = textOriginX()
         val rightLimit = width - paddingRight - caretWidth
         val screenX = caretX - scrollX
         when {
@@ -1178,7 +1270,7 @@ class EditorView(
 
     private fun computeLayoutWindowPx(): Float =
         EditorScrollGeometry.layoutWindowPx(
-            contentWidth = width - paddingLeft - paddingRight,
+            contentWidth = textAreaWidthPx(),
             scrollX = scrollX,
             lineHeight = lineHeight,
             bucketPx = SCROLL_WINDOW_BUCKET_PX,
@@ -1199,7 +1291,7 @@ class EditorView(
 
     private fun horizontalScrollBarThumb(): EditorScrollBar.Thumb? =
         EditorScrollBar.thumb(
-            viewLength = (width - paddingLeft - paddingRight).toFloat(),
+            viewLength = textAreaWidthPx().toFloat(),
             maxScroll = maxScrollX(),
             scroll = scrollX,
             minThumbPx = scrollBarMinLength,
@@ -1237,10 +1329,10 @@ class EditorView(
         val horizontal = horizontalScrollBarThumb()
         if (horizontal != null) {
             val touchTop = height - paddingBottom - scrollBarTouchWidth
-            if (y >= touchTop && x >= paddingLeft && x <= width - paddingRight) {
+            if (y >= touchTop && x >= textOriginX() && x <= width - paddingRight) {
                 scroller.forceFinished(true)
                 scrollBarDragAxis = SCROLLBAR_HORIZONTAL
-                val thumbLeft = paddingLeft + horizontal.start
+                val thumbLeft = textOriginX() + horizontal.start
                 scrollBarGrabOffset =
                     if (x >= thumbLeft && x <= thumbLeft + horizontal.length) {
                         x - thumbLeft
@@ -1270,11 +1362,11 @@ class EditorView(
             }
 
             SCROLLBAR_HORIZONTAL -> {
-                val thumbStart = position - paddingLeft - scrollBarGrabOffset
+                val thumbStart = position - textOriginX() - scrollBarGrabOffset
                 val scroll =
                     EditorScrollBar.scrollForThumbStart(
                         thumbStart = thumbStart,
-                        viewLength = (width - paddingLeft - paddingRight).toFloat(),
+                        viewLength = textAreaWidthPx().toFloat(),
                         maxScroll = maxScrollX(),
                         minThumbPx = scrollBarMinLength,
                     )
@@ -1310,7 +1402,7 @@ class EditorView(
         }
         horizontalScrollBarThumb()?.let { thumb ->
             val top = height - paddingBottom - scrollBarInset - scrollBarThickness
-            val left = paddingLeft + thumb.start
+            val left = textOriginX() + thumb.start
             canvas.drawRoundRect(
                 left,
                 top,
@@ -1353,6 +1445,8 @@ class EditorView(
         y: Float,
     ): Int? {
         if (width <= 0 || height <= 0) return null
+        // Q-T21-2: the gutter is decoration; a touch there never hits the text.
+        if (x < textOriginX()) return null
         val contentY = y + scrollY - paddingTop
         if (contentY > lineCount * lineHeight) {
             // Blank space below the last line: the end of the document (C3).
@@ -1360,7 +1454,7 @@ class EditorView(
         }
         val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
         val slice = sliceForLine(lineIndex) ?: return null
-        val lineX = x + scrollX - paddingLeft
+        val lineX = x + scrollX - textOriginX()
         val layout = layoutForTap(slice, lineX)
         return EditorHitTest.byteOffsetFor(layout, lineX)
     }
@@ -1452,6 +1546,11 @@ class EditorView(
             refreshViewport(followCaret = false)
         }
         if (width <= 0 || height <= 0) return
+        // Q-T21-2: the gutter is decoration; a long press there changes nothing.
+        if (touchX < textOriginX()) {
+            selectionDrag = DRAG_NONE
+            return
+        }
         val contentY = touchY + scrollY - paddingTop
         if (contentY > lineCount * lineHeight) {
             session.moveCursor(Int.MAX_VALUE)
@@ -1513,11 +1612,13 @@ class EditorView(
         x: Float,
         y: Float,
     ): Boolean {
+        // Q-T21-2: a long press or double tap in the gutter selects nothing.
+        if (x < textOriginX()) return false
         val contentY = y + scrollY - paddingTop
         if (contentY > lineCount * lineHeight) return false
         val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
         val slice = sliceForLine(lineIndex) ?: return false
-        val lineX = x + scrollX - paddingLeft
+        val lineX = x + scrollX - textOriginX()
         val layout = layoutForTap(slice, lineX)
         session.selectWordAt(EditorHitTest.byteOffsetFor(layout, lineX))
         syncFromSession()
@@ -1625,7 +1726,7 @@ class EditorView(
                 } else {
                     sliceForLine(lineIndex) ?: return null
                 }
-        val lineX = x + scrollX - paddingLeft
+        val lineX = x + scrollX - textOriginX()
         return EditorHitTest.byteOffsetFor(layoutForTap(slice, lineX), lineX)
     }
 
@@ -1716,7 +1817,7 @@ class EditorView(
                 }
             dragAutoScrollX =
                 when {
-                    x < paddingLeft + edge -> -1
+                    x < textOriginX() + edge -> -1
                     x > width - paddingRight - edge -> 1
                     else -> 0
                 }
@@ -1766,7 +1867,7 @@ class EditorView(
                 layoutFor = { slice -> selectionLayout(slice, startLine, endLine) },
                 firstVisibleLine = layoutFirstLine,
                 visibleLineCount = laidOutSlices.size,
-                paddingLeft = paddingLeft.toFloat(),
+                paddingLeft = textOriginX(),
                 paddingTop = paddingTop.toFloat(),
                 lineHeight = lineHeight,
             )
@@ -1830,7 +1931,7 @@ class EditorView(
         val cached = layoutAt(lineIndex) ?: return null
         val layout = if (cached.truncated) layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX) else cached
         val prefix = (byte - slice.startByte).coerceIn(0, Utf8Offsets.utf8Length(slice.text))
-        val x = paddingLeft + layout.xForTextIndex(Utf8Offsets.byteToUtf16Index(slice.text, prefix))
+        val x = textOriginX() + layout.xForTextIndex(Utf8Offsets.byteToUtf16Index(slice.text, prefix))
         val top = lineTop(lineIndex)
         return SelectionHandleCenter(
             kind = kind,
@@ -1873,6 +1974,7 @@ class EditorView(
                 clampScrollOffsets()
             }
         }
+        refreshLineLabels()
         invalidate()
     }
 
@@ -2051,6 +2153,9 @@ class EditorView(
         } else {
             ensureCacheCapacity(rows)
         }
+        // A height change (IME opening) does not touch the cache, but the gutter and
+        // the layout window still follow the view width and padding (T-0021).
+        updateGutterWidth()
         refreshViewport()
     }
 
@@ -2174,6 +2279,8 @@ class EditorView(
         laidOutSlices = viewport.lines
         layoutFirstLine = viewport.firstLine
         lineCount = viewport.lineCount
+        // The gutter width follows the line count, and the layout window depends on it.
+        updateGutterWidth()
 
         if (viewport.version != reportedVersion) {
             reportedVersion = viewport.version
@@ -2215,6 +2322,7 @@ class EditorView(
         }
         maxLineWidth = widest
         laidOutLines = layouts
+        refreshLineLabels()
     }
 
     private fun updateCaretGeometry() {
@@ -2288,6 +2396,24 @@ class EditorView(
 
     /** Test hook (T-0015): baseline-to-baseline distance in px. */
     internal fun lineHeightPx(): Float = lineHeight
+
+    /** Test hook (T-0021): body font size in sp. */
+    internal fun textSizeSpForTest(): Int = textSizeSp
+
+    /** Test hook (T-0021): `true` while the line-number gutter is shown. */
+    internal fun lineNumbersVisibleForTest(): Boolean = lineNumbersVisible
+
+    /** Test hook (T-0021): number of fully visible rows at the current font size. */
+    internal fun visibleRowsForTest(): Int = visibleRows
+
+    /** Test hook (T-0021): width of the gutter in px, `0` while it is hidden. */
+    internal fun gutterWidthPixels(): Float = gutterWidth
+
+    /** Test hook (T-0021): content x where the text starts (padding plus gutter). */
+    internal fun textOriginXPixels(): Float = textOriginX()
+
+    /** Test hook (T-0021): cached label of a document line, or `null` outside the drawn range. */
+    internal fun lineNumberLabelForTest(lineIndex: Int): String? = lineNumberLabels.labelAt(lineIndex)
 
     /** Test hook (T-0015): caret x in view coordinates, or `null` when not loaded. */
     internal fun caretScreenXPixels(): Float? = caretRect?.let { it.left + caretInset - scrollX }
@@ -2398,6 +2524,8 @@ class EditorView(
         laidOutLines = emptyList()
         layoutFirstLine = 0
         layoutCache.invalidateAll()
+        // The gutter labels belong to the previous document's line numbers (T-0021).
+        lineNumberLabels.clear()
         // A banked wheel fraction belongs to the previous document/font (T-0030).
         mouseWheel.reset()
         mouseButton = MouseInput.Button.NONE
@@ -2422,6 +2550,54 @@ class EditorView(
     }
 
     /**
+     * Applies the session view settings (T-0021): body font size and line numbers.
+     *
+     * Idempotent, so `AndroidView.update` calls it on every recomposition and nothing
+     * happens unless a value really changed. Neither setting touches the Rust buffer,
+     * the version, the undo stack or `dirty` (U2).
+     */
+    fun applySettings(settings: EditorViewSettings) {
+        setTextSizeSp(settings.textSizeSp.toFloat())
+        setLineNumbersVisible(settings.lineNumbers)
+    }
+
+    /**
+     * Sets the body font size in sp (Q8 8..32, step 1; fractions round).
+     *
+     * Q-T21-4: the first visible logical line stays the anchor across the change, then
+     * the caret is revealed with the smallest scroll. The line geometry was measured
+     * with the old font, so it is dropped and rebuilt (U5).
+     */
+    fun setTextSizeSp(textSizeSp: Float) {
+        val size = EditorViewSettings.normalizeTextSize(textSizeSp)
+        if (size == this.textSizeSp) return
+        val anchorLine = firstLine
+        this.textSizeSp = size
+        textPaint.textSize = sp(size.toFloat())
+        lineHeight = textPaint.fontSpacing
+        gutterPaint.textSize = sp((size - GUTTER_SIZE_STEP_SP).toFloat())
+        gutterDigitWidth = gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
+        updateGutterWidth()
+        // Keep the top line where it was before the rows got taller or shorter.
+        scrollY = anchorLine * lineHeight
+        invalidateAll()
+    }
+
+    /**
+     * Shows or hides the line-number gutter (Q-T21-2).
+     *
+     * The text moves right by the gutter width and back again; the layout window, the
+     * horizontal scroll range and every coordinate follow [textOriginX].
+     */
+    fun setLineNumbersVisible(visible: Boolean) {
+        if (visible == lineNumbersVisible) return
+        lineNumbersVisible = visible
+        updateGutterWidth()
+        if (!visible) lineNumberLabels.clear()
+        invalidateAll()
+    }
+
+    /**
      * Drops every cached line layout and redraws; T-0021 calls this after a font change.
      *
      * The cache key already contains the [FontConfig], so a new font would also miss;
@@ -2441,7 +2617,7 @@ class EditorView(
         val cached = layoutAt(viewport.cursor.line) ?: return null
         val textIndex = Utf8Offsets.byteToUtf16Index(cached.text, viewport.cursor.columnBytes)
         val line = layoutForCaret(cached)
-        val x = paddingLeft + line.xForTextIndex(textIndex)
+        val x = textOriginX() + line.xForTextIndex(textIndex)
         val top = lineTop(line.index)
         return RectF(
             x - caretInset,
@@ -2495,8 +2671,8 @@ class EditorView(
             if (endIndex <= startIndex) continue
             result +=
                 ComposingUnderline(
-                    startX = paddingLeft + line.xForTextIndex(startIndex),
-                    endX = paddingLeft + line.xForTextIndex(endIndex),
+                    startX = textOriginX() + line.xForTextIndex(startIndex),
+                    endX = textOriginX() + line.xForTextIndex(endIndex),
                     y = lineTop(line.index) + lineHeight - dp(1f),
                 )
         }
@@ -2520,10 +2696,12 @@ class EditorView(
         // Only fully visible rows are drawn; prefetch lines are laid out, not painted.
         val start = maxOf(firstLine, layoutFirstLine)
         val endExclusive = minOf(firstLine + visibleRows + 1, layoutFirstLine + laidOutLines.size)
+        val textOrigin = textOriginX()
+        if (lineNumbersVisible) drawLineNumbers(canvas, start, endExclusive, baselineOffset)
         for (lineIndex in start until endExclusive) {
             val line = laidOutLines[lineIndex - layoutFirstLine]
             if (line.displayText.isEmpty()) continue
-            canvas.drawText(line.displayText, paddingLeft.toFloat(), lineTop(lineIndex) + baselineOffset, textPaint)
+            canvas.drawText(line.displayText, textOrigin, lineTop(lineIndex) + baselineOffset, textPaint)
         }
         for (underline in composingUnderlines) {
             canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, composingPaint)
@@ -2532,6 +2710,27 @@ class EditorView(
         drawHandles(canvas)
         canvas.restore()
         drawScrollBars(canvas)
+    }
+
+    /**
+     * Paints the cached line numbers for the drawn rows (Q-T21-2/Q-T21-3).
+     *
+     * Right aligned at the end of the gutter, on the same baseline as the text, and
+     * only for the rows `[start, endExclusive)` the viewport paints. The strings were
+     * generated by [refreshLineLabels] outside the draw path, so this loop allocates
+     * nothing and calls no FFI (U10). The gutter does not follow `scrollX`.
+     */
+    private fun drawLineNumbers(
+        canvas: Canvas,
+        start: Int,
+        endExclusive: Int,
+        baselineOffset: Float,
+    ) {
+        val x = paddingLeft + gutterWidth - gutterPaddingEnd
+        for (lineIndex in start until endExclusive) {
+            val label = lineNumberLabels.labelAt(lineIndex) ?: continue
+            canvas.drawText(label, x, lineTop(lineIndex) + baselineOffset, gutterPaint)
+        }
     }
 
     /**
@@ -2604,7 +2803,12 @@ class EditorView(
         /** Same minimum interval as `GestureDetector` (hidden `ViewConfiguration` value). */
         const val DOUBLE_TAP_MIN_TIME_MS = 40L
 
-        const val DEFAULT_TEXT_SIZE_SP = 14f
+        /** Q-T21-3: line numbers are one point smaller than the body text. */
+        const val GUTTER_SIZE_STEP_SP = 1
+
+        /** Measured once per font size to size the gutter; monospace digits all match. */
+        const val GUTTER_DIGIT_SAMPLE = "0"
+
         const val MAX_CONTEXT_UNITS = 65_536
         const val LOG_TAG = "rcode-editor"
         const val NANOS_PER_MILLI = 1_000_000L

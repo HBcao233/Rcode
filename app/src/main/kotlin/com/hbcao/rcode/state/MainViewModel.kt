@@ -99,6 +99,14 @@ class MainViewModel(
     private val _editHistoryState = MutableStateFlow(EditHistoryState())
     val editHistoryState: StateFlow<EditHistoryState> = _editHistoryState.asStateFlow()
 
+    /**
+     * Session-only editor view settings (T-0021, Q-T21-5): font size and line numbers.
+     * They survive rotation with this view model and reset when the process dies, like
+     * Q8 asks; nothing is persisted.
+     */
+    private val _editorViewSettings = MutableStateFlow(EditorViewSettings())
+    val editorViewSettings: StateFlow<EditorViewSettings> = _editorViewSettings.asStateFlow()
+
     /** Document the next in-place save writes to; `null` until a file is opened (T-0013). */
     var currentDocument: SavableDocument? = null
         private set
@@ -251,6 +259,30 @@ class MainViewModel(
     private fun refreshEditHistory() {
         val state = EditHistoryState(canUndo = editorSession.canUndo(), canRedo = editorSession.canRedo())
         if (_editHistoryState.value != state) _editHistoryState.value = state
+    }
+
+    // endregion
+
+    // region editor view settings (T-0021)
+
+    /** `A−` in the Edit menu: one point smaller, clamped at 8 sp (Q-T21-1). */
+    fun decreaseTextSize() {
+        _editorViewSettings.update { it.decreasedTextSize() }
+    }
+
+    /** `A+` in the Edit menu: one point larger, clamped at 32 sp. */
+    fun increaseTextSize() {
+        _editorViewSettings.update { it.increasedTextSize() }
+    }
+
+    /** Sets the font size from an arbitrary value; normalized by [EditorViewSettings]. */
+    fun setTextSizeSp(textSizeSp: Float) {
+        _editorViewSettings.update { it.withTextSize(textSizeSp) }
+    }
+
+    /** Shows or hides the line-number gutter (Q-T21-2). */
+    fun setLineNumbersVisible(visible: Boolean) {
+        _editorViewSettings.update { it.withLineNumbers(visible) }
     }
 
     // endregion

@@ -7,7 +7,8 @@ import androidx.compose.runtime.Immutable
  *
  * [selection] must already include its alpha (T-0031 Q-T31-3: the theme `primary`
  * at 24%–32%); the view draws it with a plain FILL paint. The handles reuse
- * [caret], which is the theme `primary` in every scheme.
+ * [caret], which is the theme `primary` in every scheme. [lineNumber] is the de-emphasised
+ * theme `onSurfaceVariant` used by the line-number gutter (T-0021 Q-T21-3).
  */
 @Immutable
 data class EditorColors(
@@ -16,4 +17,5 @@ data class EditorColors(
     val caret: Int,
     val composingUnderline: Int,
     val selection: Int,
+    val lineNumber: Int,
 )

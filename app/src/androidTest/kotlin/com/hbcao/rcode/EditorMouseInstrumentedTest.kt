@@ -586,6 +586,7 @@ class EditorMouseInstrumentedTest {
             caret = Color.BLACK,
             composingUnderline = Color.BLACK,
             selection = Color.argb(72, 0, 0, 0),
+            lineNumber = Color.GRAY,
         )
 
     /** Counts `text()` reads so a scroll can be asserted not to copy the document (U9). */

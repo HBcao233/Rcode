@@ -27,6 +27,24 @@ All notable changes are documented here. Format follows Keep a Changelog.
   dragged again: the touch target follows the drawn (viewport-clamped) teardrop and a
   visible handle wins over the scrollbar's edge touch strip.
 
+### T-0021 (editor view settings)
+- The top-bar `Edit` button now opens a menu with two session-only view settings:
+  line numbers, and a font-size stepper (`A−`, the current size in its own size,
+  `A+`; 8–32 sp in 1 sp steps, default 14, the matching button disabled at the
+  bounds). Both apply immediately, never touch the document (no version, undo or
+  dirty change), and are kept across rotation in the view model; nothing is written
+  to disk, so a process restart returns to 14 sp with line numbers off.
+- Changing the font size rebuilds the line geometry and keeps the first visible line
+  as the scroll anchor, then reveals the caret with the smallest scroll; the caret's
+  byte offset is untouched. Click, drag, selection handles, the IME composing
+  underline, the horizontal scroll range and the scrollbars all use the new metrics.
+- Line numbers are drawn in a fixed gutter on the left: right aligned, one point
+  smaller than the text, only for the visible rows, and painted from strings that are
+  generated outside the draw path. The gutter does not follow the horizontal scroll,
+  never takes part in text hit testing (a tap or long press there changes nothing),
+  and only changes width when the line count gains a digit (9→10, 99→100). Turning it
+  off restores the previous layout and scroll range.
+
 ### T-0030 (mouse input)
 - A USB / Bluetooth / DeX / Chromebook mouse now works in the editor. The left button
   places the caret and drags a selection anchored at the pressed character; holding a

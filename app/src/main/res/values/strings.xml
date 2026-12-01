@@ -24,6 +24,13 @@
     <string name="action_bar_bracket_open">Insert square bracket</string>
     <string name="action_bar_bracket_close_label">]</string>
     <string name="action_bar_bracket_close">Insert closing square bracket</string>
+    <string name="action_bar_edit">Edit</string>
+    <string name="editor_settings_line_numbers">Line numbers</string>
+    <string name="editor_settings_font_decrease">Decrease font size</string>
+    <string name="editor_settings_font_decrease_label">A\u2212</string>
+    <string name="editor_settings_font_increase">Increase font size</string>
+    <string name="editor_settings_font_increase_label">A+</string>
+    <string name="editor_settings_font_size_value">%1$d sp</string>
     <string name="editor_core_error">core error: %1$s</string>
     <string name="editor_reading">Opening…</string>
     <string name="editor_read_only_prefix">Read-only \u00b7\u0020</string>
