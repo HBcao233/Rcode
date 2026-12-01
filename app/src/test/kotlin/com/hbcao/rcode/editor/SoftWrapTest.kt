@@ -25,8 +25,7 @@ class SoftWrapTest {
     private fun texts(
         text: String,
         columnsPerRow: Int,
-    ): List<String> =
-        wrap(text, columnsPerRow).map { text.substring(it.startUtf16, it.endUtf16) }
+    ): List<String> = wrap(text, columnsPerRow).map { text.substring(it.startUtf16, it.endUtf16) }
 
     @Test
     fun emptyLineIsOneEmptySegment() {

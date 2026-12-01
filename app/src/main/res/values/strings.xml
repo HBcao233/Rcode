@@ -26,6 +26,7 @@
     <string name="action_bar_bracket_close">Insert closing square bracket</string>
     <string name="action_bar_edit">Edit</string>
     <string name="editor_settings_line_numbers">Line numbers</string>
+    <string name="editor_settings_soft_wrap">Soft wrap</string>
     <string name="editor_settings_font_decrease">Decrease font size</string>
     <string name="editor_settings_font_decrease_label">A\u2212</string>
     <string name="editor_settings_font_increase">Increase font size</string>

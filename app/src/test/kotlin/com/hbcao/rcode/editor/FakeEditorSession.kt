@@ -377,6 +377,8 @@ class FakeEditorSession(
                     index = index,
                     startByte = Utf8Offsets.utf8Length(document.substring(0, start)),
                     text = document.substring(start, end),
+                    displayColumns = if (wrapColumns > 0) document.substring(start, end).length else 0,
+                    visualRows = if (wrapColumns <= 0) 1 else SoftWrap.wrap(document.substring(start, end), wrapColumns, fakeMeasurer).size,
                 )
             }
         return EditorViewportSnapshot(
@@ -386,6 +388,8 @@ class FakeEditorSession(
             lines = lines,
             cursor = cursor(),
             selection = selectionState(),
+            visualRowCount = visualRowCount(),
+            firstVisualRow = visualRowOfLine(first),
         )
     }
 
@@ -437,7 +441,74 @@ class FakeEditorSession(
         return text.substring(0, index)
     }
 
+    // region soft wrap (T-0034)
+
+    /** Wrap width the fake index is built with; `0` means off, like the Rust session. */
+    private var wrapColumns: Int = 0
+
+    override fun setWrapColumns(columnsPerRow: Int): WrapUpdateResult {
+        wrapColumns = columnsPerRow.coerceAtLeast(0)
+        return WrapUpdateResult(
+            installedColumnsPerRow = wrapColumns,
+            version = documentVersion,
+            complete = true,
+        )
+    }
+
+    override fun visualRowCount(): Int = rowsPerLine().sum()
+
+    override fun visualRowOfLine(line: Int): Int {
+        val rows = rowsPerLine()
+        val clamped = line.coerceIn(0, rows.lastIndex)
+        return rows.subList(0, clamped).sum()
+    }
+
+    override fun lineAtVisualRow(row: Int): VisualRowLocation {
+        val rows = rowsPerLine()
+        var remaining = row.coerceIn(0, (rows.sum() - 1).coerceAtLeast(0))
+        for ((line, count) in rows.withIndex()) {
+            if (remaining < count) return VisualRowLocation(documentVersion, line, remaining)
+            remaining -= count
+        }
+        return VisualRowLocation(documentVersion, rows.lastIndex.coerceAtLeast(0), 0)
+    }
+
+    /** Visual rows of every line, measured with the fake's one-column-per-scalar model. */
+    private fun rowsPerLine(): List<Int> {
+        val starts = lineStarts()
+        return starts.indices.map { index ->
+            val text = lineText(index, starts)
+            if (wrapColumns <= 0) 1 else SoftWrap.wrap(text, wrapColumns, fakeMeasurer).size
+        }
+    }
+
+    private fun lineText(
+        index: Int,
+        starts: List<Int>,
+    ): String {
+        val start = starts[index]
+        val end = if (index + 1 < starts.size) starts[index + 1] - 1 else document.length
+        return document.substring(start, end)
+    }
+
     private companion object {
+        /** Simple column model for JVM tests: one column per scalar, space/punct break. */
+        val fakeMeasurer =
+            object : WrapMeasurer {
+                override fun clusters(text: String): List<WrapCluster> {
+                    val result = ArrayList<WrapCluster>(text.length)
+                    var index = 0
+                    while (index < text.length) {
+                        val units = Character.charCount(text.codePointAt(index))
+                        val end = index + units
+                        val codePoint = text.codePointAt(index)
+                        result += WrapCluster(index, end, 1, codePoint == ' '.code || codePoint == ','.code)
+                        index = end
+                    }
+                    return result
+                }
+            }
+
         val UTF8_BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
         const val CHAR_WORD = 0

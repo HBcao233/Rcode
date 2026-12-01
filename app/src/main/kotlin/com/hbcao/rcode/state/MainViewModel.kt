@@ -285,6 +285,53 @@ class MainViewModel(
         _editorViewSettings.update { it.withLineNumbers(visible) }
     }
 
+    /**
+     * Turns soft wrap on or off (T-0034, Q7).
+     *
+     * Turning it off installs `columns_per_row = 0` synchronously in a background
+     * coroutine. Turning it on waits for the editor view to report the display width
+     * (it owns the `Paint` metrics) through [requestWrapColumns], which then rebuilds
+     * the Rust visual index off the UI thread (ADR-0003 §5).
+     */
+    fun setSoftWrap(enabled: Boolean) {
+        val wasEnabled = _editorViewSettings.value.softWrap
+        _editorViewSettings.update { it.withSoftWrap(enabled) }
+        if (wasEnabled && !enabled) requestWrapColumns(0)
+    }
+
+    /**
+     * Rebuilds the visual index for [columnsPerRow] on the background dispatcher and
+     * publishes the installed width (ADR-0003 §5, Q-T34-6).
+     *
+     * The editor view computes the column count from its text area width and calls this
+     * when the width, the font size or the gutter changes; `0` disables wrapping. While
+     * the rebuild runs, [EditorViewSettings.wrapBuilding] is `true` and the menu keeps
+     * the checkbox disabled; the old index stays valid.
+     */
+    fun requestWrapColumns(columnsPerRow: Int) {
+        val requested = if (_editorViewSettings.value.softWrap) columnsPerRow.coerceAtLeast(0) else 0
+        if (requested == _editorViewSettings.value.wrapColumns && !_editorViewSettings.value.wrapBuilding) return
+        _editorViewSettings.update { it.withWrapBuilding(true) }
+        viewModelScope.launch {
+            val result =
+                try {
+                    withContext(workDispatcher) { editorSession.setWrapColumns(requested) }
+                } catch (error: RuntimeException) {
+                    logger("setWrapColumns($requested) failed", error)
+                    _editorViewSettings.update { it.withWrapBuilding(false) }
+                    return@launch
+                }
+            _editorViewSettings.update {
+                it.withWrapColumns(result.installedColumnsPerRow).withWrapBuilding(!result.complete)
+            }
+            if (!result.complete) {
+                // The text changed during every attempt; try again when idle (ADR-0003 §5.3).
+                delay(WRAP_RETRY_DELAY_MS)
+                requestWrapColumns(requested)
+            }
+        }
+    }
+
     // endregion
 
     private suspend fun runOpen(
@@ -666,5 +713,8 @@ class MainViewModel(
         const val LARGE_FILE_THRESHOLD_BYTES: Long = 10L * 1024 * 1024
 
         private const val NANOS_PER_MILLI = 1_000_000L
+
+        /** Q-T34-6: wait this long before retrying a rebuild whose version moved on. */
+        private const val WRAP_RETRY_DELAY_MS = 500L
     }
 }

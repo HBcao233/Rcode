@@ -1,0 +1,128 @@
+package com.hbcao.rcode
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.hbcao.rcode.bridge.UniffiEditorSession
+import com.hbcao.rcode.editor.EditorView
+import com.hbcao.rcode.state.EditorViewSettings
+import com.hbcao.rcode.ui.theme.EditorColors
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * T-0034 on a device: the visual row geometry of a wrapped document.
+ *
+ * Every case drives the real [EditorView] and [UniffiEditorSession]; the Rust index is
+ * built with the width the view computed, exactly as in the app. Run with
+ * `./gradlew :app:connectedDebugAndroidTest --tests '*SoftWrapInstrumentedTest*'`.
+ */
+@RunWith(AndroidJUnit4::class)
+class SoftWrapInstrumentedTest {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    /** Opens [text], lays the view out and installs soft wrap with [columns] columns. */
+    private fun wrapped(
+        text: String,
+        columns: Int,
+        block: (UniffiEditorSession, EditorView) -> Unit,
+    ) {
+        val session = UniffiEditorSession()
+        try {
+            session.open(text.toByteArray(Charsets.UTF_8))
+            instrumentation.runOnMainSync {
+                val view = EditorView(instrumentation.targetContext, session, colors())
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT)
+                val settings = EditorViewSettings(softWrap = true, wrapColumns = columns)
+                val result = session.setWrapColumns(columns)
+                assertTrue("index build must complete", result.complete)
+                view.applySettings(settings)
+                view.refreshViewport()
+                block(session, view)
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun longLineWrapsIntoTheExpectedRowsAndJoinsTheDocumentIndex() {
+        wrapped("abcdefghij", columns = 4) { session, view ->
+            // "abcdefghij" with 4 columns = 3 rows: abcd / efgh / ij.
+            assertEquals(3, session.visualRowCount())
+            assertEquals(3, view.visualRowCountForTest())
+            assertTrue(view.softWrapEnabledForTest())
+            assertEquals("abcd", view.visibleRowTextAt(0))
+            assertEquals("efgh", view.visibleRowTextAt(1))
+            assertEquals("ij", view.visibleRowTextAt(2))
+            // Rows are one line height apart.
+            val second = view.rowTopForTest(0, 1)
+            val first = view.rowTopForTest(0, 0)
+            assertNotNull(second)
+            assertNotNull(first)
+            assertEquals(view.lineHeightPx(), (second ?: 0f) - (first ?: 0f), 0.5f)
+        }
+    }
+
+    @Test
+    fun tappingTheMiddleOfAContinuationRowHitsTheExpectedByte() {
+        wrapped("abcdefghij", columns = 4) { session, view ->
+            val secondRowTop = view.rowTopForTest(0, 1) ?: error("row not loaded")
+            view.moveCaretForTest(
+                view.textOriginXPixels() + 1f,
+                secondRowTop + view.lineHeightPx() / 2f,
+            )
+            // The first character of the second row is 'e', byte offset 4.
+            assertEquals(4, session.cursor().byteOffset)
+        }
+    }
+
+    @Test
+    fun disablingWrapRestoresOneRowPerLine() {
+        wrapped("abcdefghij", columns = 4) { session, view ->
+            assertEquals(3, view.visualRowCountForTest())
+            val result = session.setWrapColumns(0)
+            assertTrue(result.complete)
+            instrumentation.runOnMainSync {
+                view.applySettings(EditorViewSettings(softWrap = false, wrapColumns = 0))
+                view.refreshViewport()
+            }
+            assertEquals(1, session.visualRowCount())
+            assertEquals(1, view.visualRowCountForTest())
+            assertTrue(!view.softWrapEnabledForTest())
+            assertEquals(0f, view.maxScrollXPixels(), 0.001f)
+        }
+    }
+
+    @Test
+    fun verticalMovementFollowsVisualRows() {
+        wrapped("abcdefghij", columns = 4) { session, view ->
+            session.moveCursor(1)
+            view.refreshViewport()
+            // Down one visual row from column 1 keeps the x and lands on row 1.
+            instrumentation.runOnMainSync {
+                view.moveCaretVerticalBarAction(1)
+            }
+            val cursor = session.cursor()
+            assertEquals(0, cursor.line)
+            assertTrue("caret must move to the second row, was ${cursor.byteOffset}", cursor.byteOffset >= 4)
+        }
+    }
+
+    private fun colors() =
+        EditorColors(
+            background = 0xFFFFFFFF.toInt(),
+            text = 0xFF000000.toInt(),
+            caret = 0xFF6750A4.toInt(),
+            composingUnderline = 0xFF6750A4.toInt(),
+            selection = 0x486750A4,
+            lineNumber = 0xFF49454F.toInt(),
+        )
+
+    private companion object {
+        const val VIEW_WIDTH = 720
+        const val VIEW_HEIGHT = 1280
+    }
+}

@@ -293,6 +293,7 @@ fun MainScreen(viewModel: MainViewModel) {
                         onDecreaseTextSize = viewModel::decreaseTextSize,
                         onIncreaseTextSize = viewModel::increaseTextSize,
                         onLineNumbersChange = viewModel::setLineNumbersVisible,
+                        onSoftWrapChange = viewModel::setSoftWrap,
                     )
                     MoreMenuButton(
                         saveEnabled = !isSaving,
@@ -355,6 +356,9 @@ fun MainScreen(viewModel: MainViewModel) {
                     onEditorInteraction = viewModel::onEditorInteraction,
                     onHardwareModifiersChanged = viewModel::onHardwareModifiersChanged,
                     onHardwareActionChanged = viewModel::onHardwareActionChanged,
+                    // T-0034: the view owns the font metrics; the view model rebuilds the
+                    // Rust row index off the UI thread (ADR-0003 §5).
+                    onWrapColumnsRequested = viewModel::requestWrapColumns,
                 ).also { editorHolder.view = it }
             },
             update = { view ->
@@ -742,6 +746,7 @@ private fun EditorSettingsMenuButton(
     onDecreaseTextSize: () -> Unit,
     onIncreaseTextSize: () -> Unit,
     onLineNumbersChange: (Boolean) -> Unit,
+    onSoftWrapChange: (Boolean) -> Unit,
 ) {
     // Saved state: the menu reopens after a rotation with the same settings visible.
     var showMenu by rememberSaveable { mutableStateOf(false) }
@@ -775,9 +780,26 @@ private fun EditorSettingsMenuButton(
             modifier = Modifier.testTag(LINE_NUMBERS_ITEM_TAG),
         )
 
+        // T-0034 / Q-T34-6: while the Rust index rebuilds off the UI thread the box is
+        // disabled, so the user cannot queue a second width.
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.editor_settings_soft_wrap)) },
+            trailingIcon = {
+                Checkbox(
+                    checked = settings.softWrap,
+                    onCheckedChange = onSoftWrapChange,
+                    enabled = !settings.wrapBuilding,
+                    modifier = Modifier.testTag(SOFT_WRAP_CHECKBOX_TAG),
+                )
+            },
+            onClick = { if (!settings.wrapBuilding) onSoftWrapChange(!settings.softWrap) },
+            enabled = !settings.wrapBuilding,
+            modifier = Modifier.testTag(SOFT_WRAP_ITEM_TAG),
+        )
+
         DropdownMenuItem(
             text = { Text(stringResource(R.string.editor_settings_font_size)) },
-            onClick = {}
+            onClick = {},
         )
 
         Row(
@@ -1472,6 +1494,10 @@ internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
 internal const val EDIT_MENU_BUTTON_TAG = "editor_settings_button"
 internal const val LINE_NUMBERS_ITEM_TAG = "editor_settings_line_numbers"
 internal const val LINE_NUMBERS_CHECKBOX_TAG = "editor_settings_line_numbers_checkbox"
+
+/** T-0034 soft-wrap checkbox (disabled while the index rebuilds, Q-T34-6). */
+internal const val SOFT_WRAP_ITEM_TAG = "editor_settings_soft_wrap"
+internal const val SOFT_WRAP_CHECKBOX_TAG = "editor_settings_soft_wrap_checkbox"
 internal const val FONT_DECREASE_TAG = "editor_settings_font_decrease"
 internal const val FONT_VALUE_TAG = "editor_settings_font_value"
 internal const val FONT_INCREASE_TAG = "editor_settings_font_increase"

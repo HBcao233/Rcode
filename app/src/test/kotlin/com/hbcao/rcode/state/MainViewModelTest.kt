@@ -597,7 +597,8 @@ class MainViewModelTest {
 
             assertEquals(EditorViewSettings(), viewModel.editorViewSettings.value)
             assertEquals(14, viewModel.editorViewSettings.value.textSizeSp)
-            assertFalse(viewModel.editorViewSettings.value.lineNumbers)
+            assertTrue(viewModel.editorViewSettings.value.lineNumbers)
+            assertFalse(viewModel.editorViewSettings.value.softWrap)
         }
 
     @Test

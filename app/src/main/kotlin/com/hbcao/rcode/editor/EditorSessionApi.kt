@@ -15,6 +15,48 @@ data class EditorLineSlice(
     val index: Int,
     val startByte: Int,
     val text: String,
+    /**
+     * Display columns of the whole line (ADR-0003 §1); `0` when soft wrap is off.
+     *
+     * Counted on a display grid, not in characters: tab = 4, East Asian
+     * Wide/Fullwidth scalar = 2, combining marks and format characters = 0.
+     */
+    val displayColumns: Int = 0,
+    /** Visual rows of the line after soft wrap; at least 1, and 1 with wrap off. */
+    val visualRows: Int = 1,
+    /** Resume points for a very long line (ADR-0003 §3); empty for normal lines. */
+    val wrapCheckpoints: List<WrapCheckpoint> = emptyList(),
+)
+
+/** Where wrapping of a very long line may resume (ADR-0003 §3). */
+data class WrapCheckpoint(
+    /** Segment index the checkpoint starts at (a multiple of 64). */
+    val segment: Int,
+    /** UTF-16 offset of that segment's start inside the line. */
+    val utf16Offset: Int,
+)
+
+/** Logical line and segment of one visual row (ADR-0003 §6). */
+data class VisualRowLocation(
+    /** Version of the text the answer was computed from. */
+    val version: Long,
+    /** Zero-based logical line. */
+    val line: Int,
+    /** Zero-based wrapped segment inside [line]. */
+    val segment: Int,
+)
+
+/** Result of [EditorSessionApi.setWrapColumns] (ADR-0003 §5). */
+data class WrapUpdateResult(
+    /** `columnsPerRow` the document index is built with; `0` means off. */
+    val installedColumnsPerRow: Int,
+    /** Version of the text the index was built from. */
+    val version: Long,
+    /**
+     * `false` when the text changed during every rebuild attempt: the old index is
+     * still active and the caller should retry with the same value when idle.
+     */
+    val complete: Boolean,
 )
 
 /** Which end of a logical line [EditorSessionApi.lineEdgeOffset] returns (T-0029). */
@@ -68,6 +110,13 @@ data class EditorViewportSnapshot(
     val lines: List<EditorLineSlice>,
     val cursor: EditorCursorState,
     val selection: EditorSelectionState,
+    /**
+     * Total visual rows after soft wrap (ADR-0003 §6); at least 1, and equal to
+     * [lineCount] while soft wrap is off.
+     */
+    val visualRowCount: Int = lineCount,
+    /** Global visual row of the first segment of [firstLine]. */
+    val firstVisualRow: Int = firstLine,
 )
 
 /**
@@ -301,6 +350,30 @@ interface EditorSessionApi : AutoCloseable {
 
     /** Up to [maxUtf16Units] UTF-16 code units of text after the caret. */
     fun contextAfterCursor(maxUtf16Units: Int): String
+
+    /**
+     * Sets the soft-wrap width of the document index and returns what was installed
+     * (ADR-0003 §5–§6).
+     *
+     * `0` turns soft wrap off (one visual row per line, no text scanning); any other
+     * value is the display-column width of one row and is clamped to at least 1.
+     *
+     * This is view state: the text, [version], the caret, the selection, the undo
+     * history and `dirty` never change. It is idempotent. Rebuilding is
+     * `O(document)` and must run **off the UI thread**; if the text changed during
+     * all rebuild attempts, [WrapUpdateResult.complete] is `false` and the caller
+     * retries later with the same value.
+     */
+    fun setWrapColumns(columnsPerRow: Int): WrapUpdateResult
+
+    /** Visual row of the first segment of [line]; clamped to the document. */
+    fun visualRowOfLine(line: Int): Int
+
+    /** Logical line and segment displayed at [row]; [row] is clamped to the document. */
+    fun lineAtVisualRow(row: Int): VisualRowLocation
+
+    /** Total visual rows in the document; at least 1. */
+    fun visualRowCount(): Int
 
     override fun close() = Unit
 }

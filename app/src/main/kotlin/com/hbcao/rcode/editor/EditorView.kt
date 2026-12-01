@@ -79,6 +79,14 @@ class EditorView(
      * or up (T-0033); the bar lights that button. `null` means "released".
      */
     private val onHardwareActionChanged: (ActionBarItemId?) -> Unit = {},
+    /**
+     * Asks for a new soft-wrap width in display columns (T-0034, ADR-0003 §5).
+     *
+     * The view owns the `Paint` metrics, so it computes the column count; the
+     * receiver rebuilds the Rust index off the UI thread and publishes the installed
+     * value back through [applySettings]. `0` turns wrapping off.
+     */
+    private val onWrapColumnsRequested: (Int) -> Unit = {},
 ) : View(context) {
     private val inputHandler = EditorInputHandler(session)
 
@@ -195,19 +203,40 @@ class EditorView(
     /** Widest measured line for the current document state (T-0015 Q-T15-2). */
     private var maxLineWidth: Float = 0f
 
-    /** Layout window (px) used by [laidOutLines]; a change invalidates every layout. */
+    /** Layout window (px) used by the row layouts; a change invalidates every layout. */
     private var layoutWindowPx: Float = 0f
 
     /** Number of fully visible rows; the prefetch window is one screen on each side. */
     private var visibleRows: Int = 1
 
-    /** Line index of `laidOutLines.first()`; lines before it are prefetch, not drawn. */
-    private var layoutFirstLine: Int = 0
-
     /** Lines returned by the last `viewport` call, kept to re-layout without FFI. */
     private var laidOutSlices: List<EditorLineSlice> = emptyList()
 
-    /** Version of [laidOutLines]; a change resets the accumulated [maxLineWidth]. */
+    /** Wrap metrics for the visible lines (ADR-0003 §1); ICU-backed in production. */
+    private val wrapMeasurer: WrapMeasurer = IcuWrapMeasurer()
+
+    /** Q7: soft wrap is off until [applySettings] turns it on. */
+    private var softWrapEnabled: Boolean = false
+
+    /** What the settings ask for; the view switches only once the index is installed. */
+    private var softWrapRequested: Boolean = false
+
+    /** Columns per row the Rust index is installed with; `0` while wrap is off. */
+    private var wrapColumns: Int = 0
+
+    /** Last width requested from the view model, so one width is asked for once. */
+    private var requestedWrapColumns: Int = -1
+
+    /** Total visual rows in the document; equals [lineCount] while wrap is off. */
+    private var visualRowCount: Int = 1
+
+    /** Global row of [laidOutRows].first(), i.e. the first prefetch row. */
+    private var layoutFirstRow: Int = 0
+
+    /** Rows in the loaded window (segment rows); the draw/hit-test source of truth. */
+    private var laidOutRows: List<SegmentRow> = emptyList()
+
+    /** Version of the loaded rows; a change resets the accumulated [maxLineWidth]. */
     private var laidOutVersion: Long = -1
 
     /** Last viewport snapshot; source of the caret and composing geometry. */
@@ -225,7 +254,6 @@ class EditorView(
     private var reportedVersion: Long = -1
     private var firstViewportStartedNanos: Long = 0
 
-    private var laidOutLines: List<LaidOutLine> = emptyList()
     private var caretRect: RectF? = null
     private var composingUnderlines: List<ComposingUnderline> = emptyList()
 
@@ -537,12 +565,12 @@ class EditorView(
                 }
 
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    inputHandler.moveVertical(-1)
+                    if (softWrapEnabled) moveCaretVertically(-1, extend = false) else inputHandler.moveVertical(-1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    inputHandler.moveVertical(1)
+                    if (softWrapEnabled) moveCaretVertically(1, extend = false) else inputHandler.moveVertical(1)
                     true
                 }
 
@@ -690,7 +718,13 @@ class EditorView(
             }
 
             is EditorKeyCommand.MoveHorizontal -> extendCaretBy { session.moveCursorHorizontal(command.delta) }
-            is EditorKeyCommand.MoveVertical -> extendCaretBy { session.moveCursorVertical(command.deltaLines) }
+
+            is EditorKeyCommand.MoveVertical ->
+                if (softWrapEnabled) {
+                    moveCaretVertically(command.deltaLines, command.extend)
+                } else {
+                    extendCaretBy { session.moveCursorVertical(command.deltaLines) }
+                }
 
             is EditorKeyCommand.GoToLineEdge -> {
                 moveCaretToTarget(command.extend) {
@@ -1146,15 +1180,20 @@ class EditorView(
     }
 
     private fun maxScrollX(): Float =
-        EditorScrollGeometry.maxScrollX(
-            maxLineWidth = maxLineWidth,
-            caretWidth = caretWidth,
-            contentWidth = textAreaWidthPx(),
-        )
+        if (softWrapEnabled) {
+            // Q-T34-4: wrapped lines never scroll horizontally.
+            0f
+        } else {
+            EditorScrollGeometry.maxScrollX(
+                maxLineWidth = maxLineWidth,
+                caretWidth = caretWidth,
+                contentWidth = textAreaWidthPx(),
+            )
+        }
 
     private fun maxScrollY(): Float =
         EditorScrollGeometry.maxScrollY(
-            lineCount = lineCount,
+            lineCount = rowCount(),
             lineHeight = lineHeight,
             paddingTop = paddingTop,
             paddingBottom = paddingBottom,
@@ -1195,17 +1234,18 @@ class EditorView(
     }
 
     /**
-     * Regenerates the line-number strings for the drawn rows when their key changed
-     * (U10). Never called from `onDraw`, so drawing only reads cached strings.
+     * Recomputes the cached line-number strings for the loaded lines (T-0021, U10).
+     *
+     * Never called from `onDraw`, so drawing only reads cached strings. The gutter is
+     * keyed by logical line, so a wrapped line has one label for all its rows.
      */
     private fun refreshLineLabels() {
         if (!lineNumbersVisible) return
-        val start = maxOf(firstLine, layoutFirstLine)
-        val endExclusive = minOf(firstLine + visibleRows + 1, layoutFirstLine + laidOutLines.size, lineCount)
-        if (endExclusive <= start) return
+        val start = laidOutSlices.firstOrNull()?.index ?: return
+        if (laidOutSlices.isEmpty()) return
         lineNumberLabels.refresh(
             firstLine = start,
-            count = endExclusive - start,
+            count = laidOutSlices.size,
             version = laidOutVersion,
             textSizePx = textPaint.textSize,
             totalLines = lineCount,
@@ -1213,36 +1253,38 @@ class EditorView(
     }
 
     /**
-     * Re-lays out the loaded lines when [scrollX] crossed a layout-window bucket.
+     * Re-lays out the loaded rows when [scrollX] crossed a layout-window bucket.
      *
      * The cache key does not include the window (T-0014), so a different window must
      * drop the old geometry; the slices are still in memory, so no FFI call is needed.
+     * With soft wrap on there is no horizontal window (Q-T34-4), so nothing changes.
      */
     private fun relayoutIfWindowChanged() {
+        if (softWrapEnabled) return
         if (computeLayoutWindowPx() == layoutWindowPx) return
-        // `layoutAllLines` notices the new window, drops the old geometry and re-lays
-        // out the slices it already has, so no FFI call is needed here.
-        layoutAllLines()
+        viewportSnapshot?.let { layoutAllRows(it, visibleRows) }
         updateCaretGeometry()
     }
 
-    /** Fetches the three-screen window only when the visible range left it. */
+    /** Fetches the three-screen window only when the visible rows left it. */
     private fun ensureVisibleLinesLaidOut() {
-        if (laidOutSlices.isEmpty()) {
-            loadViewport(visibleRows, firstLine)
+        if (laidOutRows.isEmpty()) {
+            loadViewport(visibleRows, firstVisibleRow())
             return
         }
-        val first = firstLine
-        // The overscroll region below the last line does not need more lines.
-        val last = minOf(first + visibleRows, (lineCount - 1).coerceAtLeast(0))
-        val laidOutLast = layoutFirstLine + laidOutSlices.size - 1
-        if (first < layoutFirstLine || last > laidOutLast) {
-            loadViewport(visibleRows, first)
+        val top = firstVisibleRow()
+        // The overscroll region below the last row does not need more rows.
+        val last = minOf(top + visibleRows, (rowCount() - 1).coerceAtLeast(0))
+        val laidOutLast = layoutFirstRow + laidOutRows.size - 1
+        if (top < layoutFirstRow || last > laidOutLast) {
+            loadViewport(visibleRows, top)
         }
     }
 
     /** Clamps both offsets after the document, the view size or the font changed. */
     private fun clampScrollOffsets() {
+        // Q-T34-4: no horizontal scrolling while lines are wrapped.
+        if (softWrapEnabled) scrollX = 0f
         scrollX = scrollX.coerceIn(0f, maxScrollX())
         scrollY = scrollY.coerceIn(0f, maxScrollY())
         // Always re-check the window: revealing the caret can jump `scrollX` across a
@@ -1254,9 +1296,12 @@ class EditorView(
     /**
      * Scrolls horizontally just enough to show the caret.
      *
-     * The vertical part is handled by [EditorScrollGeometry.scrollYToRevealRow].
+     * The vertical part is handled by [EditorScrollGeometry.scrollYToRevealRow]. With
+     * soft wrap on every line fits the text area, so there is nothing to reveal
+     * horizontally (Q-T34-4).
      */
     private fun revealCaretHorizontally() {
+        if (softWrapEnabled) return
         val caret = caretRect ?: return
         val caretX = caret.left + caretInset
         val leftLimit = textOriginX()
@@ -1448,15 +1493,22 @@ class EditorView(
         // Q-T21-2: the gutter is decoration; a touch there never hits the text.
         if (x < textOriginX()) return null
         val contentY = y + scrollY - paddingTop
-        if (contentY > lineCount * lineHeight) {
-            // Blank space below the last line: the end of the document (C3).
+        if (contentY > rowCount() * lineHeight) {
+            // Blank space below the last row: the end of the document (C3).
             return Int.MAX_VALUE
         }
-        val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
-        val slice = sliceForLine(lineIndex) ?: return null
+        val entry = rowAt(rowUnderFinger(y)) ?: return null
+        return byteInRow(entry, x)
+    }
+
+    /** UTF-8 byte offset of the character at screen x inside [entry] (T-0034 §7). */
+    private fun byteInRow(
+        entry: SegmentRow,
+        x: Float,
+    ): Int {
         val lineX = x + scrollX - textOriginX()
-        val layout = layoutForTap(slice, lineX)
-        return EditorHitTest.byteOffsetFor(layout, lineX)
+        val utf16 = entry.layout.textIndexForX(lineX)
+        return entry.startByte + Utf8Offsets.utf8Length(entry.layout.text.substring(0, utf16))
     }
 
     /** Moves the caret, or extends the Shift anchor to [byteOffset]; Rust clamps both (T-0028). */
@@ -1474,7 +1526,7 @@ class EditorView(
 
     /** Slice of [lineIndex] from the loaded window, or a one-line FFI read on a miss. */
     private fun sliceForLine(lineIndex: Int): EditorLineSlice? {
-        laidOutSlices.getOrNull(lineIndex - layoutFirstLine)?.let { return it }
+        laidOutSlices.getOrNull(lineIndex - layoutFirstRow)?.let { return it }
         return session.viewport(lineIndex, 1).lines.firstOrNull()
     }
 
@@ -1552,7 +1604,7 @@ class EditorView(
             return
         }
         val contentY = touchY + scrollY - paddingTop
-        if (contentY > lineCount * lineHeight) {
+        if (contentY > rowCount() * lineHeight) {
             session.moveCursor(Int.MAX_VALUE)
             syncFromSession()
             selectionDrag = DRAG_NONE
@@ -1615,12 +1667,9 @@ class EditorView(
         // Q-T21-2: a long press or double tap in the gutter selects nothing.
         if (x < textOriginX()) return false
         val contentY = y + scrollY - paddingTop
-        if (contentY > lineCount * lineHeight) return false
-        val lineIndex = EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
-        val slice = sliceForLine(lineIndex) ?: return false
-        val lineX = x + scrollX - textOriginX()
-        val layout = layoutForTap(slice, lineX)
-        session.selectWordAt(EditorHitTest.byteOffsetFor(layout, lineX))
+        if (contentY > rowCount() * lineHeight) return false
+        val entry = rowAt(rowUnderFinger(y)) ?: return false
+        session.selectWordAt(byteInRow(entry, x))
         syncFromSession()
         return !selection.isEmpty
     }
@@ -1717,21 +1766,17 @@ class EditorView(
         x: Float,
         y: Float,
     ): Int? {
-        val lineIndex = lineForDrag(y)
-        val loaded = laidOutSlices.firstOrNull { it.index == lineIndex }
-        val slice =
-            loaded
-                ?: if (selectionDrag == DRAG_LONG_PRESS) {
-                    return null
-                } else {
-                    sliceForLine(lineIndex) ?: return null
-                }
+        val row = rowForDrag(y)
+        rowAt(row)?.let { entry -> return byteInRow(entry, x) }
+        if (softWrapEnabled || selectionDrag == DRAG_LONG_PRESS) return null
+        // Wrap off: row == line, and a drag may need one line outside the window.
+        val slice = sliceForLine(row) ?: return null
         val lineX = x + scrollX - textOriginX()
         return EditorHitTest.byteOffsetFor(layoutForTap(slice, lineX), lineX)
     }
 
-    /** Line an active drag targets; see [byteForDrag]. */
-    private fun lineForDrag(y: Float): Int =
+    /** Row an active drag targets; see [byteForDrag]. */
+    private fun rowForDrag(y: Float): Int =
         when (selectionDrag) {
             DRAG_CARET_HANDLE, DRAG_HANDLE_START, DRAG_HANDLE_END ->
                 SelectionHandleGeometry.lineForHandleDrag(
@@ -1739,17 +1784,17 @@ class EditorView(
                     grabContentY = dragGrabContentY,
                     currentContentY = y + scrollY - paddingTop,
                     lineHeight = lineHeight,
-                    lineCount = lineCount,
+                    lineCount = rowCount(),
                 )
-            else -> lineUnderFinger(y)
+            else -> rowUnderFinger(y)
         }
 
-    /** Line under a screen y; blank space below the last line counts as the last line. */
-    private fun lineUnderFinger(y: Float): Int {
+    /** Row under a screen y; blank space below the last row counts as the last row. */
+    private fun rowUnderFinger(y: Float): Int {
         val contentY = y + scrollY - paddingTop
-        val last = (lineCount - 1).coerceAtLeast(0)
-        if (contentY > lineCount * lineHeight) return last
-        return EditorScrollGeometry.lineForContentY(contentY, lineHeight, lineCount)
+        val last = (rowCount() - 1).coerceAtLeast(0)
+        if (contentY > rowCount() * lineHeight) return last
+        return EditorScrollGeometry.lineForContentY(contentY, lineHeight, rowCount())
     }
 
     private fun finishSelectionDrag(showMenu: Boolean = true) {
@@ -1844,7 +1889,7 @@ class EditorView(
 
     /**
      * Recomputes the highlight rows and handle centers from the current selection and
-     * line layouts. Runs on selection/layout changes, never from `onDraw`.
+     * the loaded rows. Runs on selection/layout changes, never from `onDraw`.
      */
     private fun rebuildSelectionVisuals() {
         val snapshot = viewportSnapshot
@@ -1858,6 +1903,11 @@ class EditorView(
             handleCenters = if (isFocused) caretHandleCenter()?.let { listOf(it) } ?: emptyList() else emptyList()
             return
         }
+        if (softWrapEnabled) {
+            selectionRows = wrappedSelectionRows()
+            handleCenters = buildHandleCenters(rowOfByte(selection.startByte), rowOfByte(selection.endByte))
+            return
+        }
         val startLine = endpointLineIndex(selection.startByte, preferLast = false)
         val endLine = endpointLineIndex(selection.endByte, preferLast = true)
         selectionRows =
@@ -1865,13 +1915,52 @@ class EditorView(
                 selection = selection,
                 slices = laidOutSlices,
                 layoutFor = { slice -> selectionLayout(slice, startLine, endLine) },
-                firstVisibleLine = layoutFirstLine,
-                visibleLineCount = laidOutSlices.size,
+                firstVisibleLine = layoutFirstRow,
+                visibleLineCount = laidOutRows.size,
                 paddingLeft = textOriginX(),
                 paddingTop = paddingTop.toFloat(),
                 lineHeight = lineHeight,
             )
         handleCenters = buildHandleCenters(startLine, endLine)
+    }
+
+    /**
+     * Selection rectangles for the wrapped rows (T-0034).
+     *
+     * Each row is treated as a "line" whose content is the segment text, so the shared
+     * [EditorSelectionGeometry] produces one rectangle per segment with no gap at a
+     * wrap boundary. The row's global index is passed as `lineIndex`, and
+     * `paddingTop + row * lineHeight` is exactly the row's top edge.
+     */
+    private fun wrappedSelectionRows(): List<SelectionRowRect> {
+        val slices = ArrayList<EditorLineSlice>(laidOutRows.size)
+        val layouts = HashMap<Int, LaidOutLine>(laidOutRows.size)
+        for (entry in laidOutRows) {
+            slices += EditorLineSlice(index = entry.row, startByte = entry.startByte, text = entry.layout.text)
+            layouts[entry.row] = entry.layout
+        }
+        return EditorSelectionGeometry.rows(
+            selection = selection,
+            slices = slices,
+            layoutFor = { slice -> layouts[slice.index] },
+            firstVisibleLine = 0,
+            visibleLineCount = slices.size,
+            paddingLeft = textOriginX(),
+            paddingTop = paddingTop.toFloat(),
+            lineHeight = lineHeight,
+        )
+    }
+
+    /** Global row of [byte] among the loaded rows; `-1` when it is outside them. */
+    private fun rowOfByte(byte: Int): Int {
+        var candidate = -1
+        for (entry in laidOutRows) {
+            val end = entry.startByte + Utf8Offsets.utf8Length(entry.layout.text)
+            if (byte < entry.startByte) break
+            candidate = entry.row
+            if (byte < end) break
+        }
+        return candidate
     }
 
     /** Line index of the loaded line containing [byte], or -1 when outside the window. */
@@ -1906,51 +1995,61 @@ class EditorView(
     }
 
     private fun buildHandleCenters(
-        startLine: Int,
-        endLine: Int,
+        startRow: Int,
+        endRow: Int,
     ): List<SelectionHandleCenter> {
-        if (startLine < 0 || endLine < 0) return emptyList()
-        val firstVisible = firstLine
-        val lastVisibleExclusive = firstLine + visibleRows
+        if (startRow < 0 || endRow < 0) return emptyList()
+        val firstVisible = firstVisibleRow()
+        val lastVisibleExclusive = firstVisible + visibleRows
         val centers = ArrayList<SelectionHandleCenter>(2)
-        if (startLine in firstVisible until lastVisibleExclusive) {
-            endpointCenter(selection.startByte, startLine, SelectionHandleKind.START)?.let(centers::add)
+        if (startRow in firstVisible until lastVisibleExclusive) {
+            endpointCenter(selection.startByte, startRow, SelectionHandleKind.START)?.let(centers::add)
         }
-        if (endLine in firstVisible until lastVisibleExclusive) {
-            endpointCenter(selection.endByte, endLine, SelectionHandleKind.END)?.let(centers::add)
+        if (endRow in firstVisible until lastVisibleExclusive) {
+            endpointCenter(selection.endByte, endRow, SelectionHandleKind.END)?.let(centers::add)
         }
         return centers
     }
 
     private fun endpointCenter(
         byte: Int,
-        lineIndex: Int,
+        row: Int,
         kind: SelectionHandleKind,
     ): SelectionHandleCenter? {
-        val slice = laidOutSlices.firstOrNull { it.index == lineIndex } ?: return null
-        val cached = layoutAt(lineIndex) ?: return null
-        val layout = if (cached.truncated) layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX) else cached
-        val prefix = (byte - slice.startByte).coerceIn(0, Utf8Offsets.utf8Length(slice.text))
-        val x = textOriginX() + layout.xForTextIndex(Utf8Offsets.byteToUtf16Index(slice.text, prefix))
-        val top = lineTop(lineIndex)
+        val entry = rowAt(row) ?: return null
+        val text = entry.layout.text
+        // Wrap off: an endpoint past the truncated prefix needs a wider measurement
+        // (Q-T15-4); wrapped segments always fit, so they use their row layout.
+        val layout =
+            if (!softWrapEnabled && entry.layout.truncated) {
+                laidOutSlices
+                    .firstOrNull { it.index == entry.lineIndex }
+                    ?.let { layoutBuilder.layout(it, MAX_LINE_LAYOUT_WINDOW_PX) }
+                    ?: entry.layout
+            } else {
+                entry.layout
+            }
+        val prefix = (byte - entry.startByte).coerceIn(0, Utf8Offsets.utf8Length(entry.layout.text))
+        val x = textOriginX() + layout.xForTextIndex(Utf8Offsets.byteToUtf16Index(layout.text, prefix))
+        val top = rowTop(row)
         return SelectionHandleCenter(
             kind = kind,
             x = x,
             y = top + lineHeight + handleGap,
             lineBottom = top + lineHeight,
-            lineIndex = lineIndex,
+            lineIndex = row,
         )
     }
 
     private fun caretHandleCenter(): SelectionHandleCenter? {
         val caret = caretRect ?: return null
-        val lineIndex = viewportSnapshot?.cursor?.line ?: return null
+        val row = caretRow() ?: return null
         return SelectionHandleGeometry.caretCenter(
             caretX = caret.left + caretInset,
             lineTop = caret.top,
             lineHeight = lineHeight,
             gap = handleGap,
-            lineIndex = lineIndex,
+            lineIndex = row,
         )
     }
 
@@ -1961,7 +2060,7 @@ class EditorView(
         if (followCaret) {
             val caret = caretRect
             if (caret != null) {
-                val row = ((caret.top - paddingTop) / lineHeight).roundToInt()
+                val row = caretRow() ?: ((caret.top - paddingTop) / lineHeight).roundToInt()
                 scrollY =
                     EditorScrollGeometry.scrollYToRevealRow(
                         row = row,
@@ -1997,14 +2096,14 @@ class EditorView(
             dismissSelectionMenu()
             return
         }
-        val firstVisible = firstLine
-        val lastVisibleExclusive = firstLine + visibleRows
+        val topRow = firstVisibleRow()
+        val bottomRowExclusive = topRow + visibleRows
         var left = Float.MAX_VALUE
         var right = -Float.MAX_VALUE
         var top = Float.MAX_VALUE
         var bottom = -Float.MAX_VALUE
         for (row in selectionRows) {
-            if (row.lineIndex < firstVisible || row.lineIndex >= lastVisibleExclusive) continue
+            if (row.lineIndex < topRow || row.lineIndex >= bottomRowExclusive) continue
             left = minOf(left, row.left)
             right = maxOf(right, row.right)
             top = minOf(top, row.top)
@@ -2157,6 +2256,8 @@ class EditorView(
         // the layout window still follow the view width and padding (T-0021).
         updateGutterWidth()
         refreshViewport()
+        // A width change also changes the columns per row (ADR-0003 §5).
+        requestWrapColumnsIfNeeded()
     }
 
     /**
@@ -2208,9 +2309,51 @@ class EditorView(
         finishBarAction(editorInteraction = true)
     }
 
-    /** Bottom-bar arrow: collapses a selection, then moves by [deltaLines] lines. */
+    /** Bottom-bar arrow: collapses a selection, then moves by [deltaLines] rows. */
     fun moveCaretVerticalBarAction(deltaLines: Int) {
+        if (softWrapEnabled) {
+            moveCaretVertically(deltaLines, extend = false)
+            finishBarAction(editorInteraction = true)
+            return
+        }
         inputHandler.moveVertical(deltaLines)
+        finishBarAction(editorInteraction = true)
+    }
+
+    /**
+     * Moves the caret by [deltaRows] visual rows, keeping the caret's x (Q-T34-3).
+     *
+     * The target row is resolved through the Rust index, so a wrapped line maps to the
+     * segment the user actually sees; a target segment narrower than the caret's x puts
+     * the caret at its end. With [extend] the selection anchor stays fixed.
+     */
+    private fun moveCaretVertically(
+        deltaRows: Int,
+        extend: Boolean,
+    ) {
+        if (deltaRows == 0) return
+        finishComposingForCaretMove()
+        val caret = caretRow() ?: return
+        val targetRow = (caret + deltaRows).coerceIn(0, (visualRowCount - 1).coerceAtLeast(0))
+        if (targetRow == caret) {
+            finishBarAction(editorInteraction = true)
+            return
+        }
+        val caretX = caretRect?.left ?: textOriginX()
+        val location = session.lineAtVisualRow(targetRow)
+        val line = sliceForLine(location.line) ?: return
+        val (base, segments) = segmentsFrom(line, location.segment)
+        val segment = segments.getOrNull((location.segment - base).coerceAtLeast(0)) ?: return
+        val layout = segmentLayout(line, segment)
+        val indexInSegment = layout.textIndexForX(caretX - textOriginX())
+        val utf16 = segment.startUtf16 + indexInSegment
+        val byte = line.startByte + Utf8Offsets.utf8Length(line.text.substring(0, utf16.coerceIn(0, line.text.length)))
+        if (extend) {
+            val anchor = selectionAnchorForExtension()
+            session.setSelection(anchor, byte)
+        } else {
+            session.moveCursor(byte)
+        }
         finishBarAction(editorInteraction = true)
     }
 
@@ -2238,15 +2381,15 @@ class EditorView(
         if (contentHeight() <= 0f) return
         val rows = updateVisibleRows()
 
-        val anchor = if (followCaret) session.cursor().line else firstLine
-        loadViewport(rows, anchor)
+        val anchorRow = if (followCaret) caretRow() ?: firstVisibleRow() else firstVisibleRow()
+        loadViewport(rows, anchorRow)
 
         if (followCaret) {
-            // S4: after an edit, a caret move or a size change the caret is scrolled into
-            // view with the smallest possible movement.
+            // S4 / V7: after an edit, a caret move or a size change the caret row is
+            // scrolled into view with the smallest possible movement.
             scrollY =
                 EditorScrollGeometry.scrollYToRevealRow(
-                    row = anchor,
+                    row = caretRow() ?: anchorRow,
                     lineHeight = lineHeight,
                     scrollY = scrollY,
                     contentHeight = contentHeight(),
@@ -2266,19 +2409,35 @@ class EditorView(
     }
 
     /**
-     * Fetches [rows] lines around [anchorLine] (one more screen on each side) and lays
-     * them out. Updates [lineCount] and the caret/composing geometry for the snapshot.
+     * Fetches the rows around [anchorRow] (one more screen on each side) and lays out
+     * their segments (T-0014, T-0034).
+     *
+     * With soft wrap on, the line range is derived from the Rust row index
+     * (`lineAtVisualRow`), so a 10 MB single-line document still fetches about three
+     * screens of lines (ADR-0003 §6) and a deep segment starts at its checkpoint.
      */
     private fun loadViewport(
         rows: Int,
-        anchorLine: Int,
+        anchorRow: Int,
     ) {
-        val requestFirst = (anchorLine - rows).coerceAtLeast(0)
-        val viewport = session.viewport(requestFirst, minOf(rows * SCREENS_LAID_OUT, MAX_VIEWPORT_LINES))
+        val windowRows = rows * SCREENS_LAID_OUT
+        val firstRow = (anchorRow - rows).coerceAtLeast(0)
+        var startSegment = 0
+        val viewport: EditorViewportSnapshot =
+            if (softWrapEnabled && wrapColumns > 0) {
+                val start = session.lineAtVisualRow(firstRow)
+                startSegment = start.segment
+                val end = session.lineAtVisualRow((firstRow + windowRows - 1).coerceAtLeast(0))
+                val lineSpan = (end.line - start.line + 1).coerceAtLeast(1)
+                session.viewport(start.line, minOf(lineSpan, MAX_VIEWPORT_LINES))
+            } else {
+                session.viewport(firstRow, minOf(windowRows, MAX_VIEWPORT_LINES))
+            }
         viewportSnapshot = viewport
         laidOutSlices = viewport.lines
-        layoutFirstLine = viewport.firstLine
+        layoutFirstRow = viewport.firstVisualRow + if (softWrapEnabled) startSegment else 0
         lineCount = viewport.lineCount
+        visualRowCount = if (softWrapEnabled) viewport.visualRowCount.coerceAtLeast(1) else viewport.lineCount
         // The gutter width follows the line count, and the layout window depends on it.
         updateGutterWidth()
 
@@ -2287,7 +2446,7 @@ class EditorView(
             onVersionChanged(viewport.version)
         }
 
-        layoutAllLines()
+        layoutAllRows(viewport, rows)
         updateCaretGeometry()
         clampScrollOffsets()
 
@@ -2299,30 +2458,137 @@ class EditorView(
     }
 
     /**
-     * Lays out [laidOutSlices] with the current [layoutWindowPx] and keeps
-     * [maxLineWidth] monotonic for the current version (Q-T15-2).
+     * Lays out the loaded window into rows (T-0014, T-0034).
+     *
+     * With soft wrap off, a row is a whole logical line measured with the horizontal
+     * window (unchanged from T-0014). With it on, a row is one wrapped segment measured
+     * against the text area width; segments start at the nearest checkpoint, so a very
+     * long line never scans from its start (ADR-0003 §7).
      */
-    private fun layoutAllLines() {
-        val snapshot = viewportSnapshot ?: return
-        val window = computeLayoutWindowPx()
+    private fun layoutAllRows(
+        viewport: EditorViewportSnapshot,
+        rows: Int,
+    ) {
+        val window = if (softWrapEnabled) textAreaWidthPx().toFloat() else computeLayoutWindowPx()
         if (window != layoutWindowPx) {
             layoutWindowPx = window
             layoutCache.invalidateAll()
         }
-        if (laidOutVersion != snapshot.version) {
-            laidOutVersion = snapshot.version
+        if (laidOutVersion != viewport.version) {
+            laidOutVersion = viewport.version
             maxLineWidth = 0f
         }
+        val lastRowExclusive = layoutFirstRow + rows * SCREENS_LAID_OUT
+        val firstLineIndex = viewport.lines.firstOrNull()?.index ?: 0
+        val startSegment = layoutFirstRow - viewport.firstVisualRow
+        val result = ArrayList<SegmentRow>(rows * SCREENS_LAID_OUT)
+        var row = layoutFirstRow
         var widest = maxLineWidth
-        val layouts = ArrayList<LaidOutLine>(laidOutSlices.size)
-        for (slice in laidOutSlices) {
-            val line = layoutCache.layoutFor(documentId, snapshot.version, fontConfig, slice, window)
-            if (line.width > widest) widest = line.width
-            layouts += line
+        for (line in viewport.lines) {
+            if (row >= lastRowExclusive) break
+            if (!softWrapEnabled) {
+                val layout = layoutCache.layoutFor(documentId, viewport.version, fontConfig, line, window)
+                if (layout.width > widest) widest = layout.width
+                result += SegmentRow(row, line.index, 0, 0, line.text.length, line.startByte, layout)
+                row += 1
+                continue
+            }
+            val fromSegment = if (line.index == firstLineIndex) startSegment.coerceAtLeast(0) else 0
+            val (base, segments) = segmentsFrom(line, fromSegment)
+            for (index in (fromSegment - base).coerceAtLeast(0) until segments.size) {
+                if (row >= lastRowExclusive) break
+                val segment = segments[index]
+                val slice = segmentSlice(line, segment)
+                val layout = layoutBuilder.layout(slice, window.coerceAtLeast(1f))
+                result += SegmentRow(row, line.index, base + index, segment.startUtf16, segment.endUtf16, slice.startByte, layout)
+                row += 1
+            }
         }
         maxLineWidth = widest
-        laidOutLines = layouts
+        laidOutRows = result
         refreshLineLabels()
+    }
+
+    /**
+     * Wrapped segments of [line] starting at the checkpoint at or before [fromSegment].
+     *
+     * Returns the segment index of the first entry, so the caller can map positions.
+     * Without checkpoints this is the whole line and `0`.
+     */
+    private fun segmentsFrom(
+        line: EditorLineSlice,
+        fromSegment: Int,
+    ): Pair<Int, List<VisualSegment>> {
+        if (wrapColumns <= 0) return 0 to listOf(VisualSegment(0, line.text.length, 0))
+        var base = 0
+        var baseUtf16 = 0
+        for (checkpoint in line.wrapCheckpoints) {
+            if (checkpoint.segment <= fromSegment) {
+                base = checkpoint.segment
+                baseUtf16 = checkpoint.utf16Offset
+            } else {
+                break
+            }
+        }
+        if (baseUtf16 == 0) {
+            return base to SoftWrap.wrap(line.text, wrapColumns, wrapMeasurer)
+        }
+        val rest = line.text.substring(baseUtf16)
+        val segments =
+            SoftWrap.wrap(rest, wrapColumns, wrapMeasurer).map {
+                VisualSegment(it.startUtf16 + baseUtf16, it.endUtf16 + baseUtf16, it.startColumn)
+            }
+        return base to segments
+    }
+
+    /** Index of the wrapped segment of [line] that shows [utf16] (ADR-0003 §7). */
+    private fun segmentOf(
+        line: EditorLineSlice,
+        utf16: Int,
+    ): Int {
+        if (!softWrapEnabled) return 0
+        var base = 0
+        var baseUtf16 = 0
+        for (checkpoint in line.wrapCheckpoints) {
+            if (checkpoint.utf16Offset <= utf16) {
+                base = checkpoint.segment
+                baseUtf16 = checkpoint.utf16Offset
+            } else {
+                break
+            }
+        }
+        val offset = (utf16 - baseUtf16).coerceAtLeast(0)
+        val text = if (baseUtf16 == 0) line.text else line.text.substring(baseUtf16)
+        return base + SoftWrap.segmentIndexFor(SoftWrap.wrap(text, wrapColumns, wrapMeasurer), offset)
+    }
+
+    /** Slice of one wrapped segment, in the units [LineLayoutBuilder] measures. */
+    private fun segmentSlice(
+        line: EditorLineSlice,
+        segment: VisualSegment,
+    ): EditorLineSlice =
+        EditorLineSlice(
+            index = line.index,
+            startByte = line.startByte + Utf8Offsets.utf8Length(line.text.substring(0, segment.startUtf16)),
+            text = line.text.substring(segment.startUtf16, segment.endUtf16),
+        )
+
+    /** Visual row of the caret, or `null` when the caret line is not loaded. */
+    private fun caretRow(): Int? {
+        val snapshot = viewportSnapshot ?: return null
+        val line = sliceForLine(snapshot.cursor.line) ?: return null
+        val utf16 = Utf8Offsets.byteToUtf16Index(line.text, snapshot.cursor.columnBytes)
+        return rowForLineSegment(line.index, segmentOf(line, utf16))
+    }
+
+    /** Global row of [segment] of [lineIndex], using the loaded rows when possible. */
+    private fun rowForLineSegment(
+        lineIndex: Int,
+        segment: Int,
+    ): Int {
+        laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == segment }?.let { return it.row }
+        if (!softWrapEnabled) return lineIndex
+        return session.visualRowOfLine(lineIndex) + segment
     }
 
     private fun updateCaretGeometry() {
@@ -2358,15 +2624,43 @@ class EditorView(
     internal fun keyboardShowCountForTest(): Int = keyboardShowCount
 
     /**
-     * Test hook (T-0014): drawable text of [lineIndex] when it is currently drawn.
+     * Test hook (T-0014): drawable text of [lineIndex]'s first segment when it is drawn.
      *
-     * Returns `null` for lines outside the drawn rows (including prefetch lines above or
+     * Returns `null` for lines outside the drawn rows (including prefetch rows above or
      * below the viewport), so tests can assert both the drawn content and the range.
      */
     internal fun visibleTextAt(lineIndex: Int): String? {
-        if (lineIndex < firstLine || lineIndex >= firstLine + visibleRows + 1) return null
-        return layoutAt(lineIndex)?.displayText
+        val entry = laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == 0 } ?: return null
+        return entry.layout.displayText.takeIf { isRowDrawn(entry.row) }
     }
+
+    /** Test hook (T-0034): drawable text of visual [row] when it is drawn. */
+    internal fun visibleRowTextAt(row: Int): String? {
+        val entry = rowAt(row) ?: return null
+        return entry.layout.displayText.takeIf { isRowDrawn(row) }
+    }
+
+    /** `true` when [row] is inside the painted range (T-0014). */
+    private fun isRowDrawn(row: Int): Boolean {
+        val top = firstVisibleRow()
+        return row in top until top + visibleRows + 1
+    }
+
+    /** Test hook (T-0034): total visual rows after soft wrap (equals lines when off). */
+    internal fun visualRowCountForTest(): Int = visualRowCount
+
+    /** Test hook (T-0034): `true` when the wrapped geometry is active. */
+    internal fun softWrapEnabledForTest(): Boolean = softWrapEnabled
+
+    /**
+     * Test hook (T-0034): top edge of [segment] of [line] in content coordinates.
+     *
+     * Returns `null` when the row cannot be resolved.
+     */
+    internal fun rowTopForTest(
+        line: Int,
+        segment: Int = 0,
+    ): Float? = rowTop(rowForLineSegment(line, segment))
 
     /** Test hook (T-0014): number of cached line layouts. */
     internal fun cachedLayoutCount(): Int = layoutCache.size
@@ -2521,8 +2815,10 @@ class EditorView(
         laidOutVersion = -1
         viewportSnapshot = null
         laidOutSlices = emptyList()
-        laidOutLines = emptyList()
-        layoutFirstLine = 0
+        laidOutRows = emptyList()
+        layoutFirstRow = 0
+        visualRowCount = 1
+        requestedWrapColumns = -1
         layoutCache.invalidateAll()
         // The gutter labels belong to the previous document's line numbers (T-0021).
         lineNumberLabels.clear()
@@ -2559,6 +2855,70 @@ class EditorView(
     fun applySettings(settings: EditorViewSettings) {
         setTextSizeSp(settings.textSizeSp.toFloat())
         setLineNumbersVisible(settings.lineNumbers)
+        setSoftWrap(settings.softWrap)
+        setInstalledWrapColumns(settings.wrapColumns)
+    }
+
+    /**
+     * Turns soft wrap on or off (T-0034, Q7, Q-T34-6).
+     *
+     * Turning it on only *asks* for the new column count: the view keeps the unwrapped
+     * path until [setInstalledWrapColumns] reports that the Rust index is ready, so a
+     * 10 MB rebuild never blocks drawing or typing. Turning it off returns to the old
+     * geometry immediately.
+     */
+    fun setSoftWrap(enabled: Boolean) {
+        if (enabled == softWrapRequested) {
+            if (enabled) requestWrapColumnsIfNeeded()
+            return
+        }
+        softWrapRequested = enabled
+        if (enabled) {
+            requestWrapColumnsIfNeeded()
+            return
+        }
+        softWrapEnabled = false
+        wrapColumns = 0
+        requestedWrapColumns = -1
+        scrollX = 0f
+        onWrapColumnsRequested(0)
+        invalidateAll()
+    }
+
+    /**
+     * Asks for the columns the current text area width needs, once per distinct value.
+     *
+     * ADR-0003 §2/§5: `columnAdvancePx = textPaint.measureText("0")`, columns =
+     * `floor(textAreaWidth / advance)`, and the rebuild runs in the view model on a
+     * background dispatcher.
+     */
+    private fun requestWrapColumnsIfNeeded() {
+        if (!softWrapRequested) return
+        val advance = textPaint.measureText(WRAP_COLUMN_SAMPLE)
+        if (advance <= 0f) return
+        val columns = (textAreaWidthPx() / advance).toInt().coerceAtLeast(1)
+        if (columns == wrapColumns || columns == requestedWrapColumns) return
+        requestedWrapColumns = columns
+        onWrapColumnsRequested(columns)
+    }
+
+    /**
+     * Applies the wrap width the session installed (ADR-0003 §5).
+     *
+     * Switching between the wrapped and unwrapped geometry drops every layout and keeps
+     * the top row where it was, so content does not jump; the caret is revealed again by
+     * [refreshViewport]. `0` means the Rust index is unwrapped (Q-T34-4).
+     */
+    fun setInstalledWrapColumns(columns: Int) {
+        val installed = columns.coerceAtLeast(0)
+        if (installed == wrapColumns) return
+        val anchorRow = firstVisibleRow()
+        wrapColumns = installed
+        softWrapEnabled = installed > 0
+        requestedWrapColumns = installed
+        if (!softWrapEnabled) scrollX = 0f
+        scrollY = anchorRow * lineHeight
+        invalidateAll()
     }
 
     /**
@@ -2571,16 +2931,18 @@ class EditorView(
     fun setTextSizeSp(textSizeSp: Float) {
         val size = EditorViewSettings.normalizeTextSize(textSizeSp)
         if (size == this.textSizeSp) return
-        val anchorLine = firstLine
+        val anchorRow = firstVisibleRow()
         this.textSizeSp = size
         textPaint.textSize = sp(size.toFloat())
         lineHeight = textPaint.fontSpacing
         gutterPaint.textSize = sp((size - GUTTER_SIZE_STEP_SP).toFloat())
         gutterDigitWidth = gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
         updateGutterWidth()
-        // Keep the top line where it was before the rows got taller or shorter.
-        scrollY = anchorLine * lineHeight
+        // Keep the top row where it was before the rows got taller or shorter.
+        scrollY = anchorRow * lineHeight
         invalidateAll()
+        // A new font can fit a different number of columns per row (ADR-0003 §5).
+        requestWrapColumnsIfNeeded()
     }
 
     /**
@@ -2605,20 +2967,46 @@ class EditorView(
      */
     fun invalidateAll() {
         layoutCache.invalidateAll()
+        laidOutRows = emptyList()
         layoutWindowPx = 0f
         maxLineWidth = 0f
         refreshViewport()
     }
 
     private val firstLine: Int
-        get() = EditorScrollGeometry.firstLineFor(scrollY, lineHeight, lineCount)
+        get() =
+            if (softWrapEnabled) {
+                val row = firstVisibleRow()
+                laidOutRows.firstOrNull { it.row >= row }?.lineIndex ?: (laidOutSlices.firstOrNull()?.index ?: 0)
+            } else {
+                EditorScrollGeometry.firstLineFor(scrollY, lineHeight, lineCount)
+            }
+
+    /** Number of rows the document occupies: visual rows with wrap on, else lines. */
+    private fun rowCount(): Int = if (softWrapEnabled) visualRowCount else lineCount
+
+    /** Top edge of [row] in content coordinates (before the scroll translation). */
+    private fun rowTop(row: Int): Float = paddingTop + row * lineHeight
+
+    /** Row drawn at the top of the viewport. */
+    private fun firstVisibleRow(): Int = EditorScrollGeometry.firstLineFor(scrollY, lineHeight, rowCount())
+
+    /** Loaded row at [row], or `null` outside the prefetch window. */
+    private fun rowAt(row: Int): SegmentRow? = laidOutRows.getOrNull(row - layoutFirstRow)
+
+    /** Loaded row of the first segment of [lineIndex], if any. */
+    private fun rowForLine(lineIndex: Int): SegmentRow? = laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == 0 }
 
     private fun caretRect(viewport: EditorViewportSnapshot): RectF? {
-        val cached = layoutAt(viewport.cursor.line) ?: return null
-        val textIndex = Utf8Offsets.byteToUtf16Index(cached.text, viewport.cursor.columnBytes)
-        val line = layoutForCaret(cached)
-        val x = textOriginX() + line.xForTextIndex(textIndex)
-        val top = lineTop(line.index)
+        val line = sliceForLine(viewport.cursor.line) ?: return null
+        val textIndex = Utf8Offsets.byteToUtf16Index(line.text, viewport.cursor.columnBytes)
+        val segmentIndex = segmentOf(line, textIndex)
+        val (base, segments) = segmentsFrom(line, segmentIndex)
+        val segment = segments.getOrNull((segmentIndex - base).coerceAtLeast(0)) ?: return null
+        val row = rowForLineSegment(line.index, segmentIndex)
+        val layout = rowAt(row)?.layout ?: segmentLayout(line, segment)
+        val x = textOriginX() + layout.xForTextIndex((textIndex - segment.startUtf16).coerceAtLeast(0))
+        val top = rowTop(row)
         return RectF(
             x - caretInset,
             top,
@@ -2627,53 +3015,41 @@ class EditorView(
         )
     }
 
+    /** Layout of one segment measured for the current text area width (not cached). */
+    private fun segmentLayout(
+        line: EditorLineSlice,
+        segment: VisualSegment,
+    ): LaidOutLine = layoutBuilder.layout(segmentSlice(line, segment), textAreaWidthPx().toFloat().coerceAtLeast(1f))
+
     /**
-     * Length of the caret line far enough to place the caret (S4).
+     * Layout of the row that starts [lineIndex].
      *
-     * A line truncated by the horizontal layout window reports its width at the window
-     * edge, which would pin the caret there and stop the viewport from scrolling to the
-     * real column. The caret line is therefore measured once up to the layout cap; only
-     * this one line pays the cost, only while it is truncated, and the result is not
-     * cached. The extra width also raises `maxLineWidth` so the horizontal scroll range
-     * can reach the caret.
+     * With soft wrap off this is the whole (possibly truncated) line, exactly as before
+     * T-0034; with it on it is segment 0, which is what a line-level query wants.
      */
-    private fun layoutForCaret(cached: LaidOutLine): LaidOutLine {
-        if (!cached.truncated) return cached
-        val slice = laidOutSlices.getOrNull(cached.index - layoutFirstLine) ?: return cached
-        val measured = layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX)
-        if (measured.width > maxLineWidth) maxLineWidth = measured.width
-        return measured
-    }
-
-    /** Cached layout of [lineIndex], or `null` when it is outside the prefetch window. */
-    private fun layoutAt(lineIndex: Int): LaidOutLine? = laidOutLines.getOrNull(lineIndex - layoutFirstLine)
-
-    /** Top edge of [lineIndex] in content coordinates (before the scroll translation). */
-    private fun lineTop(lineIndex: Int): Float = paddingTop + lineIndex * lineHeight
+    private fun layoutAt(lineIndex: Int): LaidOutLine? = rowForLine(lineIndex)?.layout
 
     private fun composingUnderlines(viewport: EditorViewportSnapshot): List<ComposingUnderline> {
         val start = inputHandler.composingStartByte
         val end = inputHandler.composingEndByte
         if (start < 0 || end <= start) return emptyList()
         val result = ArrayList<ComposingUnderline>(1)
-        val slices = viewport.lines
-        for (position in slices.indices) {
-            val slice = slices[position]
-            // Lines are contiguous and the terminator is one byte, so the next line's
-            // startByte - 1 is the last byte of this line.
-            val lineEndByte = if (position + 1 < slices.size) slices[position + 1].startByte - 1 else Int.MAX_VALUE
-            if (end <= slice.startByte || start > lineEndByte) continue
-            val line = layoutAt(slice.index) ?: continue
-            val spanStart = maxOf(start, slice.startByte) - slice.startByte
-            val spanEnd = minOf(end, lineEndByte) - slice.startByte
-            val startIndex = Utf8Offsets.byteToUtf16Index(line.text, spanStart)
-            val endIndex = Utf8Offsets.byteToUtf16Index(line.text, spanEnd)
+        for (entry in laidOutRows) {
+            val text = entry.layout.text
+            val rowStartByte = entry.startByte
+            val rowEndByte = entry.startByte + Utf8Offsets.utf8Length(text)
+            if (end <= rowStartByte || start >= rowEndByte) continue
+            val rowBytes = Utf8Offsets.utf8Length(text)
+            val spanStart = (maxOf(start, rowStartByte) - rowStartByte).coerceIn(0, rowBytes)
+            val spanEnd = (minOf(end, rowEndByte) - rowStartByte).coerceIn(0, rowBytes)
+            val startIndex = Utf8Offsets.byteToUtf16Index(text, spanStart)
+            val endIndex = Utf8Offsets.byteToUtf16Index(text, spanEnd)
             if (endIndex <= startIndex) continue
             result +=
                 ComposingUnderline(
-                    startX = textOriginX() + line.xForTextIndex(startIndex),
-                    endX = textOriginX() + line.xForTextIndex(endIndex),
-                    y = lineTop(line.index) + lineHeight - dp(1f),
+                    startX = textOriginX() + entry.layout.xForTextIndex(startIndex),
+                    endX = textOriginX() + entry.layout.xForTextIndex(endIndex),
+                    y = rowTop(entry.row) + lineHeight - dp(1f),
                 )
         }
         return result
@@ -2693,15 +3069,15 @@ class EditorView(
             selectionRowRect.set(row.left, row.top, row.right, row.bottom)
             canvas.drawRect(selectionRowRect, selectionPaint)
         }
-        // Only fully visible rows are drawn; prefetch lines are laid out, not painted.
-        val start = maxOf(firstLine, layoutFirstLine)
-        val endExclusive = minOf(firstLine + visibleRows + 1, layoutFirstLine + laidOutLines.size)
+        // Only fully visible rows are drawn; prefetch rows are laid out, not painted.
+        val topRow = firstVisibleRow()
+        val bottomRowExclusive = topRow + visibleRows + 1
         val textOrigin = textOriginX()
-        if (lineNumbersVisible) drawLineNumbers(canvas, start, endExclusive, baselineOffset)
-        for (lineIndex in start until endExclusive) {
-            val line = laidOutLines[lineIndex - layoutFirstLine]
-            if (line.displayText.isEmpty()) continue
-            canvas.drawText(line.displayText, textOrigin, lineTop(lineIndex) + baselineOffset, textPaint)
+        if (lineNumbersVisible) drawLineNumbers(canvas, topRow, bottomRowExclusive, baselineOffset)
+        for (entry in laidOutRows) {
+            if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
+            if (entry.layout.displayText.isEmpty()) continue
+            canvas.drawText(entry.layout.displayText, textOrigin, rowTop(entry.row) + baselineOffset, textPaint)
         }
         for (underline in composingUnderlines) {
             canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, composingPaint)
@@ -2715,21 +3091,23 @@ class EditorView(
     /**
      * Paints the cached line numbers for the drawn rows (Q-T21-2/Q-T21-3).
      *
-     * Right aligned at the end of the gutter, on the same baseline as the text, and
-     * only for the rows `[start, endExclusive)` the viewport paints. The strings were
-     * generated by [refreshLineLabels] outside the draw path, so this loop allocates
-     * nothing and calls no FFI (U10). The gutter does not follow `scrollX`.
+     * Right aligned at the end of the gutter, on the same baseline as the text. Only
+     * segment 0 of a logical line gets a number; continuation rows stay blank
+     * (Q-T34-5). The strings were generated by [refreshLineLabels] outside the draw
+     * path, so this loop allocates nothing and calls no FFI (U10).
      */
     private fun drawLineNumbers(
         canvas: Canvas,
-        start: Int,
-        endExclusive: Int,
+        topRow: Int,
+        bottomRowExclusive: Int,
         baselineOffset: Float,
     ) {
         val x = paddingLeft + gutterWidth - gutterPaddingEnd
-        for (lineIndex in start until endExclusive) {
-            val label = lineNumberLabels.labelAt(lineIndex) ?: continue
-            canvas.drawText(label, x, lineTop(lineIndex) + baselineOffset, gutterPaint)
+        for (entry in laidOutRows) {
+            if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
+            if (entry.segment != 0) continue
+            val label = lineNumberLabels.labelAt(entry.lineIndex) ?: continue
+            canvas.drawText(label, x, rowTop(entry.row) + baselineOffset, gutterPaint)
         }
     }
 
@@ -2793,6 +3171,29 @@ class EditorView(
         val y: Float,
     )
 
+    /**
+     * One drawn row (T-0034): a segment of a logical line.
+     *
+     * With soft wrap off a row is the whole logical line (`segment == 0`), so every
+     * drawing and hit-testing path uses the same unit (ADR-0003 §7).
+     *
+     * @property row global visual row, used for `y` and for the number of the row.
+     * @property lineIndex logical line this row belongs to.
+     * @property segment zero-based wrapped segment inside that line.
+     * @property startUtf16 segment start in the line text (UTF-16).
+     * @property startByte document byte offset of [startUtf16].
+     * @property layout geometry of the segment text (tabs expanded, caret offsets).
+     */
+    private class SegmentRow(
+        val row: Int,
+        val lineIndex: Int,
+        val segment: Int,
+        val startUtf16: Int,
+        val endUtf16: Int,
+        val startByte: Int,
+        val layout: LaidOutLine,
+    )
+
     // endregion
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
@@ -2808,6 +3209,9 @@ class EditorView(
 
         /** Measured once per font size to size the gutter; monospace digits all match. */
         const val GUTTER_DIGIT_SAMPLE = "0"
+
+        /** ADR-0003 §2: a monospace digit gives the advance of one display column. */
+        const val WRAP_COLUMN_SAMPLE = "0"
 
         const val MAX_CONTEXT_UNITS = 65_536
         const val LOG_TAG = "rcode-editor"

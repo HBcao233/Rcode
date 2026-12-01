@@ -26,6 +26,7 @@
     <string name="action_bar_bracket_close">插入右方括号</string>
     <string name="action_bar_edit">编辑</string>
     <string name="editor_settings_line_numbers">行号</string>
+    <string name="editor_settings_soft_wrap">软换行</string>
     <string name="editor_settings_font_decrease">减小字号</string>
     <string name="editor_settings_font_decrease_label">A\u2212</string>
     <string name="editor_settings_font_increase">增大字号</string>

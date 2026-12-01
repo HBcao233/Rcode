@@ -44,7 +44,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use rcode_buffer::{BufferError, History, TextBuffer};
+use rcode_buffer::{BufferError, History, TextBuffer, VisualIndex};
 use rcode_fs::codec;
 
 /// Upper bound for one viewport request, so a bad caller cannot allocate without limit.
@@ -237,6 +237,48 @@ pub struct EditorLine {
     pub start_byte: u32,
     /// Line content, excluding `\n` (and a preceding `\r` for CRLF files).
     pub text: String,
+    /// Display columns of the whole line (ADR-0003 §1); `0` when soft wrap is off.
+    pub display_columns: u32,
+    /// Visual rows this line occupies after soft wrap; at least 1, and 1 when wrap is off.
+    pub visual_rows: u32,
+    /// Resume points for a very long line (ADR-0003 §3); empty for normal lines.
+    pub wrap_checkpoints: Vec<WrapCheckpoint>,
+}
+
+/// Where wrapping of a very long line may resume (ADR-0003 §3).
+///
+/// A renderer starts at the latest checkpoint whose `segment` is at most the target
+/// segment and wraps from `utf16_offset`, instead of scanning the line from its start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct WrapCheckpoint {
+    /// Segment index the checkpoint starts at (a multiple of 64).
+    pub segment: u32,
+    /// UTF-16 offset of that segment's start inside the line.
+    pub utf16_offset: u32,
+}
+
+/// Result of [`EditorSession::set_wrap_columns`] (ADR-0003 §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct WrapUpdateResult {
+    /// `columns_per_row` the document index is currently built with; `0` means off.
+    pub installed_columns_per_row: u32,
+    /// Document version the index was built from (or the current one when nothing
+    /// was installed).
+    pub version: u64,
+    /// `false` when the text changed during every rebuild attempt; the caller keeps
+    /// the old index and retries with the same value when the user is idle.
+    pub complete: bool,
+}
+
+/// Logical line and segment of one visual row (ADR-0003 §6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct VisualRowLocation {
+    /// Version of the text the answer was computed from.
+    pub version: u64,
+    /// Zero-based logical line.
+    pub line: u32,
+    /// Zero-based wrapped segment inside `line`.
+    pub segment: u32,
 }
 
 /// Snapshot of the visible lines plus the caret and selection, tied to a document
@@ -256,6 +298,11 @@ pub struct EditorViewport {
     /// Selection at the time of the snapshot, taken from the same lock as
     /// [`Self::lines`], [`Self::cursor`] and [`Self::version`].
     pub selection: EditorSelection,
+    /// Total visual rows in the document after soft wrap; at least 1, and equal to the
+    /// logical line count when soft wrap is off (ADR-0003 §6).
+    pub visual_row_count: u32,
+    /// Global visual row of the first segment of [`Self::first_line`].
+    pub first_visual_row: u32,
 }
 
 /// Line ending to write for every `\n` of the buffer text.
@@ -370,6 +417,11 @@ fn to_u32(value: usize) -> u32 {
     value.min(u32::MAX as usize) as u32
 }
 
+/// Clamps a `u64` count (visual rows) to a `usize` for [`to_u32`].
+fn fit_usize(value: u64) -> usize {
+    value.min(usize::MAX as u64) as usize
+}
+
 struct Doc {
     /// Authoritative text; owns the version number.
     buffer: TextBuffer,
@@ -389,6 +441,12 @@ struct Doc {
     selection_anchor: usize,
     /// Format to save the document with, set by `codec::decode` on open.
     format: DocumentFormat,
+    /// Document-wide visual row index after soft wrap (ADR-0003 §3).
+    ///
+    /// View state: it never changes the version, the selection, the undo history or
+    /// `dirty`. Updated after every text edit, rebuilt on `open` and when the wrap
+    /// width changes.
+    visual: VisualIndex,
 }
 
 impl Doc {
@@ -399,6 +457,7 @@ impl Doc {
             cursor: 0,
             selection_anchor: 0,
             format: DocumentFormat::new_file(),
+            visual: VisualIndex::new(0),
         }
     }
 
@@ -406,6 +465,7 @@ impl Doc {
     fn record(&mut self, edit: &rcode_buffer::Edit, inserted: &str, caret_before: usize) {
         self.history
             .record(edit, inserted, caret_before, Instant::now());
+        self.visual.apply_edit(&self.buffer, edit);
     }
 
     fn cursor_info(&self) -> EditorCursor {
@@ -489,6 +549,12 @@ impl EditorSession {
         doc.cursor = 0;
         doc.collapse_selection();
         doc.format = decoded.format.into();
+        // Same background step as opening: the visual row index must match the new
+        // text before the first viewport is served (ADR-0003 §4).
+        {
+            let Doc { buffer, visual, .. } = &mut *doc;
+            visual.rebuild(buffer);
+        }
         Ok(OpenedDocument {
             version,
             line_count: to_u32(doc.buffer.line_count()),
@@ -760,17 +826,22 @@ impl EditorSession {
             history,
             cursor,
             selection_anchor,
+            visual,
             ..
         } = &mut *doc;
+        let mut applied: Option<rcode_buffer::Edit> = None;
         let result = history.undo(|group| {
-            buffer
-                .replace(group.undo_range(), &group.removed)
-                .map(|_| ())
+            let edit = buffer.replace(group.undo_range(), &group.removed)?;
+            applied = Some(edit);
+            Ok(())
         });
         match result {
             Ok(Some(new_cursor)) => {
                 *cursor = new_cursor;
                 *selection_anchor = new_cursor;
+                if let Some(edit) = applied {
+                    visual.apply_edit(buffer, &edit);
+                }
                 Some(buffer.version())
             }
             // Nothing to undo, or a group that no longer fits the buffer (the
@@ -792,17 +863,22 @@ impl EditorSession {
             history,
             cursor,
             selection_anchor,
+            visual,
             ..
         } = &mut *doc;
+        let mut applied: Option<rcode_buffer::Edit> = None;
         let result = history.redo(|group| {
-            buffer
-                .replace(group.redo_range(), &group.inserted)
-                .map(|_| ())
+            let edit = buffer.replace(group.redo_range(), &group.inserted)?;
+            applied = Some(edit);
+            Ok(())
         });
         match result {
             Ok(Some(new_cursor)) => {
                 *cursor = new_cursor;
                 *selection_anchor = new_cursor;
+                if let Some(edit) = applied {
+                    visual.apply_edit(buffer, &edit);
+                }
                 Some(buffer.version())
             }
             Ok(None) | Err(_) => None,
@@ -951,10 +1027,24 @@ impl EditorSession {
             .buffer
             .lines(first, count)
             .into_iter()
-            .map(|line| EditorLine {
-                index: to_u32(line.index),
-                start_byte: to_u32(line.start_byte),
-                text: doc.buffer.slice_to_string(line.content).unwrap_or_default(),
+            .map(|line| {
+                let metrics = doc.visual.line_metrics(line.index);
+                EditorLine {
+                    index: to_u32(line.index),
+                    start_byte: to_u32(line.start_byte),
+                    text: doc.buffer.slice_to_string(line.content).unwrap_or_default(),
+                    display_columns: metrics.display_columns,
+                    visual_rows: metrics.rows,
+                    wrap_checkpoints: doc
+                        .visual
+                        .checkpoints(line.index)
+                        .iter()
+                        .map(|checkpoint| WrapCheckpoint {
+                            segment: checkpoint.segment,
+                            utf16_offset: checkpoint.utf16_offset,
+                        })
+                        .collect(),
+                }
             })
             .collect();
         EditorViewport {
@@ -964,7 +1054,94 @@ impl EditorSession {
             lines,
             cursor: doc.cursor_info(),
             selection: doc.selection_info(),
+            visual_row_count: to_u32(fit_usize(doc.visual.rows())),
+            first_visual_row: to_u32(fit_usize(doc.visual.visual_row_of_line(first))),
         }
+    }
+
+    /// Sets the soft-wrap width of the document index (ADR-0003 §5–§6).
+    ///
+    /// `columns_per_row == 0` turns soft wrap off: every line reports one visual row,
+    /// zero display columns, and the text is not scanned. Any other value is clamped
+    /// to at least 1 and makes the index measure every line with that many columns.
+    ///
+    /// This is **view state**: it never changes the text, the version, the caret, the
+    /// selection, the undo history or `dirty`, and calling it twice with the same
+    /// value is a no-op.
+    ///
+    /// Rebuilding is `O(document)`. The snapshot is a cheap rope clone taken under the
+    /// lock; the measurement runs **without** the lock, and the result is installed
+    /// only when the version did not change, so typing never blocks. If the text moved
+    /// on during all three attempts, `complete == false` is returned and the caller
+    /// should retry with the same value when the user is idle (Q-T34-6).
+    ///
+    /// **Never call this on the main thread.**
+    pub fn set_wrap_columns(&self, columns_per_row: u32) -> WrapUpdateResult {
+        const ATTEMPTS: usize = 3;
+        for _ in 0..ATTEMPTS {
+            let (snapshot, version) = {
+                let doc = self.lock();
+                if doc.visual.columns_per_row() == columns_per_row {
+                    return WrapUpdateResult {
+                        installed_columns_per_row: columns_per_row,
+                        version: doc.buffer.version(),
+                        complete: true,
+                    };
+                }
+                // `TextBuffer` clones the rope, so this is cheap and does not copy the
+                // text while other threads may be editing it.
+                (doc.buffer.clone(), doc.buffer.version())
+            };
+            let mut rebuilt = VisualIndex::new(columns_per_row);
+            rebuilt.rebuild(&snapshot);
+            drop(snapshot);
+            let mut doc = self.lock();
+            if doc.buffer.version() != version {
+                // Typing happened during the rebuild: discard and try again.
+                continue;
+            }
+            doc.visual = rebuilt;
+            return WrapUpdateResult {
+                installed_columns_per_row: columns_per_row,
+                version,
+                complete: true,
+            };
+        }
+        let doc = self.lock();
+        WrapUpdateResult {
+            installed_columns_per_row: doc.visual.columns_per_row(),
+            version: doc.buffer.version(),
+            complete: false,
+        }
+    }
+
+    /// Visual row of the first segment of logical line `line` (ADR-0003 §6).
+    ///
+    /// Clamped to the document. Does not change the version or any other state.
+    pub fn visual_row_of_line(&self, line: u32) -> u32 {
+        let doc = self.lock();
+        to_u32(fit_usize(doc.visual.visual_row_of_line(line as usize)))
+    }
+
+    /// Logical line and segment displayed at visual row `row` (ADR-0003 §6).
+    ///
+    /// `row` is clamped to `0..visual_row_count`. The returned `version` identifies the
+    /// text the answer belongs to; a caller that sees it change must use the newest
+    /// snapshot instead.
+    pub fn line_at_visual_row(&self, row: u32) -> VisualRowLocation {
+        let doc = self.lock();
+        let location = doc.visual.line_at_visual_row(row as u64);
+        VisualRowLocation {
+            version: doc.buffer.version(),
+            line: to_u32(location.line),
+            segment: location.segment,
+        }
+    }
+
+    /// Number of visual rows in the document (ADR-0003 §6).
+    pub fn visual_row_count(&self) -> u32 {
+        let doc = self.lock();
+        to_u32(fit_usize(doc.visual.rows()))
     }
 
     /// Returns up to `max_utf16_units` UTF-16 code units of text immediately before
@@ -1255,6 +1432,135 @@ mod tests {
         let after = session.viewport(0, 1);
         assert!(after.version > before.version);
         assert_eq!(after.lines[0].text, "ab");
+    }
+
+    #[test]
+    fn soft_wrap_is_off_by_default() {
+        let session = session_with("abcdef\ngh");
+        let viewport = session.viewport(0, 10);
+        assert_eq!(viewport.visual_row_count, 2);
+        assert_eq!(viewport.first_visual_row, 0);
+        for line in &viewport.lines {
+            assert_eq!(line.visual_rows, 1);
+            assert_eq!(line.display_columns, 0);
+            assert!(line.wrap_checkpoints.is_empty());
+        }
+        assert_eq!(session.visual_row_count(), 2);
+        assert_eq!(session.visual_row_of_line(1), 1);
+    }
+
+    #[test]
+    fn set_wrap_columns_counts_visual_rows_without_touching_the_document() {
+        let session = session_with("abcdef\n中文");
+        session.set_selection(1, 3);
+        let before = (
+            session.version(),
+            session.cursor(),
+            session.selection(),
+            session.can_undo(),
+            session.can_redo(),
+        );
+        let result = session.set_wrap_columns(4);
+        assert!(result.complete);
+        assert_eq!(result.installed_columns_per_row, 4);
+        assert_eq!(result.version, before.0);
+        assert_eq!(
+            (
+                session.version(),
+                session.cursor(),
+                session.selection(),
+                session.can_undo(),
+                session.can_redo(),
+            ),
+            before
+        );
+
+        let viewport = session.viewport(0, 10);
+        // "abcdef" = 2 rows, "中文" = 1 row.
+        assert_eq!(viewport.visual_row_count, 3);
+        assert_eq!(viewport.lines[0].display_columns, 6);
+        assert_eq!(viewport.lines[0].visual_rows, 2);
+        assert_eq!(viewport.lines[1].display_columns, 4);
+        assert_eq!(viewport.lines[1].visual_rows, 1);
+        assert_eq!(session.visual_row_of_line(1), 2);
+        assert_eq!(
+            session.line_at_visual_row(1),
+            VisualRowLocation {
+                version: viewport.version,
+                line: 0,
+                segment: 1,
+            }
+        );
+        assert_eq!(session.line_at_visual_row(99).line, 1);
+
+        let tail = session.viewport(1, 1);
+        assert_eq!(tail.first_visual_row, 2);
+
+        // Turning wrap off restores one row per line and drops the columns.
+        let off = session.set_wrap_columns(0);
+        assert!(off.complete);
+        assert_eq!(session.visual_row_count(), 2);
+        assert_eq!(session.viewport(0, 10).lines[0].display_columns, 0);
+    }
+
+    #[test]
+    fn edits_and_history_keep_the_visual_index_in_sync() {
+        let session = session_with("abcdef");
+        assert!(session.set_wrap_columns(3).complete);
+        assert_eq!(session.visual_row_count(), 2);
+
+        session.insert_text("ghi".to_string());
+        assert_eq!(session.visual_row_count(), 3);
+        // The two inserts merge into one undo group (500 ms window, no newline), so
+        // undo removes the whole text and redo brings all of it back.
+        session.undo();
+        assert_eq!(session.line_count(), 1);
+        assert_eq!(session.visual_row_count(), 1);
+        session.redo();
+        assert_eq!(session.visual_row_count(), 3);
+
+        session
+            .replace_range(0, 0, "\n".to_string())
+            .unwrap_or_default();
+        let viewport = session.viewport(0, 10);
+        assert_eq!(viewport.line_count, 2);
+        assert_eq!(viewport.lines[0].text, "");
+        assert_eq!(viewport.lines[1].text, "abcdefghi");
+        assert_eq!(session.visual_row_count(), 4);
+    }
+
+    #[test]
+    fn open_rebuilds_the_visual_index_with_the_current_width() {
+        let session = EditorSession::new();
+        assert!(session.set_wrap_columns(2).complete);
+        open_ok(&session, b"abcd\nef");
+        // "abcd" = 2 rows, "ef" = 1 row.
+        assert_eq!(session.visual_row_count(), 3);
+        let viewport = session.viewport(0, 10);
+        assert_eq!(viewport.lines[0].visual_rows, 2);
+        assert_eq!(viewport.lines[1].visual_rows, 1);
+    }
+
+    #[test]
+    fn long_lines_report_checkpoints() {
+        let session = session_with(&"a".repeat(600));
+        assert!(session.set_wrap_columns(5).complete);
+        let viewport = session.viewport(0, 1);
+        let line = &viewport.lines[0];
+        assert_eq!(line.display_columns, 600);
+        assert_eq!(line.visual_rows, 120);
+        assert_eq!(line.wrap_checkpoints.len(), 1);
+        assert_eq!(line.wrap_checkpoints[0].segment, 64);
+        assert_eq!(line.wrap_checkpoints[0].utf16_offset, 320);
+    }
+
+    #[test]
+    fn short_lines_have_no_checkpoints_and_no_extra_rows() {
+        let session = session_with("hello world");
+        assert!(session.set_wrap_columns(80).complete);
+        let viewport = session.viewport(0, 1);
+        assert_eq!(viewport.lines[0].visual_rows, 1);
+        assert!(viewport.lines[0].wrap_checkpoints.is_empty());
     }
 
     #[test]

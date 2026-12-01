@@ -12,11 +12,15 @@ import org.junit.Test
  */
 class EditorViewSettingsTest {
     @Test
-    fun `defaults are 14 sp with line numbers off`() {
+    fun `defaults are 14 sp with line numbers on`() {
         val settings = EditorViewSettings()
 
         assertEquals(14, settings.textSizeSp)
-        assertFalse(settings.lineNumbers)
+        // 0337fb6 changed the default to on; soft wrap stays off (Q7).
+        assertTrue(settings.lineNumbers)
+        assertFalse(settings.softWrap)
+        assertEquals(0, settings.wrapColumns)
+        assertFalse(settings.wrapBuilding)
         assertTrue(settings.canDecreaseTextSize)
         assertTrue(settings.canIncreaseTextSize)
     }
@@ -83,6 +87,25 @@ class EditorViewSettingsTest {
         val settings = EditorViewSettings()
 
         assertTrue(settings === settings.withTextSize(14f))
-        assertTrue(settings === settings.withLineNumbers(false))
+        assertTrue(settings === settings.withLineNumbers(true))
+        assertTrue(settings === settings.withSoftWrap(false))
+        assertTrue(settings === settings.withWrapColumns(0))
+    }
+
+    @Test
+    fun `wrap width changes invalidate the installed columns`() {
+        val settings = EditorViewSettings(softWrap = true, wrapColumns = 40)
+
+        assertEquals(40, settings.withWrapColumns(40).wrapColumns)
+        assertEquals(20, settings.withWrapColumns(20).wrapColumns)
+        assertEquals(0, settings.withWrapColumns(-3).wrapColumns)
+    }
+
+    @Test
+    fun `a wrap rebuild can be observed by the menu`() {
+        val settings = EditorViewSettings().withWrapBuilding(true)
+
+        assertTrue(settings.wrapBuilding)
+        assertFalse(settings.withWrapBuilding(false).wrapBuilding)
     }
 }
