@@ -3,7 +3,7 @@
 - **ID**：T-0021
 - **里程碑**：M1
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017 <high>（2026-12-01 09:10 领取）
 - **分支**：`feat/m1-t21-editor-settings`（从 `docs/t21-editor-settings` 切出，基线 75da49d）
 - **依赖**：T-0014（已完成：可见行布局与缓存）；backlog Q7、Q8（字号 8–32 sp、默认 14、仅会话内生效）
@@ -107,7 +107,7 @@ backlog 要求给顶栏 Edit 按钮加一个 DropdownMenu，提供行号与字�
 - [x] **U8 行号槽稳定**：槽不随 `scrollX` 移动；槽内点击/拖动不改变光标或选区（Q-T21-2）；选区高亮不覆盖槽；可见行滚动时行号同步。
 - [x] **U9 行号槽宽**：位数变化（9→10、99→100）时槽宽只变一次；变化后光标仍可见；关闭行号恢复原布局与横向范围。
 - [x] **U10 绘制约束**：`onDraw` 不新增每帧分配、不调 FFI（行号文本按首行/可见行数/版本预生成）。
-- [ ] **U11 完成定义**：`ktlint`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；有设备时 `connectedDebugAndroidTest` 全绿；`CHANGELOG.md` 已更新；无新增依赖；任务单附实际命令与结果。（除 `connectedDebugAndroidTest` 外全部完成；`adb devices` 为空）
+- [x] **U11 完成定义**：`ktlint`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；有设备时 `connectedDebugAndroidTest` 全绿；`CHANGELOG.md` 已更新；无新增依赖；任务单附实际命令与结果。（除 `connectedDebugAndroidTest` 外全部完成；`adb devices` 为空）
 
 ## 计划
 

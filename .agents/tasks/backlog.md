@@ -51,10 +51,6 @@
   - 相关 skill：perf-benchmark
 
 ### 编辑器设置（会话内）
-- [ ] **T-0021 行号、字号**（依赖 T-0014，Q8）
-  - 任务单 `T-0021-editor-settings.md` - **Review**（负责人 deepseek-v4p1-flash-1017 <high>，分支 `feat/m1-t21-editor-settings`；实现完成，待真机跑 `connectedDebugAndroidTest` 与手动用例）
-  - 范围：给 TopAppBar 的 Edit 按钮添加 DropdownMenu，其中添加行号显示复选框、字号大小，设置只对当前会话生效
-  - 验收：两项开关/调整即时生效；字号范围符合 Q8；行号槽不参与文本命中、不随横向滚动移动。
 - [ ] **T-0034 软换行（折行渲染与视觉行坐标）**（依赖 T-0021、ADR-0003，Q7）
   - 任务单 `T-0034-soft-wrap.md` - 待确认（Q-T34-1..6；Q-T34-2 阻塞实现）
   - 范围：长行按可用宽度折成多个视觉行；点击/光标/选区/滚动条/行号按视觉行映射；默认关闭，切换即时生效。
@@ -179,6 +175,11 @@
   - 任务单 `T-0030-mouse-input.md` - Reviewed
   - 负责人：deepseek-v4p1-flash-1017；分支 `feat/m1-t30-mouse-input`
   - 范围：鼠标接入时左键选区，右键显示context菜单，滚轮上下滚动，Shift+滚轮左右滚动。
+
+- [x] **T-0021 行号、字号**（依赖 T-0014，Q8）
+  - 任务单 `T-0021-editor-settings.md` - Reviewed（分支 `feat/m1-t21-editor-settings`）
+  - 范围：给 TopAppBar 的 Edit 按钮添加 DropdownMenu，其中添加行号显示复选框、字号大小，设置只对当前会话生效
+  - 验收：两项开关/调整即时生效；字号范围符合 Q8；行号槽不参与文本命中、不随横向滚动移动。
 
 ## 阻塞
 
