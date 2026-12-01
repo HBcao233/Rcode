@@ -134,6 +134,34 @@ class SoftWrapInstrumentedTest {
         }
     }
 
+    @Test
+    fun positioningTheCaretAfterScrollingKeepsTheVisibleRowsLoaded() {
+        // Scrolling does not move the caret, so a fetch anchored on the old caret would
+        // leave the rows the user is looking at without layouts.
+        val text = (0 until 300).joinToString("\n") { "abcdefghij" }
+        wrapped(text, columns = 4) { _, view ->
+            instrumentation.runOnMainSync {
+                view.scrollContentForTest(0f, 3f * view.lineHeightPx() * view.visibleRowsForTest())
+            }
+            val scrollY = view.scrollOffsetsForTest().second
+            val topRow = (scrollY / view.lineHeightPx()).toInt()
+            assertNotNull("precondition: the scrolled rows are loaded", view.visibleRowTextAt(topRow + 3))
+
+            instrumentation.runOnMainSync {
+                view.moveCaretForTest(
+                    view.textOriginXPixels() + 1f,
+                    3f * view.lineHeightPx() + view.lineHeightPx() / 2f,
+                )
+            }
+
+            val topAfter = (view.scrollOffsetsForTest().second / view.lineHeightPx()).toInt()
+            assertNotNull(
+                "the visible rows must stay loaded after positioning the caret",
+                view.visibleRowTextAt(topAfter + 3),
+            )
+        }
+    }
+
     private fun colors() =
         EditorColors(
             background = 0xFFFFFFFF.toInt(),

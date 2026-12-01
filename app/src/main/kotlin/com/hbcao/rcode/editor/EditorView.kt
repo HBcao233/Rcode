@@ -1526,7 +1526,11 @@ class EditorView(
 
     /** Slice of [lineIndex] from the loaded window, or a one-line FFI read on a miss. */
     private fun sliceForLine(lineIndex: Int): EditorLineSlice? {
-        laidOutSlices.getOrNull(lineIndex - layoutFirstRow)?.let { return it }
+        // `laidOutSlices` is indexed by line, while `layoutFirstRow` is a *visual row*
+        // once soft wrap is on; the snapshot's first line is the right base in both
+        // modes.
+        val firstLine = viewportSnapshot?.firstLine ?: return session.viewport(lineIndex, 1).lines.firstOrNull()
+        laidOutSlices.getOrNull(lineIndex - firstLine)?.let { return it }
         return session.viewport(lineIndex, 1).lines.firstOrNull()
     }
 
@@ -2075,6 +2079,9 @@ class EditorView(
                 clampScrollOffsets()
                 revealCaretHorizontally()
                 clampScrollOffsets()
+                // Revealing a selection endpoint can move the viewport outside the
+                // loaded rows (a handle drag or a Shift-tap from far away).
+                ensureVisibleLinesLaidOut()
             }
         }
         refreshLineLabels()
@@ -2385,15 +2392,19 @@ class EditorView(
         if (contentHeight() <= 0f) return
         val rows = updateVisibleRows()
 
-        val anchorRow = if (followCaret) caretRow() ?: firstVisibleRow() else firstVisibleRow()
-        loadViewport(rows, anchorRow)
+        // Anchor the fetch on the rows the user is looking at, not on the caret: after
+        // scrolling away from the caret a tap only *reveals* the caret, so a window
+        // loaded around the old caret would leave the visible rows without layouts and
+        // part of the text would not be painted. The reveal below moves the viewport at
+        // most one screen, and [ensureVisibleLinesLaidOut] covers the rest.
+        loadViewport(rows, firstVisibleRow())
 
         if (followCaret) {
             // S4 / V7: after an edit, a caret move or a size change the caret row is
             // scrolled into view with the smallest possible movement.
             scrollY =
                 EditorScrollGeometry.scrollYToRevealRow(
-                    row = caretRow() ?: anchorRow,
+                    row = caretRow() ?: firstVisibleRow(),
                     lineHeight = lineHeight,
                     scrollY = scrollY,
                     contentHeight = contentHeight(),
@@ -2401,6 +2412,9 @@ class EditorView(
             clampScrollOffsets()
             revealCaretHorizontally()
             clampScrollOffsets()
+            // The caret may be farther than one screen from the old viewport (Home/End,
+            // a programmatic jump, a tap after scrolling); load the rows it moved to.
+            ensureVisibleLinesLaidOut()
         }
         invalidate()
     }
