@@ -3,9 +3,9 @@
 - **ID**：T-0023
 - **里程碑**：M1（G4；A8 的后半段，前半段写入见 T-0022）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：实现分支建议 `feat/m1-t23-draft-recovery`（本任务单由 `docs/m1-t23-draft-recovery` 起草）
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`feat/m1-t23-draft-recovery`（任务单起草于 `docs/m1-t23-draft-recovery`）
 - **涉及模块**：state（恢复状态与 `MainViewModel` 接线）、ui（顶栏“恢复中”副标题与结果 snackbar、More 菜单丢弃入口）、`app/src/test`、`app/src/androidTest`、`values/strings.xml`、`values-zh-rCN/strings.xml`、`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、`roadmap.md` A8
 - **相关 skill**：kotlin-compose-ui、testing-qa；真机 A8 用例记录实际命令与结果
 
@@ -220,7 +220,7 @@ adb shell am force-stop com.hbcao.rcode
 
 ## 阻塞
 
-- 待人类确认 Q-T23-4/5（恢复后丢弃入口、损坏草稿处理）后才能把状态改为 Ready 并开始实现；启动行为、多草稿、文件变化检测已确认。
+- 无。Q-T23-4/5 已由人类确认（丢弃入口按方案 A 不新增入口；损坏草稿删除并记录日志）。
 
 ## 交接记录
 
