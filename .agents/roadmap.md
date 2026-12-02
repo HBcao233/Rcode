@@ -167,3 +167,4 @@ syntax(框架+JSON/Markdown) ─► 其余语言 ─┴────────�
 - 2026-12-02：按 Q-T17-8 的人类决定把 §1.2 依赖图的 `syntax(框架)` 改为 `syntax(框架+JSON/Markdown)`，语言顺序以 backlog 为准。M1 范围未变。
 - 2026-12-02：T-0017 实现完成（`core/crates/rcode-syntax`：tree-sitter 0.27.2 + tree-sitter-highlight 0.27.2 + tree-sitter-json 0.24.8 + tree-sitter-md 0.5.4；JSON/Markdown span 输出、快照/属性测试、Criterion 基准、arm64-v8a 交叉编译；未接 FFI/jniLibs），同日由 HBcao 审查通过，待合入 `main`。M1 范围未变。
 - 2026-12-02：起草 T-0018（Kotlin/Python/Rust grammar 与扩展名映射）任务单，明确 `Language::from_path`、query vendor、capture 审计扩展与体积上限，并把 Kotlin grammar 的第三方来源与 §6 审批列为前置（Q-T18-1..8）。M1 范围未变。
+- 2026-12-02：T-0019 实现完成（`SyntaxSession` 增量树 + 捕获缓存、自研单层 `QueryCursor` 遍历、`tree-sitter-highlight` 降为 dev-dependency oracle、错误树全量回退；11 份 `insta` 快照逐字节不变，五语言增量==全量属性测试、oracle 对拍、4 KiB/1 MiB 增量基准与 `cargo ndk` 均通过），待审查；ADR-0004 修订待人类批准。M1 范围未变。

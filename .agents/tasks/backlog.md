@@ -50,12 +50,14 @@
   - 范围：`Language::{Kotlin, Python, Rust}` + vendor query + capture 审计扩展；`from_path` 扩展名映射。
   - 验收：每种语言一份快照；语言按扩展名选择。
   - 相关 skill：rust-core、testing-qa
-- [ ] **T-0019 增量解析与一致性测试**（依赖 T-0017、T-0018）
-  - 任务单 `T-0019-incremental.md` - Ready
-  - 验收：A10 增量结果与全量解析一致（proptest）；编辑后仅重算受影响范围（可用计数器断言）。
+- [x] **T-0019 增量解析与一致性测试**（依赖 T-0017、T-0018）
+  - 任务单 `T-0019-incremental.md` - Review（分支 `feat/m1-t19-incremental`；ADR-0004 修订待人类批准）
+  - 实现结果：`SyntaxSession`（`TextEdit`/`HighlightStats`）＋自研单层 `QueryCursor` 遍历；`tree-sitter-highlight` 降为 dev-dependency（oracle）；错误树走全量回退。
+  - 验收：A10 增量结果与全量解析一致（五种语言各 500 例随机编辑 + 300 例 fixture 编辑，树/span 均相等；另有 300 例 oracle 对拍）；单字符编辑只重算 dirty 行（4 KiB 比全量快 18–35×，1 MiB 快 7.6–35×）；11 份 `insta` 快照逐字节不变。
   - 相关 skill：rust-core、testing-qa、perf-benchmark
 - [ ] **T-0020 高亮接入渲染**（依赖 T-0019、T-0014）
   - 验收：高亮采用视口 + 预取一屏；高亮计算不在 UI 线程执行（≤4 ms 的 Rust 调用例外，需基准证明）。
+  - 入口：`SyntaxSession` 已提供 `edit`/`highlight`/`stats`，T-0020 只需按文档持 session 并在 `Dispatchers.Default` 上串行调用。
   - 相关 skill：perf-benchmark
 
 ### 质量与验收

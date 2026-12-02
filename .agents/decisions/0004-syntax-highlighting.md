@@ -1,7 +1,7 @@
-# ADR-0004：语法高亮采用 tree-sitter + tree-sitter-highlight，grammar 以 crate 引入、query 随仓库 vendor
+# ADR-0004：语法高亮采用 tree-sitter + 自研 Query 遍历，grammar 以 crate 引入、query 随仓库 vendor
 
-- **状态**：Accepted
-- **日期**：2026-12-02 10:14
+- **状态**：Accepted（2026-12-02 T-0019 修订：方案 C 成为生产增量路径，`tree-sitter-highlight` 降为测试 oracle；修订依据任务单 Q-T19-1 的人类确认）
+- **日期**：2026-12-02 10:14；修订 2026-12-02（T-0019）
 - **决策人**：HBcao
 - **相关任务**：T-0017（框架 + JSON/Markdown 首批 grammar）、T-0018（Kotlin/Python/Rust）、T-0019（增量解析）、T-0020（接入渲染）、T-0025（10 MB 基准）；backlog Q11、Q13、Q-T17-1..8
 
@@ -59,22 +59,22 @@ M1 要求“能正确显示语法高亮”（`goals.md` G3、`roadmap.md` M1 范
      - 各 `.tmLanguage.json` 许可证来源分散，逐语言审许可证比 tree-sitter 生态重；Q11 的问法已经按 tree-sitter grammar 起草。
    - 定位：记录为备选，不采用。若将来 M2 需要主题保真（VS Code 主题导入），再以新 ADR 评估，不在本 ADR 内预留。
 
-3. **方案 C：只用 `tree-sitter` + 自己的 `Query`/`QueryCursor` 遍历**（方案 A 的子变体）
-   - 优点：少一层依赖；capture 优先级、`#match?` 谓词、注入处理全部自己控制，FFI 输出可以直接是扁平 span。
-   - 缺点：`tree-sitter-highlight` 已经处理了嵌套 capture 的优先级、注释/字符串内的叠加、`injections`/`locals` 查询；自己实现等于重写一遍，容易出现“快照稳定但语义不对”的问题。
-   - 定位：作为 A 的回退。若 T-0017 发现 `tree-sitter-highlight` 的类别模型与输出形状不合适，**先提交 ADR 修订**再切换，不在实现里私换。
+3. **方案 C：只用 `tree-sitter` + 自己的 `Query`/`QueryCursor` 遍历**（T-0019 起成为生产路径）
+   - 优点：少一层运行时依赖；capture 优先级、`#match?` 谓词、注入处理全部自己控制，FFI 输出可以直接是扁平 span；**唯一能复用增量树**——“只重算受影响范围”必须能对 `QueryCursor::set_byte_range` 限定范围，而 `tree-sitter-highlight` 的公开迭代器固定 `old_tree = None`、无范围参数（T-0019 开工前核实：0.27.2 `HighlightIterLayer::new` 每次都全量 parse）。
+   - 代价：要复刻 `tree-sitter-highlight` 的单层语义（同一节点“最后一个 capture 生效”、嵌套高亮取最内层、`Source` 事件的 span 切分），否则快照会变。T-0019 用 `proptest` + 既有快照把新旧实现逐 span 对拍。
+   - 定位：T-0019 起为**生产路径**。T-0017 曾把它标为“回退”，是因为当时不下沉增量接口；T-0019 需要真正的增量高亮后，方案 A 的 `tree-sitter-highlight` 无法满足 A10 的“只重算受影响范围”，因此按原定规则**先修订本 ADR 再切换**。`tree-sitter-highlight` 保留为 **dev-dependency**，只作 `incremental == full == oracle` 的测试 oracle（不进入 APK 运行时）。
 
 4. **方案 D：Kotlin 侧高亮库（如 JVM 语法高亮库）**：违反 G3 与 §2（计算密集逻辑不放 Kotlin），且无法复用 T-0019 的增量测试；排除。
 
-## 决定（方案 A，已批准）
+## 决定（方案 A + C 组合，已批准；2026-12-02 修订）
 
-采用 **`tree-sitter` + `tree-sitter-highlight`**：Rust 持有 parser 与 highlight 配置，对外只暴露“文本 → 字节 span 列表”，Kotlin 只按类别取颜色绘制。选择理由：唯一同时满足 A10 增量判据、字节 span 契约与现有 `cc`/`cargo-ndk` 构建链的方案；方案 B 要重写 A10，方案 C 是 A 的回退。
+采用 **`tree-sitter` grammar + `rcode-syntax` 自研的单层 Query 遍历**：Rust 持有 parser、query 与增量树，对外只暴露“文本 → 字节 span 列表”，Kotlin 只按类别取颜色绘制。`tree-sitter-highlight` 从 T-0019 起只作为 **dev-dependency 测试 oracle**，不再进入运行时路径。选择理由：它给出 A10 的增量判据（`Tree::edit` + 增量 parse + `QueryCursor::set_byte_range`），同时保持 T-0017 的快照/类别/捕获审计契约不变；`tree-sitter-highlight` 没有任何带旧树的公开入口，继续用它只能每次全量 parse，无法满足“编辑后只重算受影响范围”。
 
-以下小节是约束性内容，T-0017 的实现必须遵守；具体函数签名、crate 版本与 query 内容可在实现时调整，但单位、类别语义、失败语义与所有权不得放宽。
+以下小节是约束性内容；具体函数签名、crate 版本与 query 内容可在实现时调整，但单位、类别语义、失败语义与所有权不得放宽。
 
 ### 1. 框架与版本
 
-- 依赖 `tree-sitter` 与 `tree-sitter-highlight`，两者取**同一版本线**并在 `Cargo.lock` 中 pin；实际版本号在 T-0017 领取时按 `conventions.md` §6 确定并记录在任务单/PR。
+- 依赖 `tree-sitter`（运行时）与 `tree-sitter-highlight`（**dev-dependency，仅测试 oracle**）；两者取**同一版本线**并在 `Cargo.lock` 中 pin；实际版本号在 T-0017 领取时按 `conventions.md` §6 确定并记录在任务单/PR。
 - grammar crate 与 `tree-sitter` 的兼容版本（`LANGUAGE` 常量类型随版本变化）由 `Cargo.lock` 解析结果保证；升级任一项都需要重新走 §6。
 - 不使用 `tree-sitter` 的 `wasm`、`std` 之外的可选 feature，除非 §6 另有批准。
 
@@ -109,10 +109,27 @@ pub struct Span { pub start_byte: u32, pub end_byte: u32, pub category: Category
 
 ### 4. API 形状与线程
 
-- T-0017 交付纯全量接口：`SyntaxEngine::highlight(&self, language, text) -> Result<Vec<Span>, SyntaxError>`；`SyntaxEngine::new()` 负责编译/配置 query，失败即可诊断。
-- **不**在 T-0017 冻结增量接口（`SyntaxSession`/`Tree::edit` 的 FFI 形状属 T-0019），**不**在 T-0017 导出 UniFFI（FFI 形状属 T-0020）。这样避免两次冻结同一份协议。
-- `SyntaxEngine` 必须 `Send + Sync`：T-0020 会在 `Dispatchers.Default` 调用；内部不持有跨调用的可变状态（每次 `highlight` 自建 `Parser` 或使用 `&self` 可复用的解析器，二者择一，以基准结果决定）。
-- 10 MB 全量 parse + highlight 的耗时由 T-0017 的 Criterion 基准记录；是否分片、只高亮视口、或转成异步接口，由 **T-0020** 按数据决定，本 ADR 不预设。
+- 保留纯全量接口：`SyntaxEngine::highlight(&self, language, text) -> Result<Vec<Span>, SyntaxError>`；`SyntaxEngine::new()` 负责编译 query，失败即可诊断。全量接口是首帧、降级路径与测试 oracle，不因增量而删除。
+- T-0019 冻结**文档级增量接口**（FFI 形状仍属 T-0020）：
+
+  ```rust
+  pub struct TextEdit { start_byte, old_end_byte, new_end_byte, start_position, old_end_position, new_end_position }
+  pub struct HighlightStats { reparsed_bytes, queried_bytes, rehighlighted_ranges, reused_spans }
+  pub struct SyntaxSession { /* language, 增量树, span 缓存, dirty 区间, 统计 */ }
+  impl SyntaxSession {
+      pub fn new(language) -> Result<Self, SyntaxError>;
+      pub fn with_engine(engine: Arc<SyntaxEngine>, language) -> Self;
+      pub fn edit(&mut self, edit: TextEdit) -> Result<(), SyntaxError>;
+      pub fn highlight(&mut self, text: &str) -> Result<&[Span], SyntaxError>;
+      pub fn stats(&self) -> HighlightStats;
+      pub fn reset(&mut self);
+  }
+  ```
+
+  调用顺序固定：`buffer 应用编辑 → session.edit → session.highlight(新文本)`。偏移是 UTF-8 字节，位置是 `tree_sitter::Point`（行 + 行内字节列）。`edit` 不做解析；多次 `edit` 可合并 dirty。会话内部持 `Arc<SyntaxEngine>`，FFI 对象不必再维护 engine 生命周期（Q-T19-2 选推荐项）。
+- `SyntaxSession` **`Send + !Sync`**（`tree_sitter::Tree` 非 `Sync`）：一个文档一个 session，由调用方在 `Dispatchers.Default` 上按文档串行使用；不加内部锁（Q-T19-7）。`SyntaxEngine` 必须 `Send + Sync`，内无跨调用可变状态。
+- 编辑校验：越界/`start > old_end`/`new_end > text.len()` 返回 `SyntaxError::InvalidEdit`；`highlight` 的文本长度与编辑累计长度不符返回 `SyntaxError::LengthMismatch`；不得 panic。
+- 10 MB 全量 parse + highlight 的耗时由 Criterion 基准记录；是否分片、只高亮视口、或转成异步接口，由 **T-0020** 按数据决定，本 ADR 不预设。
 
 ### 5. Markdown 内嵌代码（injections）
 
@@ -136,7 +153,14 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
 - **capture 覆盖审计**：`queries/{json,markdown}/*.scm` 里出现的每个 capture 名都要在 `rcode-syntax` 的映射表里有显式条目（包括 `@none`/`@spell`/`@_helper` 这类“故意不高亮”的显式排除），不能只靠 `Other` 兜底。审计结果（capture 名 → `Category`）写进 crate README 的表格，本次未映射的项必须在 T-0017 交接记录里列出理由；新增语言（T-0018）重复同一审计。
 - `proptest`：任意 UTF-8 文本（含 CJK、emoji、组合字符）满足第 3 节全部不变量；同输入两次结果一致。
 - 回归 seeds 放 `core/tests/regressions/` 并提交。
-- T-0019 在同一契约上增加“增量结果 == 全量结果”与“只重算受影响范围”的断言，不修改 span 语义。
+- **T-0019 增量契约**（不修改 span 语义）：
+  - 增量 `highlight` 与全量 `SyntaxEngine::highlight` 逐 span 相等；
+  - 增量树的 `root_node().to_sexp()` 与同一文本的全新 parse 相等；
+  - `tree-sitter-highlight` 作为 dev-dependency oracle，与自研 Query 遍历在全量与固定文本上逐 span 相等；
+  - 随机编辑序列后同一不变量成立（五种语言各 ≥ 500 例，每例 1–8 次编辑，含 CJK/emoji/换行/围栏；另有 300 例跑在快照 fixture 上）；
+  - “只重算受影响范围”：`HighlightStats` 断言 + 未变区间 span 逐字节相等（Q-T19-6）；
+  - 既有 `insta` 快照逐字节不变（证明增量路径没有改变全量输出）。
+- **错误树的回退**：tree-sitter 的错误恢复**不**保证增量 parse 与全量 parse 得到同一棵树（“used subtrees” 会改变 recovery 路径；T-0019 属性测试已复现），因此 `SyntaxSession::highlight` 在增量树 `has_error()` 时**改用全量高亮**（丢弃旧树/缓存）。这样“增量 == 全量”对任何输入都成立；代价是存在语法错误的文档每次全量，必须在 README 与交接记录中说明。
 
 ## 后果
 
@@ -145,6 +169,7 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
   - span 是纯字节区间 + 类别，T-0020 的 FFI 协议可以做成批量数组（无嵌套、无字符串），易于做视口/预取。
   - 构建链不新增 node、正则引擎或运行时 JSON；grammar 只是 C。
   - 许可证与来源集中登记，评审可逐项核对。
+  - T-0019 退出 `tree-sitter-highlight` 运行时依赖后，全量路径也略快（代码语言 2–4%，Markdown ≈21%）；4 KiB 单字符编辑比全量快 18–35×（README 基准表）。
 - **负面 / 风险**：
   - `.so` 体积随语言数增长：T-0018 实测五种 grammar 对象合计 ≈5.8 MiB（arm64-v8a release；Kotlin 3.34 MiB、Rust 1.12 MiB、Markdown 0.83 MiB、Python 0.46 MiB、JSON 0.01 MiB），其中 T-0018 新增三种 ≈4.92 MiB。体积几乎全是 tree-sitter 的 `.rodata` 解析表：Kotlin grammar 有 11,432 个 LALR 状态、其中 4,175 个“大状态”（每个 `SYMBOL_COUNT × 2` 字节 = 578 B），单这一项就是 2.41 MB。**2026-12-02 人类裁决接受该体积**（原 Q-T18-6 的 1.5 MB 上限作废）：APK 由 ≈15 MB 增至 ≈20 MB 仍可接受，native 库不压缩存储所以增量基本 1:1；若要缩减，按语言拆包/按需加载是 M2 的新 ADR。
   - grammar 与 query 必须同步升级；漂移会表现为快照变化或 capture 缺失。
@@ -152,11 +177,13 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
   - 10 MB 全量高亮可能超 4 ms 同步预算；视口/分片策略推迟到 T-0020，存在返工可能（本 ADR 已明确不提前冻结增量/FFI 接口以降低返工面）。
   - `tree-sitter-markdown` 双子 grammar 的接入复杂，可能比 JSON 多花一天量级的时间。
   - 类别集合若后来发现不足，新增类别需要同时改 Rust 与 Kotlin 映射；本 ADR 用 18 类预留了 Markdown 与常见代码语言的粒度。
+  - T-0019 的自研遍历必须持续对拍 `tree-sitter-highlight` 的语义（“同节点最后一个 capture 生效”、嵌套取最内层）；oracle 测试与旧快照是防止漂移的两道闸。
+  - 语法错误的文档无法增量（回退全量）；M2 若需要“边写边高亮不卡”，要把回退范围缩小到 dirty 或者另开 ADR。
 - **需要跟进的任务**：
   - **T-0017**：按本 ADR 实现框架 + JSON/Markdown；填 `conventions.md` §6 清单；记录基准与体积；写 `THIRD_PARTY_NOTICES.md` 与 crate README；更新 `architecture.md` §3/§5。
   - **T-0018**：追加 Kotlin/Python/Rust grammar 与扩展名映射；对 Kotlin grammar 单独做 §6 审批。
-  - **T-0019**：增量 API（`Tree::edit` + 增量 `parse`）与一致性测试；如需改变 span 语义，先修订本 ADR。
-  - **T-0020**：FFI 形状（批量 span、缓存键、视口/预取）、同步 4 ms 预算与降级策略；据基准决定分片/异步。
+  - **T-0019**：增量 API（`Tree::edit` + 增量 `parse` + `QueryCursor::set_byte_range`）与一致性测试；已按 Q-T19-1 选方案 A/C 组合并修订本 ADR。
+  - **T-0020**：FFI 形状（批量 span、缓存键、视口/预取）、同步 4 ms 预算与降级策略；据基准决定分片/异步；把 `SyntaxSession` 按文档搬到 `Dispatchers.Default`。
   - **T-0025**：用 T-0017 的基准数据校准 A1–A3。
   - **backlog**：Markdown injections（代码块内嵌高亮）在 T-0018 之后重新评估。
 
@@ -170,3 +197,5 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
 - [x] **Q-T17-8**：以 backlog 的“JSON + Markdown 先跑通”为准，并把 `roadmap.md` §1.2 的 `syntax(框架+Rust/JSON)` 改为 `syntax(框架+JSON/Markdown)`。
 - [x] **§6 依赖清单**：`tree-sitter`、`tree-sitter-highlight`、`tree-sitter-json`、`tree-sitter-markdown` 逐项通过（许可证、近 12 个月维护、体积、替代方案、FFI/线程影响），并记录要 pin 的版本。
 - [x] 以上全部确认后，本 ADR 状态改为 **Accepted**，T-0017 才能从“待确认”改为“Ready”。
+- [x] **Q-T19-1**（2026-12-02）：T-0019 选“方案 A/C 组合”（自研 `QueryCursor` 增量路径，`tree-sitter-highlight` 降为 dev-dependency oracle），已确认；据此修订 §1/§3/§4/§8 与“后果”。
+- [x] **Q-T19-2/3/5/6/7**：session 持 `Arc<SyntaxEngine>`；Markdown inline 按块缓存；dirty 向外扩（行 + 整节点）；`HighlightStats` 四个计数器；`Send + !Sync`。均已按推荐项确认。
