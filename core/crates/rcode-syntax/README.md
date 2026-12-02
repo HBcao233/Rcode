@@ -4,28 +4,37 @@ Syntax highlighting for Rcode: tree-sitter grammars in, flat UTF-8 byte spans
 out. Pure Rust — no UniFFI, no Android APIs, no Kotlin.
 
 T-0017 shipped the framework and JSON/Markdown; T-0018 adds Kotlin, Python and
-Rust plus the file-extension → language mapping. Incremental parsing
-(`Tree::edit`) is T-0019; the FFI surface and the viewport/prefetch policy are
-T-0020. The framework choice and the contract are fixed by
-[ADR-0004](../../../.agents/decisions/0004-syntax-highlighting.md).
+Rust plus the file-extension → language mapping; T-0019 adds the incremental
+session (`SyntaxSession`) and drops `tree-sitter-highlight` from the production
+path (it is now a dev-dependency used as a test oracle). The FFI surface and the
+viewport/prefetch policy are T-0020. The framework choice and the contract are
+fixed by [ADR-0004](../../../.agents/decisions/0004-syntax-highlighting.md).
 
 ## Public API
 
 | Item | Purpose |
 |---|---|
 | `SyntaxEngine::new() -> Result<SyntaxEngine, SyntaxError>` | Compile the grammars and the vendored queries once; intended for start-up. |
-| `SyntaxEngine::highlight(Language, &str) -> Result<Vec<Span>, SyntaxError>` | Full parse + highlight of the whole text. |
+| `SyntaxEngine::highlight(Language, &str) -> Result<Vec<Span>, SyntaxError>` | Full parse + highlight of the whole text (first frame, degraded path, tests). |
+| `SyntaxSession::new(Language)` / `SyntaxSession::with_engine(Arc<SyntaxEngine>, Language)` | Incremental highlight state for one document. Share one engine across sessions. |
+| `SyntaxSession::edit(TextEdit)` | Apply one edit (already applied to the caller's text) to the tree and the caches. |
+| `SyntaxSession::highlight(&str) -> Result<&[Span], SyntaxError>` | Reparse and re-query only what changed; returns the full span list of `text`. |
+| `SyntaxSession::stats() -> HighlightStats` | Work the last `highlight` did (`reparsed_bytes`, `queried_bytes`, `rehighlighted_ranges`, `reused_spans`). |
+| `SyntaxSession::reset()` | Drop the tree/cache; the next `highlight` is a full one. |
+| `TextEdit { start_byte, old_end_byte, new_end_byte, *_position }` | One edit in UTF-8 bytes and `tree_sitter::Point`s (row + byte column). |
 | `Language::{Json, Kotlin, Markdown, Python, Rust}` | Grammar selector; the caller always passes it explicitly (use `Language::from_path` to derive it from a file name). |
 | `Language::from_path(&str) -> Option<Language>` | Pure, case-insensitive extension lookup (see below). |
 | `Language::ALL` | Every registered language, in compile order; used by the property tests. |
 | `Span { start_byte, end_byte, category }` | One half-open UTF-8 byte range and what to paint it as. |
 | `Category` | The frozen 18-value paint vocabulary (ADR-0004 §3); colors stay in Kotlin. |
-| `SyntaxError` | Query/language/parse/internal failures, all `thiserror`-described. |
+| `SyntaxError` | Query/language/parse/edit failures, all `thiserror`-described. |
 
 `SyntaxEngine` is immutable, `Send + Sync`, and keeps no state between calls
-(asserted by `engine_is_send_and_sync`). Each call allocates its own
-`Highlighter`/`Parser`, so T-0020 can call it from `Dispatchers.Default` or from
-several threads without a lock.
+(asserted by `engine_is_send_and_sync`). Each full call allocates its own
+query cursor and parser, so T-0020 can call it from `Dispatchers.Default` or from
+several threads without a lock. `SyntaxSession` is `Send` but **not** `Sync`
+(`tree_sitter::Tree` is not `Sync`): one session per document, used serially by
+its owner (T-0020 runs it on `Dispatchers.Default`, one document per coroutine).
 
 ## File name → language (`Language::from_path`)
 
@@ -74,12 +83,103 @@ Everything else → `None`.
 - `u32` offsets are enough because opening is capped at 64 MiB (Q-T12-3); a
   bigger string returns `SyntaxError::TextTooLarge` instead of truncating.
 
+## Incremental highlighting (`SyntaxSession`)
+
+T-0019 adds a second path next to the full one. It exists because
+`tree-sitter-highlight` cannot do incremental highlighting: its public
+iterators always call `parser.parse_with_options(…, None, …)`, i.e. they parse
+the whole document again on every call. The engine therefore walks the query
+itself (see below) and the session reuses the parse tree and the painted
+captures.
+
+### Call order and units
+
+```text
+buffer applies the edit to its text
+    -> session.edit(TextEdit)        // records the edit, invalidates caches
+    -> session.highlight(new_text)   // parse + query only the changed parts
+```
+
+- Every offset is a **UTF-8 byte offset** into the document; positions are
+  `tree_sitter::Point` (row, and byte column inside the row, not a character
+  column).
+- The first `highlight` establishes the document length. A later `highlight`
+  whose text length does not match the edits returns
+  `SyntaxError::LengthMismatch`; an edit before the first `highlight`, an
+  inverted offset, or an edit past the end returns `SyntaxError::InvalidEdit`.
+  A rejected edit does not change session state.
+- Several `edit` calls may be coalesced before one `highlight`; the session
+  only keeps dirty ranges. `highlight` without an edit returns the cached spans
+  and reports a zeroed `HighlightStats`.
+- `reset` drops the tree and every cache; the next `highlight` is a full one.
+
+### What the caches hold
+
+The session caches the **painted captures** of the current tree, not raw text:
+one `Capture { start_byte, end_byte, category }` per node whose last matching
+capture paints something (the same-node "last capture wins" rule as
+`tree-sitter-highlight`). Text is never copied: the caller owns it and passes
+`&str` on every call.
+
+`edit` maps the cached ranges into the new coordinates: captures entirely before
+the edit stay, captures entirely after it shift by the byte delta, captures that
+overlap it are dropped. Each edit also widens the **dirty set**: the edit range
+plus every dropped capture's new extent.
+
+`highlight` then:
+
+1. reparses with `Parser::parse(text, Some(&edited_old_tree))`;
+2. adds `Tree::changed_ranges` of the two trees to the dirty set;
+3. grows every dirty range to whole lines and by one byte on each side (a node
+   that only *touches* the edit may have absorbed the new/removed bytes, and a
+   range query only returns nodes that intersect it);
+4. queries the dirty ranges with `QueryCursor::set_byte_range`, and grows the
+   dirty set again to the full extent of every capture it finds, until stable
+   (a changed comment/string must be re-queried whole, otherwise its stale
+   painted children outside the original range would survive);
+5. keeps the cached captures outside the final dirty set, merges the fresh
+   ones, sorts by `start_byte` and feeds the same event algorithm as the full
+   path, so both produce byte-identical spans.
+
+The order matters: the Rust binding forwards `Tree::changed_ranges(&self,
+other)` straight to C's `ts_tree_get_changed_ranges(old_tree, new_tree)`, so the
+call must be `old_tree.changed_ranges(&new_tree)` (calling it on the new tree
+silently returns an empty list).
+
+### Error trees take the full path
+
+Tree-sitter's error recovery is not guaranteed to build the same tree as a full
+parse: reused subtrees change which recovery path runs, so an incremental parse
+of a broken document can differ from a fresh parse of the same text. To keep the
+"incremental == full" contract (A10) unconditional, `highlight` falls back to
+`SyntaxEngine::highlight` for the whole document whenever the incremental tree
+has `has_error()`. Valid documents (the common editing case, and every
+benchmark) stay incremental; a document with a syntax error is highlighted in
+full until it parses cleanly again. `HighlightStats` reports the fallback
+honestly (`reparsed_bytes`/`queried_bytes` equal to the text length,
+`reused_spans` zero).
+
+### `HighlightStats`
+
+| Field | Meaning |
+|---|---|
+| `reparsed_bytes` | Bytes covered by `changed_ranges` (the tree-level work). Equal to the text length for a full pass. |
+| `queried_bytes` | Bytes fed to a query cursor, summed over all ranges and iterations, plus re-parsed Markdown inline blocks. Equal to the text length for a full pass. |
+| `rehighlighted_ranges` | Number of query ranges that were run (plus re-highlighted inline blocks). |
+| `reused_spans` | Cached painted captures kept as-is (plus reused Markdown inline blocks). |
+
+For a document of a few KiB with a one-byte edit inside a comment/string, a
+single re-query of the edited line is enough: the tests assert
+`queried_bytes * 4 < text.len()`, `reparsed_bytes < text.len()`,
+`reused_spans > 0`, and that the spans before and after the edited line are
+byte-identical (T-0019 V4).
+
 ## Grammar and query pinning
 
 | Piece | Version | License | Source |
 |---|---|---|---|
 | `tree-sitter` | 0.27.2 | MIT | github.com/tree-sitter/tree-sitter |
-| `tree-sitter-highlight` | 0.27.2 | MIT | github.com/tree-sitter/tree-sitter (same version line) |
+| `tree-sitter-highlight` | 0.27.2 | MIT | github.com/tree-sitter/tree-sitter (same version line); **dev-dependency only**, the test oracle for T-0019 V3 |
 | `tree-sitter-json` | 0.24.8 | MIT | github.com/tree-sitter/tree-sitter-json |
 | `tree-sitter-md` | 0.5.4 | MIT | github.com/tree-sitter-grammars/tree-sitter-markdown |
 | `tree-sitter-python` | 0.25.0 | MIT | github.com/tree-sitter/tree-sitter-python |
@@ -151,6 +251,15 @@ Consequences:
 - Inline content is parsed in slices, which is what the block tree offers; a
   whole-document inline parse is slower and would paint code fences.
 
+Incremental Markdown (T-0019) caches one `InlineBlock { start_byte, end_byte,
+spans }` per `inline`/`pipe_table_cell` node. On an edit, blocks before/after it
+shift with the byte delta, blocks that overlap the dirty set (or whose range no
+longer exists) are re-parsed from the new block tree, and the rest are reused.
+Only the block layer's captures and the inline blocks that intersect the dirty
+set are re-queried, then the same `merge` rule combines them. This is why an
+incremental Markdown edit no longer re-parses the whole inline layer, which used
+to dominate the 4 KiB Markdown cost.
+
 ## Capture audit (V13 / V6)
 
 Every capture name used by a vendored query has an explicit row in
@@ -217,39 +326,66 @@ between attributes painted as `Attribute`.
 
 ```bash
 cd core
-cargo test -p rcode-syntax          # unit + 7 insta snapshots + 5 × 1000-case properties
-cargo bench -p rcode-syntax         # 10 MB JSON/Markdown, 1 MB and 4 KiB × 5 languages
-cargo insta test -p rcode-syntax --review   # review snapshot changes
+cargo test -p rcode-syntax          # unit + 11 insta snapshots + property tests + session tests
+cargo bench -p rcode-syntax         # full 10 MB JSON/Markdown, 1 MiB and 4 KiB × 5 languages, plus incremental edit
+cargo insta test -p rcode-syntax --review   # review snapshot changes (cargo-insta is not installed on the dev machine; cargo test verifies the snapshots)
 ```
 
 Snapshots live in `tests/snapshots/`, fixtures in `tests/fixtures/`. Property
-failure seeds go to `core/tests/regressions/prop_syntax.txt` and are committed.
+failure seeds go to `core/tests/regressions/prop_syntax.txt` and
+`core/tests/regressions/prop_syntax_session.txt`, and are committed.
+
+T-0019 adds these test groups (`cargo test -p rcode-syntax` runs them all):
+
+| Test | What it proves |
+|---|---|
+| `engine::tests::oracle_*` | The `QueryCursor` walk and `tree-sitter-highlight` return byte-identical spans (fixed texts + 300 generated texts × 5 languages). |
+| `session::tests::*_incremental_matches_full` | 500 random edit sequences per language × 1–8 edits: spans equal a full highlight, the incremental tree equals a fresh parse, the span contract holds. |
+| `session::tests::*_fixture_incremental_matches_full` | 300 edit sequences per language on the multi-line snapshot fixtures (multi-line strings, block comments, Python blocks, Markdown fences). |
+| `tests/session.rs` | Public-API workflow on valid 4 KiB documents: one-byte edit re-queries < ¼ of the text, reuses spans, leaves the rest byte-identical; consecutive edits coalesce; `edit` validation; Markdown fences; `reset`. |
+| `tests/*_snapshots.rs` | The 11 pre-T-0019 snapshots are unchanged byte for byte (the new path reproduces `tree-sitter-highlight`). |
 
 ### Measured on 2026-12-02 (WIKO GAR-AN60, aarch64, 8 cores, Termux)
 
-`cargo bench -p rcode-syntax`, release profile, mean of 10 samples:
+`cargo bench -p rcode-syntax`, release profile, mean of 10 samples. The full
+numbers were re-measured after T-0019 moved the full path off
+`tree-sitter-highlight`; the incremental numbers are the new
+`rcode-syntax/incremental_edit` group (one-character edit + `highlight`).
 
-| Case | Time | Throughput |
-|---|---|---|
-| `json_10mb` | 4.49 s | 2.23 MiB/s |
-| `markdown_10mb` | 30.14 s | 332 KiB/s |
-| `json_1mb` | 443 ms | 2.26 MiB/s |
-| `markdown_1mb` | 2.99 s | 335 KiB/s |
-| `kotlin_1mb` | 646 ms | 1.55 MiB/s |
-| `python_1mb` | 597 ms | 1.67 MiB/s |
-| `rust_1mb` | 676 ms | 1.48 MiB/s |
-| `json_4kb` | 1.62 ms | 2.41 MiB/s |
-| `markdown_4kb` | 11.89 ms | 336 KiB/s |
-| `kotlin_4kb` | 2.50 ms | 1.56 MiB/s |
-| `python_4kb` | 2.29 ms | 1.70 MiB/s |
-| `rust_4kb` | 2.63 ms | 1.49 MiB/s |
+| Case | Full | Incremental edit | Speed-up |
+|---|---|---|---|
+| `json_10mb` | 4.38 s | — | — |
+| `markdown_10mb` | 23.66 s | — | — |
+| `json_1mb` | 433 ms | 26.3 ms | 16× |
+| `markdown_1mb` | 2.34 s | 308 ms | 7.6× |
+| `kotlin_1mb` | 616 ms | 28.5 ms | 21× |
+| `python_1mb` | 588 ms | 28.5 ms | 21× |
+| `rust_1mb` | 651 ms | 54.6 ms | 12× |
+| `json_4kb` | 1.60 ms | 88 µs | 18× |
+| `markdown_4kb` | 9.65 ms | 318 µs | 30× |
+| `kotlin_4kb` | 2.53 ms | 71.5 µs | 35× |
+| `python_4kb` | 2.22 ms | 72.0 µs | 31× |
+| `rust_4kb` | 2.53 ms | 126 µs | 20× |
 
-All languages scale linearly. Even code grammars are 1.5–1.7 MiB/s, i.e. 4 KiB
-of text costs ≈2.3–2.6 ms (inside the 4 ms synchronous budget) but 1 MiB costs
-0.6–0.7 s and 10 MB Markdown 30 s — far outside it. The Markdown *inline* pass
-dominates that file (measured during T-0017: 10.2 ms of the 12.0 ms 4 KiB
-total). T-0020 must therefore highlight the viewport (plus prefetch) and reuse
-parses instead of re-highlighting the whole document per frame.
+Reading of the numbers:
+
+- The full path got slightly faster than T-0018 for the code languages (2–4%)
+  and clearly faster for Markdown (≈21%: 9.65 ms instead of 11.89 ms at 4 KiB,
+  23.7 s instead of 30.1 s at 10 MB) because the engine now walks the query
+  directly instead of going through `HighlightConfiguration`'s prefix matching.
+- A one-character edit is 12–35× cheaper than a full highlight at 4 KiB and
+  1 MiB. The 1 MiB Markdown edit (7.6×, still < ⅕ of the full cost) is the
+  worst case: a list item's dirty line expands to the surrounding section and
+  its inline block is re-parsed, but the block-grammar query for the rest of
+  the document is reused.
+- A document with a syntax error falls back to the full path (see above), so
+  these numbers describe the valid-document case.
+
+All full-path languages scale linearly. Even code grammars are 1.5–1.8 MiB/s,
+i.e. 4 KiB of text costs ≈2.2–2.6 ms (inside the 4 ms synchronous budget) but
+1 MiB costs 0.6–0.7 s and 10 MB Markdown 23.7 s — far outside it. T-0020 must
+therefore still highlight the viewport (plus prefetch) rather than the whole
+document per frame; the session is what makes that reuse possible.
 
 ### Android cross-compilation and object sizes (V9)
 
@@ -258,7 +394,9 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build --release -p rcode-syntax
 ```
 
-Both succeed. Release object sizes for the APK-increment estimate:
+Both succeed. Release object sizes for the APK-increment estimate (unchanged
+from T-0018: T-0019 adds no grammar and removes `tree-sitter-highlight` from the
+runtime path):
 
 | Object | Size |
 |---|---|
@@ -274,6 +412,11 @@ T-0018 adds ≈4.92 MiB of grammar objects (Kotlin 3.34 MiB, Rust 1.12 MiB,
 Python 0.46 MiB). This is far above the 1.5 MB figure Q-T18-6 originally
 budgeted; on 2026-12-02 the human **accepted** the real size and the limit was
 retired (ADR-0004, consequences). The five languages together are ≈5.8 MiB.
+T-0019 does not change them (re-measured: 381,072 B core, 12,552 B JSON,
+404,032 + 409,152 B Markdown, 468,088 B Python, 1,172,992 B Rust,
+3,498,576 B Kotlin). `tree-sitter-highlight` is now a dev-dependency, so its
+Rust code is no longer linked into `librcode_syntax.rlib` (489 KiB for
+arm64-v8a release) — which is not yet an APK input (T-0020 wire-up).
 
 Where the size comes from: the object is almost entirely `.rodata` parse
 tables, not code. A tree-sitter parser stores one action row per LALR state;

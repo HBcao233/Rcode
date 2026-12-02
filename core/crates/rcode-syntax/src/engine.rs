@@ -1,14 +1,24 @@
 //! The syntax engine: grammars in, flat byte spans out.
+//!
+//! The full path ([`SyntaxEngine::highlight`]) parses the whole text and walks
+//! the highlight query once. The incremental path ([`crate::SyntaxSession`])
+//! reuses the same query walk over a byte range, so both paths share
+//! [`collect_captures`] and [`spans_from_captures`] and cannot drift apart.
+//!
+//! `tree-sitter-highlight` is **not** used here: its public iterators always
+//! parse the whole document with `old_tree = None`, so an incremental highlighter
+//! cannot reuse the tree through them. The capture walk below reproduces its
+//! single-layer semantics (last capture of a node wins, highlights nest and the
+//! innermost category paints the source bytes); the property tests and the
+//! snapshots compare the two implementations (ADR-0004 §8, T-0019 V3/V6).
 
 use core::ops::Range;
 
-use tree_sitter::{Parser, TreeCursor};
-use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter};
+use tree_sitter::{
+    Language as Grammar, Parser, Query, QueryCursor, StreamingIterator, Tree, TreeCursor,
+};
 
 use crate::{Category, Language, Span, SyntaxError, capture::category_for};
-
-#[cfg(test)]
-use crate::capture::is_explicitly_audited;
 
 /// Vendored highlight queries (ADR-0004 §2). The query text is pinned with the
 /// grammar version, so it is a compile-time constant, not a runtime asset.
@@ -19,11 +29,29 @@ const MARKDOWN_INLINE_HIGHLIGHTS: &str = include_str!("../queries/markdown_inlin
 const PYTHON_HIGHLIGHTS: &str = include_str!("../queries/python/highlights.scm");
 const RUST_HIGHLIGHTS: &str = include_str!("../queries/rust/highlights.scm");
 
-/// A [`HighlightConfiguration`] plus the category for each of its highlight
-/// slots (`configure` rewrites capture indices to indices into this vector).
-struct Compiled {
-    config: HighlightConfiguration,
-    categories: Vec<Category>,
+/// One painted capture after collapsing the captures of a single node.
+///
+/// Offsets are UTF-8 bytes relative to the highlighted text. `tree-sitter`
+/// yields every capture of a node consecutively; the last one wins, exactly
+/// like `tree-sitter-highlight` (`HighlightIter::next`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Capture {
+    pub(crate) start_byte: u32,
+    pub(crate) end_byte: u32,
+    pub(crate) category: Category,
+}
+
+/// One compiled grammar: the query plus the category each capture paints.
+pub(crate) struct Compiled {
+    pub(crate) language: Language,
+    pub(crate) grammar: Grammar,
+    pub(crate) query: Query,
+    /// `mapping[capture index]` is the category that capture paints, or `None`
+    /// for captures that are deliberately not painted (ADR-0004 §8).
+    pub(crate) mapping: Vec<Option<Category>>,
+    /// Original query text; only the `tree-sitter-highlight` oracle needs it.
+    #[cfg(test)]
+    pub(crate) source: &'static str,
 }
 
 /// Everything the engine needs to highlight one language.
@@ -32,12 +60,12 @@ struct Compiled {
 /// reuses them and only allocates per-call parsers and cursors. The engine is
 /// immutable and `Send + Sync`: T-0020 calls it from `Dispatchers.Default`.
 pub struct SyntaxEngine {
-    json: Compiled,
-    kotlin: Compiled,
-    markdown: Compiled,
-    markdown_inline: Compiled,
-    python: Compiled,
-    rust: Compiled,
+    pub(crate) json: Compiled,
+    pub(crate) kotlin: Compiled,
+    pub(crate) markdown: Compiled,
+    pub(crate) markdown_inline: Compiled,
+    pub(crate) python: Compiled,
+    pub(crate) rust: Compiled,
 }
 
 impl SyntaxEngine {
@@ -106,9 +134,9 @@ impl SyntaxEngine {
     /// # Errors
     ///
     /// [`SyntaxError::TextTooLarge`] if `text` does not fit into the `u32`
-    /// offsets, or [`SyntaxError::ParseFailed`] / [`SyntaxError::Highlight`]
-    /// if tree-sitter fails internally. Callers should degrade to "no
-    /// highlighting for this pass" instead of blocking editing (ADR-0004 §7).
+    /// offsets, or [`SyntaxError::ParseFailed`] if tree-sitter fails internally.
+    /// Callers should degrade to "no highlighting for this pass" instead of
+    /// blocking editing (ADR-0004 §7).
     pub fn highlight(&self, language: Language, text: &str) -> Result<Vec<Span>, SyntaxError> {
         let len = text.len();
         if len > u32::MAX as usize {
@@ -117,24 +145,24 @@ impl SyntaxEngine {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        match language {
-            Language::Json => self.highlight_single(language, &self.json, text),
-            Language::Kotlin => self.highlight_single(language, &self.kotlin, text),
-            Language::Markdown => self.highlight_markdown(text),
-            Language::Python => self.highlight_single(language, &self.python, text),
-            Language::Rust => self.highlight_single(language, &self.rust, text),
+        if language == Language::Markdown {
+            return self.highlight_markdown(text);
         }
+        let compiled = self.compiled(language);
+        let tree = parse_document(&compiled.grammar, text, language, None)?;
+        let captures = collect_captures(compiled, &tree, text, None)?;
+        Ok(spans_from_captures(&captures))
     }
 
-    /// One-grammar languages: a single `Highlighter` pass over the whole text.
-    fn highlight_single(
-        &self,
-        language: Language,
-        compiled: &Compiled,
-        text: &str,
-    ) -> Result<Vec<Span>, SyntaxError> {
-        let mut highlighter = Highlighter::new();
-        run(&mut highlighter, compiled, text.as_bytes(), 0, language)
+    /// The compiled query set of one non-Markdown language.
+    pub(crate) fn compiled(&self, language: Language) -> &Compiled {
+        match language {
+            Language::Json => &self.json,
+            Language::Kotlin => &self.kotlin,
+            Language::Markdown => &self.markdown,
+            Language::Python => &self.python,
+            Language::Rust => &self.rust,
+        }
     }
 
     /// Markdown needs two passes: the block grammar paints structure (heading
@@ -145,119 +173,129 @@ impl SyntaxEngine {
     /// the whole document, so fenced code blocks keep their raw content
     /// (`@none`, Q-T17-3) instead of being re-read as Markdown.
     fn highlight_markdown(&self, text: &str) -> Result<Vec<Span>, SyntaxError> {
-        let mut highlighter = Highlighter::new();
-        let block = run(
-            &mut highlighter,
-            &self.markdown,
-            text.as_bytes(),
-            0,
-            Language::Markdown,
-        )?;
+        let tree = parse_document(&self.markdown.grammar, text, Language::Markdown, None)?;
+        let blocks = collect_captures(&self.markdown, &tree, text, None)?;
+        let block_spans = spans_from_captures(&blocks);
         let mut inline = Vec::new();
-        for range in inline_ranges(text)? {
+        for range in inline_ranges(&tree, text) {
             if let Some(source) = text.get(range.clone()) {
-                inline.extend(run(
-                    &mut highlighter,
-                    &self.markdown_inline,
-                    source.as_bytes(),
-                    range.start,
-                    Language::Markdown,
-                )?);
+                let spans = inline_spans(&self.markdown_inline, source)?;
+                let base = to_u32(range.start)?;
+                inline.extend(spans.into_iter().map(|span| Span {
+                    start_byte: span.start_byte + base,
+                    end_byte: span.end_byte + base,
+                    category: span.category,
+                }));
             }
         }
-        Ok(merge(block, inline))
+        Ok(merge(block_spans, inline))
     }
 }
 
-/// Compile one query and build the highlight-slot → category table.
+/// Compile one query and build the capture-slot → category table.
 fn compile(
     language: Language,
-    grammar: tree_sitter::Language,
-    highlights_query: &str,
+    grammar: Grammar,
+    highlights_query: &'static str,
 ) -> Result<Compiled, SyntaxError> {
-    // No injections (ADR-0004 §5) and no locals query: both are empty.
-    let mut config =
-        HighlightConfiguration::new(grammar, language.as_str(), highlights_query, "", "")
-            .map_err(|source| SyntaxError::Query { language, source })?;
-
-    let mut names = Vec::new();
-    let mut categories = Vec::new();
-    for name in config.names() {
-        if let Some(category) = category_for(name) {
-            names.push((*name).to_owned());
-            categories.push(category);
-        }
-    }
-    config.configure(&names);
-
-    Ok(Compiled { config, categories })
+    let query = Query::new(&grammar, highlights_query)
+        .map_err(|source| SyntaxError::Query { language, source })?;
+    let mapping = query
+        .capture_names()
+        .iter()
+        .map(|name| category_for(name))
+        .collect();
+    Ok(Compiled {
+        language,
+        grammar,
+        query,
+        mapping,
+        #[cfg(test)]
+        source: highlights_query,
+    })
 }
 
-/// Run one highlight pass over `source`, shifting spans by `offset`.
-fn run(
-    highlighter: &mut Highlighter,
-    compiled: &Compiled,
-    source: &[u8],
-    offset: usize,
+/// Parse `text`, optionally reusing a tree that already has the edits applied.
+pub(crate) fn parse_document(
+    grammar: &Grammar,
+    text: &str,
     language: Language,
-) -> Result<Vec<Span>, SyntaxError> {
-    let events = highlighter
-        .highlight(&compiled.config, source, None, None, |_| None)
-        .map_err(|source| SyntaxError::Highlight { language, source })?;
+    old_tree: Option<&Tree>,
+) -> Result<Tree, SyntaxError> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(grammar)
+        .map_err(|source| SyntaxError::Language { language, source })?;
+    parser
+        .parse(text, old_tree)
+        .ok_or(SyntaxError::ParseFailed { language })
+}
 
-    let mut spans = Vec::new();
-    let mut stack: Vec<Category> = Vec::new();
-    for event in events {
-        let event = event.map_err(|source| SyntaxError::Highlight { language, source })?;
-        match event {
-            HighlightEvent::Source { start, end } => {
-                if start < end
-                    && let Some(category) = stack.last()
-                {
-                    spans.push(Span {
-                        start_byte: to_u32(offset + start)?,
-                        end_byte: to_u32(offset + end)?,
-                        category: *category,
-                    });
-                }
+/// Walk the highlight query and return one [`Capture`] per painted node.
+///
+/// `range` restricts the walk to captures whose node intersects the range; a
+/// node that only partly overlaps is returned whole, which is exactly what the
+/// incremental path needs (a changed node is replaced as a unit). Passing
+/// `None` walks the whole tree.
+pub(crate) fn collect_captures(
+    compiled: &Compiled,
+    tree: &Tree,
+    text: &str,
+    range: Option<Range<u32>>,
+) -> Result<Vec<Capture>, SyntaxError> {
+    let mut cursor = QueryCursor::new();
+    if let Some(range) = range {
+        if range.start >= range.end {
+            return Ok(Vec::new());
+        }
+        cursor.set_byte_range(range.start as usize..range.end as usize);
+    }
+    let mut captures = cursor.captures(&compiled.query, tree.root_node(), text.as_bytes());
+    let mut out = Vec::new();
+    captures.advance();
+    while let Some((matched, index)) = captures.get() {
+        let capture = matched.captures()[*index];
+        let node = capture.node;
+        let mut winner = compiled.mapping[capture.index as usize];
+        // Captures of one node are consecutive and the last one wins
+        // (`tree-sitter-highlight` keeps the final capture in its same-node loop).
+        captures.advance();
+        while let Some((next, next_index)) = captures.get() {
+            let next_capture = next.captures()[*next_index];
+            let next_node = next_capture.node;
+            let next_winner = compiled.mapping[next_capture.index as usize];
+            if next_node != node {
+                break;
             }
-            HighlightEvent::HighlightStart(highlight) => {
-                // `configure` only ever returns indices into `categories`;
-                // `Other` keeps the stack balanced if that ever changes.
-                stack.push(
-                    compiled
-                        .categories
-                        .get(highlight.0)
-                        .copied()
-                        .unwrap_or(Category::Other),
-                );
-            }
-            HighlightEvent::HighlightEnd => {
-                stack.pop();
-            }
+            winner = next_winner;
+            captures.advance();
+        }
+        if let Some(category) = winner {
+            out.push(Capture {
+                start_byte: to_u32(node.start_byte())?,
+                end_byte: to_u32(node.end_byte())?,
+                category,
+            });
         }
     }
-    Ok(spans)
+    Ok(out)
+}
+
+/// Highlight one Markdown inline block (a slice, not the whole document).
+pub(crate) fn inline_spans(inline: &Compiled, source: &str) -> Result<Vec<Span>, SyntaxError> {
+    let tree = parse_document(&inline.grammar, source, inline.language, None)?;
+    let captures = collect_captures(inline, &tree, source, None)?;
+    Ok(spans_from_captures(&captures))
 }
 
 /// Byte ranges of the block tree nodes that own inline content.
 ///
 /// These are the nodes the inline grammar should be run on. They are in
 /// document order, so their spans concatenate without sorting.
-fn inline_ranges(text: &str) -> Result<Vec<Range<usize>>, SyntaxError> {
-    let mut parser = Parser::new();
-    parser
-        .set_language(&tree_sitter_md::LANGUAGE.into())
-        .map_err(|source| SyntaxError::Language {
-            language: Language::Markdown,
-            source,
-        })?;
-    let tree = parser.parse(text, None).ok_or(SyntaxError::ParseFailed {
-        language: Language::Markdown,
-    })?;
+pub(crate) fn inline_ranges(tree: &Tree, text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     collect_inline_ranges(tree.walk(), text, &mut ranges);
-    Ok(ranges)
+    ranges
 }
 
 fn collect_inline_ranges(mut cursor: TreeCursor<'_>, text: &str, out: &mut Vec<Range<usize>>) {
@@ -284,12 +322,101 @@ fn collect_inline_ranges(mut cursor: TreeCursor<'_>, text: &str, out: &mut Vec<R
     }
 }
 
+/// Turn the ordered capture list into the final span list.
+///
+/// This is a single-layer reproduction of `tree-sitter-highlight`'s event
+/// iterator: a capture starts a highlight, a later capture that starts beyond
+/// the open highlight's end closes it first, nested captures paint only the
+/// bytes they cover, and source outside every highlight produces no span. The
+/// result keeps the [`Span`] invariants (strictly ascending, non-overlapping).
+pub(crate) fn spans_from_captures(captures: &[Capture]) -> Vec<Span> {
+    let mut spans = Vec::new();
+    // Open highlights, innermost last. Only the end offset matters for the
+    // span output, the category is the one that was started.
+    let mut stack: Vec<Capture> = Vec::new();
+    let mut byte_offset = 0usize;
+    let mut pending: Option<Event> = None;
+    let mut index = 0usize;
+
+    fn source(spans: &mut Vec<Span>, stack: &[Capture], start: usize, end: usize) {
+        if start < end
+            && let Some(top) = stack.last()
+        {
+            spans.push(Span {
+                start_byte: start as u32,
+                end_byte: end as u32,
+                category: top.category,
+            });
+        }
+    }
+
+    loop {
+        if let Some(event) = pending.take() {
+            match event {
+                Event::Start(capture) => stack.push(capture),
+                Event::End => {
+                    stack.pop();
+                }
+            }
+            continue;
+        }
+
+        let next = captures.get(index).copied();
+        match (stack.last().copied(), next) {
+            (Some(top), Some(next)) if top.end_byte as usize <= next.start_byte as usize => {
+                // Close the open highlight before starting the next one.
+                let end = top.end_byte as usize;
+                if byte_offset < end {
+                    source(&mut spans, &stack, byte_offset, end);
+                    byte_offset = end;
+                }
+                pending = Some(Event::End);
+            }
+            (Some(_), Some(next)) => {
+                index += 1;
+                let start = next.start_byte as usize;
+                if byte_offset < start {
+                    source(&mut spans, &stack, byte_offset, start);
+                    byte_offset = start;
+                }
+                pending = Some(Event::Start(next));
+            }
+            (Some(top), None) => {
+                let end = top.end_byte as usize;
+                if byte_offset < end {
+                    source(&mut spans, &stack, byte_offset, end);
+                    byte_offset = end;
+                }
+                pending = Some(Event::End);
+            }
+            (None, Some(next)) => {
+                index += 1;
+                let start = next.start_byte as usize;
+                if byte_offset < start {
+                    // Nothing is highlighted here: no span.
+                    byte_offset = start;
+                }
+                pending = Some(Event::Start(next));
+            }
+            (None, None) => break,
+        }
+    }
+    spans
+}
+
+/// Events of the single-layer highlight walk. `Source` events are emitted
+/// directly (they are only needed for span output, not for the stack).
+enum Event {
+    Start(Capture),
+    End,
+}
+
 /// Combine block spans with inline spans, letting block structure win.
 ///
 /// Block spans are non-overlapping and sorted; inline spans are cut against
 /// them, so the result keeps the [`Span`] invariants (strictly ascending,
 /// non-overlapping).
-fn merge(block: Vec<Span>, inline: Vec<Span>) -> Vec<Span> {
+pub(crate) fn merge(block: Vec<Span>, inline: Vec<Span>) -> Vec<Span> {
     let mut merged = Vec::with_capacity(block.len() + inline.len());
     let mut block_index = 0;
     for span in inline {
@@ -324,191 +451,9 @@ fn merge(block: Vec<Span>, inline: Vec<Span>) -> Vec<Span> {
     merged
 }
 
-fn to_u32(value: usize) -> Result<u32, SyntaxError> {
+pub(crate) fn to_u32(value: usize) -> Result<u32, SyntaxError> {
     u32::try_from(value).map_err(|_| SyntaxError::TextTooLarge { len: value })
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-
-    fn engine() -> SyntaxEngine {
-        SyntaxEngine::new().unwrap()
-    }
-
-    fn categories(engine: &SyntaxEngine, language: Language, text: &str) -> Vec<Category> {
-        engine
-            .highlight(language, text)
-            .unwrap()
-            .into_iter()
-            .map(|span| span.category)
-            .collect()
-    }
-
-    #[test]
-    fn engine_is_send_and_sync() {
-        fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<SyntaxEngine>();
-    }
-
-    #[test]
-    fn empty_text_has_no_spans() {
-        let engine = engine();
-        for language in Language::ALL {
-            assert!(
-                engine.highlight(*language, "").unwrap().is_empty(),
-                "{language}"
-            );
-        }
-    }
-
-    #[test]
-    fn whitespace_only_json_has_no_spans() {
-        assert!(
-            engine()
-                .highlight(Language::Json, " \n\t\r\n ")
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn single_character_inputs_do_not_panic() {
-        let engine = engine();
-        for text in ["a", "{", "\"", "\\", "#", "*", "`", "[", "中", "😀"] {
-            for language in Language::ALL {
-                engine.highlight(*language, text).unwrap();
-            }
-        }
-    }
-
-    #[test]
-    fn code_languages_highlight_keywords() {
-        let engine = engine();
-        let cases = [
-            (Language::Kotlin, "fun main() { val x = 1 }\n"),
-            (Language::Python, "def main():\n    x = 1\n"),
-            (Language::Rust, "fn main() { let x = 1; }\n"),
-        ];
-        for (language, text) in cases {
-            let found = categories(&engine, language, text);
-            assert!(
-                found.contains(&Category::Keyword),
-                "{language} produced {found:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn invalid_json_still_returns_spans() {
-        let engine = engine();
-        // The document has an `ERROR` node where the value should be; the
-        // strings and the number are still captured, and there is no API error.
-        let spans = engine
-            .highlight(Language::Json, "{\"key\": 1, \"broken\": }")
-            .unwrap();
-        assert!(
-            spans.iter().any(|span| span.category == Category::Property),
-            "{spans:?}"
-        );
-        assert!(
-            spans.iter().any(|span| span.category == Category::Number),
-            "{spans:?}"
-        );
-    }
-
-    #[test]
-    fn highlight_is_deterministic() {
-        let engine = engine();
-        let text = "# Title\n\nSome *emphasis* and `code`.\n\n```json\n{\"a\": 1}\n```\n";
-        let first = engine.highlight(Language::Markdown, text).unwrap();
-        let second = engine.highlight(Language::Markdown, text).unwrap();
-        assert_eq!(first, second);
-    }
-
-    #[test]
-    fn markdown_emphasis_and_heading_are_highlighted() {
-        let engine = engine();
-        let found = categories(&engine, Language::Markdown, "# Heading\n\n*a* **b**\n");
-        assert!(found.contains(&Category::MarkupHeading), "{found:?}");
-        assert!(found.contains(&Category::MarkupEmphasis), "{found:?}");
-    }
-
-    #[test]
-    fn markdown_code_fence_content_is_not_inline_highlighted() {
-        let engine = engine();
-        let text = "```\n*a* and `b`\n```\n";
-        let found = categories(&engine, Language::Markdown, text);
-        assert!(
-            !found.contains(&Category::MarkupEmphasis),
-            "fenced content must not be re-read as Markdown: {found:?}"
-        );
-        assert!(
-            !found.contains(&Category::MarkupLink),
-            "fenced content must not be re-read as Markdown: {found:?}"
-        );
-        // The whole fenced block is `@text.literal`, so its content is
-        // `MarkupCode` (verbatim text), while the delimiters are punctuation.
-        assert!(found.contains(&Category::MarkupCode), "{found:?}");
-        assert!(found.contains(&Category::Punctuation), "{found:?}");
-    }
-
-    #[test]
-    fn every_query_capture_is_audited() {
-        let engine = engine();
-        let compiled = [
-            (Language::Json, &engine.json),
-            (Language::Kotlin, &engine.kotlin),
-            (Language::Markdown, &engine.markdown),
-            (Language::Markdown, &engine.markdown_inline),
-            (Language::Python, &engine.python),
-            (Language::Rust, &engine.rust),
-        ];
-        for (language, compiled) in compiled {
-            for name in compiled.config.names() {
-                assert!(
-                    is_explicitly_audited(name),
-                    "capture {name} of {language} has no row in the capture audit table"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn merge_clips_inline_spans_against_block_spans() {
-        let block = vec![
-            Span {
-                start_byte: 2,
-                end_byte: 4,
-                category: Category::MarkupHeading,
-            },
-            Span {
-                start_byte: 7,
-                end_byte: 9,
-                category: Category::Punctuation,
-            },
-        ];
-        let inline = vec![
-            Span {
-                start_byte: 0,
-                end_byte: 6,
-                category: Category::MarkupEmphasis,
-            },
-            Span {
-                start_byte: 8,
-                end_byte: 12,
-                category: Category::MarkupLink,
-            },
-        ];
-        let merged = merge(block, inline);
-        assert_eq!(
-            merged
-                .iter()
-                .map(|s| (s.start_byte, s.end_byte))
-                .collect::<Vec<_>>(),
-            vec![(0, 2), (2, 4), (4, 6), (7, 9), (9, 12)]
-        );
-    }
-}
+mod tests;

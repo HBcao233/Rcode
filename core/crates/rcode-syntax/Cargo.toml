@@ -10,7 +10,6 @@ repository.workspace = true
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tree-sitter = { workspace = true }
-tree-sitter-highlight = { workspace = true }
 tree-sitter-json = { workspace = true }
 tree-sitter-md = { workspace = true }
 tree-sitter-python = { workspace = true }
@@ -21,6 +20,11 @@ tree-sitter-kotlin-ng = { workspace = true }
 criterion = { workspace = true }
 insta = { workspace = true }
 proptest = { workspace = true }
+# T-0019: production code walks the query itself (see `engine.rs`), because
+# `tree-sitter-highlight` always parses the whole document without an old tree
+# and cannot drive incremental highlighting. It stays as the test oracle that
+# proves the new path produces byte-identical spans (ADR-0004 §8).
+tree-sitter-highlight = { workspace = true }
 
 [[bench]]
 name = "highlight"

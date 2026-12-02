@@ -1,0 +1,26 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc eefef8e2c7b95a4203414a78f8020cd0337904c1d66f81f29724a8a9885e1d62 # shrinks to (initial, steps) = ("a", [(0, 0, [], false)])
+cc 3146f882c5d49b2267e7798c2f4d47f8098f7abb426bf11a8929086cb812c32c # shrinks to (initial, steps) = ("a", [(0, 0, [], false)])
+cc 413944b5105ca038826552cff75694927e97f1df0b4ade88b35b3c3a4c3a1bad # shrinks to (initial, steps) = ("a", [(0, 0, [], false)])
+cc efc552db801b5f2e17f6aed83d0a9c7cc92b469adacac1e03fc360648dc4d610 # shrinks to (initial, steps) = ("a", [(0, 0, [], false)])
+cc f5810dadda43d23c60fd7a6fb029ae818a9904003a5c2ce1fae2ec30b72ac505 # shrinks to (initial, steps) = ("", [(0, 0, ["*/"], false)])
+cc 11bb854818279ffb9eda7dc637415288a1342d3625a581462524c1699f170871 # shrinks to (initial, steps) = ("//\raaaaaaaa", [(2463625176277478, 35244800228366, [], false)])
+cc 6b706b655cc1bf73367bb50ca0f754d3204e840d1ce748dff6efd6532251ee65 # shrinks to (initial, steps) = ("", [(0, 0, ["def "], true), (81334730634277336, 449432188656, [], false)])
+cc 4fa255718ad66661ef2e5b7bc1b8d09cc9068a53ec375b7343d57c3752139c20 # shrinks to (initial, steps) = ("a\\n->aaaa\rafun aaa", [(7153687559711295740, 1081426782625423643, ["a", "a"], false), (9561904006194905122, 10143456515789329135, [], false)])
+cc 9719794ac4d1c80ce2e78ada7a9b5814e7f36017b923a11d6745470ef25f7e7e # shrinks to (initial, steps) = ("#a```文字a\r//aaaaaa\r->a->a\r\n\ra//\\nlet ", [(17567294703944546545, 11811671924615867037, ["a", "a"], false), (15719745079539128302, 16629738672550770416, [], true), (0, 0, [], false), (0, 0, [], false)])
+cc 570cfb067d61195cd748de430b211a6fca6bbf959fca2279531e67c20d94e55b # shrinks to (initial, steps) = ("aaaaaa\\n\\n文字a\r\naa#文字/*文字a->afun */////aaaafn aa\r\na#\raa", [(11888749632808605095, 8128815459309740821, [], false)])
+cc 1a0821389714d087e18dddb859925ade8c94d25b1e1149a1f190c8179ab17eaa # shrinks to (initial, steps) = ("&amp;a&amp;aaaa&amp;a#aaa//aaafun aaaaaafun fun aaaaaa//aa//a```", [(15173451245018938875, 9023249098611252127, ["\\n"], false), (17767770994019967058, 5996958192982532173, [], false), (4229722748432270458, 16437009452910195744, ["a"], true), (901496169506299671, 8704787456013831573, ["a"], false)])
+cc c2acaaa753081ec96087bcc05b70c332e05a3840d6cd8d82dc9397ed8ecd65be # shrinks to (initial, steps) = ("aa\n>afun a->", [(12712933128642445396, 13119184778257280226, [], false), (829795178654900715, 8336907965590735608, ["a"], false)])
+cc c38662fdedc333f061996f4c8c7671ed21845fe3f76979e1026c515be3770c18 # shrinks to (initial, steps) = ("\\n文字*/\r{fun &amp;```文字aaaaaaa#\r```\r\naaa\r->aa\r->aaaaaaaaa```->aa\rfn \r文字-e\u{301}\\na}", [(16133129508228627850, 15551487755112179543, ["a"], false), (1279991456138523529, 15537120699949041482, ["//"], true), (2369622874658978021, 1504955993113030017, ["a", "}"], false), (5803184524517605803, 24288765147303024, [], false)])
+cc ac5a5bab19dae2564b237792a6f16d738be89a22b13d5316043bac8e93c67c4b # shrinks to (initial, steps) = ("aaa*/&amp;fun a{\r}{\\a{{{\\n*///aaaaaa\r", [(6405598687202336439, 4233921301033479833, ["*/"], false)])
+cc 31d84255e69e82998d5419b1d7eb40b5557325664c672abaed3160da73b78e1f # shrinks to (initial, steps) = ("\\n\\naaaa```fun aaa//aaafn aafun \ra\raa文字", [(7592154562563068118, 3265478344716391575, ["a", "a"], false), (4668215068695002363, 1206104515290868102, [], false), (2434493529967656720, 907090838325642730, ["e\u{301}", "*"], false), (1843593674464945899, 14465276650335536453, ["a"], true), (149185019907008605, 13116409626073133737, [], false)])
+cc 6f01734f18e40a9dd167785fe0cdb4d1a82b1e8e7e086a1acbc0d8ab7cc46475 # shrinks to steps = [(6778239556802810441, 6385212584640044047, ["a"], false), (11807460120694585296, 6163714920652709394, [], false), (10741413944562821389, 12593192026623765702, [], false), (18024226135096860142, 7358689712249962494, [], false)]
+cc a10a6a69317f3aeeaa11b5b153dd599133680bda3704ba66cc173b61957d5920 # shrinks to steps = [(10126354004131216438, 14383070203824032988, ["fun "], false), (10980327378167932832, 8959621909971325687, [], false), (7100053312254872869, 6402890716285561203, [], true), (17224422227421170134, 7970681993836652974, [], false)]
+cc 6cd43d7c680d0c8e539af66a9233e42f3da55ae5d0545b41dbbcc75e1389841a # shrinks to steps = [(5333457882884613187, 1648949690782042947, ["{"], false)]
+cc 076764f96941fd7d7a641aeabb34ed03e88ba564e5e282ca5aa1288a57e03bff # shrinks to steps = [(2972401194020828343, 7711681795768496358, ["a"], false), (7494694470610457201, 3606574025714768443, ["a", "a"], false), (15105717560577353816, 13691520804103382027, ["a"], false), (18085587232799047984, 7393298495620982541, ["\r", "\r"], true), (17775662770595238671, 14009540781145372050, ["a", "a"], false), (12440676538398474603, 226725911147020196, [], false)]
+cc 6f8da5d2543a88d374be208dc913e6f12fae7caf603478e17fd4d2479d64fbde # shrinks to (initial, steps) = ("val fn =>\r\\nfun 0aaa//#//fun fun aaa\r//&amp;a//fun 文字aa\r\\naa//fun aaaaaaaaaaaafun fun aaaa", [(5597922305567753579, 5538689600728064109, ["$", "e\u{301}"], false), (900571600684086775, 1802424713121351183, [], false)])

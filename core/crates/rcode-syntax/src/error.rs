@@ -1,4 +1,5 @@
-//! Errors returned by [`SyntaxEngine`](crate::SyntaxEngine).
+//! Errors returned by [`SyntaxEngine`](crate::SyntaxEngine) and
+//! [`SyntaxSession`](crate::SyntaxSession).
 
 use crate::Language;
 
@@ -40,14 +41,28 @@ pub enum SyntaxError {
         language: Language,
     },
 
-    /// A highlight pass failed after the tree was parsed.
-    #[error("highlighting {language} failed: {source}")]
-    Highlight {
-        /// Language that was being highlighted.
-        language: Language,
-        /// Underlying tree-sitter-highlight error.
-        #[source]
-        source: tree_sitter_highlight::Error,
+    /// An edit handed to [`SyntaxSession::edit`](crate::SyntaxSession::edit)
+    /// is not a valid edit of the text the session knows about.
+    ///
+    /// Rejected edits do not change the session state. Reasons include inverted
+    /// offsets and an edit past the end of the document.
+    #[error("invalid edit: {reason}")]
+    InvalidEdit {
+        /// Short, stable description of what is wrong.
+        reason: &'static str,
+    },
+
+    /// The text passed to [`SyntaxSession::highlight`](crate::SyntaxSession::highlight)
+    /// has a different length than the edits imply.
+    ///
+    /// This catches callers that changed their text without calling
+    /// [`SyntaxSession::edit`](crate::SyntaxSession::edit) (or the reverse).
+    #[error("text is {actual} bytes but the edits imply {expected} bytes")]
+    LengthMismatch {
+        /// Length implied by the edits applied since the last highlight.
+        expected: u32,
+        /// Length of the text that was passed in.
+        actual: u32,
     },
 
     /// The text is too large for the `u32` span offsets.

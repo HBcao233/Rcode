@@ -15,10 +15,11 @@
 //! template.
 
 use std::hint::black_box;
+use std::sync::Arc;
 use std::time::Duration;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use rcode_syntax::{Language, SyntaxEngine};
+use rcode_syntax::{Language, Point, SyntaxEngine, SyntaxSession, TextEdit};
 
 const TEN_MB: usize = 10 * 1024 * 1024;
 const ONE_MB: usize = 1024 * 1024;
@@ -183,5 +184,121 @@ fn benchmark(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, benchmark);
+/// `Point` of `offset`, which must be a character boundary.
+fn point_at(text: &str, offset: usize) -> Point {
+    let prefix = &text[..offset];
+    let row = prefix.matches('\n').count();
+    let column = prefix.len() - prefix.rfind('\n').map_or(0, |index| index + 1);
+    Point::new(row, column)
+}
+
+/// One-character replacement edit plus incremental highlight (T-0019 G).
+///
+/// The edit lands inside an ASCII word that sits in a comment, string or
+/// Markdown text, so it never changes the tree shape in a way that forces the
+/// full-parse fallback. Every iteration toggles the byte between two letters, so
+/// the benchmark measures steady-state `edit + highlight`.
+fn incremental_benchmark(c: &mut Criterion) {
+    let Ok(engine) = SyntaxEngine::new() else {
+        eprintln!("cannot build the syntax engine; skipping the incremental benchmarks");
+        return;
+    };
+    let engine = Arc::new(engine);
+
+    let cases = [
+        ("json_4kb", Language::Json, generate_json(FOUR_KB)),
+        (
+            "markdown_4kb",
+            Language::Markdown,
+            repeat_to_size(MARKDOWN_SECTION, FOUR_KB),
+        ),
+        (
+            "kotlin_4kb",
+            Language::Kotlin,
+            repeat_to_size(KOTLIN_SECTION, FOUR_KB),
+        ),
+        (
+            "python_4kb",
+            Language::Python,
+            repeat_to_size(PYTHON_SECTION, FOUR_KB),
+        ),
+        (
+            "rust_4kb",
+            Language::Rust,
+            repeat_to_size(RUST_SECTION, FOUR_KB),
+        ),
+        ("json_1mb", Language::Json, generate_json(ONE_MB)),
+        (
+            "markdown_1mb",
+            Language::Markdown,
+            repeat_to_size(MARKDOWN_SECTION, ONE_MB),
+        ),
+        (
+            "kotlin_1mb",
+            Language::Kotlin,
+            repeat_to_size(KOTLIN_SECTION, ONE_MB),
+        ),
+        (
+            "python_1mb",
+            Language::Python,
+            repeat_to_size(PYTHON_SECTION, ONE_MB),
+        ),
+        (
+            "rust_1mb",
+            Language::Rust,
+            repeat_to_size(RUST_SECTION, ONE_MB),
+        ),
+    ];
+
+    let mut group = c.benchmark_group("rcode-syntax/incremental_edit");
+    group.sample_size(10);
+    group.measurement_time(Duration::from_secs(5));
+
+    for (name, language, mut text) in cases {
+        // A safe ASCII target: the first `item` (comments/strings/lists) or
+        // `name` (JSON string) in the generated text.
+        let Some(marker) = text.find("item").or_else(|| text.find("name")) else {
+            eprintln!("no benchmark marker in {name}; skipping");
+            continue;
+        };
+        let offset = marker + 1;
+        if !text.is_char_boundary(offset) || !text.as_bytes()[offset].is_ascii() {
+            continue;
+        }
+
+        let mut session = SyntaxSession::with_engine(engine.clone(), language);
+        if session.highlight(&text).is_err() {
+            eprintln!("cannot highlight {name}; skipping the incremental benchmark");
+            continue;
+        }
+        let start_position = point_at(&text, offset);
+        let end_position = point_at(&text, offset + 1);
+        let edit = TextEdit {
+            start_byte: offset as u32,
+            old_end_byte: offset as u32 + 1,
+            new_end_byte: offset as u32 + 1,
+            start_position,
+            old_end_position: end_position,
+            new_end_position: end_position,
+        };
+
+        group.throughput(Throughput::Bytes(text.len() as u64));
+        group.bench_function(name, |bencher| {
+            bencher.iter(|| {
+                let next = if text.as_bytes()[offset] == b'a' {
+                    "b"
+                } else {
+                    "a"
+                };
+                text.replace_range(offset..offset + 1, next);
+                session.edit(edit).ok();
+                session.highlight(black_box(&text)).ok();
+            });
+        });
+    }
+
+    group.finish();
+}
+
+criterion_group!(benches, benchmark, incremental_benchmark);
 criterion_main!(benches);
