@@ -39,11 +39,10 @@
 ### 语法高亮
 
 - [ ] **T-0017 高亮框架与 JSON/Markdown 首批 grammar**（依赖 Q11、Q13）
-  - 任务单 `T-0017-syntax-framework.md` - 待确认（Q-T17-4/5/6/8；ADR-0004 与 §6 依赖审批为前置；Q-T17-1/2/3 已确认）
+  - 任务单 `T-0017-syntax-framework.md` - Ready
   - 范围：`core/crates/rcode-syntax`，输出 span（字节范围 + 类别）；JSON、Markdown 两种语言先跑通。
   - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。
   - 相关 skill：rust-core、testing-qa
-  - **待确认（Q-T17-8）**：`roadmap.md` §1.2 依赖图写 `syntax(框架+Rust/JSON)`，与本条目的 JSON/Markdown 不一致；以哪个为准由人类决定（详见任务单）。
 - [ ] **T-0018 Kotlin / Python / Rust grammar**（依赖 T-0017）
   - 验收：每种语言一份快照；语言按扩展名选择。
 - [ ] **T-0019 增量解析与一致性测试**（依赖 T-0017）
