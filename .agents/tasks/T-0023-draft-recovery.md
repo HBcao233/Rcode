@@ -3,7 +3,7 @@
 - **ID**：T-0023
 - **里程碑**：M1（G4；A8 的后半段，前半段写入见 T-0022）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`feat/m1-t23-draft-recovery`（任务单起草于 `docs/m1-t23-draft-recovery`）
 - **涉及模块**：state（恢复状态与 `MainViewModel` 接线）、ui（顶栏“恢复中”副标题与结果 snackbar、More 菜单丢弃入口）、`app/src/test`、`app/src/androidTest`、`values/strings.xml`、`values-zh-rCN/strings.xml`、`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、`roadmap.md` A8

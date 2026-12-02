@@ -38,27 +38,17 @@
 
 ### 语法高亮
 
-- [ ] **T-0017 高亮框架与 JSON/Rust 首批 grammar**（依赖 Q11、Q13）
-  - 范围：`core/crates/rcode-syntax`，输出 span（字节范围 + 类别）；JSON、Rust 两种语言先跑通。
+- [ ] **T-0017 高亮框架与 JSON/Markdown 首批 grammar**（依赖 Q11、Q13）
+  - 范围：`core/crates/rcode-syntax`，输出 span（字节范围 + 类别）；JSON、Markdown 两种语言先跑通。
   - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。
   - 相关 skill：rust-core、testing-qa
-- [ ] **T-0018 Kotlin / Python / Markdown grammar**（依赖 T-0017）
+- [ ] **T-0018 Kotlin / Python / Rust grammar**（依赖 T-0017）
   - 验收：每种语言一份快照；语言按扩展名选择。
 - [ ] **T-0019 增量解析与一致性测试**（依赖 T-0017）
   - 验收：A10 增量结果与全量解析一致（proptest）；编辑后仅重算受影响范围（可用计数器断言）。
 - [ ] **T-0020 高亮接入渲染**（依赖 T-0019、T-0014）
   - 验收：高亮采用视口 + 预取一屏；高亮计算不在 UI 线程执行（≤4 ms 的 Rust 调用例外，需基准证明）。
   - 相关 skill：perf-benchmark
-
-### 草稿与恢复（G4）
-- [x] **T-0022 草稿自动保存**（依赖 T-0011、Q5）
-  - 任务单 `T-0022-draft-autosave.md` - Reviewed
-  - 范围：按“编辑停顿”或固定间隔写入私有目录；格式为“原路径 + 版本 + 内容”；写入采用临时文件 + rename。
-  - 验收：A9 模拟写入失败时，上一份有效草稿可读取。
-- [ ] **T-0023 草稿恢复流程**（依赖 T-0022）
-  - 任务单 `T-0023-draft-recovery.md` - Review
-  - 范围：启动自动以 dirty 状态恢复最新草稿（无对话框）→ 保存或丢弃；多草稿/多标签页与文件变化检测留到 M2。
-  - 验收：A8 手动用例通过（`adb shell am force-stop` 后重启自动恢复最新草稿、内容与杀前一致）；恢复后可保存或丢弃。
 
 ### 质量与验收
 - [ ] **T-0024 关键流程 Compose UI 测试**（依赖 T-0013、T-0031）
@@ -187,6 +177,16 @@
   - 任务单 `T-0035-line-number-gutter.md` - Reviewed（`fix/m1-t35-line-number-gutter`）
   - 问题：T-0021 实现后，在软换行关闭时，手指左滑时行号会跟着内容一起往左导致看不见行号
   - 验收：行号在横向上不随内容一起滚动
+
+- [x] **T-0022 草稿自动保存**（依赖 T-0011、Q5）
+  - 任务单 `T-0022-draft-autosave.md` - Reviewed
+  - 范围：按“编辑停顿”或固定间隔写入私有目录；格式为“原路径 + 版本 + 内容”；写入采用临时文件 + rename。
+  - 验收：A9 模拟写入失败时，上一份有效草稿可读取。
+
+- [x] **T-0023 草稿恢复流程**（依赖 T-0022）
+  - 任务单 `T-0023-draft-recovery.md` - Reviewed
+  - 范围：启动自动以 dirty 状态恢复最新草稿（无对话框）→ 保存或丢弃；多草稿/多标签页与文件变化检测留到 M2。
+  - 验收：A8 手动用例通过（`adb shell am force-stop` 后重启自动恢复最新草稿、内容与杀前一致）；恢复后可保存或丢弃。
 
 ## 阻塞
 
