@@ -3,9 +3,9 @@
 - **ID**：T-0018
 - **里程碑**：M1（G3；A10 的“每种语言一份快照”部分）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：建议 `feat/m1-t18-grammars`（本任务单起草于 `docs/m1-t18-grammars`）
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017 <high>（2026-12-02 领取）
+- **分支**：`feat/m1-t18-grammars`（基于 `main` 的 `7a572c8`；任务单起草于 `docs/m1-t18-grammars`）
 - **涉及模块**：`core/crates/rcode-syntax`（`src/language.rs`、`src/capture.rs`、`src/engine.rs`、`queries/`、`tests/`、`benches/`）、`core/Cargo.toml`、`core/Cargo.lock`、`THIRD_PARTY_NOTICES.md`、`architecture.md` §3.3.1、`tasks/backlog.md`、本任务单
 - **相关 skill**：rust-core、testing-qa
 
@@ -161,7 +161,7 @@ cd .. && ./gradlew :app:assembleDebug
 
 ## 计划
 
-（实现 agent 领取后细化，3–7 步；前置是 A 节的 §6 审批）
+（2026-12-02 领取时细化；第 1 步是 A 节的 §6 审批，未获批前不写依赖相关代码）
 
 1. **依赖审批**：填 §6 清单，确认 Kotlin grammar 来源，提交人类批准 Q-T18-1..8。
 2. **映射先行（无依赖）**：`Language::{Kotlin, Python, Rust}` + `from_path` + 单测（先写失败测试）。
@@ -176,6 +176,17 @@ cd .. && ./gradlew :app:assembleDebug
 - 说明：本任务单起草时**未联网**核实 crates.io 版本与许可证（没有当次网络授权），上述 crate 名称/许可证为候选，领取时以 `cargo info` 与仓库主页为准。
 
 ## 交接记录
+
+- 日期：2026-12-02 12:05（领取）
+- 分支与提交：`feat/m1-t18-grammars`，基于 `main` 的 `7a572c8`
+- 已完成：阅读 `.agents/README.md`、`workflow.md`、`conventions.md`、`ADR-0004`、任务单、`rcode-syntax` 全部源码/测试/基准；任务单置为 In Progress，backlog 同步。
+- 未完成：§6 依赖清单未填（需联网核实 crate 版本/许可证，等待人类批准网络与新增依赖）；未写代码。
+- 测试结果：本次仅领取文档变更，未运行测试（领取前基线为 T-0017 的 `main`）。
+- 下一步建议：获得批准后填 §6 清单并提交审批；随后按计划第 2 步先写 `from_path` 失败测试。
+
+---
+
+### 历史交接
 
 - 日期：2026-12-02 11:40
 - 分支与提交：`docs/m1-t18-grammars`（基于 `feat/m1-t17-syntax-framework` 的 `99d6684 task: review T-0017`，因为 T-0017 的 roadmap/backlog 条目尚未合入 `main`）；提交 `docs(tasks): draft T-0018 grammar task`
