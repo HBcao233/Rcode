@@ -213,7 +213,7 @@ adb shell am force-stop com.hbcao.rcode
 ## 交接记录
 
 - 日期：2026-12-02
-- 分支与提交：`docs/m1-t23-draft-recovery`（仅任务单、backlog、roadmap；无代码）
+- 分支与提交：`docs/m1-t23-draft-recovery` @ `8ec6a7f`（`docs(tasks): draft T-0023 draft recovery`）
 - 已完成：起草本任务单，明确启动列举、恢复/丢弃/失败路径、只读与授权丢失处理、A8 测试步骤及 6 个待确认决策。
 - 未完成：Q-T23-1…6 待人类确认；实现、测试与文档更新均未开始。
 - 测试结果：本任务为文档起草，未运行测试。
