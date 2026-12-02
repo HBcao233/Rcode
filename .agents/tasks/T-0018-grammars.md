@@ -3,7 +3,7 @@
 - **ID**：T-0018
 - **里程碑**：M1（G3；A10 的“每种语言一份快照”部分）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review（2026-12-02 实现完成，等待审查与本任务单“阻塞”的体积裁决）
 - **负责人**：deepseek-v4p1-flash-1017 <high>（2026-12-02 领取）
 - **分支**：`feat/m1-t18-grammars`（基于 `main` 的 `7a572c8`；任务单起草于 `docs/m1-t18-grammars`）
 - **涉及模块**：`core/crates/rcode-syntax`（`src/language.rs`、`src/capture.rs`、`src/engine.rs`、`queries/`、`tests/`、`benches/`）、`core/Cargo.toml`、`core/Cargo.lock`、`THIRD_PARTY_NOTICES.md`、`architecture.md` §3.3.1、`tasks/backlog.md`、本任务单
@@ -178,6 +178,89 @@ cd .. && ./gradlew :app:assembleDebug
 - **待人类裁决**：新增 grammar 的 release 对象合计 ≈4.9 MiB，超出 Q-T18-6 的 1.5 MB 预算（Kotlin 3.34 MiB、Rust 1.12 MiB、Python 457 KB）。未删任何语言，仅记录并报告。
 
 ## 交接记录
+
+- 日期：2026-12-02 15:20（实现完成，提交审查）
+- 分支与最后提交：`feat/m1-t18-grammars`，`7fcf732 feat(syntax): add Kotlin, Python and Rust grammars`（基于 `main` 的 `7a572c8`）
+- 验收标准：V1–V13 全部完成，但 **V9/Q-T18-6 的体积上限被超过，未获人类裁决前不得合入**（见下）。
+
+**改动的文件**
+
+- `core/Cargo.toml`、`core/crates/rcode-syntax/Cargo.toml`、`core/Cargo.lock`：新增 `tree-sitter-python 0.25.0`、`tree-sitter-rust 0.24.2`、`tree-sitter-kotlin-ng 1.1.0`（均 MIT，依赖 `tree-sitter-language 0.1`，与 `tree-sitter 0.27.2` 共用同一个 `Language` 类型）。
+- `core/crates/rcode-syntax/src/language.rs`：`Language::{Kotlin, Python, Rust}`、`Language::ALL`、`Language::from_path` + 单元测试。
+- `core/crates/rcode-syntax/src/engine.rs`：三个新 `Compiled`、单 grammar 通用 `highlight_single`、测试改为遍历 `Language::ALL`、审计覆盖 6 份 `Compiled`。
+- `core/crates/rcode-syntax/src/capture.rs`：`MAPPED` 从 15 条扩到 52 条，`NOT_HIGHLIGHTED` 新增 `spell`/`embedded`/`_class`/`_function`/`_import`。
+- `queries/python/highlights.scm`、`queries/rust/highlights.scm`：从 crate 原样 vendor（Rust 有两处已说明的 deviation）；`queries/kotlin/highlights.scm`：自写。
+- `tests/fixtures/sample.{kt,py,rs}`、`tests/{kotlin,python,rust}_snapshots.rs`、6 份新 `.snap`、`tests/prop_spans.rs`、`benches/highlight.rs`。
+- 文档：`rcode-syntax/README.md`、`THIRD_PARTY_NOTICES.md`、`architecture.md` §3.3.1/§5、`roadmap.md`、`backlog.md`。
+
+**Kotlin 方案的变更（Q-T18-1）**
+
+- fwcd `tree-sitter-kotlin` 0.3.8 依赖 `tree-sitter >= 0.21, < 0.23`，与 0.27.2 冲突（会链出两份不兼容的 `tree-sitter`），技术上不可用。
+- 按人类指示改用 `tree-sitter-kotlin-ng 1.1.0`；它不带 `queries/`，且 nvim-treesitter/Helix 的 Kotlin query 针对旧 grammar 的 `simple_identifier` 等节点名，`Query::new` 直接报 `NodeType` 错误，所以 Kotlin query 由本仓库自写（MIT OR Apache-2.0）。这是对 Q-T18-2 “vendor 上游 query”的偏离，已写入 crate README 与 `THIRD_PARTY_NOTICES.md`。
+- 自写 query 只用 `#match?`/`#eq?`/`#any-of?`；`#lua-match?` 未被使用（tree-sitter-highlight 会忽略未知谓词，导致所有标识符被涂成 constant）。
+
+**验证（实际运行）**
+
+```
+core$ cargo fmt --all -- --check                            -> OK
+core$ cargo clippy --workspace --all-targets -- -D warnings -> Finished，无 warning
+core$ cargo test --workspace                                -> 全部 ok（rcode-syntax lib 21 + prop_spans 7 + 6 个 snapshot/integration 各 2–3 + doctests 2）
+Rcode$ ./gradlew :app:assembleDebug                         -> BUILD SUCCESSFUL in 3m
+core$ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax         -> Finished dev
+core$ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build --release -p rcode-syntax -> Finished release
+```
+
+快照已逐份人工过目（Kotlin/Python/Rust 各 2 份；既有 JSON/Markdown 5 份未变）。JSON/Markdown 快照未发生任何变化（V7）。
+
+**基准（release，WIKO GAR-AN60，aarch64，8 核，Termux，2026-12-02，10 样本均值）**
+
+| 用例 | 时间 | 吞吐 |
+|---|---|---|
+| `json_10mb` | 4.49 s | 2.23 MiB/s |
+| `markdown_10mb` | 30.14 s | 332 KiB/s |
+| `json_1mb` | 443 ms | 2.26 MiB/s |
+| `markdown_1mb` | 2.99 s | 335 KiB/s |
+| `kotlin_1mb` | 646 ms | 1.55 MiB/s |
+| `python_1mb` | 597 ms | 1.67 MiB/s |
+| `rust_1mb` | 676 ms | 1.48 MiB/s |
+| `json_4kb` | 1.62 ms | 2.41 MiB/s |
+| `markdown_4kb` | 11.89 ms | 336 KiB/s |
+| `kotlin_4kb` | 2.50 ms | 1.56 MiB/s |
+| `python_4kb` | 2.29 ms | 1.70 MiB/s |
+| `rust_4kb` | 2.63 ms | 1.49 MiB/s |
+
+代码语言 4 KiB 在 2.3–2.6 ms，刚好在 4 ms 同步预算内；1 MiB 即 0.6–0.7 s，10 MB Markdown 30 s，再次证明 T-0020 必须做视口/增量。
+
+**arm64-v8a release 对象体积（`cargo ndk` 产物）**
+
+| grammar | parser.o | scanner.o |
+|---|---|---|
+| `tree-sitter-python` | 468,088 B | 6,480 B |
+| `tree-sitter-rust` | 1,172,992 B | 6,336 B |
+| `tree-sitter-kotlin-ng` | 3,498,576 B | 10,192 B |
+
+新增合计 ≈4.92 MiB（在 JSON 13 KB + Markdown 846 KB 之外），**超出 Q-T18-6 的 1.5 MB 预算 3 倍以上**。Kotlin 单独 3.34 MiB。任务单要求“不擅自删语言，先报告”，故已停止并报告。可选方向：接受（记录风险）、按语言拆包/按需加载（需新 ADR，M2）、或只订 Python+Rust（仍 ≈1.61 MiB，仍超预算）。
+
+**§6 清单第 2 项（维护）风险**
+
+- `tree-sitter-python` 最后一次提交 2025-09-15（距 2026-12-02 约 14.5 个月）；官方 grammar，已长期稳定。
+- `tree-sitter-kotlin-ng` 最后一次提交 2025-01-16（约 22 个月）。Kotlin 无官方 grammar，唯一替代（fwcd 0.3.8）与 tree-sitter 0.27 不兼容。两项均需人类明确接受。
+
+**未完成 / 遗留**
+
+- Q-T18-6 体积裁决（阻塞合入）。
+- 未跑 Android 真机（本任务无 UI）。
+- 真正 `.so` 增量属 T-0020（`rcode-syntax` 尚未进 `jniLibs`）。
+
+**下一步建议**
+
+1. 人类裁决体积：若接受，把 Q-T18-6 改成实际预算并写入 ADR-0004 后果段；若拆包，新开任务/ADR 并把 Kotlin grammar 标为可选。
+2. 审查重点：`src/language.rs` 的 `from_path` 边界（隐藏文件返回 `None`）、`queries/kotlin/highlights.scm` 的自写规则、Rust query 的两处 deviation、`capture.rs` 的映射表。
+3. 合入后 T-0019 可直接在 `Language::ALL` 上做增量一致性测试。
+
+---
+
+### 历史交接（领取）
 
 - 日期：2026-12-02 12:05（领取）
 - 分支与提交：`feat/m1-t18-grammars`，基于 `main` 的 `7a572c8`
