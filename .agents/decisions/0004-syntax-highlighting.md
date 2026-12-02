@@ -1,7 +1,7 @@
 # ADR-0004：语法高亮采用 tree-sitter + 自研 Query 遍历，grammar 以 crate 引入、query 随仓库 vendor
 
-- **状态**：Accepted（2026-12-02 T-0019 修订：方案 C 成为生产增量路径，`tree-sitter-highlight` 降为测试 oracle；修订依据任务单 Q-T19-1 的人类确认）
-- **日期**：2026-12-02 10:14；修订 2026-12-02（T-0019）
+- **状态**：Accepted（2026-12-02 T-0019 修订：方案 C 成为生产增量路径，`tree-sitter-highlight` 降为测试 oracle；修订与 D1–D5 已于 2026-12-02 获人类批准）
+- **日期**：2026-12-02 10:14；修订 2026-12-02（T-0019，人类批准 D1–D5）
 - **决策人**：HBcao
 - **相关任务**：T-0017（框架 + JSON/Markdown 首批 grammar）、T-0018（Kotlin/Python/Rust）、T-0019（增量解析）、T-0020（接入渲染）、T-0025（10 MB 基准）；backlog Q11、Q13、Q-T17-1..8
 
@@ -126,9 +126,10 @@ pub struct Span { pub start_byte: u32, pub end_byte: u32, pub category: Category
   }
   ```
 
-  调用顺序固定：`buffer 应用编辑 → session.edit → session.highlight(新文本)`。偏移是 UTF-8 字节，位置是 `tree_sitter::Point`（行 + 行内字节列）。`edit` 不做解析；多次 `edit` 可合并 dirty。会话内部持 `Arc<SyntaxEngine>`，FFI 对象不必再维护 engine 生命周期（Q-T19-2 选推荐项）。
+  调用顺序固定：`buffer 应用编辑 → session.edit → session.highlight(新文本)`。偏移是 UTF-8 字节，位置是 `tree_sitter::Point`（行 + 行内字节列）；`rcode-syntax` 公开重导出 `Point`（D4 已批准）。`edit` 不做解析；多次 `edit` 可合并 dirty。会话内部持 `Arc<SyntaxEngine>`，FFI 对象不必再维护 engine 生命周期（Q-T19-2 选推荐项）。
 - `SyntaxSession` **`Send + !Sync`**（`tree_sitter::Tree` 非 `Sync`）：一个文档一个 session，由调用方在 `Dispatchers.Default` 上按文档串行使用；不加内部锁（Q-T19-7）。`SyntaxEngine` 必须 `Send + Sync`，内无跨调用可变状态。
 - 编辑校验：越界/`start > old_end`/`new_end > text.len()` 返回 `SyntaxError::InvalidEdit`；`highlight` 的文本长度与编辑累计长度不符返回 `SyntaxError::LengthMismatch`；不得 panic。
+- 错误枚举：tsh 退出运行时后删除 `SyntaxError::Highlight`（其 `source` 是 `tree_sitter_highlight::Error`），新增 `InvalidEdit`/`LengthMismatch`；`with_engine` 与 `Point` 重导出同一批次冻结（D4 已批准）。
 - 10 MB 全量 parse + highlight 的耗时由 Criterion 基准记录；是否分片、只高亮视口、或转成异步接口，由 **T-0020** 按数据决定，本 ADR 不预设。
 
 ### 5. Markdown 内嵌代码（injections）
@@ -160,7 +161,9 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
   - 随机编辑序列后同一不变量成立（五种语言各 ≥ 500 例，每例 1–8 次编辑，含 CJK/emoji/换行/围栏；另有 300 例跑在快照 fixture 上）；
   - “只重算受影响范围”：`HighlightStats` 断言 + 未变区间 span 逐字节相等（Q-T19-6）；
   - 既有 `insta` 快照逐字节不变（证明增量路径没有改变全量输出）。
-- **错误树的回退**：tree-sitter 的错误恢复**不**保证增量 parse 与全量 parse 得到同一棵树（“used subtrees” 会改变 recovery 路径；T-0019 属性测试已复现），因此 `SyntaxSession::highlight` 在增量树 `has_error()` 时**改用全量高亮**（丢弃旧树/缓存）。这样“增量 == 全量”对任何输入都成立；代价是存在语法错误的文档每次全量，必须在 README 与交接记录中说明。
+- **错误树的回退**：tree-sitter 的错误恢复**不**保证增量 parse 与全量 parse 得到同一棵树（“used subtrees” 会改变 recovery 路径；T-0019 属性测试已复现），因此 `SyntaxSession::highlight` 在增量树 `has_error()` 时**改用全量高亮**（丢弃旧树/缓存）。这样“增量 == 全量”对任何输入都成立；代价是存在语法错误的文档每次全量，必须在 README 与交接记录中说明（D1，2026-12-02 人类批准）。
+- **dirty 扩展规则（D2，已批准）**：实现不按“包含它的顶层节点”扩展（JSON 的顶层子节点就是整个数组，会使 1 字节编辑退化为全文），而是：`changed_ranges ∪ 编辑区间` → 扩到整行 → 两侧各 1 字节 → 再用 `QueryCursor::set_byte_range` 查到的 capture 完整范围迭代扩充至稳定。属性测试与 V4 计数器断言是这个规则的证据。
+- **Markdown inline 缓存（D3，已批准）**：每个 `inline`/`pipe_table_cell` 缓存的是 **span**（不是 inline 树）；块失效时重新 parse+query 该块，其余块平移复用。验收 V5 与基准不变。
 
 ## 后果
 
@@ -199,3 +202,9 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
 - [x] 以上全部确认后，本 ADR 状态改为 **Accepted**，T-0017 才能从“待确认”改为“Ready”。
 - [x] **Q-T19-1**（2026-12-02）：T-0019 选“方案 A/C 组合”（自研 `QueryCursor` 增量路径，`tree-sitter-highlight` 降为 dev-dependency oracle），已确认；据此修订 §1/§3/§4/§8 与“后果”。
 - [x] **Q-T19-2/3/5/6/7**：session 持 `Arc<SyntaxEngine>`；Markdown inline 按块缓存；dirty 向外扩（行 + 整节点）；`HighlightStats` 四个计数器；`Send + !Sync`。均已按推荐项确认。
+- [x] **D1–D5（2026-12-02，T-0019 实现后的人类裁决，全部同意）**：
+  - D1：语法错误的文档回退全量（正确性优先，M2 再优化）。
+  - D2：dirty 扩展改为“整行 + 两侧 1 字节 + 迭代扩到 capture 全范围”，替代 Q-T19-5 的“顶层节点”。
+  - D3：Markdown inline 缓存 span，不缓存 inline 树，替代 Q-T19-3 的推荐项。
+  - D4：冻结公共 API 变动：删 `SyntaxError::Highlight`、加 `InvalidEdit`/`LengthMismatch`、加 `with_engine`、重导出 `Point`。
+  - D5：批准本 ADR 修订的状态行与标题。

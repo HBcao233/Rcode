@@ -51,7 +51,7 @@
   - 验收：每种语言一份快照；语言按扩展名选择。
   - 相关 skill：rust-core、testing-qa
 - [x] **T-0019 增量解析与一致性测试**（依赖 T-0017、T-0018）
-  - 任务单 `T-0019-incremental.md` - Review（分支 `feat/m1-t19-incremental`；ADR-0004 修订待人类批准）
+  - 任务单 `T-0019-incremental.md` - Reviewed by HBcao（分支 `feat/m1-t19-incremental`；D1–D5 与 ADR-0004 修订已批准）
   - 实现结果：`SyntaxSession`（`TextEdit`/`HighlightStats`）＋自研单层 `QueryCursor` 遍历；`tree-sitter-highlight` 降为 dev-dependency（oracle）；错误树走全量回退。
   - 验收：A10 增量结果与全量解析一致（五种语言各 500 例随机编辑 + 300 例 fixture 编辑，树/span 均相等；另有 300 例 oracle 对拍）；单字符编辑只重算 dirty 行（4 KiB 比全量快 18–35×，1 MiB 快 7.6–35×）；11 份 `insta` 快照逐字节不变。
   - 相关 skill：rust-core、testing-qa、perf-benchmark

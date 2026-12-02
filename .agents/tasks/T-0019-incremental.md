@@ -3,7 +3,7 @@
 - **ID**：T-0019
 - **里程碑**：M1（G3；A10 的“增量重解析结果与全量解析结果一致”部分）
 - **类型**：feat
-- **状态**：Review（ADR-0004 修订待人类批准，见 V11）
+- **状态**：Reviewed by HBcao（2026-12-02 批准 ADR-0004 修订与 D1–D5）
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`feat/m1-t19-incremental`
 - **涉及模块**：`core/crates/rcode-syntax`（`src/engine.rs`、`src/session.rs`（新建）、`src/lib.rs`、`src/error.rs`、`src/span.rs`、`tests/`、`benches/`）、`core/crates/rcode-syntax/README.md`、`.agents/decisions/0004-syntax-highlighting.md`（若选方案 A 需修订）、`architecture.md` §3.3.1、`tasks/backlog.md`、本任务单
@@ -138,7 +138,7 @@ impl SyntaxSession {
 | 依赖 | 状态 | 说明 |
 |---|---|---|
 | T-0017（框架 + JSON/Markdown） | Reviewed | `SyntaxEngine`、`Span`、`Category`、capture 审计 |
-| T-0018（Kotlin/Python/Rust + `from_path`） | Reviewed，分支待合入 | 需要 `Language::ALL` 与五种语言的 query |
+| T-0018（Kotlin/Python/Rust + `from_path`） | Reviewed | 需要 `Language::ALL` 与五种语言的 query |
 | ADR-0004（Accepted） | 若 Q-T19-1 = 方案 A 需修订 | §3 方案 C 的定位、§4 API、§8 测试 |
 | Q-T18-6（体积已接受） | 已裁决 | 本任务不新增 grammar，体积不应明显变化；仍要记录 `.so` 变化 |
 | `conventions.md` §6 | 预计不需要新依赖 | 若把 `tree-sitter-highlight` 降为 dev-dependency，属依赖关系变化，需在 PR 说明 |
@@ -172,15 +172,17 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 - [x] **Q-T19-2 session 的对象所有权**
   - [x] 推荐：`SyntaxSession` 内部持 `Arc<SyntaxEngine>`（T-0020 的 FFI 对象要自带全部依赖，`&'a` 生命周期过不去）。
   - [ ] 备选：`SyntaxSession::highlight(&self, engine: &SyntaxEngine, text)`，session 只存树；更省一次 Arc，但 FFI 侧仍需外层持有 engine。
-- [x] **Q-T19-3 Markdown inline 缓存粒度**
+- [x] **Q-T19-3 Markdown inline 缓存粒度** — **实现按 D3 偏离推荐项，已批准**
   - [x] 推荐：block 树增量 + 每个 `inline`/`pipe_table_cell` 一棵缓存树，编辑只重算与 dirty 相交的块。
+  - [x] 实际：block 树增量 + 每块缓存 **span**（不缓存 inline 树），块失效时重新 parse+query 该块；验收 V5 与基准不变（D3，2026-12-02 人类批准）。
   - [ ] 备选：block 增量，inline 每次全量重算（实现简单，但 Markdown 4 KiB 实测 10.2 ms 里 inline 占大头，收益有限）。
 - [x] **Q-T19-4 `TextEdit` 的位置信息从哪来**
   - 调用方（`rcode-buffer`）传 `start_position`/`old_end_position`/`new_end_position`（行 + 行内字节列）；buffer 已有行索引，不需要 syntax 额外保存旧文本。
   - 理由：如果 session 缓存上一次文本自行计算，会多存一份 64 MiB 上限的文本。
-- [x] **Q-T19-5 dirty 区间的向外扩展**
-  - 扩到包含它的顶层节点 + 行边界；Markdown 扩到 `section`/`fenced_code_block`。
-  - 理由：如果只按 `changed_ranges`，不外扩，跨行构造会出现与全量不一致，需要属性测试证明安全，风险高。
+- [x] **Q-T19-5 dirty 区间的向外扩展** — **实现按 D2 偏离推荐项，已批准**
+  - 原推荐：扩到包含它的顶层节点 + 行边界；Markdown 扩到 `section`/`fenced_code_block`。
+  - 实际：`changed_ranges ∪ 编辑区间` → 整行 → 两侧 1 字节 → 迭代扩到新查到 capture 的完整范围。理由：JSON 的顶层子节点是整个数组，按顶层扩会让 1 字节编辑变成全文（V4 在 JSON 上必失败）。D2，2026-12-02 人类批准。
+  - 理由（保留）：只按 `changed_ranges` 不外扩会出现与全量不一致；属性测试证明现行规则安全。
 - [x] **Q-T19-6 “只重算”的度量与上限**
   - `HighlightStats { reparsed_bytes, queried_bytes, rehighlighted_ranges, reused_spans }`；测试断言“≥100 行文档改 1 字符时 `queried_bytes` ≤ dirty 扩展后的字节数 ×1.5，且 `reused_spans` > 0、未变区间 span 逐字节相同”。上限按最短原文计算，不写死字节数。
   - 理由：如果只断言 `queried_bytes < 全文字节数 / 2`，可能在长文档上假通过。
@@ -192,6 +194,14 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
   - 理由：加硬门槛首次实现就被门槛卡住的概率高，M2 再定。
 - [x] **Q-T19-9 全量 API 去留**
   - 保留 `SyntaxEngine::highlight`（首帧、T-0020 降级、属性测试 oracle）。
+
+### 实现后的人类裁决（2026-12-02，全部同意）
+
+- **D1**：语法错误的文档回退全量（正确性优先，M2 再优化）。
+- **D2**：dirty 扩展采用“整行 + 两侧 1 字节 + 迭代扩到 capture 全范围”，替代 Q-T19-5 的“顶层节点”。
+- **D3**：Markdown inline 缓存 span，不缓存 inline 树，替代 Q-T19-3 的推荐项。
+- **D4**：冻结公共 API 变动：删 `SyntaxError::Highlight`；加 `InvalidEdit`/`LengthMismatch`、`with_engine`、重导出 `Point`。
+- **D5**：批准 ADR-0004 修订的状态行与标题。
 
 ## 验收标准
 
@@ -205,14 +215,14 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 - [x] **V8** 增量基准（4 KiB、1 MiB × 五语言）记录在 README 与交接记录，注明机器；加速比有结论。
 - [x] **V9** `cargo ndk`（debug + release）成功；grammar 对象体积与 T-0018 逐字节相等；`tree-sitter-highlight` 移出运行时后 `librcode_syntax.rlib` 489 KB。
 - [x] **V10** 未导出 FFI、未改 Kotlin/Gradle/CI/Manifest/签名/包名，`git diff` 只包含本任务列出的文件。
-- [ ] **V11** ADR-0004 修订已写入（方案 C 成为增量生产路径、tsh 降为 dev-dependency、错误树全量回退），但**状态行仍需人类批准**后才能算落地。
+- [x] **V11** ADR-0004 的修订已获人类批准并落地（2026-12-02，D5）。
 - [x] **V12** DoD（`conventions.md` §7）本机可完成部分全部执行并贴结果；backlog/roadmap/任务单已更新。
 
 ## 计划
 
 实现 agent（2026-12-02 领取）按以下 7 步执行；Q-T19-1..9 已由人类确认（推荐 A）。
 
-1. ~~**ADR-0004 修订**~~：已把 §3 方案 C 改写为“增量路径”、更新 §4 API（`SyntaxSession`/`TextEdit`/`HighlightStats`）、§8 测试（oracle 用 dev-dependency + 错误树回退）；**状态行仍待人类批准**（V11）。
+1. ~~**ADR-0004 修订**~~：已把 §3 方案 C 改写为“增量路径”、更新 §4 API（`SyntaxSession`/`TextEdit`/`HighlightStats`）、§8 测试（oracle 用 dev-dependency + 错误树回退 + D2/D3 规则）；状态行与标题已于 2026-12-02 获人类批准（V11/D5）。
 2. ~~**全量路径换引擎**~~：`engine.rs` 改为 `Query` + `QueryCursor::captures` 自研遍历（复刻 capture 优先级/嵌套语义），`tree-sitter-highlight` 降为 dev-dependency；11 份 `insta` 快照逐字节不变，另加 oracle 对拍。
 3. ~~**session 骨架 + 增量 parse**~~：`TextEdit`/`SyntaxSession`/`SyntaxError::{InvalidEdit, LengthMismatch}`；`edit` 校验越界并 `Tree::edit`，`highlight` 用 `Parser::parse(text, Some(&tree))`。
 4. ~~**捕获缓存与 dirty 拼接**~~：缓存“每个节点的胜出 capture”；dirty = 编辑 + `changed_ranges`，扩到整行 + 两侧 1 字节，再迭代扩到新查到的 capture 的完整范围；dirty 内 `QueryCursor::set_byte_range` 重查，区间外平移缓存，合并后走同一事件算法。修正了 `Tree::changed_ranges` 参数顺序（Rust 绑定直接透传 `(old, new)`）。
@@ -227,17 +237,11 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 ## 交接记录
 
 - 日期：2026-12-02 16:10（起草）
-- 分支与提交：`docs/m1-t19-incremental`（基于 `feat/m1-t18-grammars` 的 `457d4a0`，因为 T-0018 尚未合入 `main`）
+- 分支与提交：`docs/m1-t19-incremental`（基于 `main`）
 - 已完成：按 backlog T-0019 起草任务单：核实 `tree-sitter-highlight` 0.27.2 内部全量 parse（`old_tree: None`、无范围参数），据此把“增量高亮路径”拆成 A/C 两个可执行方案并标出方案 A 的 ADR 前置；明确 session API、`TextEdit` 的 position 来源、dirty 扩展、Markdown 双子 grammar 的块级缓存、`HighlightStats` 计数器与五种语言的属性测试/基准/交叉编译验收。
 - 未完成：未写代码、未写测试、未跑基准。
 - 测试结果：本任务为文档起草，未运行测试。
 - 下一步建议：领取后按计划第 2 步先写“增量树 == 全量树”的失败测试，再决定是否先落 ADR 修订。
-
-- 日期：2026-12-02 17:40（领取）
-- 分支：`feat/m1-t19-incremental`（基于 `main`；T-0018 已合入）
-- 已完成：领取任务，状态改为 In Progress，细化 7 步计划。开工前基线：`cargo test -p rcode-syntax` 全绿（11 份 insta 快照 + 5 × 1000 例属性测试，约 36 s）。
-- 未完成：未写代码。
-- 下一步：按计划第 1 步提交 ADR-0004 修订（方案 C 转为增量路径、`SyntaxSession` API、oracle 测试契约）并请求人类批准。
 
 - 日期：2026-12-02 20:05（实现完成，交接审查）
 - 分支与提交：`feat/m1-t19-incremental`（基于 `main` 的 `341b51e`）：`a2f2cdf` 领取、`84e9b54` 实现、`74e8453` 文档、`791ce6e` 错误恢复修复。
@@ -248,7 +252,7 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
   - 关键约束：tree-sitter 错误恢复不保证增量 parse 与全量 parse 同树（属性测试已复现），因此增量树 `has_error()` 时 session 改为全量高亮；代价写在 README/ADR。
   - 测试：`src/engine/tests.rs`（旧单元 + oracle 300 例×5 语言）、`src/session/tests.rs`（五语言 500 例随机编辑 + 五语言 300 例 fixture 编辑，树/span/契约）、`tests/session.rs`（公开 API：单字节编辑复用、连续编辑合并、校验、Markdown 围栏、reset）。
   - 文档：`rcode-syntax/README.md`、ADR-0004（§1/§3/§4/§8/后果）、`architecture.md` §3.3.1/§5、`THIRD_PARTY_NOTICES.md`（tsh 仅开发期）、`core/tests/regressions/README.md`、backlog/roadmap。
-- 未完成：V11（ADR-0004 修订的状态行需人类批准）；`cargo insta test` 未跑（本机未安装 `cargo-insta`，改用 `cargo test` 验证 11 份快照不变）。
+- 未完成：`cargo insta test` 未跑（本机未安装 `cargo-insta`，改用 `cargo test` 验证 11 份快照不变）。
 - 测试结果（实际命令）：
   - `cd core && cargo fmt --all -- --check` → 通过。
   - `cargo clippy --workspace --all-targets -- -D warnings` → 通过。
@@ -257,4 +261,8 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
   - `./gradlew :app:assembleDebug` → BUILD SUCCESSFUL（2 m 58 s）。
 - 基准（WIKO GAR-AN60，aarch64，8 核，Termux；`cargo bench -p rcode-syntax -- '4kb|1mb'` 与 `'10mb'`，release，10 样本）：全量 JSON 10 MB 4.38 s、Markdown 10 MB 23.66 s；1 MiB 全量 JSON 433 ms / Markdown 2.34 s / Kotlin 616 ms / Python 588 ms / Rust 651 ms；增量单字符 1 MiB JSON 26.3 ms、Markdown 308 ms、Kotlin 28.5 ms、Python 28.5 ms、Rust 54.6 ms；4 KiB 增量 71.5–318 µs（全量的 1/18–1/35）。完整表在 `rcode-syntax/README.md`。1 MiB Markdown 增量是全量的 13%（< 1/5，无需额外解释；主因是列表项所在 section 的 inline 块重算）。
 - 已知限制：语法错误文档每次全量（正确性优先，M2 可优化）；Markdown 1 MiB 增量比代码语言慢一个量级（inline 块重算）；本机未安装 cargo-insta。
-- 下一步建议：审查 diff（重点 `src/engine.rs` 的捕获遍历与 `src/session.rs` 的 dirty/缓存逻辑）；批准 ADR-0004 修订状态后把任务改为 Done 并合入 `main`。
+- 下一步建议：审查 diff（重点 `src/engine.rs` 的捕获遍历与 `src/session.rs` 的 dirty/缓存逻辑）；批准 ADR-0004 修订状态后把任务改为 Done。
+
+- 日期：2026-12-02 19:04（人类批准 D1–D5）
+- 裁决：D1 错误树回退全量、D2 dirty 扩展规则、D3 Markdown inline 缓存 span、D4 公共 API 变动、D5 ADR 修订状态行，**全部同意**；ADR-0004 状态改为 Accepted（含修订与批准日期）。
+- 测试结果：本次仅改文档，未重跑代码；代码提交的测试结果见上一条。
