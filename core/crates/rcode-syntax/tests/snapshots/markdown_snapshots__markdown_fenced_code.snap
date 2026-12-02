@@ -1,0 +1,9 @@
+---
+source: crates/rcode-syntax/tests/markdown_snapshots.rs
+expression: "support::render(text, &spans)"
+---
+   0..3    Punctuation    "```"
+   3..4    MarkupCode     "\n"
+   4..16   MarkupCode     "*a* and `b`\n"
+  16..19   Punctuation    "```"
+  19..20   MarkupCode     "\n"

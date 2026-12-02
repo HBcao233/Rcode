@@ -1,0 +1,7 @@
+---
+source: crates/rcode-syntax/tests/json_snapshots.rs
+expression: "support::render(text, &spans)"
+---
+   1..6    Property       "\"key\""
+   8..9    Number         "1"
+  11..19   Property       "\"broken\""

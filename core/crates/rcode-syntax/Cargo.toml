@@ -1,0 +1,27 @@
+[package]
+name = "rcode-syntax"
+description = "Syntax highlighting for Rcode: tree-sitter grammars in, flat byte spans out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tree-sitter = { workspace = true }
+tree-sitter-highlight = { workspace = true }
+tree-sitter-json = { workspace = true }
+tree-sitter-md = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+insta = { workspace = true }
+proptest = { workspace = true }
+
+[[bench]]
+name = "highlight"
+harness = false
+
+[lints]
+workspace = true

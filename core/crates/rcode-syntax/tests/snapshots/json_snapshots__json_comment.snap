@@ -1,0 +1,9 @@
+---
+source: crates/rcode-syntax/tests/json_snapshots.rs
+expression: "support::render(text, &spans)"
+---
+   0..18   Comment        "// leading comment"
+  20..23   Property       "\"a\""
+  26..27   Number         "1"
+  29..30   Number         "2"
+  32..46   Comment        "/* trailing */"

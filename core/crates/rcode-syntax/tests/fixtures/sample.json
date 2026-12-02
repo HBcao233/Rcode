@@ -1,0 +1,12 @@
+{
+  "name": "Rcode 示例 🙂",
+  "version": 17,
+  "enabled": true,
+  "missing": null,
+  "ratio": -0.25e3,
+  "tags": ["编辑器", "editor", ""],
+  "nested": {
+    "escaped": "line\nbreak \"quoted\" \\ slash \u00e9",
+    "empty": {}
+  }
+}
