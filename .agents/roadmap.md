@@ -4,8 +4,8 @@
 
 ## 当前状态
 
-- 当前里程碑：**M1 核心编辑器**（M1.0 最小编辑器纵切实现完成，待真机验证 A0.1–A0.3；T-0022 草稿自动保存已 Review；T-0023 草稿恢复已 Review；T-0017 高亮框架 + JSON/Markdown 实现完成，待审查）
-- 最近更新：2026-12-02（T-0017 实现完成：`core/crates/rcode-syntax` + 快照/属性测试/基准/交叉编译，待审查）
+- 当前里程碑：**M1 核心编辑器**（M1.0 最小编辑器纵切实现完成，待真机验证 A0.1–A0.3；T-0022 草稿自动保存已 Review；T-0023 草稿恢复已 Review；T-0017 高亮框架 + JSON/Markdown 已 Review，待合入 `main`；T-0018 任务单已起草，待确认）
+- 最近更新：2026-12-02（起草 T-0018 Kotlin/Python/Rust grammar 任务单；Q-T18-1..8 待人类确认）
 
 ---
 
@@ -166,4 +166,5 @@ syntax(框架+JSON/Markdown) ─► 其余语言 ─┴────────�
 - 2026-11-24：在 M1 前端新增“M1.0 最小编辑器纵切”（启动即编辑 untitled.txt + 输入法），作为 M1 第一步。M1 范围未变，仅调整顺序；IME 实现方案为 (a)（自定义 View + AndroidView），记录于 ADR-0002。
 - 2026-12-02：起草 T-0017（高亮框架与 JSON/Markdown 首批 grammar）任务单，明确 tree-sitter 选型/备选、grammar 与 query 交付方式、类别与 API 契约，并记 ADR-0004 与 §6 依赖审批为前置；发现 §1.2 依赖图与 backlog 的 T-0017 语言顺序不一致，记为 Q-T17-8 待人类决定。M1 范围未变。
 - 2026-12-02：按 Q-T17-8 的人类决定把 §1.2 依赖图的 `syntax(框架)` 改为 `syntax(框架+JSON/Markdown)`，语言顺序以 backlog 为准。M1 范围未变。
-- 2026-12-02：T-0017 实现完成（`core/crates/rcode-syntax`：tree-sitter 0.27.2 + tree-sitter-highlight 0.27.2 + tree-sitter-json 0.24.8 + tree-sitter-md 0.5.4；JSON/Markdown span 输出、快照/属性测试、Criterion 基准、arm64-v8a 交叉编译；未接 FFI/jniLibs），待审查。M1 范围未变。
+- 2026-12-02：T-0017 实现完成（`core/crates/rcode-syntax`：tree-sitter 0.27.2 + tree-sitter-highlight 0.27.2 + tree-sitter-json 0.24.8 + tree-sitter-md 0.5.4；JSON/Markdown span 输出、快照/属性测试、Criterion 基准、arm64-v8a 交叉编译；未接 FFI/jniLibs），同日由 HBcao 审查通过，待合入 `main`。M1 范围未变。
+- 2026-12-02：起草 T-0018（Kotlin/Python/Rust grammar 与扩展名映射）任务单，明确 `Language::from_path`、query vendor、capture 审计扩展与体积上限，并把 Kotlin grammar 的第三方来源与 §6 审批列为前置（Q-T18-1..8）。M1 范围未变。
