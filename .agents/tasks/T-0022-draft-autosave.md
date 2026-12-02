@@ -3,7 +3,7 @@
 - **ID**：T-0022
 - **里程碑**：M1（G4；A8/A9 的前半段，恢复流程见 T-0023）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m1-t22-draft-autosave`（任务单由 `docs/m1-t22-draft-autosave` 起草）
 - **涉及模块**：platform（新建 `app/src/main/kotlin/com/hbcao/rcode/platform/draft/`）、state（`MainViewModel` 触发与生命周期）、app（`MainActivity.onStop`）、`app/src/test`、`CHANGELOG.md`、`architecture.md` §3.6
