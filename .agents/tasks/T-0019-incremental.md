@@ -3,9 +3,9 @@
 - **ID**：T-0019
 - **里程碑**：M1（G3；A10 的“增量重解析结果与全量解析结果一致”部分）
 - **类型**：feat
-- **状态**：待确认（Q-T19-1 需要先定高亮路径，可能触发 ADR-0004 修订）
+- **状态**：待确认
 - **负责人**：未领取
-- **分支**：`docs/m1-t19-incremental`（任务单起草分支）；实现建议 `feat/m1-t19-incremental`，基于 `feat/m1-t18-grammars` 的 `457d4a0`（T-0018 尚未合入 `main`）
+- **分支**：建议 `feat/m1-t19-incremental`
 - **涉及模块**：`core/crates/rcode-syntax`（`src/engine.rs`、`src/session.rs`（新建）、`src/lib.rs`、`src/error.rs`、`src/span.rs`、`tests/`、`benches/`）、`core/crates/rcode-syntax/README.md`、`.agents/decisions/0004-syntax-highlighting.md`（若选方案 A 需修订）、`architecture.md` §3.3.1、`tasks/backlog.md`、本任务单
 - **相关 skill**：rust-core、testing-qa、perf-benchmark
 
@@ -166,35 +166,32 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 
 - [x] **A10 / ADR-0004 §8**：增量结果必须与全量一致；span 语义、18 类 `Category`、capture 审计表不因增量而改变（已确认）。
 - [x] **不导出 FFI**：session 的 FFI 形状属 T-0020（ADR-0004 §4，已确认）。
-- [ ] **Q-T19-1 高亮路径**（关键，可能触发 ADR 修订）
-  - [ ] **推荐 A：自研 `QueryCursor` 增量路径。** `SyntaxEngine` 持 `Query` + capture→`Category` 表；session 在 dirty 区间用 `QueryCursor::set_byte_range` 生成 span，未变区间复用缓存。`tree-sitter-highlight` 变为 dev-dependency，仅作 oracle。优点：唯一能真正复用增量树、真正满足“只重算受影响范围”；测试有双重 oracle。代价：需要重写 capture 优先级/重叠处理（`HighlightIter` 的语义），需修订 ADR-0004。
+- [x] **Q-T19-1 高亮路径**（关键，可能触发 ADR 修订）
+  - [x] **推荐 A：自研 `QueryCursor` 增量路径。** `SyntaxEngine` 持 `Query` + capture→`Category` 表；session 在 dirty 区间用 `QueryCursor::set_byte_range` 生成 span，未变区间复用缓存。`tree-sitter-highlight` 变为 dev-dependency，仅作 oracle。优点：唯一能真正复用增量树、真正满足“只重算受影响范围”；测试有双重 oracle。代价：需要重写 capture 优先级/重叠处理（`HighlightIter` 的语义），需修订 ADR-0004。
   - [ ] **备选 C：自研 walker 只做全树查询。** 保正确性、去重复 parse，但 `queried_bytes` 仍是全文，V4 只能证明“span 复用”，真正的范围限制留给 T-0020。
-  - [ ] **不采用 B：继续用 `tree-sitter-highlight` 出 span。** 它内部全量 parse（见背景），等于没有增量收益，只会让 API 看起来更复杂。
-  - [ ] **不采用 D：只高亮 dirty 文本切片。** 跨行字符串/块注释/Python 缩进/围栏代码块的上下文会被切断，正确性无法保证，与 A10 冲突。
-- [ ] **Q-T19-2 session 的对象所有权**
-  - [ ] 推荐：`SyntaxSession` 内部持 `Arc<SyntaxEngine>`（T-0020 的 FFI 对象要自带全部依赖，`&'a` 生命周期过不去）。
+- [x] **Q-T19-2 session 的对象所有权**
+  - [x] 推荐：`SyntaxSession` 内部持 `Arc<SyntaxEngine>`（T-0020 的 FFI 对象要自带全部依赖，`&'a` 生命周期过不去）。
   - [ ] 备选：`SyntaxSession::highlight(&self, engine: &SyntaxEngine, text)`，session 只存树；更省一次 Arc，但 FFI 侧仍需外层持有 engine。
-- [ ] **Q-T19-3 Markdown inline 缓存粒度**
-  - [ ] 推荐：block 树增量 + 每个 `inline`/`pipe_table_cell` 一棵缓存树，编辑只重算与 dirty 相交的块。
+- [x] **Q-T19-3 Markdown inline 缓存粒度**
+  - [x] 推荐：block 树增量 + 每个 `inline`/`pipe_table_cell` 一棵缓存树，编辑只重算与 dirty 相交的块。
   - [ ] 备选：block 增量，inline 每次全量重算（实现简单，但 Markdown 4 KiB 实测 10.2 ms 里 inline 占大头，收益有限）。
-- [ ] **Q-T19-4 `TextEdit` 的位置信息从哪来**
-  - [ ] 推荐：调用方（`rcode-buffer`）传 `start_position`/`old_end_position`/`new_end_position`（行 + 行内字节列）；buffer 已有行索引，不需要 syntax 额外保存旧文本。
-  - [ ] 备选：session 缓存上一次文本自行计算——等于多存一份 64 MiB 上限的文本，不推荐。
-- [ ] **Q-T19-5 dirty 区间的向外扩展**
-  - [ ] 推荐：扩到包含它的顶层节点 + 行边界；Markdown 扩到 `section`/`fenced_code_block`。
-  - [ ] 备选：只按 `changed_ranges`，不外扩——跨行构造会出现与全量不一致，需要属性测试证明安全，风险高。
-- [ ] **Q-T19-6 “只重算”的度量与上限**
-  - [ ] 推荐：`HighlightStats { reparsed_bytes, queried_bytes, rehighlighted_ranges, reused_spans }`；测试断言“≥100 行文档改 1 字符时 `queried_bytes` ≤ dirty 扩展后的字节数 ×1.5，且 `reused_spans` > 0、未变区间 span 逐字节相同”。上限按最短原文计算，不写死字节数。
-  - [ ] 备选：只断言 `queried_bytes < 全文字节数 / 2`（更容易写，但可能在长文档上假通过）。
-- [ ] **Q-T19-7 线程与并发**
-  - [ ] 推荐：`SyntaxSession: Send + !Sync`，一个文档一个 session，由调用方串行使用（T-0020 在 `Dispatchers.Default` 上按文档串行）。
-  - [ ] 备选：内部加 `Mutex` 允许并发调用——会与 T-0020 的调度重复，不推荐。
-- [ ] **Q-T19-8 增量基准的规模与门槛**
-  - [ ] 推荐：4 KiB 与 1 MiB × 五语言，只记录；若 1 MiB 增量成本 > 全量的 1/5 就在交接记录里解释。
-  - [ ] 备选：加硬门槛（如 ≥5× 加速）——首次实现就被门槛卡住的概率高，建议 M2 再定。
-- [ ] **Q-T19-9 全量 API 去留**
-  - [ ] 推荐：保留 `SyntaxEngine::highlight`（首帧、T-0020 降级、属性测试 oracle）。
-  - [ ] 备选：删除，只留 session——会让“无状态全量”这条降级路径消失，不推荐。
+- [x] **Q-T19-4 `TextEdit` 的位置信息从哪来**
+  - 调用方（`rcode-buffer`）传 `start_position`/`old_end_position`/`new_end_position`（行 + 行内字节列）；buffer 已有行索引，不需要 syntax 额外保存旧文本。
+  - 理由：如果 session 缓存上一次文本自行计算，会多存一份 64 MiB 上限的文本。
+- [x] **Q-T19-5 dirty 区间的向外扩展**
+  - 扩到包含它的顶层节点 + 行边界；Markdown 扩到 `section`/`fenced_code_block`。
+  - 理由：如果只按 `changed_ranges`，不外扩，跨行构造会出现与全量不一致，需要属性测试证明安全，风险高。
+- [x] **Q-T19-6 “只重算”的度量与上限**
+  - `HighlightStats { reparsed_bytes, queried_bytes, rehighlighted_ranges, reused_spans }`；测试断言“≥100 行文档改 1 字符时 `queried_bytes` ≤ dirty 扩展后的字节数 ×1.5，且 `reused_spans` > 0、未变区间 span 逐字节相同”。上限按最短原文计算，不写死字节数。
+  - 理由：如果只断言 `queried_bytes < 全文字节数 / 2`，可能在长文档上假通过。
+- [x] **Q-T19-7 线程与并发**
+  - `SyntaxSession: Send + !Sync`，一个文档一个 session，由调用方串行使用（T-0020 在 `Dispatchers.Default` 上按文档串行）。
+  - 理由：内部加 `Mutex` 允许并发调用——会与 T-0020 的调度重复。
+- [x] **Q-T19-8 增量基准的规模与门槛**
+  - 4 KiB 与 1 MiB × 五语言，只记录；若 1 MiB 增量成本 > 全量的 1/5 就在交接记录里解释。
+  - 理由：加硬门槛首次实现就被门槛卡住的概率高，M2 再定。
+- [x] **Q-T19-9 全量 API 去留**
+  - 保留 `SyntaxEngine::highlight`（首帧、T-0020 降级、属性测试 oracle）。
 
 ## 验收标准
 
@@ -225,13 +222,13 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 
 ## 阻塞
 
-- 无阻塞项；开工前需要人类回答 Q-T19-1..9，其中 **Q-T19-1 选择 A 会新增一次 ADR-0004 修订审批**。
+- 无阻塞项；**Q-T19-1 选择 A 会新增一次 ADR-0004 修订审批**。
 
 ## 交接记录
 
 - 日期：2026-12-02 16:10（起草）
 - 分支与提交：`docs/m1-t19-incremental`（基于 `feat/m1-t18-grammars` 的 `457d4a0`，因为 T-0018 尚未合入 `main`）
 - 已完成：按 backlog T-0019 起草任务单：核实 `tree-sitter-highlight` 0.27.2 内部全量 parse（`old_tree: None`、无范围参数），据此把“增量高亮路径”拆成 A/C 两个可执行方案并标出方案 A 的 ADR 前置；明确 session API、`TextEdit` 的 position 来源、dirty 扩展、Markdown 双子 grammar 的块级缓存、`HighlightStats` 计数器与五种语言的属性测试/基准/交叉编译验收。
-- 未完成：Q-T19-1..9 未确认；未写代码、未写测试、未跑基准。
-- 测试结果：本任务为文档起草，未运行测试（引用的是 T-0018 交接记录里的既有数字）。
-- 下一步建议：人类先答 Q-T19-1（建议 A）与 Q-T19-2/3/6；领取后按计划第 2 步先写“增量树 == 全量树”的失败测试，再决定是否先落 ADR 修订。
+- 未完成：未写代码、未写测试、未跑基准。
+- 测试结果：本任务为文档起草，未运行测试。
+- 下一步建议：领取后按计划第 2 步先写“增量树 == 全量树”的失败测试，再决定是否先落 ADR 修订。

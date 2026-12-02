@@ -4,8 +4,7 @@
 
 ## 当前状态
 
-- 当前里程碑：**M1 核心编辑器**（M1.0 最小编辑器纵切实现完成，待真机验证 A0.1–A0.3；T-0022 草稿自动保存已 Review；T-0023 草稿恢复已 Review；T-0017 高亮框架 + JSON/Markdown 已 Review，待合入 `main`；T-0018 Kotlin/Python/Rust grammar 已 Reviewed by HBcao（分支 `feat/m1-t18-grammars`），grammar 体积 ≈4.92 MiB 已被人类接受；T-0019 任务单已起草，Q-T19-1..9 待人类确认）
-- 最近更新：2026-12-02（起草 T-0019 增量解析任务单；核实 `tree-sitter-highlight` 内部每次都全量 parse，故把增量高亮拆为“自研 QueryCursor（需修订 ADR-0004）”与“全树 walker”两个方案待选）
+> 当前里程碑：**M1 核心编辑器**
 
 ---
 

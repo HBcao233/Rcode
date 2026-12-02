@@ -51,8 +51,7 @@
   - 验收：每种语言一份快照；语言按扩展名选择。
   - 相关 skill：rust-core、testing-qa
 - [ ] **T-0019 增量解析与一致性测试**（依赖 T-0017、T-0018）
-  - 任务单 `T-0019-incremental.md` - 待确认（Q-T19-1..9 待人类确认；起草于 `docs/m1-t19-incremental`）
-  - 范围：`SyntaxSession`（增量 parse + `Tree::edit`）+ dirty 区间与 span 缓存 + 增量高亮（A：自研 `QueryCursor`，需修订 ADR-0004；C：全树 walker）+ Markdown 块级 inline 缓存 + `HighlightStats` 计数器。
+  - 任务单 `T-0019-incremental.md` - Ready
   - 验收：A10 增量结果与全量解析一致（proptest）；编辑后仅重算受影响范围（可用计数器断言）。
   - 相关 skill：rust-core、testing-qa、perf-benchmark
 - [ ] **T-0020 高亮接入渲染**（依赖 T-0019、T-0014）
