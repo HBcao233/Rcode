@@ -39,7 +39,7 @@
 ### 语法高亮
 
 - [ ] **T-0017 高亮框架与 JSON/Markdown 首批 grammar**（依赖 Q11、Q13）
-  - 任务单 `T-0017-syntax-framework.md` - 待确认（Q-T17-1/2/3/4/8；ADR-0004 与 §6 依赖审批为前置）
+  - 任务单 `T-0017-syntax-framework.md` - 待确认（Q-T17-4/5/6/8；ADR-0004 与 §6 依赖审批为前置；Q-T17-1/2/3 已确认）
   - 范围：`core/crates/rcode-syntax`，输出 span（字节范围 + 类别）；JSON、Markdown 两种语言先跑通。
   - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。
   - 相关 skill：rust-core、testing-qa

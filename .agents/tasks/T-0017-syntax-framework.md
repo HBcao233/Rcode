@@ -72,6 +72,7 @@
 - 不变量属性测试（`tests/prop_spans.rs`，`proptest`）：任意 UTF-8 文本（含 CJK、emoji、组合字符）下，span 合法（见 B 的不变量）、不 panic、同样输入两次结果一致。
 - 单元测试：空文本、纯空白、单字符、非法 JSON、超大单行、`text.len()` 边界。
 - 回归 seeds 放 `core/tests/regressions/` 并提交（与现有 crate 一致）。
+- capture 覆盖审计：对照 vendor 的 queries 列出所有 capture 名与映射，写进 crate README（ADR-0004 §8、验收 V13）。
 - 覆盖率目标留给 T-0026，但本任务必须让 `syntax` 核心路径全部有测试。
 
 #### E. 基准（Criterion）
@@ -134,14 +135,14 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 
 - [x] **Q11 语言集与 license 预期**：M1 五种语言，grammar 预计 MIT（已确认）。
 - [x] **Q13 依赖范围**：预期引入 `tree-sitter` 及各 grammar（已确认范围；具体 crate 仍需 §6 逐项审批）。
-- [ ] **Q-T17-1 高亮框架**
+- [x] **Q-T17-1 高亮框架**（人类已确认 2026-12-02）
   - 推荐：**tree-sitter + `tree-sitter-highlight`**。理由：A10 要求“增量重解析 == 全量解析”，这是 tree-sitter 的模型；query capture 天然是字节范围，满足 span 契约；grammar 是 C，`cc` 直接参与 cargo-ndk 交叉编译，不引入正则 C 库/运行时 JSON；官方生态许可证简单。
   - 备选：`lumis`（Shiki/TextMate 移植）。优点是与 VS Code 语法/主题保真；缺点是行级状态机、无编辑感知增量、需要 Oniguruma 正则引擎与 `.tmLanguage.json`，A10 判定要重写，且在 Android/Termux 交叉编译下构建代价未验证。
   - 影响：选 `lumis` 需先改 Q11/Q13 与 A10 文案，并重写本任务单。
-- [ ] **Q-T17-2 grammar 交付方式**
+- [x] **Q-T17-2 grammar 交付方式**（人类已确认 2026-12-02）
   - 推荐：crates.io 上的 grammar crate（版本 pin 在 `Cargo.lock`）+ 仓库内 vendor 查询文件（`.scm` 与节点名强绑定，必须跟 grammar 版本一起 pin）。
   - 备选：vendor 预生成的 `parser.c` 并在 `build.rs` 里 `cc` 编译（少一层 crate 版本耦合，但仓库变大、升级要手工重生成）；构建期 `grammar.js` 生成（不推荐：需要 node + tree-sitter CLI）。
-- [ ] **Q-T17-3 Markdown 内嵌代码高亮（injections）是否进 M1**
+- [x] **Q-T17-3 Markdown 内嵌代码高亮（injections）是否进 M1**（人类已确认 2026-12-02：不进）
   - 推荐：**不进**。T-0017 只高亮 Markdown 自身标记；injections 需要语言注册表与 `injections.scm`，价值有限、风险偏大，留 T-0018 之后或 backlog。
   - 备选：M1 就做（需要把 JSON 也注册进 Markdown 的注入语言表，并处理 `tree-sitter-markdown` 的 block/inline 双子 grammar）。
 - [ ] **Q-T17-4 高亮类别（`Category`）集合**
@@ -176,7 +177,8 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 - [ ] **V10** `THIRD_PARTY_NOTICES.md` 列出每个 crate/grammar/query 的版本、许可证与来源；`rcode-syntax/README.md` 已写（职责、API 表、偏移单位、不变量、命令）。
 - [x] **V11** ADR-0004 已提交（Proposed，`.agents/decisions/0004-syntax-highlighting.md`），内容与本任务单的选型一致；Accepted 由人类批准后更新状态。
 - [ ] **V12** 未新增 Kotlin/Android 依赖、未改 Manifest/签名/包名、未改 Gradle/CI 分级；`git diff` 只包含本任务列出的文件。
-- [ ] **V13** DoD（`conventions.md` §7）本机可完成部分：`cargo fmt --check`、`cargo clippy`、`cargo test --workspace`、快照评审、基准、交叉编译均执行并贴结果；`architecture.md`/`roadmap.md`/`backlog.md`/任务单已更新。
+- [ ] **V13** capture 覆盖审计：`queries/{json,markdown}/*.scm` 中的每个 capture 名在映射表里都有显式条目（含“故意不高亮”的排除项），审计表写进 crate README，未映射项在交接记录里给出理由；不得只靠 `Other` 兜底。
+- [ ] **V14** DoD（`conventions.md` §7）本机可完成部分：`cargo fmt --check`、`cargo clippy`、`cargo test --workspace`、快照评审、基准、交叉编译均执行并贴结果；`architecture.md`/`roadmap.md`/`backlog.md`/任务单已更新。
 
 ## 计划
 
@@ -192,14 +194,14 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 
 ## 阻塞
 
-- 待人类回答 Q-T17-1（框架）、Q-T17-2（grammar 交付方式）、Q-T17-3（Markdown injections）、Q-T17-8（范围冲突）并批准 §6 依赖清单与 ADR-0004 Accepted 后，才能把状态改为 Ready 并开始实现。
+- 待人类回答 Q-T17-4（18 类 `Category` 冻结）、Q-T17-5/6（不导出 FFI / 不冻结增量接口）、Q-T17-8（范围冲突）并批准 §6 依赖清单；ADR-0004 的 Q-T17-1/2/3 已于 2026-12-02 批准，但整体仍为 Proposed。全部确认后把本条状态改为 Ready 并开始实现。
 - 依赖 Q11/Q13 已确认的“范围”，不等于具体 crate 已批准；`tree-sitter` 与 grammar 的实际版本仍需按 §6 审批。
 
 ## 交接记录
 
 - 日期：2026-12-02
 - 分支与提交：`docs/m1-t17-syntax-framework`；`5fdb640 docs(tasks): draft T-0017 syntax framework`（本任务单）；ADR-0004 见同分支后续提交
-- 已完成：按 backlog T-0017 起草任务单；明确 tree-sitter 选型与备选对比、grammar/query 交付方式、类别与 API 形状、测试/基准/交叉编译验收；把 roadmap 依赖图与 backlog 的范围冲突记为 Q-T17-8。同分支起草 `.agents/decisions/0004-syntax-highlighting.md`（Proposed）：记录方案 A/B/C/D 对比、grammar/query 交付、span 与 18 类 `Category` 契约、不导出 FFI/不冻结增量、injections 不进 M1、构建/体积与失败降级，并列出转 Accepted 的前置清单。
-- 未完成：人类确认（Q-T17-1/2/3/4/5/6/8、`conventions.md` §6 清单、ADR-0004 Accepted）、实现与测试均未开始。
+- 已完成：按 backlog T-0017 起草任务单；明确 tree-sitter 选型与备选对比、grammar/query 交付方式、类别与 API 形状、测试/基准/交叉编译验收；把 roadmap 依赖图与 backlog 的范围冲突记为 Q-T17-8。同分支起草 `.agents/decisions/0004-syntax-highlighting.md`（Proposed）：记录方案 A/B/C/D 对比、grammar/query 交付、span 与 18 类 `Category` 契约、不导出 FFI/不冻结增量、injections 不进 M1、构建/体积与失败降级，并列出转 Accepted 的前置清单。补充：ADR §3 注明节点类型/capture 名/`Category` 的各自出处（`Category` 是项目枚举，不是上游类型）与 18 类的裁剪原则/已知粒度损失；ADR §8 新增 capture 覆盖审计；本任务单新增 V13（capture 审计）。
+- 未完成：人类确认（Q-T17-4/5/6/8、`conventions.md` §6 清单、ADR-0004 转 Accepted）、实现与测试均未开始。
 - 测试结果：本任务为文档起草，未运行测试（仅做只读调研：`core/` 现状、`architecture.md` §2/§5、`roadmap.md` M1/A10、`backlog.md` Q11/Q13、`scripts/build-core.sh`、ADR-0001..0003 的写法）。
 - 下一步建议：人类按 ADR-0004 的“待确认”清单逐项确认并指定要 pin 的 crate 版本；随后领取任务，先填 §6 清单，再从 JSON 快照测试开始。

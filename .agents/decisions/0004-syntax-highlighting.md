@@ -66,7 +66,7 @@ M1 要求“能正确显示语法高亮”（`goals.md` G3、`roadmap.md` M1 范
 
 4. **方案 D：Kotlin 侧高亮库（如 JVM 语法高亮库）**：违反 G3 与 §2（计算密集逻辑不放 Kotlin），且无法复用 T-0019 的增量测试；排除。
 
-## 决定（方案 A，待批准）
+## 决定（方案 A，已批准）
 
 采用 **`tree-sitter` + `tree-sitter-highlight`**：Rust 持有 parser 与 highlight 配置，对外只暴露“文本 → 字节 span 列表”，Kotlin 只按类别取颜色绘制。选择理由：唯一同时满足 A10 增量判据、字节 span 契约与现有 `cc`/`cargo-ndk` 构建链的方案；方案 B 要重写 A10，方案 C 是 A 的回退。
 
@@ -102,6 +102,9 @@ pub struct Span { pub start_byte: u32, pub end_byte: u32, pub category: Category
 - 类别只在 Rust 定义，作为唯一跨边界语义；capture 名 → `Category` 的映射表写在 `rcode-syntax` 内（不放 query），未知 capture 归 `Other`。
 - 类别集合（18 类，冻结为 API；新增类别视为兼容变更，改名/删除不兼容）：
   `Keyword, String, Number, Comment, Constant, Function, Type, Variable, Property, Operator, Punctuation, Tag, Attribute, MarkupHeading, MarkupLink, MarkupCode, MarkupEmphasis, Other`
+- **出处（不是 tree-sitter 规定的）**：`tree-sitter` 只定义语法树——节点类型由每个 grammar 的 `grammar.js`/`node-types.json` 决定；query 里的 capture 名（`@keyword`、`@markup.heading` …）是 grammar/query 作者的**约定**，官方 highlight 文档给过一套参考词汇（约 30 多个，含 `function.method`、`punctuation.delimiter`、`type.builtin` 等）；`tree-sitter-highlight` 只对注入（`@injection.*`）、locals（`@local.*`）和下划线（`_`）前缀的辅助 capture 有硬性语义，其余名字对库而言只是字符串。上面 18 个 `Category` 是**本项目**的枚举，属于我们冻结的 API，不是上游类型。
+- **裁剪原则**：一个可跨 FFI 传递的整数枚举；覆盖 M1 五种语言的主要区分（关键词/字符串/数字/注释/类型/函数/变量/标点 + Markdown 的 `MarkupXxx`）；未知或暂不区分的 capture 归 `Other`。已知粒度损失（M1 接受，但必须在快照里可见）：Markdown 的粗体与斜体都映射到 `MarkupEmphasis`；列表标记、引用块标记等映射到 `Punctuation`，其余 Markdown 细节归 `Other`。
+- 映射表是各 grammar capture 名字的**并集**（不同 grammar 用词不同），新增语言时必须重新审计，见第 8 节的 capture 覆盖审计。
 - 颜色、字体属性、主题全部留在 Kotlin（T-0020）；`rcode-syntax` 不感知主题。
 
 ### 4. API 形状与线程
@@ -130,6 +133,7 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
 ### 8. 测试契约（T-0017 交付，T-0019 扩展）
 
 - `insta` 快照：JSON、Markdown 各一份 fixture 至少，快照进仓库；新增/变更快照必须人工过目后再 `--accept`。
+- **capture 覆盖审计**：`queries/{json,markdown}/*.scm` 里出现的每个 capture 名都要在 `rcode-syntax` 的映射表里有显式条目（包括 `@none`/`@spell`/`@_helper` 这类“故意不高亮”的显式排除），不能只靠 `Other` 兜底。审计结果（capture 名 → `Category`）写进 crate README 的表格，本次未映射的项必须在 T-0017 交接记录里列出理由；新增语言（T-0018）重复同一审计。
 - `proptest`：任意 UTF-8 文本（含 CJK、emoji、组合字符）满足第 3 节全部不变量；同输入两次结果一致。
 - 回归 seeds 放 `core/tests/regressions/` 并提交。
 - T-0019 在同一契约上增加“增量结果 == 全量结果”与“只重算受影响范围”的断言，不修改 span 语义。
@@ -158,9 +162,9 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
 
 ## 待人类确认（Proposed 转 Accepted 的前置）
 
-- [ ] **Q-T17-1**：框架选 tree-sitter（方案 A）而不是 `lumis`（方案 B）。
-- [ ] **Q-T17-2**：grammar 以 crates.io crate 引入 + query vendor（不 vendor `parser.c`、不构建期生成）。
-- [ ] **Q-T17-3 / 本 ADR §5**：M1 不做 Markdown injections。
+- [x] **Q-T17-1**：框架选 tree-sitter（方案 A）而不是 `lumis`（方案 B）。
+- [x] **Q-T17-2**：grammar 以 crates.io crate 引入 + query vendor（不 vendor `parser.c`、不构建期生成）。
+- [x] **Q-T17-3 / 本 ADR §5**：M1 不做 Markdown injections。
 - [ ] **Q-T17-4 / 本 ADR §3**：18 类 `Category` 冻结为 API。
 - [ ] **Q-T17-5/6 / 本 ADR §4**：T-0017 不导出 FFI、不冻结增量接口。
 - [ ] **Q-T17-8**：以 backlog 的“JSON + Markdown 先跑通”为准，并把 `roadmap.md` §1.2 的 `syntax(框架+Rust/JSON)` 改为 `syntax(框架+JSON/Markdown)`。
