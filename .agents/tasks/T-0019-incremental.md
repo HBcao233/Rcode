@@ -3,9 +3,9 @@
 - **ID**：T-0019
 - **里程碑**：M1（G3；A10 的“增量重解析结果与全量解析结果一致”部分）
 - **类型**：feat
-- **状态**：待确认
-- **负责人**：未领取
-- **分支**：建议 `feat/m1-t19-incremental`
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`feat/m1-t19-incremental`
 - **涉及模块**：`core/crates/rcode-syntax`（`src/engine.rs`、`src/session.rs`（新建）、`src/lib.rs`、`src/error.rs`、`src/span.rs`、`tests/`、`benches/`）、`core/crates/rcode-syntax/README.md`、`.agents/decisions/0004-syntax-highlighting.md`（若选方案 A 需修订）、`architecture.md` §3.3.1、`tasks/backlog.md`、本任务单
 - **相关 skill**：rust-core、testing-qa、perf-benchmark
 
@@ -210,15 +210,15 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 
 ## 计划
 
-（实现 agent 领取后细化，3–7 步；前置是 Q-T19-1..9 的人类确认）
+实现 agent（2026-12-02 领取）按以下 7 步执行；Q-T19-1..9 已由人类确认（推荐 A）。
 
-1. **定方案**：确认 Q-T19-1（A/C）与 Q-T19-2..9；若选 A，先提交 ADR-0004 修订并获批。
-2. **session 骨架 + 增量 parse**：`TextEdit`/`SyntaxSession`/`SyntaxError::InvalidEdit`，先写“增量树 == 全量树”的失败测试，再实现 `edit` + `Parser::parse(text, Some(&tree))`。
-3. **dirty 计算与 span 缓存**：`changed_ranges` + 顶层节点扩展 + 区间合并；未变区间复用，先覆盖 JSON/Python/Rust（单 grammar）。
-4. **增量高亮**：按所选方案接 `QueryCursor`（或全树 walker），对拍全量输出。
-5. **Markdown**：block 增量 + inline 块缓存；围栏块与跨块编辑的定向用例。
-6. **健壮性与统计**：属性测试扩到五种语言、`HighlightStats` 断言、回归 seeds、fmt/clippy。
-7. **基准与收尾**：增量基准、`cargo ndk`、README/architecture/ADR/backlog/roadmap/交接记录，跑完 DoD 并贴结果。
+1. **ADR-0004 修订**：把 §3 方案 C 从“回退”改写为“增量路径”、更新 §4 API（`SyntaxSession`）、§8 测试（oracle 用 dev-dependency），状态保持 Accepted 需人类批准；批准后写代码。
+2. **全量路径换引擎**：`engine.rs` 用 `Query` + `QueryCursor::captures` 自研遍历（复刻 `tree-sitter-highlight` 的 capture 优先级/嵌套语义），`tree-sitter-highlight` 降为 dev-dependency；既有 11 份 `insta` 快照必须逐字节不变。
+3. **session 骨架 + 增量 parse**：`TextEdit`/`SyntaxSession`/`SyntaxError::{InvalidEdit, LengthMismatch}`；`edit` 校验越界并 `Tree::edit`，`highlight` 用 `Parser::parse(text, Some(&tree))`。
+4. **捕获缓存与 dirty 拼接**：缓存“每个节点的胜出 capture”，按 `changed_ranges ∪ 编辑区间` + 相交条目闭包得到 dirty 区间；dirty 内用 `QueryCursor::set_byte_range` 重查，区间外用平移后的缓存，合并后按同一事件算法输出 span。
+5. **Markdown**：block 走同一捕获缓存；inline 按 `inline`/`pipe_table_cell` 块缓存 span，只重算与 dirty 相交的块，`merge` 规则不变。
+6. **测试与统计**：`HighlightStats`（`reparsed_bytes`/`queried_bytes`/`rehighlighted_ranges`/`reused_spans`）；五语言 × 500 例 × 1–8 次随机编辑的“增量 == 全量”属性测试 + 树 `to_sexp` 一致性；定向用例、Markdown 用例、TSH oracle 单测、V4 计数器断言、回归 seeds。
+7. **基准与收尾**：4 KiB/1 MiB × 五语言的“单字符编辑”基准、`cargo ndk`（debug/release）、README/architecture/THIRD_PARTY_NOTICES/backlog/roadmap/任务单交接记录，跑完 DoD 并贴结果。
 
 ## 阻塞
 
@@ -232,3 +232,9 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 - 未完成：未写代码、未写测试、未跑基准。
 - 测试结果：本任务为文档起草，未运行测试。
 - 下一步建议：领取后按计划第 2 步先写“增量树 == 全量树”的失败测试，再决定是否先落 ADR 修订。
+
+- 日期：2026-12-02 17:40（领取）
+- 分支：`feat/m1-t19-incremental`（基于 `main`；T-0018 已合入）
+- 已完成：领取任务，状态改为 In Progress，细化 7 步计划。开工前基线：`cargo test -p rcode-syntax` 全绿（11 份 insta 快照 + 5 × 1000 例属性测试，约 36 s）。
+- 未完成：未写代码。
+- 下一步：按计划第 1 步提交 ADR-0004 修订（方案 C 转为增量路径、`SyntaxSession` API、oracle 测试契约）并请求人类批准。
