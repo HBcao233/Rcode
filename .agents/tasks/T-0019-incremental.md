@@ -240,7 +240,7 @@ cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有�
 - 下一步：按计划第 1 步提交 ADR-0004 修订（方案 C 转为增量路径、`SyntaxSession` API、oracle 测试契约）并请求人类批准。
 
 - 日期：2026-12-02 20:05（实现完成，交接审查）
-- 分支与提交：`feat/m1-t19-incremental`（基于 `main` 的 `341b51e`）；实现提交见本分支 `feat(syntax): ...`。
+- 分支与提交：`feat/m1-t19-incremental`（基于 `main` 的 `341b51e`）：`a2f2cdf` 领取、`84e9b54` 实现、`74e8453` 文档、`791ce6e` 错误恢复修复。
 - 已完成：
   - 生产路径：`src/engine.rs` 改为自研单层 `QueryCursor` 遍历（同节点“最后一个 capture 生效” + 嵌套取最内层 + `Source` 切分），`tree-sitter-highlight` 降为 dev-dependency（oracle）；全量接口保留。
   - `src/session.rs`：`TextEdit`/`HighlightStats`/`SyntaxSession`（`new`、`with_engine`、`edit`、`highlight`、`stats`、`reset`）；缓存每个节点的胜出 capture，dirty = 编辑 + `changed_ranges`，扩到整行/±1 字节并迭代扩到新查到的 capture 全范围；Markdown block 共用缓存，inline 按块缓存 span。
