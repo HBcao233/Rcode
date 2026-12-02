@@ -187,7 +187,7 @@
 ## 交接记录
 
 - 日期：2026-12-02
-- 分支与提交：`feat/m1-t22-draft-autosave`（实现提交见本任务最后一笔 `feat(draft): add debounced draft autosave`）
+- 分支与提交：`feat/m1-t22-draft-autosave` @ `dd2a7e4`（`feat(draft): add debounced draft autosave`，实现、测试与文档同一提交）
 - 已完成：
   - `platform/draft/DraftStore.kt`：`DraftKey`（含 `UNTITLED`）、`DraftRecord`、`DraftMetadata`、`DraftWriteResult`、`DraftStore`、`NoOpDraftStore`。
   - `platform/draft/FileDraftStore.kt`：`filesDir/drafts/<sha256>.rcdraft`、二进制头 + CRC32、`.tmp` + flush/sync + rename、版本跳过、损坏返回 `null`、过期/临时文件清理、可注入输出流与 rename（测试用）。
