@@ -34,8 +34,9 @@ proptest = "1"
 unicode-width = "0.2"
 unicode-segmentation = "1.12"
 unicode-general-category = "1"
-# Syntax highlighting (ADR-0004, approved 2026-12-02). tree-sitter and
-# tree-sitter-highlight share one version line; grammars are pinned in Cargo.lock.
+# Syntax highlighting (ADR-0004, approved 2026-12-02; revised by T-0019).
+# `tree-sitter-highlight` is a dev-dependency only (test oracle); the runtime
+# path walks the query itself. Grammars are pinned in Cargo.lock.
 tree-sitter = "0.27.2"
 tree-sitter-highlight = "0.27.2"
 tree-sitter-json = "0.24.8"
