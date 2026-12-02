@@ -1,0 +1,237 @@
+# 任务：增量解析、增量高亮与一致性测试
+
+- **ID**：T-0019
+- **里程碑**：M1（G3；A10 的“增量重解析结果与全量解析结果一致”部分）
+- **类型**：feat
+- **状态**：待确认（Q-T19-1 需要先定高亮路径，可能触发 ADR-0004 修订）
+- **负责人**：未领取
+- **分支**：`docs/m1-t19-incremental`（任务单起草分支）；实现建议 `feat/m1-t19-incremental`，基于 `feat/m1-t18-grammars` 的 `457d4a0`（T-0018 尚未合入 `main`）
+- **涉及模块**：`core/crates/rcode-syntax`（`src/engine.rs`、`src/session.rs`（新建）、`src/lib.rs`、`src/error.rs`、`src/span.rs`、`tests/`、`benches/`）、`core/crates/rcode-syntax/README.md`、`.agents/decisions/0004-syntax-highlighting.md`（若选方案 A 需修订）、`architecture.md` §3.3.1、`tasks/backlog.md`、本任务单
+- **相关 skill**：rust-core、testing-qa、perf-benchmark
+
+## 背景
+
+`roadmap.md` M1 的验收 **A10** 有两半：每种语言的 `insta` 快照稳定（T-0017/T-0018 已交付），以及**“增量重解析结果与全量解析结果一致”**。`architecture.md` §3.3 把 `syntax/` 定义为“tree-sitter 增量解析、高亮 span 生成”。backlog T-0019 的验收是“增量结果与全量解析一致（proptest）；编辑后仅重算受影响范围（可用计数器断言）”。
+
+T-0017 交付了不可变的 `SyntaxEngine`：`highlight(&self, language, text)` 每次全量 parse + 全量 query，调用之间不保存任何状态。T-0018 补齐五种语言（`Language::ALL`）与 `from_path`。ADR-0004 §4 明确规定“不在 T-0017 冻结增量接口（`SyntaxSession`/`Tree::edit` 的 FFI 形状属 T-0019）”，§8 把“增量 == 全量”和“只重算受影响范围”的测试契约留给本任务。
+
+### 开工前必须知道的三件事
+
+1. **`tree-sitter-highlight` 不会复用增量树。** `Highlighter::highlight` 固定以 `ranges = [Range { 0..usize::MAX }]` 构造 `HighlightIterLayer`，内部调用 `parser.parse_with_options(…, None, …)`，即 **`old_tree = None`、每次都重新 parse 全文**；公开 API 也没有“传入旧树/限定范围”的参数（`tree-sitter-highlight` 0.27.2 `src/highlight.rs`，`HighlightIterLayer::new`）。因此“维护一棵增量树”与“继续用 `Highlighter` 出 span”是两条互不相通的路径。
+2. **ADR-0004 §3 把“自研 `Query`/`QueryCursor` 遍历”列为方案 C（回退）**，并写明“若 T-0017 发现 `tree-sitter-highlight` 的类别模型与输出形状不合适，**先提交 ADR 修订**再切换”。本任务若采用方案 A（见 Q-T19-1）就得先走这次修订。
+3. **Markdown 是双子 grammar**：block tree 出结构 span，`inline`/`pipe_table_cell` 节点再逐个用 inline grammar 高亮（`engine.rs::inline_ranges`/`merge`）。增量必须同时处理两棵树，否则会出现“树更新了、span 还是旧的”这类只在 Markdown 上出现的偏差。
+
+### 现状约束
+
+- 文本由 `rcode-buffer` 持有，`rcode-syntax` 只接收 `&str`；本任务**不**复制、不缓存全量文本（64 MiB 上限下复制一份代价太大）。
+- span 契约不变：UTF-8 字节、半开区间、字符边界、严格升序不重叠（ADR-0004 §3）。
+- `tree_sitter::Tree` 是 `Send` 但**不是 `Sync`**；session 因此是“每个文档一个、可在任务间移动”的对象。
+- span 偏移是 `u32`（打开上限 64 MiB，Q-T12-3）。
+- 库代码禁止 `unwrap()`/`expect()`/`panic!`；新错误走 `thiserror` 的 `SyntaxError`。
+
+## 范围
+
+### 包含
+
+#### A. 决策与 ADR（前置）
+
+- 回答本任务单的 Q-T19-1..9，由人类确认。
+- 若 Q-T19-1 选方案 A（自研 `QueryCursor` 路径）：**先**修订 `decisions/0004-syntax-highlighting.md`（§3 方案 C 从“回退”改为“增量路径”、§4 API、§8 测试），状态变更需人类批准（`workflow.md` §4），再写代码。
+- 若需要新增依赖（预计不需要）：按 `conventions.md` §6 填清单并请求批准。
+
+#### B. `SyntaxSession`（增量解析）
+
+新增 `src/session.rs`，语义固定（签名细节可在实现时微调）：
+
+```rust
+/// 一次已经作用到调用方文本上的编辑；偏移单位是 UTF-8 字节。
+pub struct TextEdit {
+    pub start_byte: u32,
+    pub old_end_byte: u32,      // 旧文本中的结束位置
+    pub new_end_byte: u32,      // 新文本中的结束位置
+    pub start_position: Point,  // tree_sitter::Point：(row, 行内 UTF-8 字节列)
+    pub old_end_position: Point,
+    pub new_end_position: Point,
+}
+
+/// 上一次 highlight 的实际工作量，供“只重算受影响范围”断言使用。
+pub struct HighlightStats {
+    pub reparsed_bytes: u64,    // changed_ranges 并集覆盖的字节数
+    pub queried_bytes: u64,     // 实际送入 query 的字节数
+    pub rehighlighted_ranges: u32,
+    pub reused_spans: u32,
+}
+
+pub struct SyntaxSession { /* language, 增量树, span 缓存, dirty 区间, 统计 */ }
+impl SyntaxSession {
+    pub fn new(language: Language) -> Result<Self, SyntaxError>;
+    /// 应用一次编辑到树（调用方已改完文本）。不做任何解析。
+    pub fn edit(&mut self, edit: TextEdit) -> Result<(), SyntaxError>;
+    /// 增量 parse +（按 Q-T19-1 的结论）增量高亮；返回当前全部 span。
+    pub fn highlight(&mut self, text: &str) -> Result<&[Span], SyntaxError>;
+    pub fn stats(&self) -> HighlightStats;
+    /// 丢弃树与缓存，回到“下一次 highlight 走全量”的状态。
+    pub fn reset(&mut self);
+}
+```
+
+- `SyntaxEngine::highlight` 全量接口**保留**（首帧、降级路径、oracle），`SyntaxSession` 是新增的第二条路径。
+- 错误：新增 `SyntaxError::InvalidEdit { .. }`（越界、`start > old_end`、`new_end > text.len()` 等）与（若需要）`SyntaxError::NotInitialized`；越界编辑必须返回 `Err` 而不是 panic。
+- 文档注释写清单位（字节/行/列）与调用顺序：`buffer 应用编辑 → session.edit(edit) → session.highlight(new_text)`。
+
+#### C. 受影响范围与 dirty 计算
+
+- 用 `Tree::changed_ranges(&old_tree)` 得到本次编辑后树差异的字节区间；与编辑本身的 `start..new_end` 取并集。
+- dirty 区间**扩展到安全边界**：向外扩到包含它的顶层节点（`source_file` 的直接子节点）与所在行边界；Markdown 额外扩到包含它的 `section`/`fenced_code_block` 边界。理由：跨行字符串/块注释/Python 缩进/围栏代码块的语义依赖上下文，只按字节切会得到与全量不同的结果。
+- 未变区间的 span 直接从缓存复用；变区间重新生成后与缓存拼接，保持“严格升序、不重叠”的契约。
+- 聚合相邻/重叠 dirty 区间，避免编辑一次产生 N 段零碎工作。
+
+#### D. 增量高亮路径（按 Q-T19-1 的结论）
+
+- **方案 A（推荐）**：`rcode-syntax` 改为自研 `QueryCursor` 遍历（`Query` + capture→`Category` 表替代 `HighlightConfiguration`），在 dirty 区间上调用 `QueryCursor::set_byte_range`；`tree-sitter-highlight` 降级为 **dev-dependency**，作为测试 oracle（`incremental == full == oracle`）。
+- **方案 C（备选）**：自研 walker 只做全树查询（不限制范围），先拿到“不重复 parse”的收益，把范围限制留给 T-0020 的视口窗口；此时 `queried_bytes` 恒等于全文，验收 V4 相应放宽并在交接记录说明。
+- 无论哪个方案：**不得**改变 `Category` 语义、span 契约、capture 审计表；Markdown 的 `merge` 规则保持不变。
+
+#### E. Markdown 双子 grammar
+
+- block tree 参与增量编辑；inline 树按 `inline`/`pipe_table_cell` 范围缓存（`BTreeMap<Range<u32>, Tree>` 或有序 `Vec`）。
+- 编辑后重算 block 树的 inline 范围；与缓存范围不一致或与 dirty 相交的块重新 parse，其余复用；span 同样按块缓存。
+- 围栏代码块内容仍不做 inline 高亮（Q-T17-3 / Q-T18-4：无 injections、无 locals）。
+
+#### F. 测试
+
+- **A10 属性测试**：随机编辑序列（插入/删除/替换、含 CJK/emoji/换行/引号/围栏），每一步断言：
+  - 增量 `highlight` 的结果 == 新建 session 全量 `highlight` 的结果（逐 span 相等）；
+  - 若选方案 A，再与 `tree-sitter-highlight` 的 oracle 结果相等；
+  - `tree.root_node().to_sexp()` == 全量 parse 的 s-expression（树级一致性）；
+  - span 契约（T-0017 V3 的不变量）仍然成立，且不 panic。
+  - 规模：五种语言各 ≥500 例、每例 1–8 次编辑；失败种子写 `core/tests/regressions/prop_syntax.txt`。
+- **定向用例**：编辑在文件头/尾/空文件/单行文件；删除整行；在字符串、块注释、Markdown 围栏边界内外各插一个字；连续多次编辑不调用 `highlight`（应只合并 dirty）；`edit` 越界返回 `Err`；编辑后文本长度与 `new_end_byte` 不符返回 `Err`。
+- **快照不变**：既有 7 份 `insta` 快照必须逐字节不变（JSON/Markdown/Kotlin/Python/Rust）。这是“增量路径没有改变全量输出”的回归证据。
+- **计数器断言（V4）**：≥100 行的文档里改 1 个字符，`queried_bytes`/`rehighlighted_ranges` 必须远小于全文（给出具体上限，见 Q-T19-6），且未变区域的 span 指针/内容完全复用。
+- **现有测试全绿**：`cargo test --workspace`，含 T-0017/T-0018 的全部用例。
+
+#### G. 基准
+
+- `benches/highlight.rs` 增加“增量单字符编辑”：4 KiB 与 1 MiB × 五种语言，测 `edit + highlight` 的单次成本；与现有全量基准对比记加速比。
+- 结论（release、注明机器、样本数）写进 crate README 与交接记录；不设硬门槛，但若 1 MiB 的增量成本 > 全量的 1/5，需在交接记录说明原因。
+
+#### H. 文档
+
+- `rcode-syntax/README.md`：`SyntaxSession` 的 API 与调用顺序、dirty 扩展规则、`HighlightStats` 含义、Markdown 增量策略、增量 vs 全量基准表。
+- `architecture.md` §3.3.1：补一句“session 持有增量树，编辑后只重解析 dirty 区间；全量接口保留为首帧/降级路径”。
+- 若选方案 A：`decisions/0004` 的 §3/§4/§8 相应修订（含“`tree-sitter-highlight` 仅在 dev-dependency 中作为 oracle”）。
+- `tasks/backlog.md` T-0019 条目、`roadmap.md` 当前状态、本任务单交接记录。
+- 若新增依赖：`THIRD_PARTY_NOTICES.md`（预计无新增；若把 `tree-sitter-highlight` 改成 dev-dependency，需要更新其“仅开发期”归类）。
+
+### 不包含
+
+- UniFFI 导出、FFI 批量 span 协议、Kotlin 侧的缓存/重绘、视口与预取、主题（T-0020）。
+- `injections.scm`、`locals.scm`、局部变量跟踪、Markdown 内嵌代码高亮（M2 再评估）。
+- 全文高亮的分片/异步调度策略：本任务只给出“单次调用要做多少工作”的能力与数据，调度归 T-0020。
+- 10 MB × 五语言的完整基准、A1–A3 校准（T-0025）、覆盖率门禁（T-0026）。
+- 文本存储/编解码（`rcode-buffer`/`rcode-fs`）、撤销重做、搜索。
+- 新增 Kotlin/Android 依赖、改 Manifest/权限/签名/包名、改 Gradle/CI 分级。
+
+## 依赖与前置
+
+| 依赖 | 状态 | 说明 |
+|---|---|---|
+| T-0017（框架 + JSON/Markdown） | Reviewed | `SyntaxEngine`、`Span`、`Category`、capture 审计 |
+| T-0018（Kotlin/Python/Rust + `from_path`） | Reviewed，分支待合入 | 需要 `Language::ALL` 与五种语言的 query |
+| ADR-0004（Accepted） | 若 Q-T19-1 = 方案 A 需修订 | §3 方案 C 的定位、§4 API、§8 测试 |
+| Q-T18-6（体积已接受） | 已裁决 | 本任务不新增 grammar，体积不应明显变化；仍要记录 `.so` 变化 |
+| `conventions.md` §6 | 预计不需要新依赖 | 若把 `tree-sitter-highlight` 降为 dev-dependency，属依赖关系变化，需在 PR 说明 |
+
+## 测试方案
+
+```bash
+cd core
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo test -p rcode-syntax                    # 含 T-0017/T-0018 既有用例
+cargo insta test -p rcode-syntax --review     # 快照必须无变化
+cargo bench -p rcode-syntax                   # 含新增的增量基准
+CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
+CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build --release -p rcode-syntax
+cd .. && ./gradlew :app:assembleDebug         # 回归，证明未破坏现有构建
+```
+
+- 单元测试 / 属性测试 / 快照：见范围 F。
+- 手动验证：无（本任务没有 UI）。
+- 基准：见范围 G，只记录不判定；结论进 README 与交接记录。
+
+## 待确认/已确认
+
+- [x] **A10 / ADR-0004 §8**：增量结果必须与全量一致；span 语义、18 类 `Category`、capture 审计表不因增量而改变（已确认）。
+- [x] **不导出 FFI**：session 的 FFI 形状属 T-0020（ADR-0004 §4，已确认）。
+- [ ] **Q-T19-1 高亮路径**（关键，可能触发 ADR 修订）
+  - [ ] **推荐 A：自研 `QueryCursor` 增量路径。** `SyntaxEngine` 持 `Query` + capture→`Category` 表；session 在 dirty 区间用 `QueryCursor::set_byte_range` 生成 span，未变区间复用缓存。`tree-sitter-highlight` 变为 dev-dependency，仅作 oracle。优点：唯一能真正复用增量树、真正满足“只重算受影响范围”；测试有双重 oracle。代价：需要重写 capture 优先级/重叠处理（`HighlightIter` 的语义），需修订 ADR-0004。
+  - [ ] **备选 C：自研 walker 只做全树查询。** 保正确性、去重复 parse，但 `queried_bytes` 仍是全文，V4 只能证明“span 复用”，真正的范围限制留给 T-0020。
+  - [ ] **不采用 B：继续用 `tree-sitter-highlight` 出 span。** 它内部全量 parse（见背景），等于没有增量收益，只会让 API 看起来更复杂。
+  - [ ] **不采用 D：只高亮 dirty 文本切片。** 跨行字符串/块注释/Python 缩进/围栏代码块的上下文会被切断，正确性无法保证，与 A10 冲突。
+- [ ] **Q-T19-2 session 的对象所有权**
+  - [ ] 推荐：`SyntaxSession` 内部持 `Arc<SyntaxEngine>`（T-0020 的 FFI 对象要自带全部依赖，`&'a` 生命周期过不去）。
+  - [ ] 备选：`SyntaxSession::highlight(&self, engine: &SyntaxEngine, text)`，session 只存树；更省一次 Arc，但 FFI 侧仍需外层持有 engine。
+- [ ] **Q-T19-3 Markdown inline 缓存粒度**
+  - [ ] 推荐：block 树增量 + 每个 `inline`/`pipe_table_cell` 一棵缓存树，编辑只重算与 dirty 相交的块。
+  - [ ] 备选：block 增量，inline 每次全量重算（实现简单，但 Markdown 4 KiB 实测 10.2 ms 里 inline 占大头，收益有限）。
+- [ ] **Q-T19-4 `TextEdit` 的位置信息从哪来**
+  - [ ] 推荐：调用方（`rcode-buffer`）传 `start_position`/`old_end_position`/`new_end_position`（行 + 行内字节列）；buffer 已有行索引，不需要 syntax 额外保存旧文本。
+  - [ ] 备选：session 缓存上一次文本自行计算——等于多存一份 64 MiB 上限的文本，不推荐。
+- [ ] **Q-T19-5 dirty 区间的向外扩展**
+  - [ ] 推荐：扩到包含它的顶层节点 + 行边界；Markdown 扩到 `section`/`fenced_code_block`。
+  - [ ] 备选：只按 `changed_ranges`，不外扩——跨行构造会出现与全量不一致，需要属性测试证明安全，风险高。
+- [ ] **Q-T19-6 “只重算”的度量与上限**
+  - [ ] 推荐：`HighlightStats { reparsed_bytes, queried_bytes, rehighlighted_ranges, reused_spans }`；测试断言“≥100 行文档改 1 字符时 `queried_bytes` ≤ dirty 扩展后的字节数 ×1.5，且 `reused_spans` > 0、未变区间 span 逐字节相同”。上限按最短原文计算，不写死字节数。
+  - [ ] 备选：只断言 `queried_bytes < 全文字节数 / 2`（更容易写，但可能在长文档上假通过）。
+- [ ] **Q-T19-7 线程与并发**
+  - [ ] 推荐：`SyntaxSession: Send + !Sync`，一个文档一个 session，由调用方串行使用（T-0020 在 `Dispatchers.Default` 上按文档串行）。
+  - [ ] 备选：内部加 `Mutex` 允许并发调用——会与 T-0020 的调度重复，不推荐。
+- [ ] **Q-T19-8 增量基准的规模与门槛**
+  - [ ] 推荐：4 KiB 与 1 MiB × 五语言，只记录；若 1 MiB 增量成本 > 全量的 1/5 就在交接记录里解释。
+  - [ ] 备选：加硬门槛（如 ≥5× 加速）——首次实现就被门槛卡住的概率高，建议 M2 再定。
+- [ ] **Q-T19-9 全量 API 去留**
+  - [ ] 推荐：保留 `SyntaxEngine::highlight`（首帧、T-0020 降级、属性测试 oracle）。
+  - [ ] 备选：删除，只留 session——会让“无状态全量”这条降级路径消失，不推荐。
+
+## 验收标准
+
+- [ ] **V1** `SyntaxSession::{new, edit, highlight, stats, reset}` 实现并有 `///` 文档（单位、调用顺序、错误语义）；越界/不一致编辑返回 `Err`，不 panic。
+- [ ] **V2** 树级一致性：随机编辑序列后，增量树的 `to_sexp()` 与全量 parse 完全相等（五种语言各 ≥500 例 × 1–8 次编辑）。
+- [ ] **V3** A10 span 一致性：增量 `highlight` 与新建 session 的全量 `highlight` 逐 span 相等；若选方案 A，两者再与 `tree-sitter-highlight` oracle 相等。
+- [ ] **V4** 只重算受影响范围：`HighlightStats` 满足 Q-T19-6 的断言（方案 C 下按交接记录说明的放宽版本），且未变区间 span 复用。
+- [ ] **V5** Markdown：block + inline 增量与全量一致，覆盖围栏块内容、跨块编辑、inline 范围增减；围栏内容仍不被 inline 高亮。
+- [ ] **V6** 既有 7 份 `insta` 快照**逐字节不变**；`every_query_capture_is_audited` 仍覆盖全部 query。
+- [ ] **V7** 回归 seeds 写 `core/tests/regressions/prop_syntax.txt` 并提交；`cargo fmt`/`clippy -D warnings`/`cargo test --workspace` 全绿。
+- [ ] **V8** 增量基准（4 KiB、1 MiB × 五语言）记录在 README 与交接记录，注明机器；加速比有结论。
+- [ ] **V9** `cargo ndk`（debug + release）成功；`.so` 对象体积与 T-0018 相比无异常增长（若方案 A 移除 `tree-sitter-highlight` 的运行时依赖，记录实际变化）。
+- [ ] **V10** 未导出 FFI、未改 Kotlin/Gradle/CI/Manifest/签名/包名，`git diff` 只包含本任务列出的文件。
+- [ ] **V11** 若采用方案 A：ADR-0004 的修订已获人类批准并落地；否则在交接记录说明为何停留在方案 C。
+- [ ] **V12** DoD（`conventions.md` §7）本机可完成部分全部执行并贴结果；backlog/roadmap/任务单已更新。
+
+## 计划
+
+（实现 agent 领取后细化，3–7 步；前置是 Q-T19-1..9 的人类确认）
+
+1. **定方案**：确认 Q-T19-1（A/C）与 Q-T19-2..9；若选 A，先提交 ADR-0004 修订并获批。
+2. **session 骨架 + 增量 parse**：`TextEdit`/`SyntaxSession`/`SyntaxError::InvalidEdit`，先写“增量树 == 全量树”的失败测试，再实现 `edit` + `Parser::parse(text, Some(&tree))`。
+3. **dirty 计算与 span 缓存**：`changed_ranges` + 顶层节点扩展 + 区间合并；未变区间复用，先覆盖 JSON/Python/Rust（单 grammar）。
+4. **增量高亮**：按所选方案接 `QueryCursor`（或全树 walker），对拍全量输出。
+5. **Markdown**：block 增量 + inline 块缓存；围栏块与跨块编辑的定向用例。
+6. **健壮性与统计**：属性测试扩到五种语言、`HighlightStats` 断言、回归 seeds、fmt/clippy。
+7. **基准与收尾**：增量基准、`cargo ndk`、README/architecture/ADR/backlog/roadmap/交接记录，跑完 DoD 并贴结果。
+
+## 阻塞
+
+- 无阻塞项；开工前需要人类回答 Q-T19-1..9，其中 **Q-T19-1 选择 A 会新增一次 ADR-0004 修订审批**。
+
+## 交接记录
+
+- 日期：2026-12-02 16:10（起草）
+- 分支与提交：`docs/m1-t19-incremental`（基于 `feat/m1-t18-grammars` 的 `457d4a0`，因为 T-0018 尚未合入 `main`）
+- 已完成：按 backlog T-0019 起草任务单：核实 `tree-sitter-highlight` 0.27.2 内部全量 parse（`old_tree: None`、无范围参数），据此把“增量高亮路径”拆成 A/C 两个可执行方案并标出方案 A 的 ADR 前置；明确 session API、`TextEdit` 的 position 来源、dirty 扩展、Markdown 双子 grammar 的块级缓存、`HighlightStats` 计数器与五种语言的属性测试/基准/交叉编译验收。
+- 未完成：Q-T19-1..9 未确认；未写代码、未写测试、未跑基准。
+- 测试结果：本任务为文档起草，未运行测试（引用的是 T-0018 交接记录里的既有数字）。
+- 下一步建议：人类先答 Q-T19-1（建议 A）与 Q-T19-2/3/6；领取后按计划第 2 步先写“增量树 == 全量树”的失败测试，再决定是否先落 ADR 修订。
