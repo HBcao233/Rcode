@@ -225,7 +225,7 @@ adb shell am force-stop com.hbcao.rcode
 ## 交接记录
 
 - 日期：2026-12-02（实现完成，待审查）
-- 分支与提交：`feat/m1-t23-draft-recovery`（领取提交 `task: claim T-0023`；实现提交见下）
+- 分支与提交：`feat/m1-t23-draft-recovery`；领取 `7788943 task: claim T-0023`；实现 `1b5e4e9 feat(draft): restore the newest draft at startup`
 - 已完成：
   - 新增 `state/DraftRecoveryState.kt`：`DraftRecoveryState`（`Idle`/`Restoring`）、`DraftRecoveryFailure`（`Unreadable`/`InvalidPayload`/`Internal`）、`RecoveryOutcome`（`Restored`/`Failed`）。
   - `MainViewModel`：init 启动 `recoverLatestDraft`（`pause` → IO 上 `deleteExpired` 再 `list` → `maxByOrNull(savedAtMillis)` → `read` → `adopt`（文件，不读原内容）→ 竞态校验 → `open(payload)` → 提交 dirty 状态），`finally` 中 `resume`；发布 `draftRecovery` 与一次性 `recoveryOutcome`；损坏草稿删除（Q-T23-5）。
