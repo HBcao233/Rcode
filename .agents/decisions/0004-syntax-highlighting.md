@@ -1,8 +1,8 @@
 # ADR-0004：语法高亮采用 tree-sitter + tree-sitter-highlight，grammar 以 crate 引入、query 随仓库 vendor
 
-- **状态**：Proposed
-- **日期**：2026-12-02
-- **决策人**：HBcao（待确认）
+- **状态**：Accepted
+- **日期**：2026-12-02 10:14
+- **决策人**：HBcao
 - **相关任务**：T-0017（框架 + JSON/Markdown 首批 grammar）、T-0018（Kotlin/Python/Rust）、T-0019（增量解析）、T-0020（接入渲染）、T-0025（10 MB 基准）；backlog Q11、Q13、Q-T17-1..8
 
 ## 背景
@@ -165,8 +165,8 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
 - [x] **Q-T17-1**：框架选 tree-sitter（方案 A）而不是 `lumis`（方案 B）。
 - [x] **Q-T17-2**：grammar 以 crates.io crate 引入 + query vendor（不 vendor `parser.c`、不构建期生成）。
 - [x] **Q-T17-3 / 本 ADR §5**：M1 不做 Markdown injections。
-- [ ] **Q-T17-4 / 本 ADR §3**：18 类 `Category` 冻结为 API。
-- [ ] **Q-T17-5/6 / 本 ADR §4**：T-0017 不导出 FFI、不冻结增量接口。
-- [ ] **Q-T17-8**：以 backlog 的“JSON + Markdown 先跑通”为准，并把 `roadmap.md` §1.2 的 `syntax(框架+Rust/JSON)` 改为 `syntax(框架+JSON/Markdown)`。
-- [ ] **§6 依赖清单**：`tree-sitter`、`tree-sitter-highlight`、`tree-sitter-json`、`tree-sitter-markdown` 逐项通过（许可证、近 12 个月维护、体积、替代方案、FFI/线程影响），并记录要 pin 的版本。
-- [ ] 以上全部确认后，本 ADR 状态改为 **Accepted**，T-0017 才能从“待确认”改为“Ready”。
+- [x] **Q-T17-4 / 本 ADR §3**：18 类 `Category` 冻结为 API。
+- [x] **Q-T17-5/6 / 本 ADR §4**：T-0017 不导出 FFI、不冻结增量接口。
+- [x] **Q-T17-8**：以 backlog 的“JSON + Markdown 先跑通”为准，并把 `roadmap.md` §1.2 的 `syntax(框架+Rust/JSON)` 改为 `syntax(框架+JSON/Markdown)`。
+- [x] **§6 依赖清单**：`tree-sitter`、`tree-sitter-highlight`、`tree-sitter-json`、`tree-sitter-markdown` 逐项通过（许可证、近 12 个月维护、体积、替代方案、FFI/线程影响），并记录要 pin 的版本。
+- [x] 以上全部确认后，本 ADR 状态改为 **Accepted**，T-0017 才能从“待确认”改为“Ready”。
