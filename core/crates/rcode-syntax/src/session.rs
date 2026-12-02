@@ -262,8 +262,9 @@ impl SyntaxSession {
     /// [`SyntaxError::TextTooLarge`], [`SyntaxError::LengthMismatch`] if `text`
     /// does not have the length implied by the edits applied since the last
     /// call, [`SyntaxError::ParseFailed`] or [`SyntaxError::Query`]-class
-    /// failures. On error the session keeps its previous state, so the caller
-    /// can degrade to "no highlighting for this pass" and retry later.
+    /// failures. On error the session stays usable: any partially built
+    /// incremental state is dropped and the next `highlight` is a full pass, so
+    /// the caller can degrade to "no highlighting for this pass" and retry.
     pub fn highlight(&mut self, text: &str) -> Result<&[Span], SyntaxError> {
         let len = text.len();
         if len > u32::MAX as usize {
@@ -388,6 +389,25 @@ impl SyntaxSession {
                 language: self.language,
             });
         };
+        match self.incremental_with_tree(text, old_tree) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                // The caches are moved out of `self` while the new state is
+                // built. On failure they cannot be restored reliably, so drop
+                // everything: the next highlight is a correct full pass.
+                self.tree = None;
+                self.captures.clear();
+                self.inline.clear();
+                self.spans.clear();
+                self.dirty.clear();
+                self.edited = true;
+                self.stats = HighlightStats::default();
+                Err(error)
+            }
+        }
+    }
+
+    fn incremental_with_tree(&mut self, text: &str, old_tree: Tree) -> Result<(), SyntaxError> {
         let new_tree = parse_document(self.grammar(), text, self.language, Some(&old_tree))?;
         if new_tree.root_node().has_error() {
             // Tree-sitter's error recovery is not guaranteed to build the same
