@@ -44,7 +44,7 @@
   - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。（已实现：快照 + proptest + 基准 + `cargo ndk` 交叉编译；未接 FFI/jniLibs，属 T-0020）
   - 相关 skill：rust-core、testing-qa
 - [ ] **T-0018 Kotlin / Python / Rust grammar**（依赖 T-0017、Q11、Q13）
-  - 任务单 `T-0018-grammars.md` - **待确认**（Q-T18-1..8：Kotlin grammar 来源与 §6 审批、扩展名映射位置/范围、locals/injections、体积上限）
+  - 任务单 `T-0018-grammars.md` - Ready
   - 范围：`Language::{Kotlin, Python, Rust}` + vendor query + capture 审计扩展；`from_path` 扩展名映射。
   - 验收：每种语言一份快照；语言按扩展名选择。
   - 相关 skill：rust-core、testing-qa
