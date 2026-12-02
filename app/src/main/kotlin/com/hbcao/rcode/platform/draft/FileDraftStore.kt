@@ -1,0 +1,401 @@
+package com.hbcao.rcode.platform.draft
+
+import com.hbcao.rcode.editor.DocumentFormat
+import com.hbcao.rcode.editor.LineEnding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+import java.util.zip.CRC32
+
+/**
+ * [DraftStore] backed by one file per document in a private directory (T-0022).
+ *
+ * # Layout
+ *
+ * Files live in `filesDir/drafts/`, created lazily on the first write. The name is
+ * `sha256(key).rcdraft`, so URIs and non-ASCII names never reach the filesystem; the
+ * key itself is stored in the header.
+ *
+ * Each file is a hand-written big-endian record (`DataOutputStream`), no serialization
+ * dependency:
+ *
+ * ```
+ * magic           8 bytes  "RCDRAFT1"
+ * formatVersion   u16      = 1
+ * bom             u8       0/1
+ * lineEnding      u8       0 = LF, 1 = CRLF
+ * documentVersion u64
+ * savedAtMillis   u64
+ * keyLen u32 + key UTF-8
+ * pathLen u32 + path UTF-8                (0 = no path)
+ * nameLen u32 + displayName UTF-8
+ * payloadLen u32 + payload
+ * crc32 u32                               (over the payload)
+ * ```
+ *
+ * Reads validate the magic, the format version, every length (key ≤ 8 KiB, path ≤
+ * 32 KiB, name ≤ 4 KiB, payload ≤ 32 MiB) and the checksum; anything that does not
+ * match makes [read] return `null` instead of throwing.
+ *
+ * # Write protocol (A9)
+ *
+ * The record is written to `<target>.tmp` in the same directory, flushed, synced
+ * best-effort, closed, and only then renamed over the target. If any step fails the
+ * temporary file is deleted and the previous draft keeps its bytes; the failure is
+ * returned as [DraftWriteResult.Failure]. This guarantees **failure atomicity**: a
+ * failed write, or a process killed while writing, leaves the previous draft intact.
+ * It does not promise directory-entry durability after power loss; disk-level crash
+ * recovery is an M2 evaluation (Q-T10-1).
+ *
+ * # Threading
+ *
+ * Methods block on file I/O; callers switch to an I/O dispatcher. Calls on one
+ * instance are serialized by a [Mutex].
+ */
+class FileDraftStore(
+    private val directory: File,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val logger: (String, Throwable?) -> Unit = { _, _ -> },
+    /** Injectable for tests; production writes regular files. */
+    private val openOutput: (File) -> OutputStream = { FileOutputStream(it) },
+    /** Injectable for tests; production uses [File.renameTo] in the same directory. */
+    private val rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+) : DraftStore {
+    private val mutex = Mutex()
+
+    /** Highest version written per key in this process, so stale queue entries are skipped. */
+    private val writtenVersions = mutableMapOf<DraftKey, Long>()
+
+    override suspend fun write(record: DraftRecord): DraftWriteResult =
+        mutex.withLock {
+            val last = writtenVersions[record.key]
+            if (last != null && record.documentVersion <= last) {
+                return@withLock DraftWriteResult.Skipped(record.documentVersion)
+            }
+
+            var temporary: File? = null
+            try {
+                ensureDirectory()
+                val target = fileFor(record.key)
+                temporary = File(directory, target.name + TEMP_SUFFIX)
+                if (temporary.exists() && !temporary.delete()) {
+                    throw IOException("cannot remove stale ${temporary.path}")
+                }
+                writeFile(temporary, record)
+
+                if (!rename(temporary, target)) {
+                    throw IOException("cannot rename ${temporary.path} to ${target.path}")
+                }
+                writtenVersions[record.key] = record.documentVersion
+                DraftWriteResult.Written(record.documentVersion)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                temporary?.delete()
+                logger("draft: writing ${record.key.value} failed", e)
+                DraftWriteResult.Failure(e)
+            }
+        }
+
+    override suspend fun read(key: DraftKey): DraftRecord? =
+        mutex.withLock {
+            val file = fileFor(key)
+            if (!file.isFile) return@withLock null
+            try {
+                DataInputStream(BufferedInputStream(FileInputStream(file), BUFFER_SIZE)).use { input ->
+                    val header = readHeader(input) ?: return@withLock null
+                    if (header.key != key.value) return@withLock null
+                    val payload = readPayload(input, header.payloadLength) ?: return@withLock null
+                    if (!checksumMatches(input, payload)) return@withLock null
+                    header.toRecord(payload)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("draft: reading ${key.value} failed", e)
+                null
+            }
+        }
+
+    override suspend fun list(): List<DraftMetadata> =
+        mutex.withLock {
+            val files = directory.listFiles { file -> file.isFile && file.name.endsWith(EXTENSION) }
+            if (files == null) return@withLock emptyList()
+            files.mapNotNull { file -> readMetadata(file) }
+        }
+
+    override suspend fun delete(key: DraftKey) {
+        mutex.withLock {
+            writtenVersions.remove(key)
+            val file = fileFor(key)
+            if (file.exists() && !file.delete()) {
+                logger("draft: deleting ${file.path} failed", null)
+            }
+        }
+    }
+
+    override suspend fun deleteExpired(nowMillis: Long) {
+        mutex.withLock {
+            val files = directory.listFiles() ?: return@withLock
+            val draftCutoff = nowMillis - RETENTION_MS
+            val temporaryCutoff = nowMillis - TEMPORARY_RETENTION_MS
+            for (file in files) {
+                if (!file.isFile) continue
+                val cutoff =
+                    when {
+                        file.name.endsWith(TEMP_SUFFIX) -> temporaryCutoff
+                        file.name.endsWith(EXTENSION) -> draftCutoff
+                        else -> continue
+                    }
+                if (file.lastModified() >= cutoff) continue
+                if (!file.delete()) {
+                    logger("draft: deleting expired ${file.path} failed", null)
+                }
+            }
+        }
+    }
+
+    private fun ensureDirectory() {
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
+            throw IOException("cannot create draft directory ${directory.path}")
+        }
+    }
+
+    private fun writeFile(
+        file: File,
+        record: DraftRecord,
+    ) {
+        val raw = openOutput(file)
+        try {
+            val output = DataOutputStream(BufferedOutputStream(raw, BUFFER_SIZE))
+            writeHeader(output, record)
+            output.writeInt(record.payload.size)
+            output.write(record.payload)
+            output.writeInt(checksum(record.payload).toInt())
+            output.flush()
+            syncIfPossible(raw)
+        } finally {
+            raw.close()
+        }
+    }
+
+    private fun writeHeader(
+        output: DataOutputStream,
+        record: DraftRecord,
+    ) {
+        output.write(MAGIC)
+        output.writeShort(FORMAT_VERSION)
+        output.writeByte(if (record.format.bom) 1 else 0)
+        output.writeByte(
+            when (record.format.lineEnding) {
+                LineEnding.LF -> LINE_ENDING_LF
+                LineEnding.CRLF -> LINE_ENDING_CRLF
+            },
+        )
+        output.writeLong(record.documentVersion)
+        output.writeLong(if (record.savedAtMillis > 0) record.savedAtMillis else clock())
+        writeBytes(output, record.key.value, MAX_KEY_BYTES)
+        writeBytes(output, record.path.orEmpty(), MAX_PATH_BYTES)
+        writeBytes(output, record.displayName, MAX_NAME_BYTES)
+    }
+
+    private fun writeBytes(
+        output: DataOutputStream,
+        value: String,
+        limit: Int,
+    ) {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        if (bytes.size > limit) {
+            throw IOException("draft field is ${bytes.size} bytes, over the $limit-byte limit")
+        }
+        output.writeInt(bytes.size)
+        output.write(bytes)
+    }
+
+    /** Parses the fixed header and the variable fields; `null` means a corrupt record. */
+    private fun readHeader(input: DataInputStream): Header? {
+        val magic = ByteArray(MAGIC.size)
+        input.readFully(magic)
+        if (!magic.contentEquals(MAGIC)) return null
+        if (input.readUnsignedShort() != FORMAT_VERSION) return null
+        val bom = input.readUnsignedByte()
+        if (bom > 1) return null
+        val lineEnding =
+            when (input.readUnsignedByte()) {
+                LINE_ENDING_LF -> LineEnding.LF
+                LINE_ENDING_CRLF -> LineEnding.CRLF
+                else -> return null
+            }
+        val documentVersion = input.readLong()
+        val savedAtMillis = input.readLong()
+        val key = readString(input, MAX_KEY_BYTES, allowEmpty = false) ?: return null
+        val path = readString(input, MAX_PATH_BYTES, allowEmpty = true) ?: return null
+        val displayName = readString(input, MAX_NAME_BYTES, allowEmpty = true) ?: return null
+        val payloadLength = readLength(input, MAX_PAYLOAD_BYTES) ?: return null
+        return Header(
+            key = key,
+            path = path,
+            displayName = displayName,
+            documentVersion = documentVersion,
+            savedAtMillis = savedAtMillis,
+            format = DocumentFormat(bom = bom == 1, lineEnding = lineEnding),
+            payloadLength = payloadLength,
+        )
+    }
+
+    private fun readString(
+        input: DataInputStream,
+        limit: Int,
+        allowEmpty: Boolean,
+    ): String? {
+        val length = readLength(input, limit) ?: return null
+        if (length == 0) return if (allowEmpty) "" else null
+        val bytes = ByteArray(length)
+        input.readFully(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private fun readLength(
+        input: DataInputStream,
+        limit: Int,
+    ): Int? {
+        val length = input.readInt()
+        if (length < 0 || length > limit) return null
+        return length
+    }
+
+    private fun readPayload(
+        input: DataInputStream,
+        length: Int,
+    ): ByteArray? {
+        val payload = ByteArray(length)
+        input.readFully(payload)
+        return payload
+    }
+
+    private fun checksumMatches(
+        input: DataInputStream,
+        payload: ByteArray,
+    ): Boolean {
+        val stored = input.readInt().toLong() and 0xFFFF_FFFFL
+        return stored == checksum(payload)
+    }
+
+    private fun checksum(payload: ByteArray): Long = CRC32().apply { update(payload) }.value
+
+    private fun readMetadata(file: File): DraftMetadata? {
+        return try {
+            DataInputStream(BufferedInputStream(FileInputStream(file), BUFFER_SIZE)).use { input ->
+                val header = readHeader(input) ?: return null
+                if (!skipFully(input, header.payloadLength.toLong())) return null
+                DraftMetadata(
+                    key = DraftKey(header.key),
+                    path = header.path.ifEmpty { null },
+                    displayName = header.displayName,
+                    documentVersion = header.documentVersion,
+                    savedAtMillis = header.savedAtMillis,
+                    format = header.format,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("draft: reading metadata of ${file.path} failed", e)
+            null
+        }
+    }
+
+    /** Skips [count] bytes; returns `false` when the stream ends first. */
+    private fun skipFully(
+        input: InputStream,
+        count: Long,
+    ): Boolean {
+        var remaining = count
+        val buffer = ByteArray(SKIP_BUFFER_SIZE)
+        while (remaining > 0) {
+            val skipped = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+            if (skipped < 0) return false
+            remaining -= skipped
+        }
+        return true
+    }
+
+    private fun fileFor(key: DraftKey): File = File(directory, fileName(key))
+
+    private fun fileName(key: DraftKey): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.value.toByteArray(Charsets.UTF_8))
+        return digest.joinToString(separator = "") { byte ->
+            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+        } + EXTENSION
+    }
+
+    /** Best-effort `fsync`: a stream from a test double may not support it. */
+    private fun syncIfPossible(stream: OutputStream) {
+        if (stream is FileOutputStream) {
+            try {
+                stream.fd.sync()
+            } catch (_: IOException) {
+                // Best effort: the rename still publishes a fully flushed file.
+            }
+        }
+    }
+
+    private class Header(
+        val key: String,
+        val path: String,
+        val displayName: String,
+        val documentVersion: Long,
+        val savedAtMillis: Long,
+        val format: DocumentFormat,
+        val payloadLength: Int,
+    ) {
+        fun toRecord(payload: ByteArray): DraftRecord =
+            DraftRecord(
+                key = DraftKey(key),
+                path = path.ifEmpty { null },
+                displayName = displayName,
+                documentVersion = documentVersion,
+                savedAtMillis = savedAtMillis,
+                format = format,
+                payload = payload,
+            )
+    }
+
+    internal companion object {
+        /** File magic; also the version tag of the container format. */
+        internal val MAGIC = "RCDRAFT1".toByteArray(Charsets.US_ASCII)
+
+        internal const val FORMAT_VERSION = 1
+
+        internal const val EXTENSION = ".rcdraft"
+        internal const val TEMP_SUFFIX = ".tmp"
+
+        internal const val LINE_ENDING_LF = 0
+        internal const val LINE_ENDING_CRLF = 1
+
+        internal const val MAX_KEY_BYTES = 8 * 1024
+        internal const val MAX_PATH_BYTES = 32 * 1024
+        internal const val MAX_NAME_BYTES = 4 * 1024
+        internal const val MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
+
+        /** Q5: an untouched draft is kept for seven days. */
+        internal const val RETENTION_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** Leftover `.tmp` files from a killed process are removed after one hour. */
+        internal const val TEMPORARY_RETENTION_MS = 60L * 60 * 1000
+
+        private const val BUFFER_SIZE = 64 * 1024
+        private const val SKIP_BUFFER_SIZE = 8 * 1024
+    }
+}

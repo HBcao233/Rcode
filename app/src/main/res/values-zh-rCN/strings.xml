@@ -72,4 +72,5 @@
     <string name="crash_report_copied">崩溃日志已复制。</string>
     <string name="crash_report_saved">崩溃日志已保存。</string>
     <string name="crash_report_save_failed">保存崩溃日志失败。</string>
+    <string name="editor_exit_press_again">再按一次退出程序</string>
 </resources>

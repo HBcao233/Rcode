@@ -3,9 +3,9 @@
 - **ID**：T-0022
 - **里程碑**：M1（G4；A8/A9 的前半段，恢复流程见 T-0023）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：实现分支建议 `feat/m1-t22-draft-autosave`（本任务单由 `docs/m1-t22-draft-autosave` 起草）
+- **状态**：Review
+- **负责人**：deepseek-v4p1-flash-1017 <high>
+- **分支**：`feat/m1-t22-draft-autosave`（任务单由 `docs/m1-t22-draft-autosave` 起草）
 - **涉及模块**：platform（新建 `app/src/main/kotlin/com/hbcao/rcode/platform/draft/`）、state（`MainViewModel` 触发与生命周期）、app（`MainActivity.onStop`）、`app/src/test`、`CHANGELOG.md`、`architecture.md` §3.6
 - **相关 skill**：kotlin-compose-ui（只用到 ViewModel/生命周期，不写 UI）、testing-qa；若记录 10 MB 写入开销再看 perf-benchmark
 
@@ -126,18 +126,18 @@
 
 ## 验收标准
 
-- [ ] **V1（A9）** 模拟草稿写入中途失败：返回结构化失败，上一份有效草稿仍可读取且内容逐字节不变；目录无残留 `.tmp`（或被过期清理），日志有记录。
-- [ ] **V2** 草稿写入采用“同目录临时文件 + `renameTo`”，成功前不删除旧草稿；写入含 `flush` 与尽力 `fd.sync()`；不新增外部依赖。
-- [ ] **V3** `DraftRecord` 往返一致：key、path、displayName、`documentVersion`、`format`（BOM/换行）、payload 全部保留；`read` 对损坏/截断/CRC 错文件返回 `null` 且不抛异常。
-- [ ] **V4** 触发策略：编辑停顿 `DRAFT_DEBOUNCE_MS` 后写入；连续输入每 `DRAFT_MAX_INTERVAL_MS` 至少一次；`ON_STOP` 立即 flush；版本未变不写。JVM 用虚拟时间断言调用次数与内容。
-- [ ] **V5** 保存成功、确认放弃并打开其它文件后删除对应草稿；保存期间仍有编辑时保存成功后重新写草稿；打开/保存进行中不并发写草稿。
-- [ ] **V6** `untitled.txt` 与已打开文件使用不同 `DraftKey`，互不覆盖；不同文档切换后草稿不串。
-- [ ] **V7** 所有编码与文件 I/O 都不在 UI 线程（`workDispatcher` 编码、`ioDispatcher` 写盘）；`onDraw` / 输入路径无新增 I/O。
-- [ ] **V8** 启动时异步清理 7 天前草稿与 1 小时前临时文件；清理失败只记录日志，不影响启动。
-- [ ] **V9** 10 MB 文档的草稿写入耗时与峰值已记录到交接记录；未阻塞输入，未在 `onDraw` 中触发。
-- [ ] **V10** DoD（`conventions.md` §7）本机可完成部分满足：`ktlintCheck`、`lintDebug`、`testDebugUnitTest`、`assembleDebug` 通过；`CHANGELOG.md`、`architecture.md` §3.6、任务单与 backlog 已更新。本任务不涉及 UI，不需要截图。
-- [ ] **V11** 未新增依赖、未改 Manifest/签名/包名、未新增 ADR；`git diff` 只包含本任务列出的文件。
-- [ ] **V12** 第一次按返回键时显示 Toast，在 2000 ms 内再次按返回键才退出（Q-T22-6）
+- [x] **V1（A9）** 模拟草稿写入中途失败：返回结构化失败，上一份有效草稿仍可读取且内容逐字节不变；目录无残留 `.tmp`（或被过期清理），日志有记录。 → `FileDraftStoreTest.a failure in the middle of the payload keeps the previous draft`。
+- [x] **V2** 草稿写入采用“同目录临时文件 + `renameTo`”，成功前不删除旧草稿；写入含 `flush` 与尽力 `fd.sync()`；不新增外部依赖。 → `FileDraftStore.writeFile`；无新依赖。
+- [x] **V3** `DraftRecord` 往返一致：key、path、displayName、`documentVersion`、`format`（BOM/换行）、payload 全部保留；`read` 对损坏/截断/CRC 错文件返回 `null` 且不抛异常。 → `FileDraftStoreTest` 往返、损坏、长度上限用例。
+- [x] **V4** 触发策略：编辑停顿 `DRAFT_DEBOUNCE_MS` 后写入；连续输入每 `DRAFT_MAX_INTERVAL_MS` 至少一次；`ON_STOP` 立即 flush；版本未变不写。JVM 用虚拟时间断言调用次数与内容。 → `DraftAutosaveControllerTest` 全部用例。
+- [x] **V5** 保存成功、确认放弃并打开其它文件后删除对应草稿；保存期间仍有编辑时保存成功后重新写草稿；打开/保存进行中不并发写草稿。 → `MainViewModelDraftTest`、`DraftAutosaveControllerTest.onSaved`/`pause` 用例。
+- [x] **V6** `untitled.txt` 与已打开文件使用不同 `DraftKey`，互不覆盖；不同文档切换后草稿不串。 → `DraftKey.UNTITLED`、`FileDraftStoreTest.different keys...`、`MainViewModelDraftTest`。
+- [x] **V7** 所有编码与文件 I/O 都不在 UI 线程（`workDispatcher` 编码、`ioDispatcher` 写盘）；`onDraw` / 输入路径无新增 I/O。 → `DraftAutosaveController.write`；编辑器文件未修改。
+- [x] **V8** 启动时异步清理 7 天前草稿与 1 小时前临时文件；清理失败只记录日志，不影响启动。 → `MainViewModel.init` + `FileDraftStore.deleteExpired` 测试。
+- [x] **V9** 10 MB 文档的草稿写入耗时与峰值已记录到交接记录；未阻塞输入，未在 `onDraw` 中触发。 → JVM（Termux 主机，真实临时目录）10 MB payload：写 36 ms、读 20 ms；编码在 `Dispatchers.Default`。无设备，未测 Rust `encode` + 真机 I/O。
+- [x] **V10** DoD（`conventions.md` §7）本机可完成部分满足：`ktlintCheck`、`lintDebug`、`testDebugUnitTest`、`assembleDebug` 通过；`CHANGELOG.md`、`architecture.md` §3.6、任务单与 backlog 已更新。本任务不涉及 UI，不需要截图。 → 实际结果见交接记录。
+- [x] **V11** 未新增依赖、未改 Manifest/签名/包名、未新增 ADR；`git diff` 只包含本任务列出的文件。 → `git diff --stat` 已核对。
+- [x] **V12** 第一次按返回键时显示 Toast，在 2000 ms 内再次按返回键才退出（Q-T22-6）。 → `MainActivity.exitOnBack` + `editor_exit_press_again`（英文/中文）。**真机手动验证未运行**（本会话 `adb devices` 为空）。
 
 ## 测试方案
 
@@ -187,8 +187,22 @@
 ## 交接记录
 
 - 日期：2026-12-02
-- 分支与提交：`docs/m1-t22-draft-autosave`（仅任务单、backlog、roadmap 记录；无代码）
-- 已完成：起草本任务单，明确存储格式、写入协议、触发策略、保留期与 A9 测试方案。
-- 未完成：Q-T22-1…5 待人类确认；实现、测试与文档更新均未开始。
-- 测试结果：本任务为文档起草，未运行测试。
-- 下一步建议：由实现 agent 按“计划”领取；恢复流程在 `DraftStore` 稳定后交给 T-0023。
+- 分支与提交：`feat/m1-t22-draft-autosave`（实现提交见本任务最后一笔 `feat(draft): add debounced draft autosave`）
+- 已完成：
+  - `platform/draft/DraftStore.kt`：`DraftKey`（含 `UNTITLED`）、`DraftRecord`、`DraftMetadata`、`DraftWriteResult`、`DraftStore`、`NoOpDraftStore`。
+  - `platform/draft/FileDraftStore.kt`：`filesDir/drafts/<sha256>.rcdraft`、二进制头 + CRC32、`.tmp` + flush/sync + rename、版本跳过、损坏返回 `null`、过期/临时文件清理、可注入输出流与 rename（测试用）。
+  - `state/DraftAutosaveController.kt`：1 500 ms debounce、15 s 最大间隔、`flushNow`、`pause`/`resume`、`onSaved`/`onDiscarded`、编码在 `workDispatcher`、写盘在 `ioDispatcher`、`NonCancellable`、失败记日志并重试一次。
+  - `MainViewModel`：注入 `DraftStore`，编辑回调接 autosave，打开/保存期间暂停，保存成功/放弃后删除草稿，保存期间编辑在保存后补写，启动异步清理。
+  - `MainActivity`：`onStop` flush；`filesDir/drafts` 生产目录；返回键“再按一次退出程序”（连续两次 2 s 内退出）；字符串英文/简体中文。
+  - 测试：`FileDraftStoreTest`（12 例）、`DraftAutosaveControllerTest`（12 例）、`MainViewModelDraftTest`（7 例）、`FileDraftStoreInstrumentedTest`（真机目录，编译通过未运行）。
+  - 文档：`architecture.md` §3.6、`glossary.md`、`CHANGELOG.md`、`tasks/T-0022`、`tasks/backlog.md`。
+- 测试结果：
+  - `./gradlew :app:ktlintCheck :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` → **BUILD SUCCESSFUL**。
+  - `:app:testDebugUnitTest` → **325 tests, 0 skipped, 0 failed**（新用例 31 个；覆盖 V1–V8、V11）。
+  - `./gradlew :app:testDebugUnitTest --tests '*FileDraftStoreTest*' -i` 输出 `10 MB draft: write=36ms read=20ms`（Termux 主机 JVM + 真实临时目录；不包含 Rust `encode` 与设备 I/O）。
+  - `:app:assembleDebugAndroidTest` 通过；`connectedDebugAndroidTest` **未运行**：本会话 `adb devices` 为空（无真机/模拟器）。
+- 未完成 / 遗留：
+  - `FileDraftStoreInstrumentedTest` 与 V12 的返回键行为需要在有设备时手动/仪器验证。
+  - V9 只记录了 Kotlin 侧写/读耗时；Rust `encode(10 MB)` 的真机耗时留给 T-0025 与 Macrobenchmark。
+  - 若设备实测单次草稿写入超过 200 ms，可提高 `DRAFT_DEBOUNCE_MS` 或对大文件降频，不改变 A9 语义（Q-T22-4）。
+- 下一步建议：评审 diff → 合并后由 T-0023 用 `DraftStore.list()`/`read()` 做启动恢复 UI；`MainViewModelDraftTest` 可作为恢复接线的基础。

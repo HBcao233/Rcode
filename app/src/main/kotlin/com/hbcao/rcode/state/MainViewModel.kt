@@ -3,6 +3,7 @@ package com.hbcao.rcode.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hbcao.rcode.bridge.CoreBridge
+import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.DocumentOpenException
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EncodedDocument
@@ -13,6 +14,8 @@ import com.hbcao.rcode.platform.document.DocumentSaver
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.WritableDocument
+import com.hbcao.rcode.platform.draft.DraftKey
+import com.hbcao.rcode.platform.draft.DraftStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -48,6 +51,11 @@ class MainViewModel(
     private val largeFileThresholdBytes: Long = LARGE_FILE_THRESHOLD_BYTES,
     /** Receives open timings and failures for logcat; never shown to the user. */
     private val logger: (String, Throwable?) -> Unit = { _, _ -> },
+    /**
+     * Application-private draft storage (T-0022); `null` disables draft autosave, as
+     * in most JVM tests. The production activity passes a `FileDraftStore`.
+     */
+    private val draftStore: DraftStore? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow<MainUiState>(MainUiState.Loading)
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -118,6 +126,22 @@ class MainViewModel(
     private var documentId: Long = 0
     private var openJob: Job? = null
 
+    /** Format detected by the last `open`; drafts encode with it (Q-T22-2). */
+    private var currentFormat: DocumentFormat = DocumentFormat.NEW_FILE
+
+    /** Draft autosave (T-0022); `null` when no [draftStore] was injected. */
+    private val draftAutosave: DraftAutosaveController? =
+        draftStore?.let { store ->
+            DraftAutosaveController(
+                store = store,
+                session = editorSession,
+                scope = viewModelScope,
+                workDispatcher = workDispatcher,
+                ioDispatcher = ioDispatcher,
+                logger = logger,
+            )
+        }
+
     /** Identifies the active save, so a cancelled job cannot clear a newer request. */
     private var saveJob: Job? = null
     private var saveToken: Long = 0
@@ -132,6 +156,19 @@ class MainViewModel(
     init {
         viewModelScope.launch { refresh() }
         refreshEditHistory()
+        draftStore?.let { store ->
+            // V8: expire old drafts and leftover .tmp files off the main thread; a
+            // failure is logged and never blocks startup.
+            viewModelScope.launch(ioDispatcher) {
+                try {
+                    store.deleteExpired(System.currentTimeMillis())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger("draft: startup cleanup failed", e)
+                }
+            }
+        }
     }
 
     /** Calls the Rust core off the main thread and publishes the result. */
@@ -196,6 +233,27 @@ class MainViewModel(
         val dirty = version != lastSavedVersion
         if (_dirty.value != dirty) _dirty.value = dirty
         refreshEditHistory()
+        if (dirty) scheduleDraft(version)
+    }
+
+    /** Writes a pending draft immediately; `MainActivity.onStop` calls this (Q-T22-1). */
+    fun flushDraftNow() {
+        draftAutosave?.flushNow()
+    }
+
+    private fun currentDraftKey(): DraftKey = currentKey?.let { DraftKey(it.uri) } ?: DraftKey.UNTITLED
+
+    /** Hands the current version to the debounced autosave, off no thread (V7). */
+    private fun scheduleDraft(version: Long) {
+        val autosave = draftAutosave ?: return
+        val document = _documentState.value
+        val displayName =
+            when (document) {
+                DocumentUiState.Untitled -> DraftKey.UNTITLED_DISPLAY_NAME
+                is DocumentUiState.Opened -> document.fileName
+            }
+        val path = (document as? DocumentUiState.Opened)?.path
+        autosave.onVersionChanged(version, currentDraftKey(), currentFormat, path, displayName)
     }
 
     // region bottom action bar (T-0028)
@@ -338,11 +396,15 @@ class MainViewModel(
         key: DocumentKey,
         token: Long,
     ) {
+        var discardedDraftKey: DraftKey? = null
         try {
             if (editorSession.version() != lastSavedVersion) {
                 _openRequest.value = OpenRequest.ConfirmDiscard
                 if (!awaitConfirmation()) return
+                discardedDraftKey = currentDraftKey()
             }
+            // V5: once the read starts, draft I/O must not overlap it.
+            draftAutosave?.pause()
             _openRequest.value = OpenRequest.Reading
 
             val readStarted = System.nanoTime()
@@ -379,11 +441,15 @@ class MainViewModel(
             currentKey = key
             currentDocument = document.savable
             lastSavedVersion = opened.version
+            currentFormat = opened.format
             _dirty.value = false
             refreshEditHistory()
             documentId += 1
             _documentState.value =
                 DocumentUiState.Opened(document.displayName, document.path, document.canWrite, documentId)
+            // Q-T22-5: only after the new document really opened is the discarded
+            // text's draft removed; a failed open keeps the draft for recovery.
+            discardedDraftKey?.let { oldKey -> draftAutosave?.onDiscarded(oldKey) }
             logger(
                 "open: read=${readNanos / NANOS_PER_MILLI}ms" +
                     " decode=${openNanos / NANOS_PER_MILLI}ms" +
@@ -402,6 +468,7 @@ class MainViewModel(
             logger("open: unexpected failure for ${key.uri}", e)
             publishFailure(OpenFailure.Internal, e)
         } finally {
+            draftAutosave?.resume()
             if (token == openToken) {
                 _openRequest.value = null
                 // Accept the next request as soon as the body is done, instead of
@@ -543,6 +610,10 @@ class MainViewModel(
         key: DocumentKey?,
         token: Long,
     ) {
+        // V5: draft I/O must not overlap a 10 MB save transaction.
+        draftAutosave?.pause()
+        val previousDraftKey = currentDraftKey()
+        var needsDraftWrite = false
         try {
             val target =
                 if (key != null) {
@@ -572,7 +643,7 @@ class MainViewModel(
 
             when (result) {
                 SaveResult.Success ->
-                    onSaved(target, encoded, encodeNanos, saveNanos)
+                    needsDraftWrite = onSaved(target, encoded, encodeNanos, saveNanos, previousDraftKey)
                 is SaveResult.Failure ->
                     publishSaveFailure(result)
             }
@@ -588,6 +659,10 @@ class MainViewModel(
                 _saveRequest.value = null
                 saveJob = null
             }
+            draftAutosave?.resume()
+            // Q-T13-5: edits made while the save ran still need a draft, now that the
+            // saved-version marker moved (V5).
+            if (needsDraftWrite && _dirty.value) scheduleDraft(editorSession.version())
         }
     }
 
@@ -619,7 +694,8 @@ class MainViewModel(
         encoded: EncodedDocument,
         encodeNanos: Long,
         saveNanos: Long,
-    ) {
+        previousDraftKey: DraftKey,
+    ): Boolean {
         val adopted = target.adopted
         if (adopted != null) {
             // Q-T13-3/7: the text did not change, so the editor keeps its viewport and
@@ -630,6 +706,13 @@ class MainViewModel(
         refreshDirty()
         refreshEditHistory()
         val stillDirty = _dirty.value
+        draftAutosave?.let { autosave ->
+            // Q-T22-5: the bytes on disk are current, so the draft is redundant. A
+            // save-as also discards the old document's draft.
+            val savedKey = currentDraftKey()
+            autosave.onSaved(savedKey, encoded.version)
+            if (savedKey != previousDraftKey) autosave.onSaved(previousDraftKey, encoded.version)
+        }
         logger(
             "save: encode=${encodeNanos / NANOS_PER_MILLI}ms" +
                 " save=${saveNanos / NANOS_PER_MILLI}ms" +
@@ -637,6 +720,7 @@ class MainViewModel(
             null,
         )
         _saveOutcome.value = SaveOutcome.Saved(target.displayName, stillDirty)
+        return stillDirty
     }
 
     private suspend fun switchTo(adopted: WritableDocument) {

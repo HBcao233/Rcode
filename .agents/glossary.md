@@ -46,3 +46,6 @@
 | Macrobenchmark | Jetpack 提供的启动与滚动性能测试库 |
 | 失败原子性（failure atomicity） | 一次操作要么完全成功，要么保持操作前的状态。Rcode 的保存只对可捕获的 I/O/校验失败保证它（A7）：失败后原文件字节不变；进程被杀死导致的磁盘不一致不在保证范围（Q-T10-2） |
 | 保存事务（save transaction） | `AtomicDocumentSaver` 的保存流程：写应用私有临时文件 → 备份原文件 → 截断覆盖 → 回读校验 → 失败时用备份回滚。用 `Mutex` 串行化，事务主体在 `NonCancellable` 中执行 |
+| 草稿（draft） | 应用私有目录中可恢复的未保存内容：`DraftKey`（SAF URI 或未命名哨兵）+ `DraftRecord`（路径、显示名、文档版本、写入时间、`DocumentFormat`、payload）。payload 是 `EditorSession.encode(format())` 的输出，恢复时直接 `open(payload)` |
+| DraftKey | 草稿标识：已打开文件用 SAF URI 字符串，`untitled.txt` 用 `"untitled"`。`FileDraftStore` 用它的 SHA-256 作文件名，key 本身存在文件头 |
+| 草稿写入协议（draft write protocol） | 写同目录 `.tmp` → flush → 尽力 `fd.sync()` → `renameTo` 目标；任一步失败都删除 `.tmp` 并保留上一份草稿（A9）。`write` 对 `documentVersion` 不递增的请求返回 `Skipped` |

@@ -1,8 +1,11 @@
 package com.hbcao.rcode
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -13,22 +16,52 @@ import com.hbcao.rcode.bridge.UniffiEditorSession
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.AtomicDocumentSaver
 import com.hbcao.rcode.platform.document.ContentResolverDocumentIo
+import com.hbcao.rcode.platform.draft.FileDraftStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.ui.MainScreen
+import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private lateinit var viewModel: MainViewModel
+
+    /** Timestamp of the first Back press that showed the exit hint (Q-T22-6). */
+    private var lastBackPressedAt = 0L
+
+    private val exitOnBack =
+        object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastBackPressedAt <= EXIT_CONFIRM_WINDOW_MS) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    return
+                }
+                lastBackPressedAt = now
+                Toast.makeText(this@MainActivity, R.string.editor_exit_press_again, Toast.LENGTH_SHORT).show()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Debug only: writes uncaught exceptions where a file manager or Termux can
         // read them, so manual testing works without adb (see CrashLog).
         CrashLog.install(this)
+        viewModel = mainViewModel()
+        // Q-T22-6: a single Back shows the hint, a second one within two seconds exits.
+        onBackPressedDispatcher.addCallback(this, exitOnBack)
         setContent {
             MaterialTheme {
                 Surface {
-                    MainScreen(viewModel = mainViewModel())
+                    MainScreen(viewModel = viewModel)
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        // Q-T22-1: leaving the app is a pause, so the pending draft must reach disk.
+        viewModel.flushDraftNow()
+        super.onStop()
     }
 
     private fun mainViewModel(): MainViewModel =
@@ -47,12 +80,26 @@ class MainActivity : ComponentActivity() {
             // Only the platform layer touches ContentResolver (architecture.md §2).
             documentIo = ContentResolverDocumentIo(contentResolver),
             documentSaver = AtomicDocumentSaver(cacheDir),
-            logger = { message, error ->
-                if (error != null) Log.e(LOG_TAG, message, error) else Log.i(LOG_TAG, message)
-            },
+            // Drafts live in the private files directory and never leave the device
+            // (Q5, T-0022).
+            draftStore = FileDraftStore(File(filesDir, DRAFT_DIRECTORY), logger = ::log),
+            logger = ::log,
         )
+
+    private fun log(
+        message: String,
+        error: Throwable?,
+    ) {
+        if (error != null) Log.e(LOG_TAG, message, error) else Log.i(LOG_TAG, message)
+    }
 
     private companion object {
         const val LOG_TAG = "rcode-open"
+
+        /** Directory under `filesDir` that holds draft files (T-0022). */
+        const val DRAFT_DIRECTORY = "drafts"
+
+        /** Q-T22-6: the second Back press must arrive within this window. */
+        const val EXIT_CONFIRM_WINDOW_MS = 2_000L
     }
 }

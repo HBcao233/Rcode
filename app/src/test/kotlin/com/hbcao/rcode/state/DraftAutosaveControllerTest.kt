@@ -1,0 +1,333 @@
+package com.hbcao.rcode.state
+
+import com.hbcao.rcode.editor.DocumentFormat
+import com.hbcao.rcode.editor.EditorSessionApi
+import com.hbcao.rcode.editor.EncodedDocument
+import com.hbcao.rcode.editor.FakeEditorSession
+import com.hbcao.rcode.editor.LineEnding
+import com.hbcao.rcode.platform.draft.DraftKey
+import com.hbcao.rcode.platform.draft.DraftMetadata
+import com.hbcao.rcode.platform.draft.DraftRecord
+import com.hbcao.rcode.platform.draft.DraftStore
+import com.hbcao.rcode.platform.draft.DraftWriteResult
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * JVM tests for the debounce/interval policy of [DraftAutosaveController] (V1, V4,
+ * V5). Virtual time comes from the test scheduler; a recording store stands in for
+ * the real file I/O.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class DraftAutosaveControllerTest {
+    private val key = KEY
+
+    private fun controller(
+        store: DraftStore,
+        session: EditorSessionApi = FakeEditorSession(),
+        scope: TestScope,
+        logger: (String, Throwable?) -> Unit = { _, _ -> },
+    ): DraftAutosaveController {
+        val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        return DraftAutosaveController(
+            store = store,
+            session = session,
+            scope = scope,
+            workDispatcher = dispatcher,
+            ioDispatcher = dispatcher,
+            clock = { scope.testScheduler.currentTime },
+            logger = logger,
+        )
+    }
+
+    private fun DraftAutosaveController.report(
+        version: Long,
+        key: DraftKey? = KEY,
+        path: String? = "content://test/a.txt",
+        displayName: String = "a.txt",
+        format: DocumentFormat = FORMAT,
+    ) {
+        onVersionChanged(version, key, format, path, displayName)
+    }
+
+    private fun RecordingDraftStore.singlePayload(): String =
+        records
+            .single()
+            .payload
+            .toString(Charsets.UTF_8)
+
+    private fun RecordingDraftStore.firstPayload(): String =
+        records
+            .first()
+            .payload
+            .toString(Charsets.UTF_8)
+
+    private fun RecordingDraftStore.lastPayload(): String =
+        records
+            .last()
+            .payload
+            .toString(Charsets.UTF_8)
+
+    @Test
+    fun `successive edits within the debounce write once with the newest version`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            session.insertText("a")
+            controller.report(session.version())
+            advanceTimeBy(1_000)
+            session.insertText("b")
+            controller.report(session.version())
+            advanceTimeBy(1_000)
+            assertTrue("the debounce must not have elapsed yet", store.records.isEmpty())
+
+            advanceTimeBy(500)
+            advanceUntilIdle()
+
+            assertEquals(1, store.records.size)
+            assertEquals(session.version(), store.records.single().documentVersion)
+            assertEquals("ab", store.singlePayload())
+        }
+
+    @Test
+    fun `continuous typing forces a write every maximum interval`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            repeat(30) {
+                session.insertText("x")
+                controller.report(session.version())
+                advanceTimeBy(500)
+            }
+            advanceUntilIdle()
+
+            assertTrue("typing for 15 s must have produced a draft", store.records.isNotEmpty())
+            assertEquals("x".repeat(30), store.firstPayload())
+        }
+
+    @Test
+    fun `flushNow writes immediately without waiting for the debounce`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            session.insertText("now")
+            controller.report(session.version())
+            controller.flushNow()
+            advanceUntilIdle()
+
+            assertEquals(1, store.records.size)
+            assertEquals("now", store.singlePayload())
+        }
+
+    @Test
+    fun `onSaved deletes the draft and ignores that version afterwards`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            session.insertText("saved")
+            controller.report(session.version())
+            advanceUntilIdle()
+            assertEquals(1, store.records.size)
+
+            controller.onSaved(key, session.version())
+            advanceUntilIdle()
+
+            assertTrue(store.deleted.contains(key))
+
+            controller.report(session.version())
+            advanceUntilIdle()
+            assertEquals("an unchanged version must not be rewritten", 0, store.records.size)
+        }
+
+    @Test
+    fun `a newer version after a save is written again`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            session.insertText("saved")
+            val savedVersion = session.version()
+            controller.report(savedVersion)
+            advanceUntilIdle()
+            controller.onSaved(key, savedVersion)
+
+            session.insertText("more")
+            controller.report(session.version())
+            advanceUntilIdle()
+
+            assertEquals(1, store.records.size)
+            assertEquals("savedmore", store.lastPayload())
+        }
+
+    @Test
+    fun `onDiscarded cancels the pending write and removes the draft`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            session.insertText("discard")
+            controller.report(session.version())
+            controller.onDiscarded(key)
+            advanceUntilIdle()
+
+            assertTrue(store.records.isEmpty())
+            assertTrue(store.deleted.contains(key))
+            assertNull(store.read(key))
+        }
+
+    @Test
+    fun `pausing keeps the latest version and resumes the write`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            controller.pause()
+            session.insertText("paused")
+            controller.report(session.version())
+            advanceUntilIdle()
+            assertTrue(store.records.isEmpty())
+
+            controller.resume()
+            advanceUntilIdle()
+
+            assertEquals(1, store.records.size)
+            assertEquals("paused", store.singlePayload())
+        }
+
+    @Test
+    fun `flushNow does nothing while paused`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            controller.pause()
+            session.insertText("paused")
+            controller.report(session.version())
+            controller.flushNow()
+            advanceUntilIdle()
+
+            assertTrue(store.records.isEmpty())
+        }
+
+    @Test
+    fun `a null key never writes`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val controller = controller(store, FakeEditorSession(), this)
+
+            controller.report(1, key = null)
+            advanceUntilIdle()
+
+            assertTrue(store.records.isEmpty())
+        }
+
+    @Test
+    fun `an encode failure is logged and leaves the draft untouched`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val logs = mutableListOf<Pair<String, Throwable?>>()
+            val session =
+                object : EditorSessionApi by FakeEditorSession("text") {
+                    override fun encode(format: DocumentFormat): EncodedDocument = throw IllegalStateException("encode boom")
+                }
+            val controller = controller(store, session, this) { message, error -> logs += message to error }
+
+            controller.report(2)
+            advanceUntilIdle()
+
+            assertTrue(store.records.isEmpty())
+            assertTrue(logs.any { (_, error) -> error is IllegalStateException })
+        }
+
+    @Test
+    fun `a write failure is logged, retried once and never crashes`() =
+        runTest {
+            val store = RecordingDraftStore()
+            store.nextResult = { DraftWriteResult.Failure(IllegalStateException("disk full")) }
+            val logs = mutableListOf<Pair<String, Throwable?>>()
+            val controller = controller(store, FakeEditorSession("text"), this) { message, error -> logs += message to error }
+
+            controller.report(2)
+            advanceUntilIdle()
+
+            assertEquals("one attempt plus one retry", 2, store.records.size)
+            assertTrue(logs.isNotEmpty())
+        }
+
+    @Test
+    fun `an older pending version is not written after a newer one`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            session.insertText("a")
+            controller.report(session.version())
+            session.insertText("b")
+            controller.report(session.version())
+            advanceUntilIdle()
+
+            assertEquals(1, store.records.size)
+            assertEquals(session.version(), store.records.single().documentVersion)
+        }
+
+    private companion object {
+        val KEY = DraftKey("content://test/a.txt")
+        val FORMAT = DocumentFormat(bom = false, lineEnding = LineEnding.LF)
+    }
+}
+
+/** Records calls; never touches the filesystem. */
+internal class RecordingDraftStore : DraftStore {
+    val records = mutableListOf<DraftRecord>()
+    val deleted = mutableListOf<DraftKey>()
+
+    /** Overrides the write outcome when set. */
+    var nextResult: ((DraftRecord) -> DraftWriteResult)? = null
+
+    override suspend fun write(record: DraftRecord): DraftWriteResult {
+        records += record
+        return nextResult?.invoke(record) ?: DraftWriteResult.Written(record.documentVersion)
+    }
+
+    override suspend fun read(key: DraftKey): DraftRecord? = records.lastOrNull { it.key == key }
+
+    override suspend fun list(): List<DraftMetadata> =
+        records.map {
+            DraftMetadata(
+                key = it.key,
+                path = it.path,
+                displayName = it.displayName,
+                documentVersion = it.documentVersion,
+                savedAtMillis = it.savedAtMillis,
+                format = it.format,
+            )
+        }
+
+    override suspend fun delete(key: DraftKey) {
+        deleted += key
+        records.removeAll { it.key == key }
+    }
+
+    override suspend fun deleteExpired(nowMillis: Long) = Unit
+}

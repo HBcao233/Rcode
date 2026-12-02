@@ -91,6 +91,8 @@ Kotlin 不得缓存完整文本副本作为权威数据。
 
 ### 3.6 持久化
 - 草稿：每 N 秒或每次编辑停顿后写入应用私有目录，格式为“原文件路径 + 版本 + 内容”。
+- **草稿自动保存（T-0022）**：Kotlin `platform/draft` 负责私有文件持久化，Rust 只提供 `encode`/`format`。草稿目录为 `filesDir/drafts/`，文件名是 `sha256(DraftKey).rcdraft`；`DraftKey` 是 SAF URI 字符串，未命名文档用哨兵 `"untitled"`。文件内容是二进制记录：magic `RCDRAFT1`、格式版本、BOM/换行、文档版本、写入时间、key/path/显示名、payload（`EditorSession.encode(format())` 的输出）、payload 的 CRC32；读取时校验 magic/版本/长度上限/校验和，任何一项不符都返回 `null` 而不是抛异常。写入先写同目录 `.tmp`，`flush` 后尽力 `fd.sync()`，关闭后再 `renameTo` 目标文件；失败时删除 `.tmp`，上一份草稿逐字节不变（A9）。
+- **草稿触发与清理（T-0022）**：`state/DraftAutosaveController` 在编辑停顿 1 500 ms 后写一次，连续输入时每 15 s 至少落盘一次；`Activity.onStop` 调 `flushNow()` 立即写。编码在 `Dispatchers.Default`、写盘在 `Dispatchers.IO`，整个写入在 `NonCancellable` 中执行；写入失败只记 logcat（`rcode-open`），不改变 `dirty`、不阻塞编辑。打开/保存事务进行中暂停草稿 I/O；保存成功、用户确认放弃并打开其它文件后删除对应草稿。启动时在 `viewModelScope` 的 IO 上异步删除 7 天前的草稿与 1 小时前的遗留 `.tmp`（Q5，失败只记日志）。rename 只保证进程被杀/写入失败不破坏上一份草稿，不承诺掉电后的目录项持久性（Q-T10-1）；恢复流程见 T-0023。
 - 设置：DataStore。
 - 不使用数据库，除非 M2 之后出现明确需求。
 - **保存事务**（T-0010）：Kotlin `platform/document/AtomicDocumentSaver` 先在 `cacheDir/save/` 写入新字节，再备份原文件，然后用 `"wt"` 截断覆盖并回读校验；任何可捕获的失败都用备份回滚。事务主体在 `NonCancellable` 中执行，同一 saver 实例用 `Mutex` 串行化。

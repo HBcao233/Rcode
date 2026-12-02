@@ -14,6 +14,30 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - `tracing` integration (logcat tag `rcode-core` on Android).
 - GitHub Actions workflow: Rust fmt/clippy/test, ktlint, unit tests, assembleDebug.
 
+### T-0022 (draft autosave)
+- Unsaved text is now copied to an app-private draft so a crash, a background kill or
+  a system process kill no longer loses it (G4). Drafts live in `filesDir/drafts/`,
+  one per document, named by the SHA-256 of the document key so URIs and non-ASCII
+  names never reach the filesystem. The payload is exactly the bytes
+  `EditorSession.encode(format)` would save, so BOM and CRLF are preserved when
+  T-0023 restores it; the header also stores the path, display name, document
+  version and write time.
+- A draft is written 1.5 s after the last edit, at least every 15 s while typing
+  continues, and immediately when the app goes to the background (`onStop`).
+  Encoding runs on the default dispatcher and file I/O on the IO dispatcher; a
+  failed encode or write only logs to logcat (`rcode-open`), leaves `dirty` and the
+  previous draft untouched, and retries once.
+- Writes go to a temporary file in the same directory, are flushed and synced, then
+  renamed over the previous draft. A failed or killed write therefore keeps the
+  previous draft readable (A9). Drafts untouched for seven days and leftover
+  temporary files older than one hour are deleted asynchronously at startup.
+- Saving deletes the draft of the saved document (including the `untitled` draft on
+  a save-as); confirming "discard and open" deletes the old document's draft only
+  after the new file really opened. Draft I/O is paused while an open or save
+  transaction runs.
+- Pressing Back once now shows "Press back again to exit" for two seconds; a second
+  Back within that window exits.
+
 ### Fixed
 - Line numbers stay in the gutter while the text scrolls horizontally. With the
   line-number gutter on and soft wrap off, the numbers were painted inside the scroll
