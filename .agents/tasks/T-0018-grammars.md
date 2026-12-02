@@ -101,7 +101,7 @@ T-0017 已交付框架与 JSON/Markdown 两种语言（`core/crates/rcode-syntax
 |---|---|---|
 | 1 | 许可证是否兼容 | 全部 MIT：`tree-sitter-python` 0.25.0、`tree-sitter-rust` 0.24.2、`tree-sitter-kotlin-ng` 1.1.0（`cargo info` 与 crates.io 核实）。query：python/rust 来自各自 crate（MIT）；Kotlin 由本仓库自写（MIT OR Apache-2.0）。已记入 `THIRD_PARTY_NOTICES.md` |
 | 2 | 最近 12 个月是否有维护 | `tree-sitter-rust` 0.24.2 发布于 2026-03-27、仓库最后提交 2026-03-27（✓）；`tree-sitter-python` 0.25.0 发布于 2025-09-11、仓库最后提交 2025-09-15（⚠ 距 2026-12-02 约 14.5 个月，官方 grammar，已冻结、无待修 bug）；`tree-sitter-kotlin-ng` 1.1.0 发布于 2025-01-09、仓库最后提交 2025-01-16（⚠ 约 22 个月无提交）。两个 ⚠ 已写入交接记录，**等待人类确认**（Kotlin 无官方 grammar，fwcd 0.3.8 与 tree-sitter 0.27 不兼容） |
-| 3 | 包体积与 NDK 体积影响 | arm64-v8a release 对象：python 457 KB + 6.3 KB，rust 1.12 MB + 6.2 KB，kotlin-ng 3.34 MB + 10 KB；新增合计 ≈4.9 MiB，**超出 Q-T18-6 的 1.5 MB 预算**，已报告。无 Kotlin/Android 依赖 |
+| 3 | 包体积与 NDK 体积影响 | arm64-v8a release 对象：python 457 KB + 6.3 KB，rust 1.12 MB + 6.2 KB，kotlin-ng 3.34 MB + 10 KB；新增合计 ≈4.9 MiB，超出原 Q-T18-6 的 1.5 MB 上限，**人类已裁决接受**（见 Q-T18-6）。无 Kotlin/Android 依赖 |
 | 4 | 是否有替代方案 | Python/Rust 用官方 grammar crate（无更优选择）；Kotlin：fwcd `tree-sitter-kotlin` 0.3.8 依赖 `tree-sitter <0.23`，会与 0.27.2 产生两个不兼容的 `Language` 类型，不可用；`tree-sitter-grammars/tree-sitter-kotlin`（crate 名 `tree-sitter-kotlin-ng`）依赖 `tree-sitter-language 0.1`，兼容。另：该 crate 不带 query，nvim-treesitter/Helix 的 Kotlin query 针对旧 grammar 节点名，编译不过，故 query 自写 |
 | 5 | 是否增加 FFI 边界或线程复杂度 | 不增加：本任务不导出 FFI；`SyntaxEngine` 仍不可变、`Send + Sync`，每调用自建 `Highlighter`/`Parser` |
 
@@ -140,7 +140,9 @@ cd .. && ./gradlew :app:assembleDebug
 - [x] **Q-T18-5 未知扩展名**
   - 返回 `None`，不猜、不嗅探；M1 不高亮但可正常编辑。
 - [x] **Q-T18-6 体积上限**
-  - 新增 grammar 的 release 对象合计 ≤ 1.5 MB（当前 JSON ≈13 KB、Markdown ≈846 KB）；超过则先报告，由人类决定取舍。
+  - 原计划：新增 grammar 的 release 对象合计 ≤ 1.5 MB（当时 JSON ≈13 KB、Markdown ≈846 KB）；超过则先报告，由人类决定取舍。
+  - **实测**（arm64-v8a release）：Kotlin 3.34 MiB + Rust 1.12 MiB + Python 0.46 MiB ≈ **4.92 MiB**；连同 T-0017 的 Markdown 0.83 MiB、JSON 0.01 MiB，五种语言合计 ≈5.8 MiB。体积几乎全部是 tree-sitter 的 `.rodata` 解析表：Kotlin grammar 有 11,432 个 LALR 状态（Rust 3,825、Python 2,786），其中 4,175 个“大状态”，每个占 `SYMBOL_COUNT × 2` 字节（4175 × 289 × 2 = 2,413,150 B，与实测完全一致）。
+  - **裁决（2026-12-02，HBcao）**：**接受实际体积**，原 1.5 MB 上限作废，不再作为门禁。理由：APK 从 ≈15 MB 增至 ≈20 MB 在可接受范围（Acode normal ≈40 MB、Acode F-Droid ≈24 MB）；native 库在 APK 中不压缩存储，增量基本 1:1。若将来需要缩减，走 M2 的语言包/按需加载方案（新 ADR）。
 - [x] **Q-T18-7 基准规模**
   - 4 KiB + 1 MiB × 三语言（不跑 10 MB × 5 语言）
 
@@ -154,7 +156,7 @@ cd .. && ./gradlew :app:assembleDebug
 - [x] **V6** capture 审计：三个新 query（共 76 个 capture 名）全部在 `src/capture.rs` 的 `MAPPED`/`NOT_HIGHLIGHTED` 里有显式条目；`every_query_capture_is_audited` 自动覆盖 `SyntaxEngine` 内全部 6 份 `Compiled`；审计表写入 crate README。`Other` 兜底在五个 query 里未被触发；私有 `_class`/`_function`/`_import` 与 `spell`/`embedded`/`none` 列为“故意不高亮”。
 - [x] **V7** 未引入 injections/locals；JSON/Markdown 快照**未变**（capture 表只做增量，旧条目未改），新的 Kotlin/Python/Rust 快照共 7 份。
 - [x] **V8** 基准数据（4 KiB 与 1 MiB × 三语言 + 旧的 10 MB/4 KiB JSON/Markdown）记录在交接记录与 README，注明机器（WIKO GAR-AN60）；不设门槛。
-- [x] **V9** `cargo ndk`（debug + release）成功；每个新 grammar 的对象大小与累计增量已记录；**超出 Q-T18-6 上限（≈4.9 MiB vs 1.5 MB）已报告**，等待人类取舍。
+- [x] **V9** `cargo ndk`（debug + release）成功；每个新 grammar 的对象大小与累计增量已记录；**超出原 Q-T18-6 上限（≈4.9 MiB vs 1.5 MB）已报告，人类裁决接受（2026-12-02）**。
 - [x] **V10** §6 清单五项逐条填写；人类已批准网络、三个 crate 与 Kotlin 改用 `tree-sitter-kotlin-ng`；`Cargo.lock` 已更新待提交；`./gradlew :app:assembleDebug` 通过（见交接记录）。
 - [x] **V11** `THIRD_PARTY_NOTICES.md` 与 crate README 更新完毕；`architecture.md` §3.3.1 提到扩展名映射。
 - [x] **V12** 未导出 FFI、未改 Gradle/CI/Manifest/签名/包名，`git diff` 只包含本任务列出的文件。
@@ -170,14 +172,19 @@ cd .. && ./gradlew :app:assembleDebug
 4. **Kotlin 跑通**：同上；若 query/grammar 有问题，按 Q-T18-1 的备选处理并记录。—— 完成（改为 kotlin-ng + 自写 query）。
 5. **健壮性**：扩展 `prop_spans` 到全语言、capture 审计、回归 seeds、clippy/fmt。—— 完成。
 6. **基准与交叉编译**：三语言 4 KiB/1 MiB 基准、`cargo ndk` 与体积记录。—— 完成（体积超预算，已报告）。
-7. **文档与收尾**：README、`THIRD_PARTY_NOTICES.md`、`architecture.md`、backlog/roadmap、任务单交接记录，跑完 DoD 并贴结果。—— 完成（V9 待人类裁决）。
+7. **文档与收尾**：README、`THIRD_PARTY_NOTICES.md`、`architecture.md`、backlog/roadmap、任务单交接记录，跑完 DoD 并贴结果。—— 完成（V9 已裁决接受）。
 
 ## 阻塞
 
 - 已解除（领取时）：未联网核实版本/许可证；本任务已获网络批准并用 `cargo info`/crates.io/GitHub 核实。
-- **待人类裁决**：新增 grammar 的 release 对象合计 ≈4.9 MiB，超出 Q-T18-6 的 1.5 MB 预算（Kotlin 3.34 MiB、Rust 1.12 MiB、Python 457 KB）。未删任何语言，仅记录并报告。
+- **已解除（裁决）**：新增 grammar 的 release 对象合计 ≈4.92 MiB，超出原 Q-T18-6 的 1.5 MB 上限；2026-12-02 HBcao 裁决**接受**，上限作废（详细理由见 Q-T18-6）。未删任何语言。
 
 ## 交接记录
+
+- 日期：2026-12-02 15:40（体积裁决记录）
+- 分支与提交：`feat/m1-t18-grammars`
+- 变更：纯文档。Q-T18-6 改为“接受实际体积（≈4.92 MiB）”，同步 crate README、`ADR-0004` 后果段、`backlog.md`、`roadmap.md`。本节取代 15:20 交接记录中的“V9/Q-T18-6 待裁决”“体积阻塞合入”与“下一步建议 1”。无代码变更，未重跑测试（代码与 `f0b5736` 一致）。
+- 下一步：T-0018 可合入 `main`；真正的 `.so`/APK 增量在 T-0020 接线后复测。
 
 - 日期：2026-12-02 15:20（实现完成，提交审查）
 - 分支与最后提交：`feat/m1-t18-grammars`，`7fcf732 feat(syntax): add Kotlin, Python and Rust grammars`（基于 `main` 的 `7a572c8`）

@@ -46,7 +46,7 @@
 - [x] **T-0018 Kotlin / Python / Rust grammar**（依赖 T-0017、Q11、Q13）
   - 任务单 `T-0018-grammars.md` - Reviewed by HBcao（分支 `feat/m1-t18-grammars`）
   - 实现结果：`Language::{Kotlin, Python, Rust}` + `Language::from_path`（正则/扩展名表见 crate README）；Kotlin 用 `tree-sitter-kotlin-ng` 1.1.0（fwcd 0.3.8 依赖 tree-sitter <0.23，与 0.27.2 不兼容）；该 crate 不带 query，Kotlin query 由本仓库自写。
-  - 遗留：grammar 对象增量 ≈4.9 MiB，超出 Q-T18-6 的 1.5 MB 预算（Kotlin 单独 3.34 MiB），已报人类，待裁决（接受 / 拆包 / 改动态下发）。
+  - 体积：grammar 对象增量 ≈4.92 MiB（Kotlin 3.34、Rust 1.12、Python 0.46 MiB），超出原 Q-T18-6 的 1.5 MB 上限；2026-12-02 人类裁决**接受**（APK ≈15 MB → ≈20 MB 仍可接受），上限作废；缩减方案（按语言拆包/按需加载）留给 M2。
   - 范围：`Language::{Kotlin, Python, Rust}` + vendor query + capture 审计扩展；`from_path` 扩展名映射。
   - 验收：每种语言一份快照；语言按扩展名选择。
   - 相关 skill：rust-core、testing-qa

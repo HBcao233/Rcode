@@ -146,7 +146,7 @@ M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表�
   - 构建链不新增 node、正则引擎或运行时 JSON；grammar 只是 C。
   - 许可证与来源集中登记，评审可逐项核对。
 - **负面 / 风险**：
-  - `.so` 体积随语言数增长，M1 五种语言的增量要在 T-0020 前测出来；若超出预期，按需拆分语言包（后续 ADR）。
+  - `.so` 体积随语言数增长：T-0018 实测五种 grammar 对象合计 ≈5.8 MiB（arm64-v8a release；Kotlin 3.34 MiB、Rust 1.12 MiB、Markdown 0.83 MiB、Python 0.46 MiB、JSON 0.01 MiB），其中 T-0018 新增三种 ≈4.92 MiB。体积几乎全是 tree-sitter 的 `.rodata` 解析表：Kotlin grammar 有 11,432 个 LALR 状态、其中 4,175 个“大状态”（每个 `SYMBOL_COUNT × 2` 字节 = 578 B），单这一项就是 2.41 MB。**2026-12-02 人类裁决接受该体积**（原 Q-T18-6 的 1.5 MB 上限作废）：APK 由 ≈15 MB 增至 ≈20 MB 仍可接受，native 库不压缩存储所以增量基本 1:1；若要缩减，按语言拆包/按需加载是 M2 的新 ADR。
   - grammar 与 query 必须同步升级；漂移会表现为快照变化或 capture 缺失。
   - Kotlin grammar 只有第三方来源（T-0018），维护与许可证风险未消；T-0017 的框架必须允许“某语言不注册”。
   - 10 MB 全量高亮可能超 4 ms 同步预算；视口/分片策略推迟到 T-0020，存在返工可能（本 ADR 已明确不提前冻结增量/FFI 接口以降低返工面）。

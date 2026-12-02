@@ -270,9 +270,22 @@ Both succeed. Release object sizes for the APK-increment estimate:
 | `tree-sitter-rust` `parser.o` + `scanner.o` | 1.12 MB + 6.2 KB |
 | `tree-sitter-kotlin-ng` `parser.o` + `scanner.o` | 3.34 MB + 10 KB |
 
-T-0018 adds ≈4.9 MiB of grammar objects, which is **above the 1.5 MB budget of
-Q-T18-6**; it was reported to the human instead of dropping a language (see
-T-0018's handoff record). Kotlin alone is 3.34 MB — the kotlin-ng state tables
-are simply large. The other four languages together are ≈1.55 MiB. The real
-`.so` delta is measured in T-0020 once `rcode-ffi` links this crate;
-`rcode-syntax` is not in `jniLibs` yet.
+T-0018 adds ≈4.92 MiB of grammar objects (Kotlin 3.34 MiB, Rust 1.12 MiB,
+Python 0.46 MiB). This is far above the 1.5 MB figure Q-T18-6 originally
+budgeted; on 2026-12-02 the human **accepted** the real size and the limit was
+retired (ADR-0004, consequences). The five languages together are ≈5.8 MiB.
+
+Where the size comes from: the object is almost entirely `.rodata` parse
+tables, not code. A tree-sitter parser stores one action row per LALR state;
+states that do not fit the compressed "small table" form are emitted as
+`LARGE_STATE_COUNT × SYMBOL_COUNT` two-byte entries. The Kotlin grammar has
+11,432 states (Rust 3,825, Python 2,786) and 4,175 large states
+(4,175 × 289 × 2 = 2,413,150 B, exactly the measured `ts_parse_table`), because
+it deliberately tolerates ambiguity: reserved words usable as identifiers,
+arbitrary modifier/annotation combinations and a 15-level expression
+precedence ladder. The older fwcd grammar would have been *larger* still
+(10,155 states / 4,529 large states). Stripping or `-Os` cannot shrink this
+data; compression only happens in the APK container, and native libraries are
+stored uncompressed (`useLegacyPackaging = false`), so the APK grows by roughly
+the object size (≈15 MB → ≈20 MB once T-0020 wires it in). The real `.so`
+delta is measured in T-0020; `rcode-syntax` is not in `jniLibs` yet.
