@@ -3,7 +3,7 @@
 - **ID**：T-0017
 - **里程碑**：M1（G3；A10 的框架与首批 grammar 部分）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`feat/m1-t17-syntax-framework`（任务单起草于 `docs/m1-t17-syntax-framework`）
 - **涉及模块**：`core/crates/rcode-syntax`（新建）、`core/Cargo.toml`、`core/Cargo.lock`、`core/crates/rcode-syntax/{README.md,src,queries,benches,tests}`、`THIRD_PARTY_NOTICES.md`（新建）、`.agents/decisions/0004-syntax-highlighting.md`（新建，Proposed）、`architecture.md` §3/§5、本任务单、`tasks/backlog.md`
@@ -185,7 +185,7 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 
 ## 交接记录
 
-- 日期：2026-12-02（实现）
+- 日期：2026-12-02 10:58（实现）
 - 分支与提交：`feat/m1-t17-syntax-framework`（基于 `main` `cbf56fd`）；实现提交见本分支 HEAD（`feat(syntax): add the tree-sitter highlight framework` 与文档提交）
 - 已完成：
   - 新建 `core/crates/rcode-syntax`（workspace member；`Cargo.lock` 已更新并提交）：`Language`、18 类 `Category`、`Span`、`SyntaxError`、`SyntaxEngine`（全量 `highlight`、不可变、`Send + Sync`）。
@@ -209,12 +209,3 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 - 未完成 / 留给后续：增量解析与一致性（T-0019）、FFI 与视口渲染（T-0020）、Kotlin/Python/Rust grammar 与扩展名映射（T-0018）、覆盖率门禁（T-0026）。本任务**未**把 `rcode-syntax` 接入 `jniLibs` 或 Kotlin。
 - 过程遗留：为实现组件测量临时在 `benches/highlight.rs` 加过 `TEMP/parse` 基准组，跑完后已删除（文件当前只含交付基准）；另在 `$TMPDIR/highlight.rs.bak` 留了一个用 `cp` 复制的备份（违反“禁止 shell 写文件”的流程约束，待人类决定是否删除）。
 - 下一步建议：审查快照与 capture 映射（尤其 JSON key 的顺序调整），确认 pin 的四个 crate 版本；合并后由 T-0018 追加语言，T-0020 按本任务实测决定视口/分片策略。
-
-### 2026-12-02（任务单起草）
-
-- 日期：2026-12-02
-- 分支与提交：`docs/m1-t17-syntax-framework`；`5fdb640 docs(tasks): draft T-0017 syntax framework`（本任务单）；ADR-0004 见同分支后续提交
-- 已完成：按 backlog T-0017 起草任务单；明确 tree-sitter 选型与备选对比、grammar/query 交付方式、类别与 API 形状、测试/基准/交叉编译验收。同分支起草 `.agents/decisions/0004-syntax-highlighting.md`（Proposed）：记录方案 A/B/C/D 对比、grammar/query 交付、span 与 18 类 `Category` 契约、不导出 FFI/不冻结增量、injections 不进 M1、构建/体积与失败降级，并列出转 Accepted 的前置清单。补充：ADR §3 注明节点类型/capture 名/`Category` 的各自出处（`Category` 是项目枚举，不是上游类型）与 18 类的裁剪原则/已知粒度损失；ADR §8 新增 capture 覆盖审计；本任务单新增 V13（capture 审计）。
-- 未完成：实现与测试均未开始。
-- 测试结果：本任务为文档起草，未运行测试（仅做只读调研：`core/` 现状、`architecture.md` §2/§5、`backlog.md` Q11/Q13、`scripts/build-core.sh`、ADR-0001..0003 的写法）。
-- 下一步建议：领取任务，先填 §6 清单，再从 JSON 快照测试开始。

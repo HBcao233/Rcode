@@ -38,8 +38,8 @@
 
 ### 语法高亮
 
-- [ ] **T-0017 高亮框架与 JSON/Markdown 首批 grammar**（依赖 Q11、Q13）
-  - 任务单 `T-0017-syntax-framework.md` - **Review**（待审查；分支 `feat/m1-t17-syntax-framework`，负责人 deepseek-v4p1-flash-1017）
+- [x] **T-0017 高亮框架与 JSON/Markdown 首批 grammar**（依赖 Q11、Q13）
+  - 任务单 `T-0017-syntax-framework.md` - Reviewed（分支 `feat/m1-t17-syntax-framework`）
   - 范围：`core/crates/rcode-syntax`，输出 span（字节范围 + 类别）；JSON、Markdown 两种语言先跑通。
   - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。（已实现：快照 + proptest + 基准 + `cargo ndk` 交叉编译；未接 FFI/jniLibs，属 T-0020）
   - 相关 skill：rust-core、testing-qa
