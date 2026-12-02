@@ -49,3 +49,6 @@
 | 草稿（draft） | 应用私有目录中可恢复的未保存内容：`DraftKey`（SAF URI 或未命名哨兵）+ `DraftRecord`（路径、显示名、文档版本、写入时间、`DocumentFormat`、payload）。payload 是 `EditorSession.encode(format())` 的输出，恢复时直接 `open(payload)` |
 | DraftKey | 草稿标识：已打开文件用 SAF URI 字符串，`untitled.txt` 用 `"untitled"`。`FileDraftStore` 用它的 SHA-256 作文件名，key 本身存在文件头 |
 | 草稿写入协议（draft write protocol） | 写同目录 `.tmp` → flush → 尽力 `fd.sync()` → `renameTo` 目标；任一步失败都删除 `.tmp` 并保留上一份草稿（A9）。`write` 对 `documentVersion` 不递增的请求返回 `Skipped` |
+| 恢复（restore） | 启动时把 `savedAtMillis` 最新的一份草稿 `read` 出来，直接 `EditorSession.open(payload)` 替换启动文档。M1 不弹恢复对话框、只恢复一份；多草稿、多标签页、原文件变化检测留到 M2（T-0023） |
+| 恢复后脏状态（recovered dirty） | 恢复内容尚未写入原文件，所以用 `lastSavedVersion = opened.version - 1` 使 `dirty = true`；保存成功后 T-0022 的 `onSaved` 把 `lastSavedVersion` 更正为 `encoded.version` 并删除草稿 |
+| 丢弃（discard） | 放弃未保存的修改并删除对应草稿。M1 不新增“丢弃”入口：通过“打开另一个文件 → 确认放弃”或让草稿 7 天过期完成（Q-T23-4） |

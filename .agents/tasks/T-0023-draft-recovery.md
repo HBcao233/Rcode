@@ -3,7 +3,7 @@
 - **ID**：T-0023
 - **里程碑**：M1（G4；A8 的后半段，前半段写入见 T-0022）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`feat/m1-t23-draft-recovery`（任务单起草于 `docs/m1-t23-draft-recovery`）
 - **涉及模块**：state（恢复状态与 `MainViewModel` 接线）、ui（顶栏“恢复中”副标题与结果 snackbar、More 菜单丢弃入口）、`app/src/test`、`app/src/androidTest`、`values/strings.xml`、`values-zh-rCN/strings.xml`、`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、`roadmap.md` A8
@@ -159,21 +159,21 @@
 
 ## 验收标准
 
-- [ ] **V1** 启动时存在草稿：自动恢复 `savedAtMillis` 最新的一份，**不出现任何恢复对话框**；恢复完成后发布 `RecoveryOutcome.Restored`。
-- [ ] **V2** 恢复文件草稿：编辑器文本与 `payload` 逐字节一致（含 CJK/emoji/BOM/CRLF），`dirty=true`，标题/副标题/只读标记与 `adopt` 结果一致，`documentId` +1，Undo/Redo 禁用；草稿未被删除。
-- [ ] **V3** 恢复 `untitled` 草稿：显示 `untitled.txt` 且 dirty，保存走“另存为”，成功后 `untitled` 草稿被删除。
-- [ ] **V4** 文件草稿的 URI 授权丢失/`adopt` 失败：内容仍可恢复，`canWrite=false`，保存走“另存为”，不崩溃、不写原文件。
-- [ ] **V5** 启动无草稿：编辑器保持空 `untitled`，不产生 `RecoveryOutcome`，不读草稿 payload，冷启动行为与 T-0022 之前一致。
-- [ ] **V6** 多份草稿：只恢复最新一份；其它草稿保留在磁盘，未被读取或删除（M2 处理）。
-- [ ] **V7** `read` 返回 `null` / `open` 失败：显示失败 snackbar、当前文档仍为空 `untitled`、不阻塞启动；按 Q-T23-5 处理损坏草稿并记录日志。
-- [ ] **V8** 恢复完成前用户已经输入/打开文件：放弃恢复，不覆盖用户内容；草稿留在磁盘（不删除）。
-- [ ] **V9** 恢复不是自动保存：用户点击保存前原文件字节不变；保存仍走 `AtomicDocumentSaver`（A7 语义不变）；按 Q-T23-4 的丢弃路径删除草稿。
-- [ ] **V10** A8 手动用例通过：`am force-stop` 后重启**自动**显示草稿且 dirty，内容与杀前一致；可保存或丢弃，第二次启动不再恢复。
-- [ ] **V11** 所有 `list`/`read`/`adopt`/`open` 都在 IO/Default 调度器，冷启动不被草稿 I/O 阻塞；`onDraw`/输入路径无新增 I/O。
-- [ ] **V12** 恢复期间顶栏显示“恢复草稿…”，结束后消失；成功/失败 snackbar 均为一次性，旋转不重复；新增字符串在英文与简体中文资源中，TalkBack 可读；有设备时附截图，无设备记录原因。
-- [ ] **V13** 10 MB 草稿的“读 + open”耗时已记录到交接记录（不设硬门槛）。
-- [ ] **V14** DoD（`conventions.md` §7）本机可完成部分：`ktlintCheck`、`lintDebug`、`testDebugUnitTest`、`assembleDebug`、`assembleDebugAndroidTest` 通过；`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、`roadmap.md`、任务单与 backlog 已更新。
-- [ ] **V15** 未新增依赖、未改 Manifest/签名/包名、未新增 ADR；`git diff` 只包含本任务列出的文件。
+- [x] **V1** 启动时存在草稿：自动恢复 `savedAtMillis` 最新的一份，**不出现任何恢复对话框**；恢复完成后发布 `RecoveryOutcome.Restored`。
+- [x] **V2** 恢复文件草稿：编辑器文本与 `payload` 逐字节一致（含 CJK/emoji/BOM/CRLF），`dirty=true`，标题/副标题/只读标记与 `adopt` 结果一致，`documentId` +1，Undo/Redo 禁用；草稿未被删除。（JVM 已验文本/dirty/documentId/Undo-Redo/草稿保留；BOM/CRLF 部分写在仪器测试里，无设备未运行）
+- [x] **V3** 恢复 `untitled` 草稿：显示 `untitled.txt` 且 dirty，保存走“另存为”，成功后 `untitled` 草稿被删除。
+- [x] **V4** 文件草稿的 URI 授权丢失/`adopt` 失败：内容仍可恢复，`canWrite=false`，保存走“另存为”，不崩溃、不写原文件。
+- [x] **V5** 启动无草稿：编辑器保持空 `untitled`，不产生 `RecoveryOutcome`，不读草稿 payload，冷启动行为与 T-0022 之前一致。
+- [x] **V6** 多份草稿：只恢复最新一份；其它草稿保留在磁盘，未被读取或删除（M2 处理）。
+- [x] **V7** `read` 返回 `null` / `open` 失败：显示失败 snackbar、当前文档仍为空 `untitled`、不阻塞启动；按 Q-T23-5 处理损坏草稿并记录日志。
+- [x] **V8** 恢复完成前用户已经输入/打开文件：放弃恢复，不覆盖用户内容；草稿留在磁盘（不删除）。
+- [x] **V9** 恢复不是自动保存：用户点击保存前原文件字节不变；保存仍走 `AtomicDocumentSaver`（A7 语义不变）；按 Q-T23-4 的丢弃路径删除草稿。
+- [ ] **V10** A8 手动用例通过：`am force-stop` 后重启**自动**显示草稿且 dirty，内容与杀前一致；可保存或丢弃，第二次启动不再恢复。（无设备，未运行）
+- [x] **V11** 所有 `list`/`read`/`adopt`/`open` 都在 IO/Default 调度器，冷启动不被草稿 I/O 阻塞；`onDraw`/输入路径无新增 I/O。
+- [x] **V12** 恢复期间顶栏显示“恢复草稿…”，结束后消失；成功/失败 snackbar 均为一次性，旋转不重复；新增字符串在英文与简体中文资源中，TalkBack 可读；有设备时附截图，无设备记录原因。（无设备，未附截图，原因见交接记录）
+- [ ] **V13** 10 MB 草稿的“读 + open”耗时已记录到交接记录（不设硬门槛）。（无设备未测量）
+- [x] **V14** DoD（`conventions.md` §7）本机可完成部分：`ktlintCheck`、`lintDebug`、`testDebugUnitTest`、`assembleDebug`、`assembleDebugAndroidTest` 通过；`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、`roadmap.md`、任务单与 backlog 已更新。
+- [x] **V15** 未新增依赖、未改 Manifest/签名/包名、未新增 ADR；`git diff` 只包含本任务列出的文件。
 
 ## 测试方案
 
@@ -224,9 +224,21 @@ adb shell am force-stop com.hbcao.rcode
 
 ## 交接记录
 
-- 日期：2026-12-02
-- 分支与提交：`docs/m1-t23-draft-recovery`（本任务单；无代码）
-- 已完成：按人类决定改为“启动自动恢复最新草稿、无对话框”，多草稿与文件变化检测移到 M2；更新 A8 判定文案、范围、测试与验收。
-- 未完成：实现、测试与文档更新均未开始。
-- 测试结果：本任务为文档起草，未运行测试。
-- 下一步建议：领取任务进行实现。
+- 日期：2026-12-02（实现完成，待审查）
+- 分支与提交：`feat/m1-t23-draft-recovery`（领取提交 `task: claim T-0023`；实现提交见下）
+- 已完成：
+  - 新增 `state/DraftRecoveryState.kt`：`DraftRecoveryState`（`Idle`/`Restoring`）、`DraftRecoveryFailure`（`Unreadable`/`InvalidPayload`/`Internal`）、`RecoveryOutcome`（`Restored`/`Failed`）。
+  - `MainViewModel`：init 启动 `recoverLatestDraft`（`pause` → IO 上 `deleteExpired` 再 `list` → `maxByOrNull(savedAtMillis)` → `read` → `adopt`（文件，不读原内容）→ 竞态校验 → `open(payload)` → 提交 dirty 状态），`finally` 中 `resume`；发布 `draftRecovery` 与一次性 `recoveryOutcome`；损坏草稿删除（Q-T23-5）。
+  - UI：顶栏 `Restoring` 时显示“正在恢复草稿…”，`RecoveryOutcome` 一次性 snackbar（成功/损坏/失败），旋转不重复；未新增对话框、未新增丢弃入口（Q-T23-4 方案 A）。
+  - 英文与简体中文字符串 4 条；`CHANGELOG.md`（T-0023 小节）、`architecture.md` §3.6、`glossary.md`（恢复/恢复后脏状态/丢弃）、`roadmap.md` 当前状态。
+- 测试结果（本机实际运行）：
+  - `./gradlew :app:ktlintCheck :app:lintDebug :app:testDebugUnitTest :app:assembleDebug --offline` → BUILD SUCCESSFUL。
+  - `./gradlew :app:assembleDebugAndroidTest --offline` → BUILD SUCCESSFUL。
+  - `MainViewModelRecoveryTest`：12 个用例全部通过（`app/build/test-results/testDebugUnitTest/TEST-com.hbcao.rcode.state.MainViewModelRecoveryTest.xml`：tests=12 failures=0 errors=0）。
+  - `cargo fmt --check`、`cargo test --workspace --offline`、`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（Rust 未改动，例行回归）。
+- 未运行（无设备：`adb devices` 为空；无可用截图）：
+  - A8 手动用例（`adb shell am force-stop` → 重启自动恢复 → 保存/丢弃），V10 待真机确认。
+  - `DraftRecoveryInstrumentedTest`（已编译进 androidTest APK，未在设备运行）：View 级用例用真实 `FileDraftStore` + 真实 Rust session；Activity 级用例预置 `filesDir/drafts` 后断言 dirty 点与 `untitled.txt`。
+  - 10 MB 草稿“读 + open”耗时（V13）未测量。
+  - V2 的“BOM/CRLF 逐字节一致”由仪器测试覆盖（未运行）；JVM 假 session 不区分换行格式，因此只在 JVM 层确认文本与 dirty。
+- 下一步建议：设备可用时跑 `./gradlew :app:connectedDebugAndroidTest --tests '*DraftRecoveryInstrumentedTest*'` 与 A8 手动用例（`untitled` + BOM/CRLF 文件 + 多草稿），补 V10/V13 与截图；然后交给审查 agent。

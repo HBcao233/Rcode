@@ -7,6 +7,7 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.DocumentOpenException
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EncodedDocument
+import com.hbcao.rcode.editor.OpenedDocumentState
 import com.hbcao.rcode.platform.document.DocumentIo
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.DocumentReadException
@@ -15,6 +16,8 @@ import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.WritableDocument
 import com.hbcao.rcode.platform.draft.DraftKey
+import com.hbcao.rcode.platform.draft.DraftMetadata
+import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -81,6 +84,14 @@ class MainViewModel(
 
     /** `true` while a save transaction runs; open/save-as entries are ignored meanwhile (Q-T13-7). */
     val isSaving: Boolean get() = _saveRequest.value is SaveRequest.Saving
+
+    /** Startup draft recovery (T-0023): non-idle only while the newest draft is restored. */
+    private val _draftRecovery = MutableStateFlow<DraftRecoveryState>(DraftRecoveryState.Idle)
+    val draftRecovery: StateFlow<DraftRecoveryState> = _draftRecovery.asStateFlow()
+
+    /** One-shot result of the startup recovery; dismissed by the UI after it is shown. */
+    private val _recoveryOutcome = MutableStateFlow<RecoveryOutcome?>(null)
+    val recoveryOutcome: StateFlow<RecoveryOutcome?> = _recoveryOutcome.asStateFlow()
 
     /** `session.version() != lastSavedVersion`: unsaved edits (Q-T12-4, Q-T13-5). */
     private val _dirty = MutableStateFlow(false)
@@ -156,19 +167,9 @@ class MainViewModel(
     init {
         viewModelScope.launch { refresh() }
         refreshEditHistory()
-        draftStore?.let { store ->
-            // V8: expire old drafts and leftover .tmp files off the main thread; a
-            // failure is logged and never blocks startup.
-            viewModelScope.launch(ioDispatcher) {
-                try {
-                    store.deleteExpired(System.currentTimeMillis())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger("draft: startup cleanup failed", e)
-                }
-            }
-        }
+        // V1/V5 (T-0023): once the core version is on its way, restore the newest draft
+        // off the main thread; startup never waits for the draft I/O.
+        draftStore?.let { store -> viewModelScope.launch { recoverLatestDraft(store) } }
     }
 
     /** Calls the Rust core off the main thread and publishes the result. */
@@ -569,6 +570,209 @@ class MainViewModel(
     fun dismissSaveOutcome() {
         _saveOutcome.value = null
     }
+
+    /** Hides the one-shot [recoveryOutcome] (T-0023, V12). */
+    fun dismissRecoveryOutcome() {
+        _recoveryOutcome.value = null
+    }
+
+    // region draft recovery (T-0023)
+
+    /**
+     * Restores the draft T-0022 wrote last, without asking: M1 shows the recovered text
+     * as the current dirty document (Q-T23-1, Q-T23-2).
+     *
+     * Draft I/O is paused for the whole attempt so autosave cannot overwrite the draft
+     * that is being read (V5, Q-T23-6); [DraftAutosaveController.resume] runs in
+     * `finally`, including on failure and cancellation.
+     */
+    private suspend fun recoverLatestDraft(store: DraftStore) {
+        val autosave = draftAutosave ?: return
+        autosave.pause()
+        try {
+            val startupVersion = editorSession.version()
+            val drafts =
+                try {
+                    withContext(ioDispatcher) {
+                        // V1: strict order, expired drafts and stale .tmp files are gone
+                        // before the candidates are listed.
+                        store.deleteExpired(System.currentTimeMillis())
+                        store.list()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger("draft: listing for recovery failed", e)
+                    return
+                }
+            // V5: no draft of any kind means the normal startup document stays; the older
+            // drafts of other keys are kept untouched for M2 (V6).
+            val latest = drafts.maxByOrNull { it.savedAtMillis } ?: return
+            restoreDraft(store, latest, startupVersion)
+        } finally {
+            autosave.resume()
+        }
+    }
+
+    /** Reads [metadata]'s payload, loads it into the session and publishes the outcome. */
+    private suspend fun restoreDraft(
+        store: DraftStore,
+        metadata: DraftMetadata,
+        startupVersion: Long,
+    ) {
+        _draftRecovery.value = DraftRecoveryState.Restoring(metadata.key)
+        try {
+            val record = readDraftForRecovery(store, metadata.key) ?: return
+            val writable = adoptDraftDocument(record.key)
+            // V8: the user typed or opened a file while the draft was being read; the
+            // draft stays on disk and the user's text is untouched.
+            if (!canApplyRecovery(startupVersion)) {
+                logger("draft: recovery of ${record.key.value} abandoned, the document changed meanwhile", null)
+                return
+            }
+            val opened = openDraftPayload(store, record) ?: return
+            commitRestoredDraft(record, writable, opened)
+            _recoveryOutcome.value = RecoveryOutcome.Restored(currentDisplayName(record.displayName))
+            logger("draft: restored ${record.key.value} version=${record.documentVersion} format=${opened.format}", null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Never swallow: the stack trace goes to logcat and the UI stays usable.
+            logger("draft: restoring ${metadata.key.value} failed", e)
+            _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Internal)
+        } finally {
+            _draftRecovery.value = DraftRecoveryState.Idle
+        }
+    }
+
+    /**
+     * The payload of [key], or `null` after publishing [DraftRecoveryFailure.Unreadable].
+     * Q-T23-5: a draft that cannot be read is deleted so the next start does not fail again.
+     */
+    private suspend fun readDraftForRecovery(
+        store: DraftStore,
+        key: DraftKey,
+    ): DraftRecord? {
+        val record =
+            try {
+                withContext(ioDispatcher) { store.read(key) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("draft: reading ${key.value} for recovery failed", e)
+                _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Internal)
+                return null
+            }
+        if (record != null) return record
+        logger("draft: ${key.value} is unreadable; deleting it", null)
+        deleteDraftQuietly(store, key)
+        _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Unreadable)
+        return null
+    }
+
+    /**
+     * Handle for an opened file's draft: adopted without reading the original bytes, so a
+     * file changed while the process was dead is never mistaken for the user's text
+     * (Q-T23-3). `null` means read-only recovery (lost grant, or the `untitled` draft).
+     */
+    private suspend fun adoptDraftDocument(key: DraftKey): WritableDocument? {
+        if (key == DraftKey.UNTITLED) return null
+        return try {
+            withContext(ioDispatcher) { documentIo.adopt(DocumentKey(key.value)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // V4: losing the grant is not a failure of the recovery itself.
+            logger("draft: adopting ${key.value} failed; restoring read-only", e)
+            null
+        }
+    }
+
+    /**
+     * V8: recovery may only touch the session while it still holds the untouched startup
+     * document and no file was opened meanwhile.
+     */
+    private fun canApplyRecovery(startupVersion: Long): Boolean =
+        editorSession.version() == startupVersion && currentKey == null && !_dirty.value
+
+    /**
+     * Loads [record]'s payload, or `null` after publishing [DraftRecoveryFailure.InvalidPayload].
+     * Q-T23-5: an unopenable payload is deleted as well.
+     */
+    private suspend fun openDraftPayload(
+        store: DraftStore,
+        record: DraftRecord,
+    ): OpenedDocumentState? =
+        try {
+            withContext(workDispatcher) { editorSession.open(record.payload) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DocumentOpenException) {
+            logger("draft: payload of ${record.key.value} cannot be opened; deleting it", e)
+            deleteDraftQuietly(store, record.key)
+            _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.InvalidPayload)
+            null
+        }
+
+    /**
+     * Publishes the restored document: dirty on purpose, because nothing was written to
+     * the file yet (Q-T23-6). The draft itself is kept until a save or the discard path
+     * removes it.
+     *
+     * `lastSavedVersion = opened.version - 1` makes `dirty` true without faking a save;
+     * the version moved by `open` cannot change during this synchronous block, and
+     * `open` always returns at least 2 (the session starts at 1), so this is not stale.
+     */
+    private fun commitRestoredDraft(
+        record: DraftRecord,
+        writable: WritableDocument?,
+        opened: OpenedDocumentState,
+    ) {
+        currentFormat = opened.format
+        documentId += 1
+        if (record.key == DraftKey.UNTITLED) {
+            currentKey = null
+            currentDocument = null
+            _documentState.value = DocumentUiState.Untitled
+        } else {
+            currentKey = DocumentKey(record.key.value)
+            currentDocument = writable?.savable
+            _documentState.value =
+                DocumentUiState.Opened(
+                    fileName = writable?.displayName ?: record.displayName,
+                    path = writable?.path ?: record.path ?: record.key.value,
+                    canWrite = writable?.canWrite == true,
+                    documentId = documentId,
+                )
+        }
+        lastSavedVersion = opened.version - 1
+        _dirty.value = true
+        // `open` clears the Rust history, so Undo/Redo are disabled for the restored text.
+        refreshEditHistory()
+    }
+
+    /** Title of the restored document, used by the one-shot [RecoveryOutcome.Restored]. */
+    private fun currentDisplayName(fallback: String): String =
+        when (val document = _documentState.value) {
+            DocumentUiState.Untitled -> DraftKey.UNTITLED_DISPLAY_NAME
+            is DocumentUiState.Opened -> document.fileName
+        }.ifEmpty { fallback }
+
+    /** Deletes a corrupt draft; a failure only logs, it must not fail the startup. */
+    private suspend fun deleteDraftQuietly(
+        store: DraftStore,
+        key: DraftKey,
+    ) {
+        try {
+            withContext(NonCancellable + ioDispatcher) { store.delete(key) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("draft: deleting ${key.value} failed", e)
+        }
+    }
+
+    // endregion
 
     /** `true` when this save trigger may start: nothing else is opening, saving or picking. */
     private fun beginSave(): Boolean {

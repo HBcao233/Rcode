@@ -60,6 +60,10 @@
     <string name="editor_save_backup_lost_title">Saving failed and the file could not be restored</string>
     <string name="editor_save_backup_lost_message">The original contents were saved in this backup file. Do not delete it:\n%1$s</string>
     <string name="editor_save_backup_lost_confirm">OK</string>
+    <string name="editor_restoring_draft">Restoring draft…</string>
+    <string name="editor_draft_restored">Restored the unsaved draft.</string>
+    <string name="editor_draft_recovery_corrupt">The draft is damaged and could not be restored.</string>
+    <string name="editor_draft_recovery_failed">Restoring the draft failed.</string>
     <string name="action_copy">Copy</string>
     <string name="action_cut">Cut</string>
     <string name="action_paste">Paste</string>

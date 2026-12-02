@@ -38,6 +38,29 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Pressing Back once now shows "Press back again to exit" for two seconds; a second
   Back within that window exits.
 
+### T-0023 (draft recovery)
+- Startup now restores the draft written by T-0022: the newest draft (by write time)
+  is read, decoded in Rust and shown as the current document in a dirty state, so a
+  process kill no longer loses text even after a cold start (G4, A8). No recovery
+  dialog: the editor simply opens with the recovered text, the title shows the dirty
+  marker and a one-shot "Restored the unsaved draft" snackbar explains why. Older
+  drafts stay on disk for M2's multi-document recovery.
+- A restored file draft is adopted through SAF without reading the file again, so a
+  file changed while the app was dead is never mistaken for the user's text. When the
+  URI grant is gone the text comes back read-only and saving asks for a new location;
+  the same applies to a restored `untitled.txt`, which saves through "Save as".
+- Restoring never counts as saving: the draft is kept until the user saves (which
+  deletes it) or discards the text. Expired drafts and leftover temporary files are
+  deleted before the candidates are listed, and draft autosave is paused while the
+  recovery reads so it can never overwrite the draft being restored.
+- A draft that cannot be read or decoded is deleted and reported once ("The draft is
+  damaged and could not be restored."), so it does not block or repeat on every start;
+  the normal empty `untitled.txt` stays. If the user already typed or opened a file
+  while the recovery was running, the recovery is abandoned and the draft is kept.
+- The header shows "Restoring draft…" while the recovery reads and decodes, without
+  blocking the editor; the result snackbar is one-shot and does not reappear after a
+  rotation. English and Simplified Chinese strings are included.
+
 ### Fixed
 - Line numbers stay in the gutter while the text scrolls horizontally. With the
   line-number gutter on and soft wrap off, the numbers were painted inside the scroll

@@ -127,6 +127,8 @@ import com.hbcao.rcode.platform.document.toDocumentKey
 import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.state.ActionBarState
 import com.hbcao.rcode.state.DocumentUiState
+import com.hbcao.rcode.state.DraftRecoveryFailure
+import com.hbcao.rcode.state.DraftRecoveryState
 import com.hbcao.rcode.state.EditHistoryState
 import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.state.HardwareModifiersState
@@ -134,6 +136,7 @@ import com.hbcao.rcode.state.MainUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.OpenFailure
 import com.hbcao.rcode.state.OpenRequest
+import com.hbcao.rcode.state.RecoveryOutcome
 import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
@@ -164,6 +167,8 @@ fun MainScreen(viewModel: MainViewModel) {
     val openError by viewModel.openError.collectAsStateWithLifecycle()
     val saveRequest by viewModel.saveRequest.collectAsStateWithLifecycle()
     val saveOutcome by viewModel.saveOutcome.collectAsStateWithLifecycle()
+    val draftRecovery by viewModel.draftRecovery.collectAsStateWithLifecycle()
+    val recoveryOutcome by viewModel.recoveryOutcome.collectAsStateWithLifecycle()
     val dirty by viewModel.dirty.collectAsStateWithLifecycle()
     val actionBarState by viewModel.actionBarState.collectAsStateWithLifecycle()
     val hardwareModifiers by viewModel.hardwareModifiers.collectAsStateWithLifecycle()
@@ -188,6 +193,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val documentId = (documentState as? DocumentUiState.Opened)?.documentId ?: 0L
     val failureMessage = openError?.let { openFailureText(it, context) }
     val saveMessage = saveOutcome?.let { saveOutcomeText(it) }
+    val recoveryMessage = recoveryOutcome?.let { recoveryOutcomeText(it) }
     val suggestedSaveName =
         when (val current = documentState) {
             DocumentUiState.Untitled -> stringResource(R.string.editor_title_untitled)
@@ -228,6 +234,13 @@ fun MainScreen(viewModel: MainViewModel) {
         val message = failureMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         viewModel.dismissOpenError()
+    }
+
+    // T-0023: the recovery result is one-shot as well; a rotation must not re-show it.
+    LaunchedEffect(recoveryOutcome) {
+        val message = recoveryMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.dismissRecoveryOutcome()
     }
 
     // Save results are one-shot too; a lost backup is a dialog instead of a snackbar
@@ -275,6 +288,7 @@ fun MainScreen(viewModel: MainViewModel) {
                         documentSubtitle(
                             openRequest = openRequest,
                             saveRequest = saveRequest,
+                            draftRecovery = draftRecovery,
                             documentState = documentState,
                         )
                     }
@@ -591,10 +605,14 @@ private fun documentTitle(
 private fun documentSubtitle(
     openRequest: OpenRequest?,
     saveRequest: SaveRequest?,
+    draftRecovery: DraftRecoveryState,
     documentState: DocumentUiState,
 ) {
     val style = MaterialTheme.typography.bodySmall
     when {
+        draftRecovery is DraftRecoveryState.Restoring ->
+            Text(text = stringResource(R.string.editor_restoring_draft), style = style, maxLines = 1)
+
         openRequest == OpenRequest.Reading ->
             Text(text = stringResource(R.string.editor_reading), style = style, maxLines = 1)
 
@@ -636,6 +654,21 @@ private fun saveOutcomeText(outcome: SaveOutcome): String? =
             }
 
         is SaveOutcome.Failed -> saveFailureText(outcome.failure)
+    }
+
+/** T-0023: one-shot snackbar text for the startup draft recovery. */
+@Composable
+private fun recoveryOutcomeText(outcome: RecoveryOutcome): String =
+    when (outcome) {
+        is RecoveryOutcome.Restored -> stringResource(R.string.editor_draft_restored)
+        is RecoveryOutcome.Failed ->
+            when (outcome.failure) {
+                // Q-T23-5: a corrupt draft is deleted, so the next start stays quiet.
+                DraftRecoveryFailure.Unreadable, DraftRecoveryFailure.InvalidPayload ->
+                    stringResource(R.string.editor_draft_recovery_corrupt)
+
+                DraftRecoveryFailure.Internal -> stringResource(R.string.editor_draft_recovery_failed)
+            }
     }
 
 /** Q-T13-6: stage-level wording; exception details stay in logcat. */
