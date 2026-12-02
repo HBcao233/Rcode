@@ -3,11 +3,11 @@
 - **ID**：T-0023
 - **里程碑**：M1（G4；A8 的后半段，前半段写入见 T-0022）
 - **类型**：feat
-- **状态**：待确认
+- **状态**：待确认（Q-T23-4、Q-T23-5）
 - **负责人**：未领取
 - **分支**：实现分支建议 `feat/m1-t23-draft-recovery`（本任务单由 `docs/m1-t23-draft-recovery` 起草）
-- **涉及模块**：state（新增恢复状态与 `MainViewModel` 接线）、ui（`MainScreen` 恢复对话框与提示）、app（`MainActivity` 仅在需要时接线）、`app/src/test`、`app/src/androidTest`、`values/strings.xml`、`values-zh-rCN/strings.xml`、`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`
-- **相关 skill**：kotlin-compose-ui、testing-qa；真机 A8 用例参照 `perf-benchmark` 的“记录实际命令与数值”要求，不需要跑基准
+- **涉及模块**：state（恢复状态与 `MainViewModel` 接线）、ui（顶栏“恢复中”副标题与结果 snackbar、More 菜单丢弃入口）、`app/src/test`、`app/src/androidTest`、`values/strings.xml`、`values-zh-rCN/strings.xml`、`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、`roadmap.md` A8
+- **相关 skill**：kotlin-compose-ui、testing-qa；真机 A8 用例记录实际命令与结果
 
 ## 背景
 
@@ -18,74 +18,83 @@
 - `MainViewModel` 在编辑停顿/`onStop` 时写草稿，保存成功或确认放弃后删除，启动时异步 `deleteExpired`；
 - 草稿 payload 可直接交给 `EditorSession.open(bytes)`：BOM、CRLF 与保存结果一致（Q-T22-2）。
 
-现状缺口：进程重启后没有任何地方读取草稿，A8“重新打开应用出现恢复提示，恢复内容与杀前一致；恢复后可保存或丢弃”仍未实现，G4 只完成了“写入”一半。
+现状缺口：进程重启后没有任何地方读取草稿。A8 的验收方式已按人类决定改为：**启动时如果存在草稿，直接以 dirty 状态打开最新一份，不弹恢复对话框；可保存或丢弃；多草稿与文件变化检测留到 M2**。因此 G4 只完成了“写入”一半。
 
-目标相关：G4；`roadmap.md` A8。
+目标相关：G4；`roadmap.md` A8（本任务会更新其判定文案）。
 
-已知边界（不在本任务扩大）：
+已确认的边界：
 
-- T-0022 的 `DraftRecord` 不保存原文件的 mtime/大小/哈希，因此本任务**无法**判断原文件在进程死亡期间是否被修改；外部文件变化检测属于 M2。
-- 草稿不加密，`android:allowBackup`/`fullBackupContent` 调整需单独审批（T-0022 已列为不包含）。
-- 仪器测试与返回键的真机验证在 T-0022 交接记录中仍标记“未运行”；本任务的真机 A8 用例同样依赖设备，若本会话无设备则记录原因。
-- 单文档会话（M1）：恢复一个草稿会替换当前 `untitled`/已打开文档；多标签页在 M2。
+- **不弹恢复对话框**：存在草稿就自动恢复最新一份；用户看到的是标题 dirty 标记与一条“已恢复”提示。
+- **只恢复最新草稿**：按 `savedAtMillis` 取最大的一条；其它草稿保留在磁盘，多文档/多标签页恢复留到 M2。
+- **不检测原文件变化**：`DraftRecord` 没有原文件 mtime/哈希；启动恢复不读取原文件内容。原文件在进程死亡期间被修改的检测留到 M2。
+- **单文档会话（M1）**：恢复会替换启动时的空 `untitled`；多标签页在 M2。
+- 草稿不加密，`allowBackup` 调整需单独审批（T-0022 已列为不包含）。
+- T-0022 的真机仪器测试与返回键验证在交接记录中仍为“未运行”；本任务的 A8 手动用例同样依赖设备，无设备时记录原因。
 
 ## 范围
 
 ### 包含
 
-#### A. 启动列举与恢复状态（`state`）
+#### A. 启动自动恢复（`state`）
 
-- 新增 `state/DraftRecoveryState.kt`（不可变类型，供 Compose 直接消费）：
-  - `DraftRecoveryState.Idle`：没有待恢复草稿或用户已关闭提示。
-  - `DraftRecoveryState.Available(drafts: List<DraftMetadata>)`：启动时列出的草稿，**按 `savedAtMillis` 从新到旧**排序；至少一条。
-  - `DraftRecoveryState.Restoring(key: DraftKey)`：正在读 payload / `open`。
-  - `DraftRecoveryState.Failed(key: DraftKey, failure: DraftRecoveryFailure)`：一次恢复失败，供 snackbar 显示；草稿是否保留按 Q-T23-3。
+- 新增 `state/DraftRecoveryState.kt`：
+  - `DraftRecoveryState.Idle`：没有草稿、恢复完成或恢复被放弃。
+  - `DraftRecoveryState.Restoring(key: DraftKey)`：正在读 payload / `adopt` / `open`；UI 顶栏副标题显示“恢复草稿…”，不阻塞编辑绘制。
+  - 不再有 `Available`（列表/对话框）状态：M1 不弹恢复对话框。
+- 新增一次性 `RecoveryOutcome`（风格与 `SaveOutcome`/`OpenError` 一致）：
+  - `Restored(displayName: String)`：恢复成功，编辑内容为 dirty；UI 显示 snackbar“已恢复未保存的草稿”，用户点关闭或自动消失即可。
+  - `Failed(failure: DraftRecoveryFailure)`：恢复失败；UI 显示失败文案，当前文档保持启动时的 `untitled`。
 - 新增 `DraftRecoveryFailure`（用户可见分类，异常只进日志）：
   - `Unreadable`：`read` 返回 `null`（文件消失/CRC 错/格式不支持）。
   - `InvalidPayload`：`EditorSession.open` 失败（正常情况下不应发生，因为 T-0022 存的是 `encode` 输出）。
-  - `Internal`：其他未预期异常（adopt/IO），已记录堆栈。
+  - `Internal`：其他未预期异常（IO/adopt 之外），已记录堆栈。
 - `MainViewModel`：
-  - 复用已注入的 `DraftStore?`；**不新增构造参数**（T-0022 的 `draftStore` 已是可空注入）。
-  - 把 init 中现有的 `deleteExpired` 协程改为：`withContext(ioDispatcher) { deleteExpired(now); list() }`，严格先清理再列举，避免把已过期的草稿提示给用户；结果非空时发布 `Available`，否则保持 `Idle`。整个流程在 IO 线程，**不阻塞冷启动**（V9）。
-  - 只在**进程启动时列举一次**；会话中 T-0022 写入的草稿不弹提示（当前文档就在编辑器里）。
-  - `fun dismissRecovery()`：`Idle`，不删除任何草稿（“稍后”）。
-  - `fun discardRecoveryDraft(key: DraftKey)`：`DraftStore.delete(key)`，从 `Available` 移除；列表空则 `Idle`。失败只记录日志并在 snackbar 提示（不崩溃）。
-  - `fun restoreRecoveryDraft(metadata: DraftMetadata)`：见 B。
-  - 与打开/保存互斥：`isSaving`/`openRequest != null` 时忽略恢复请求并记录日志（启动时通常不存在，但防止 Compose 重组/点击竞态）。
-  - 一次性的恢复结果（`RecoveryOutcome.Restored(displayName)` / `Failed(failure)`）通过独立 `StateFlow` 暴露，UI 显示后调用 `dismissRecoveryOutcome()`；风格与 `SaveOutcome`/`OpenError` 一致。
+  - 复用已注入的 `DraftStore?`；不新增构造参数。
+  - init 中、`refresh()` 之后启动 `startDraftRecovery()`：
+    1. `draftAutosave.pause()`（避免恢复期间写入/覆盖草稿）；
+    2. `withContext(ioDispatcher) { deleteExpired(now); list() }`，严格先清理再列举；
+    3. `drafts.maxByOrNull { it.savedAtMillis }`：为空 → `Idle`、`resume()`、结束；非空 → 只处理这一份，其余草稿原样保留（M2 再处理）。
+  - 恢复成功/失败/放弃后都在 `finally` 中 `draftAutosave.resume()`；恢复过程中不调用 `saveDocument()`。
+  - 启动竞态保护：恢复开始前记录 `startupVersion = editorSession.version()`；提交恢复结果前检查 `editorSession.version() == startupVersion && currentKey == null && !_dirty.value`。若用户已经在恢复完成前输入/打开文件，则**放弃恢复**、保持当前内容、草稿留在磁盘（记录日志；随后由 T-0022 的 autosave 按当前文本覆盖同名草稿，属预期）。
+  - 恢复结果通过 `RecoveryOutcome` 暴露，UI 显示后调用 `dismissRecoveryOutcome()`。
+  - 恢复期间 `openRequest`/`saveRequest` 的状态不变；恢复不占用打开/保存的 UI 状态机。
+- 失败处理：
+  - `Unreadable`/`InvalidPayload`：按 Q-T23-5 处理草稿（推荐删除不可读的最新草稿并记录日志，避免每次启动重复失败）；当前文档保持 `untitled`，不阻塞启动。
+  - `adopt` 失败（文件草稿的授权丢失）：**不算恢复失败**，继续以只读方式恢复内容（见 B）。
 
-#### B. 恢复流程（`MainViewModel`）
+#### B. 恢复内容（`MainViewModel`）
 
-- `restoreRecoveryDraft` 的步骤（全部在 `viewModelScope`，文件 I/O 在 `ioDispatcher`、`open` 在 `workDispatcher`）：
-  1. 校验 `DraftRecoveryState.Available` 中存在该 key；置 `Restoring`；`draftAutosave.pause()`。
-  2. `val record = draftStore.read(key)`（IO）。为 `null` → `Failed(Unreadable)`；按 Q-T23-3 决定是否删除该草稿。
+- 对选中的 `DraftMetadata`：
+  1. 置 `Restoring(key)`；`draftAutosave.pause()`。
+  2. `val record = draftStore.read(key)`（IO）。为 `null` → `Failed(Unreadable)`；按 Q-T23-5 决定是否删除。
   3. 文件草稿（`key != DraftKey.UNTITLED`）：
-     - `documentIo.adopt(DocumentKey(key.value))`（IO）取得 `WritableDocument`（**不读原文件**，避免把可能已变化的磁盘内容当成用户文本）。`adopt` 抛异常/拿不到写权限时不要中止恢复：记录日志，按只读处理（`canWrite = false`、`currentDocument = null`），保存时走“另存为”。
-     - 显示名/路径优先用 `adopt` 的返回值；`adopt` 失败时退回 `record.displayName` / `record.path ?: key.value`。
+     - `documentIo.adopt(DocumentKey(key.value))`（IO）取得 `WritableDocument`，**不读取原文件内容**，避免把可能已变化的磁盘内容当成用户文本。
+     - `adopt` 正常但 `canWrite == false`：只读恢复，保存走“另存为”。
+     - `adopt` 抛异常：记录日志，按只读恢复；显示名/路径退回 `record.displayName` / `record.path ?: key.value`。
   4. `untitled` 草稿：不调用 `DocumentIo`，恢复为 `DocumentUiState.Untitled`，`currentKey = null`、`currentDocument = null`。
-  5. `editorSession.open(record.payload)`（work）→ `OpenedDocumentState`。`open` 会重新检测 BOM/换行（与 payload 一致）、清空撤销历史、光标归零、版本 +1。失败 → `Failed(InvalidPayload)`，当前文档不变。
-  6. 成功后一次性提交状态：
+  5. 在提交前做 A 的竞态检查；通过后 `editorSession.open(record.payload)`（work）→ `OpenedDocumentState`。`open` 会重新检测 BOM/换行（与 payload 一致）、清空撤销历史、光标归零、版本 +1。失败 → `Failed(InvalidPayload)`，当前文档不变。
+  6. 成功后一次性提交：
      - `currentKey` / `currentDocument` / `currentFormat = opened.format`；
      - `documentId += 1`（让 `EditorView.showDocument` 重置视口）；
-     - `_documentState = Opened(...)` 或 `Untitled`；
-     - **`lastSavedVersion = opened.version - 1`**，使 `dirty = true`：恢复内容尚未写入原文件，必须走保存流程才会清除草稿；保存成功后 T-0022 的 `onSaved` 会把 `lastSavedVersion` 更正为 `encoded.version` 并删除草稿。KDoc 说明 `opened.version >= 2`（构造时已读过一次版本）。
+     - `_documentState = Opened(displayName, path, canWrite, documentId)` 或 `Untitled`；
+     - **`lastSavedVersion = opened.version - 1`**，令 `dirty = true`：恢复内容尚未写入原文件，必须显式保存才会清除草稿；保存成功后 T-0022 的 `onSaved` 会把 `lastSavedVersion` 更正为 `encoded.version` 并删除草稿。KDoc 说明构造时已读过一次版本，`opened.version >= 2`。
      - 刷新 `editHistoryState`（`open` 已清空历史，Undo/Redo 应为禁用）。
   7. **不删除草稿**：它仍是当前文本的崩溃保护；后续编辑由 T-0022 自动覆盖，保存/放弃时才删除。
-  8. `_recovery = Idle`、`RecoveryOutcome.Restored(name)`；`draftAutosave.resume()`（放 `finally`，取消也要恢复）。
-- 恢复过程中不自动调用 `saveDocument()`；不修改原文件；不读取原文件内容（V10）。
-- 恢复后 `EditorView` 的首次 `onVersionChanged(opened.version)` 会再次把同一内容排入 autosave（T-0022 的新进程版本表为空），1.5 s 后重写同一份草稿，属于可接受的幂等行为；任务单记录此行为。
+  8. `_recovery = Idle`、`RecoveryOutcome.Restored(displayName)`；`finally` 中 `resume()`。
+- 恢复后 `EditorView` 的首次 `onVersionChanged(opened.version)` 会再次把同一内容排入 autosave（新进程的版本表为空），1.5 s 后重写同一份 payload（新时间戳），属预期的幂等行为。
+- 恢复后光标位于文档开头（`open` 的语义）；不恢复选区、撤销历史与滚动位置（M1 不承诺）。
 
-#### C. 恢复 UI（`ui/MainScreen.kt`）
+#### C. UI（`ui/MainScreen.kt`）
 
-- `MainScreen` 收集 `recoveryState`、`recoveryOutcome`，在 `shownCrashReport == null` 时显示恢复对话框（Q-T23-6：崩溃日志优先）。
-- 对话框（`AlertDialog`）：
-  - 标题/说明/按钮全部走 `strings.xml`（英文 + 简体中文），不硬编码中文。
-  - 多条草稿时按 `savedAtMillis` 从新到旧逐行显示：`displayName`、路径（`TextOverflow.StartEllipsis`）、保存时间（`DateFormat.getDateTimeInstance()`，不新增依赖），每行“恢复”/“删除”；底部“稍后”。单条时也使用同一布局，避免两套 UI。
-  - “稍后”调用 `dismissRecovery()`，不删除。
-  - `Restoring` 时显示“恢复中…”并禁用重复点击；可在顶栏副标题或 snackbar 显示，保持与 `OpenRequest.Reading` 一致的最小提示。
-  - 恢复成功 snackbar：“已恢复 <名称>，尚未保存”；失败 snackbar 按 `RecoveryFailure` 映射文案；失败后仍可回到列表重试（若草稿保留）。
-- 不新增 XML 布局、不新增依赖；对话框使用现有 Compose Material3 组件。
-- 若恢复的是 `untitled`，标题保持 `untitled.txt` 并显示 dirty 标记；保存按钮走现有 `SaveAsReason.Untitled`。
+- 不新增恢复对话框、不新增列表页；启动时编辑器照常绘制，恢复完成后内容替换为草稿。
+- 顶栏副标题：`DraftRecoveryState.Restoring` 时显示“恢复草稿…”（与 `OpenRequest.Reading` 的“打开中…”同位置）；恢复结束即消失。
+- `RecoveryOutcome` 的一次性 snackbar：
+  - `Restored`：“已恢复未保存的草稿”，不提供动作（保存/丢弃走正常入口）。
+  - `Failed`：按 `DraftRecoveryFailure` 映射文案（例如“恢复草稿失败”“草稿已损坏”）。
+  - 显示后调用 `viewModel.dismissRecoveryOutcome()`，旋转不重复弹出。
+- 恢复成功后标题显示 dirty 标记（现有 `dirty` 逻辑），保存按钮可用；`untitled` 草稿的标题仍为 `untitled.txt`。
+- 新增字符串全部放入 `values/strings.xml` 与 `values-zh-rCN/strings.xml`，不硬编码中文；不新增 XML 布局、不新增依赖。
+- 崩溃日志对话框（`CrashLog`）与本流程互不依赖：恢复提示只是 snackbar，不会与 `AlertDialog` 叠放。
 
 #### D. 保存与丢弃（复用 T-0022/T-0013）
 
@@ -93,68 +102,78 @@
   - 文件可写 → 原位保存；成功后 T-0022 删除该 key 的草稿。
   - 只读/无写权限（含 `adopt` 失败）→ 自动走“另存为”；成功后 T-0022 删除旧 key 与 `untitled` 草稿。
   - `untitled` → “另存为”；成功后删除 `untitled` 草稿。
-- 提示阶段的“删除”= `discardRecoveryDraft`（不恢复、只删草稿）。
-- 恢复后的“丢弃”按 Q-T23-2 决定：
-  - 方案 A（最小）：不新增入口；用户可通过“打开另一个文件 → 确认放弃”删除草稿（T-0022 已实现），或让草稿 7 天后过期。
-  - 方案 B（推荐，满足 A8 的“恢复后可丢弃”）：在 More 菜单新增“丢弃未保存修改”，仅 `dirty` 时可用；实现为删除当前 key 的草稿并从磁盘重新打开当前文件（`documentIo.open` → `session.open`，`dirty=false`），`untitled` 则 `session.open(ByteArray(0))` 清空并回到 `Untitled`。读取失败时保留恢复内容与草稿，只提示失败。
+- 恢复后的“丢弃”入口按 Q-T23-4：
+  - 方案 A（最小）：不新增入口；用户通过“打开另一个文件 → 确认放弃”删除当前草稿（T-0022 已实现），或让草稿 7 天后过期。
+  - 方案 B（推荐，满足 A8“恢复后可丢弃”）：More 菜单新增“丢弃未保存修改”，仅 `dirty` 时可用。实现：
+    1. `draftAutosave.pause()`；
+    2. 文件草稿：`documentIo.open(currentKey)`（IO）重新读取磁盘上的当前文件，再 `editorSession.open(bytes)`（work）；`untitled`：`editorSession.open(ByteArray(0))` 清空；
+    3. 成功后更新 `DocumentUiState`、`currentDocument`、`currentFormat`、`lastSavedVersion = opened.version`、`dirty = false`、`documentId += 1`；
+    4. 删除当前 key 的草稿（复用 `DraftAutosaveController.onDiscarded` 或 `DraftStore.delete`）；
+    5. 重新读取文件失败时不删除草稿、保留当前恢复内容，只提示失败；`finally` 中 `resume()`。
+  - 该入口对所有 dirty 文档有效，不限于恢复内容；不改变“打开另一个文件前确认放弃”的既有语义。
 
 #### E. 测试
 
 - JVM `app/src/test/kotlin/com/hbcao/rcode/state/MainViewModelRecoveryTest.kt`（`FakeEditorSession`、`FakeDocumentIo`、假 `DraftStore`）：
-  1. 启动有草稿 → `Available` 按时间倒序；空 → `Idle`；`deleteExpired` 先于 `list` 调用。
-  2. 恢复文件草稿：`session.text()` 与 payload 一致、`format` 保留、`dirty=true`、`currentKey/currentDocument/documentState` 正确、`documentId` +1、`editHistory` 清空。
-  3. 恢复 `untitled`：`DocumentUiState.Untitled`、`dirty=true`，保存触发 `SaveAsReason.Untitled`。
-  4. `adopt` 失败/只读：内容仍恢复，`canWrite=false`，保存走另存为；不崩溃。
-  5. `read` 返回 `null` / `open` 失败：发布 `Failed`、当前文档不变、不删除（或按 Q-T23-3 删除）草稿。
-  6. `discardRecoveryDraft` 只删目标 key；`dismissRecovery` 不删；多草稿逐条处理。
-  7. 恢复后保存成功 → 草稿被删除（复用 T-0022 行为）；按 Q-T23-2 的丢弃路径同样删除。
-  8. 恢复期间 `pause`/`resume` 被调用，且恢复失败也会 `resume`。
-  9. 恢复请求在打开/保存进行中被忽略。
+  1. 启动有草稿 → 只 `read` 最新一份（按 `savedAtMillis`），并发布 `Restored`；`deleteExpired` 先于 `list`。
+  2. 启动无草稿 → 不恢复、不产生 `RecoveryOutcome`、不读草稿 payload。
+  3. 多草稿 → 只恢复最新一份；较旧的草稿未被读取、未被删除。
+  4. 恢复文件草稿：`session.text()` 与 payload 一致、`format` 保留、`dirty=true`、`currentKey/currentDocument/documentState` 正确、`documentId` +1、Undo/Redo 清空。
+  5. 恢复 `untitled`：`DocumentUiState.Untitled`、`dirty=true`，保存触发 `SaveAsReason.Untitled`。
+  6. `adopt` 失败/只读：内容仍恢复，`canWrite=false`，保存走另存为；不崩溃。
+  7. `read` 返回 `null` / `open` 失败：发布 `Failed`、当前文档仍为空 `untitled`；按 Q-T23-5 断言草稿删除/保留。
+  8. 恢复完成前用户输入：放弃恢复，不覆盖用户文本；草稿未被删除。
+  9. 恢复期间 `pause`/`resume` 均被调用（含失败与取消）；恢复请求不会与打开/保存并发。
+  10. 恢复后保存成功 → 草稿被删除；按 Q-T23-4 的丢弃路径同样删除草稿。
 - Compose/仪器测试（有设备时）`DraftRecoveryInstrumentedTest`：
-  - 用真实 `FileDraftStore` 在 `filesDir/drafts` 预置一份 `untitled` 草稿 → 启动 `MainActivity` → 断言对话框出现 → 点“恢复” → 断言编辑器文本与 dirty → 清理草稿。
-  - 再预置一份 `content://` 草稿，验证只读/无授权时不崩溃（provider 不可用时走只读分支）。
+  - 用真实 `FileDraftStore` 在 `filesDir/drafts` 预置一份 `untitled` 草稿 → 启动 `MainActivity` → 等待恢复 → 断言编辑器文本与 dirty、无恢复对话框 → 清理草稿。
+  - 再预置一份 `content://` 草稿，验证授权不可用时以只读恢复、不崩溃。
 - 手动 A8（真机，必须记录命令与结果）：
   1. `untitled.txt` 输入含 CJK/emoji 的多行文本，等待 ≥2 s（或切后台），`adb shell am force-stop com.hbcao.rcode`；
-  2. 重新启动，出现恢复提示，恢复后内容逐字符一致（含光标在 0 的行为说明）；
-  3. 另存为 → 保存成功 → 再次启动不再提示；
-  4. 再重复一次，恢复后走“丢弃”（按 Q-T23-2 的方案）→ 再次启动不再提示；
-  5. 文件草稿：打开一个 UTF-8+BOM/CRLF 文件、编辑、杀进程、重启恢复、保存，核对字节仍带 BOM/CRLF。
+  2. 重新启动：没有恢复对话框，编辑器直接显示草稿内容且标题为 dirty；
+  3. 保存/另存为后再次启动不再恢复；
+  4. 再重复一次，恢复后走“丢弃”（按 Q-T23-4 的方案）→ 再次启动不再恢复；
+  5. 文件草稿：打开 UTF-8+BOM/CRLF 文件、编辑、杀进程、重启自动恢复、保存，核对字节仍带 BOM/CRLF；
+  6. 预置两份草稿（不同 key），确认只恢复 `savedAtMillis` 最新的一份，另一份仍在 `filesDir/drafts`。
 - 10 MB：记录一次“读草稿 + `open(payload)`”耗时，供 T-0025 参考，不设硬门槛。
 
 #### F. 文档
 
-- `architecture.md` §3.6：补充“恢复流程”——启动先 `deleteExpired` 再 `list`、恢复对话框、`adopt` 不读原文件、`lastSavedVersion = opened.version - 1`、恢复后草稿保留至保存/放弃；以及原文件变化无法检测的边界。
-- `glossary.md`：`DraftRecoveryState`、恢复（restore）、丢弃（discard）与“恢复后 dirty”条目。
-- `CHANGELOG.md`：Added 草稿恢复提示与恢复后的保存/丢弃。
-- 本任务单、`tasks/backlog.md`、`roadmap.md` 的状态。
+- `roadmap.md`：更新 A8 的判定文案为“重新打开应用**自动以 dirty 状态恢复最新草稿（无对话框）**，内容与杀前一致；可保存或丢弃”，并在“变更规则”记录本次验收细化。
+- `architecture.md` §3.6：补充恢复流程——启动先 `deleteExpired` 再 `list`、只取最新、`adopt` 不读原文件、`lastSavedVersion = opened.version - 1`、恢复后草稿保留至保存/丢弃；注明多草稿与文件变化检测留到 M2。
+- `glossary.md`：恢复（restore）、恢复后 dirty、丢弃（discard）。
+- `CHANGELOG.md`：Added 启动自动恢复最新草稿（dirty、无对话框）与恢复后的丢弃入口。
+- 本任务单、`tasks/backlog.md`。
 
 ### 不包含
 
-- 自动恢复（不经用户确认直接打开草稿）：A8 要求提示。
+- 恢复对话框、草稿列表、逐条恢复/删除 UI（人类决定：M1 不弹对话框）。
+- 多草稿/多文档同时恢复、多标签页（M2）。
+- 原文件在进程死亡期间变化的时间戳/哈希检测（M2）；本任务不读取原文件内容。
+- 自动保存原文件（恢复后仍需用户显式保存）。
 - 草稿加密、备份策略、`allowBackup` 调整（需单独审批）。
-- 原文件外部变化检测/时间戳比较（M2）；本任务不读原文件。
-- 多标签页、多文档同时恢复（M2）。
 - 草稿历史版本/按时间回滚（Q5 已定“单文件一份”）。
-- 修改 T-0022 的写入协议、`DraftRecord` 格式或 `DraftStore` 接口（若恢复确实需要新字段，先在本任务单提出问题，另开任务）。
+- 修改 T-0022 的写入协议、`DraftRecord` 格式或 `DraftStore` 接口。
 - 新增依赖、改 Manifest/签名/包名、新增 ADR（分层未变）。
 - 覆盖率门禁（T-0026）。
 
 ## 验收标准
 
-- [ ] **V1** 启动时存在草稿 → 发布 `Available`，按 `savedAtMillis` 倒序；不存在 → 无对话框、无额外提示；不会自动恢复。
-- [ ] **V2** 恢复文件草稿：编辑器文本与 `payload` 逐字节一致（含 CJK/emoji/BOM/CRLF），`dirty=true`，标题/副标题/只读标记与 `adopt` 结果一致，`documentId` +1，Undo/Redo 禁用；草稿**未被删除**。
+- [ ] **V1** 启动时存在草稿：自动恢复 `savedAtMillis` 最新的一份，**不出现任何恢复对话框**；恢复完成后发布 `RecoveryOutcome.Restored`。
+- [ ] **V2** 恢复文件草稿：编辑器文本与 `payload` 逐字节一致（含 CJK/emoji/BOM/CRLF），`dirty=true`，标题/副标题/只读标记与 `adopt` 结果一致，`documentId` +1，Undo/Redo 禁用；草稿未被删除。
 - [ ] **V3** 恢复 `untitled` 草稿：显示 `untitled.txt` 且 dirty，保存走“另存为”，成功后 `untitled` 草稿被删除。
 - [ ] **V4** 文件草稿的 URI 授权丢失/`adopt` 失败：内容仍可恢复，`canWrite=false`，保存走“另存为”，不崩溃、不写原文件。
-- [ ] **V5** “稍后”不删除草稿；“删除”只删除目标 key，其它草稿保留；列表空后对话框关闭。
-- [ ] **V6** `read` 返回 `null` / `open` 失败：显示失败文案、当前文档与草稿不被破坏；按 Q-T23-3 的策略处理损坏草稿，并记录日志。
-- [ ] **V7** 恢复不是自动保存：在用户点击保存前，原文件字节不发生变化；保存仍走 `AtomicDocumentSaver`（A7 语义不变）。
-- [ ] **V8** A8 手动用例通过：`am force-stop` 后重启出现提示，恢复内容与杀前一致；恢复后可保存或丢弃，第二次启动不再提示。
-- [ ] **V9** 所有 `list`/`read`/`adopt`/`open` 都在 IO/Default 调度器，冷启动不被草稿 I/O 阻塞；`onDraw`/输入路径无新增 I/O。
-- [ ] **V10** 恢复对话框在崩溃日志对话框关闭后才出现，二者不同时叠放；旋转后提示状态不丢失（`StateFlow` + `rememberSaveable` 所需部分）。
-- [ ] **V11** 新增用户可见字符串全部在 `strings.xml` 与 `values-zh-rCN/strings.xml`；TalkBack 有可读的名称；有设备时附截图，无设备则记录原因。
-- [ ] **V12** DoD（`conventions.md` §7）本机可完成部分：`ktlintCheck`、`lintDebug`、`testDebugUnitTest`、`assembleDebug`、`assembleDebugAndroidTest` 通过；`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、任务单与 backlog 已更新。
-- [ ] **V13** 未新增依赖、未改 Manifest/签名/包名、未新增 ADR；`git diff` 只包含本任务列出的文件。
-- [ ] **V14** 10 MB 草稿的“读 + open”耗时已记录到交接记录（不设硬门槛）。
+- [ ] **V5** 启动无草稿：编辑器保持空 `untitled`，不产生 `RecoveryOutcome`，不读草稿 payload，冷启动行为与 T-0022 之前一致。
+- [ ] **V6** 多份草稿：只恢复最新一份；其它草稿保留在磁盘，未被读取或删除（M2 处理）。
+- [ ] **V7** `read` 返回 `null` / `open` 失败：显示失败 snackbar、当前文档仍为空 `untitled`、不阻塞启动；按 Q-T23-5 处理损坏草稿并记录日志。
+- [ ] **V8** 恢复完成前用户已经输入/打开文件：放弃恢复，不覆盖用户内容；草稿留在磁盘（不删除）。
+- [ ] **V9** 恢复不是自动保存：用户点击保存前原文件字节不变；保存仍走 `AtomicDocumentSaver`（A7 语义不变）；按 Q-T23-4 的丢弃路径删除草稿。
+- [ ] **V10** A8 手动用例通过：`am force-stop` 后重启**自动**显示草稿且 dirty，内容与杀前一致；可保存或丢弃，第二次启动不再恢复。
+- [ ] **V11** 所有 `list`/`read`/`adopt`/`open` 都在 IO/Default 调度器，冷启动不被草稿 I/O 阻塞；`onDraw`/输入路径无新增 I/O。
+- [ ] **V12** 恢复期间顶栏显示“恢复草稿…”，结束后消失；成功/失败 snackbar 均为一次性，旋转不重复；新增字符串在英文与简体中文资源中，TalkBack 可读；有设备时附截图，无设备记录原因。
+- [ ] **V13** 10 MB 草稿的“读 + open”耗时已记录到交接记录（不设硬门槛）。
+- [ ] **V14** DoD（`conventions.md` §7）本机可完成部分：`ktlintCheck`、`lintDebug`、`testDebugUnitTest`、`assembleDebug`、`assembleDebugAndroidTest` 通过；`CHANGELOG.md`、`architecture.md` §3.6、`glossary.md`、`roadmap.md`、任务单与 backlog 已更新。
+- [ ] **V15** 未新增依赖、未改 Manifest/签名/包名、未新增 ADR；`git diff` 只包含本任务列出的文件。
 
 ## 测试方案
 
@@ -165,10 +184,10 @@
 ./gradlew :app:connectedDebugAndroidTest --tests '*DraftRecoveryInstrumentedTest*'
 # A8 手动用例：
 adb shell am force-stop com.hbcao.rcode
-# （重新启动应用，执行恢复 → 保存/丢弃 → 再次启动核对）
+# （重新启动应用，确认自动恢复/dirty → 保存或丢弃 → 再次启动核对）
 ```
 
-- JVM：`MainViewModelRecoveryTest`（列举/排序/恢复/丢弃/失败/只读/保存删除/多草稿/互斥）。
+- JVM：`MainViewModelRecoveryTest`（最新草稿选择、无草稿、多草稿、恢复/只读/失败/竞态/丢弃/保存删除）。
 - JVM：现有 `FileDraftStoreTest` 覆盖 `read`/`list` 损坏与排序基础；必要时补充“`list` 只返回可读元数据”的用例。
 - Compose/仪器：`DraftRecoveryInstrumentedTest`（真实 `filesDir/drafts`，预置草稿后启动 Activity）。
 - 手动：A8（`untitled` 与 BOM/CRLF 文件各一次），必须记录设备型号、命令与结果。
@@ -177,44 +196,39 @@ adb shell am force-stop com.hbcao.rcode
 
 ## 待确认/已确认
 
-- [x] **依赖**：T-0022 已完成并在 `main` 标记 Reviewed；本任务使用其 `DraftStore` / `DraftRecord` / `DraftMetadata` 公共接口，不修改存储格式。
-- [ ] **Q-T23-1 多份草稿如何展示**
-  - 推荐：启动时在一个对话框里列出全部未过期草稿（按时间倒序），每行“恢复 / 删除”，底部“稍后”；一次只恢复一份（恢复会替换当前文档）。
-  - 备选：只提示最新一份，其余保留到 7 天过期（UI 更小，但用户无法主动访问旧草稿）。
-- [ ] **Q-T23-2 恢复后的“丢弃”入口**
+- [x] **Q-T23-1 启动行为**
+  - 人类决定：存在草稿时**不弹对话框**，直接以 dirty 状态打开；打开的是启动时存在的最新一份草稿。
+- [x] **Q-T23-2 多草稿**
+  - 人类决定：M1 只恢复最新一份，多草稿/多标签页留到 M2；其它草稿保留在磁盘，不删除。
+- [x] **Q-T23-3 原文件变化检测**
+  - 人类决定：留到 M2；M1 恢复时不读取原文件内容，可写时保存会覆盖原文件，只读/无授权时走另存为。
+- [ ] **Q-T23-4 恢复后的“丢弃”入口**
   - 推荐（B）：More 菜单新增“丢弃未保存修改”，仅 dirty 时可用；删除当前草稿，并从磁盘重新读取当前文件（`untitled` 则清空回 `Untitled`）。这满足 A8“恢复后可保存或丢弃”。
-  - 备选（A）：不新增入口；只在恢复提示里“删除”，恢复后通过“打开另一个文件 → 确认放弃”删除草稿（更小，但没有一键丢弃）。
-- [ ] **Q-T23-3 损坏/不可读草稿**
-  - 推荐：`read` 返回 `null` 时显示“草稿已损坏，无法恢复”，**删除该草稿**并刷新列表（它永远无法恢复，继续提示只会骚扰）；日志保留原因。
-  - 备选：保留文件，用户可在列表里手动删除；下次启动仍会提示。
-- [ ] **Q-T23-4 恢复后是否立即把草稿视为“已存在”**
-  - 推荐：保留草稿不删除，直到保存成功或用户丢弃；恢复后的首次 autosave 会重写同一份 payload（同内容、新时间戳），可接受。
-  - 备选：恢复后删除草稿，由 autosave 在 1.5 s 后重建；存在“恢复后 1.5 s 内被杀”的窗口。
-- [ ] **Q-T23-5 原文件在进程死亡期间被修改**
-  - 推荐：M1 不检测（`DraftRecord` 没有原文件 mtime/哈希）；恢复提示文案提醒“原文件可能已变化，保存会覆盖”；可写时原位覆盖，只读/无授权时走另存为。
-  - 备选：恢复前读取原文件并比较字节，发现变化则只允许另存为——需要读文件，且超出 M1 范围；建议留到 M2 外部变化检测。
-- [ ] **Q-T23-6 恢复提示与崩溃日志的先后**
-  - 推荐：先显示崩溃日志对话框，关闭后再显示恢复提示（避免两个 `AlertDialog` 叠放）。
-  - 备选：恢复优先（崩溃日志下一次启动再看）。
+  - 备选（A）：不新增入口；通过“打开另一个文件 → 确认放弃”删除草稿（更小，但没有一键丢弃）。
+- [ ] **Q-T23-5 损坏/不可读草稿**
+  - 推荐：`read` 返回 `null` 或 `open` 失败时显示“草稿已损坏，无法恢复”，**删除最新那份草稿**并记录日志；当前文档保持空 `untitled`。避免每次启动重复失败。
+  - 备选：保留文件，用户无法在 M1 删除（没有列表 UI），只能等 7 天过期；下次启动仍会失败。
+- [x] **Q-T23-6 恢复后草稿保留**
+  - 决定：保留草稿到保存成功或用户丢弃；恢复后首次 autosave 会重写同一 payload（同内容、新时间戳），可接受。若恢复后 1.5 s 内再次被杀，草稿仍在。
 
 ## 计划
 
-1. **状态与列举**：新增 `DraftRecoveryState`/`DraftRecoveryFailure`/`RecoveryOutcome`；`MainViewModel` 启动协程改为“清理后列举”，加 `dismiss`/`discard`/`restore` 接口与互斥；先写 `MainViewModelRecoveryTest` 的失败用例。
-2. **恢复核心**：实现 `restoreRecoveryDraft`（`read` → `adopt`（文件）→ `open` → 提交状态 → dirty/草稿保留），处理 `untitled`、只读、无授权、损坏 payload。
-3. **UI**：`MainScreen` 恢复 `AlertDialog`（列表/稍后/恢复/删除）、`Restoring` 与结果 snackbar、崩溃日志优先；新增英文/中文字符串。
-4. **丢弃**：按 Q-T23-2 结论实现提示阶段删除与（若 B）More 菜单丢弃入口；确保保存后草稿删除仍由 T-0022 负责。
-5. **测试**：补齐 JVM 恢复用例；有设备时写/跑 `DraftRecoveryInstrumentedTest`；执行 A8 手动用例（`untitled` + BOM/CRLF 文件），记录 10 MB 读+open 耗时。
-6. **文档与收尾**：`architecture.md` §3.6、`glossary.md`、`CHANGELOG.md`、任务单、backlog、roadmap；运行 DoD 命令并贴结果。
+1. **状态与启动恢复**：新增 `DraftRecoveryState`/`DraftRecoveryFailure`/`RecoveryOutcome`；`MainViewModel` init 改为“清理 → 列举 → 取最新 → 恢复”，加竞态保护与 `pause`/`resume`；先写 `MainViewModelRecoveryTest` 的失败用例。
+2. **恢复核心**：实现 `read` → `adopt`（文件，不读原内容）→ `open` → 提交状态 → dirty/草稿保留；处理 `untitled`、只读、无授权、损坏 payload、启动竞态。
+3. **UI**：`MainScreen` 顶栏“恢复草稿…”副标题与一次性结果 snackbar；不新增对话框；新增英文/中文字符串。
+4. **丢弃**：按 Q-T23-4 结论实现 More 菜单“丢弃未保存修改”（推荐 B）或保持最小方案 A；保存后草稿删除仍由 T-0022 负责。
+5. **测试**：补齐 JVM 恢复用例；有设备时写/跑 `DraftRecoveryInstrumentedTest`；执行 A8 手动用例（`untitled` + BOM/CRLF 文件 + 多草稿），记录 10 MB 读+open 耗时。
+6. **文档与收尾**：`roadmap.md` A8、`architecture.md` §3.6、`glossary.md`、`CHANGELOG.md`、任务单、backlog；运行 DoD 命令并贴结果。
 
 ## 阻塞
 
-- 待人类确认 Q-T23-1…6 后才能把状态改为 Ready 并开始实现。
+- 待人类确认 Q-T23-4/5（恢复后丢弃入口、损坏草稿处理）后才能把状态改为 Ready 并开始实现；启动行为、多草稿、文件变化检测已确认。
 
 ## 交接记录
 
 - 日期：2026-12-02
-- 分支与提交：`docs/m1-t23-draft-recovery` @ `8ec6a7f`（`docs(tasks): draft T-0023 draft recovery`）
-- 已完成：起草本任务单，明确启动列举、恢复/丢弃/失败路径、只读与授权丢失处理、A8 测试步骤及 6 个待确认决策。
-- 未完成：Q-T23-1…6 待人类确认；实现、测试与文档更新均未开始。
+- 分支与提交：`docs/m1-t23-draft-recovery`（本任务单；无代码）
+- 已完成：按人类决定改为“启动自动恢复最新草稿、无对话框”，多草稿与文件变化检测移到 M2；更新 A8 判定文案、范围、测试与验收。
+- 未完成：Q-T23-4/5 待确认；实现、测试与文档更新均未开始。
 - 测试结果：本任务为文档起草，未运行测试。
-- 下一步建议：人类确认 6 个 Q 后，由实现 agent 按“计划”领取；若采用推荐方案，恢复后首次 autosave 会重写同一草稿，属预期行为。
+- 下一步建议：确认剩余 2 个 Q 后由实现 agent 领取；恢复后首次 autosave 重写同一草稿属预期行为。
