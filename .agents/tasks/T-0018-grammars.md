@@ -3,7 +3,7 @@
 - **ID**：T-0018
 - **里程碑**：M1（G3；A10 的“每种语言一份快照”部分）
 - **类型**：feat
-- **状态**：Review（2026-12-02 实现完成，等待审查与本任务单“阻塞”的体积裁决）
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017 <high>（2026-12-02 领取）
 - **分支**：`feat/m1-t18-grammars`（基于 `main` 的 `7a572c8`；任务单起草于 `docs/m1-t18-grammars`）
 - **涉及模块**：`core/crates/rcode-syntax`（`src/language.rs`、`src/capture.rs`、`src/engine.rs`、`queries/`、`tests/`、`benches/`）、`core/Cargo.toml`、`core/Cargo.lock`、`THIRD_PARTY_NOTICES.md`、`architecture.md` §3.3.1、`tasks/backlog.md`、本任务单
@@ -271,7 +271,7 @@ core$ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build --release -p rcode-
 
 ---
 
-### 历史交接
+### 历史交接（起草）
 
 - 日期：2026-12-02 11:40
 - 分支与提交：`docs/m1-t18-grammars`（基于 `feat/m1-t17-syntax-framework` 的 `99d6684 task: review T-0017`，因为 T-0017 的 roadmap/backlog 条目尚未合入 `main`）；提交 `docs(tasks): draft T-0018 grammar task`
