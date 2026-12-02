@@ -1,0 +1,168 @@
+# ADR-0004：语法高亮采用 tree-sitter + tree-sitter-highlight，grammar 以 crate 引入、query 随仓库 vendor
+
+- **状态**：Proposed
+- **日期**：2026-12-02
+- **决策人**：HBcao（待确认）
+- **相关任务**：T-0017（框架 + JSON/Markdown 首批 grammar）、T-0018（Kotlin/Python/Rust）、T-0019（增量解析）、T-0020（接入渲染）、T-0025（10 MB 基准）；backlog Q11、Q13、Q-T17-1..8
+
+## 背景
+
+M1 要求“能正确显示语法高亮”（`goals.md` G3、`roadmap.md` M1 范围），验收 **A10** 为“每种语言的快照（`insta`）稳定；增量重解析结果与全量解析结果一致”，语言集由 **Q11** 固定为 Kotlin、Rust、JSON、Markdown、Python。
+
+现状与既有约束：
+
+- `core/` 目前只有 `rcode-buffer`、`rcode-fs`、`rcode-ffi`，没有语法高亮；Kotlin 侧的 `EditorView` 只负责绘制 `EditorLine.text`。
+- `architecture.md` §2 已把“语法高亮计算”划给 Rust（“计算密集”），§3 把 `syntax/` 描述为“tree-sitter 增量解析、高亮 span 生成”，§5 依赖表写着“语法高亮 | `tree-sitter` + 各语言 grammar | 增量解析”，并注明“需 ADR 确认”。本 ADR 就是那次确认。
+- **Q13** 已确认 M1 预计引入 `tree-sitter` 及各 grammar，但按 `conventions.md` §6，实际 crate 仍要逐项回答许可证/维护/体积/替代方案/FFI 复杂度并获批。
+- **T-0017** 只交付框架与 JSON/Markdown；Kotlin/Python/Rust 与扩展名映射属 T-0018，增量编辑属 T-0019，FFI 与渲染属 T-0020。
+
+### 需要决定的点
+
+1. 高亮框架（tree-sitter 生态 vs TextMate/Shiki 生态）。
+2. grammar 与 query 文件的交付方式（依赖 crates.io crate、vendor `parser.c`、还是构建期生成）。
+3. 输出契约（span 单位、类别集合、失败语义）。
+4. 本次是否冻结增量 API、是否导出 FFI。
+5. Markdown 代码块内嵌语言（injections）是否进 M1。
+
+### 约束
+
+1. **所有权**（`architecture.md` §2、§3.1）：文本与高亮计算在 Rust；Kotlin 只画。Kotlin 不得为了高亮缓存全文或重写 parser。
+2. **偏移单位**：Rust 内部一律 UTF-8 字节；跨 FFI 的文本偏移也是字节（`rcode-buffer`/`rcode-fs` 已如此）。打开上限 64 MiB（Q-T12-3），故 `u32` 足够，无需 `u64`。
+3. **库代码不 panic**：workspace 已 `deny` `unwrap_used`/`expect_used`/`panic`，并对本仓库代码 `forbid(unsafe_code)`；依赖内部的 `unsafe` 不在此列。
+4. **同步 FFI ≤ 4 ms**（`skills/rust-core`）：10 MB 文本的解析不能每次都放在同步入口；分片/异步/只按视口计算由 T-0020 依据实测决定。
+5. **构建可复现**：Android 侧只有 `cargo-ndk` + `cc`；构建期不得依赖 node 或 tree-sitter CLI 做代码生成（Termux/CI 都要能重跑）。
+6. **依赖政策**：`conventions.md` §6 五项清单；LICENSE 只进 `THIRD_PARTY_NOTICES.md`，不进 APK。
+7. **不引入 Kotlin 侧高亮依赖**：不得在 Kotlin/JVM 重实现高亮（违反 G3 与 §2）。
+
+## 备选方案
+
+1. **方案 A：`tree-sitter` + `tree-sitter-highlight`**（推荐）
+   - 优点：
+     - A10 的“增量重解析 == 全量解析”就是 tree-sitter 的模型（`Tree::edit` + 增量 `parse`），T-0019 有现成的正确性判据。
+     - query capture 天然是节点字节范围，满足“span 不跨 UTF-8 字符边界”，无需把行文本重新映射回字节。
+     - grammar 是 C（预生成 `parser.c`），由 `cc` 在 `cargo-ndk` 下编译，与现有 `core/` 构建链一致；不需要正则引擎、不需要运行时解析 grammar JSON。
+     - 官方 grammar 维护活跃、许可证简单（预计 MIT），`tree-sitter-highlight` 已在编辑器/文档工具中广泛使用。
+     - Markdown 的 fenced code 内嵌高亮有现成机制（injections），可以在 M1 之后按需打开。
+   - 缺点：
+     - 每个语言都会让 `.so` 增加一份 parser 表（需实测，登记到 T-0017 交接记录）。
+     - grammar crate 版本与 query 节点名强绑定，升级必须同步。
+     - `tree-sitter-markdown` 是 block/inline 双子 grammar，接入比 JSON 复杂。
+     - 10 MB 全文解析可能超过 4 ms 同步预算，需要 T-0020 设计视口/分片策略。
+     - Kotlin grammar 只有第三方来源，T-0018 需要单独做 §6 审批。
+
+2. **方案 B：`lumis`（Shiki/TextMate 的 Rust 移植）**
+   - 优点：`.tmLanguage.json` 生态大，语法与 VS Code/Shiki 主题保真；现成 grammar 资产多。
+   - 缺点：
+     - TextMate 是**行级状态机**，没有编辑感知的增量 API；A10 的“增量 == 全量”判定要么放弃，要么自己造一套增量行状态缓存，T-0019 的验收要重写。
+     - 依赖 Oniguruma 正则引擎与运行时 `.tmLanguage.json`；在 Termux/`cargo-ndk` 下的构建代价（bindgen/libclang、交叉编译）未验证，正则语义与 fidelity 还需逐语言核对。
+     - 输出是逐行 scope 区间，映射回字节范围与“多行构造不切断字符”的契约要额外实现一层。
+     - 各 `.tmLanguage.json` 许可证来源分散，逐语言审许可证比 tree-sitter 生态重；Q11 的问法已经按 tree-sitter grammar 起草。
+   - 定位：记录为备选，不采用。若将来 M2 需要主题保真（VS Code 主题导入），再以新 ADR 评估，不在本 ADR 内预留。
+
+3. **方案 C：只用 `tree-sitter` + 自己的 `Query`/`QueryCursor` 遍历**（方案 A 的子变体）
+   - 优点：少一层依赖；capture 优先级、`#match?` 谓词、注入处理全部自己控制，FFI 输出可以直接是扁平 span。
+   - 缺点：`tree-sitter-highlight` 已经处理了嵌套 capture 的优先级、注释/字符串内的叠加、`injections`/`locals` 查询；自己实现等于重写一遍，容易出现“快照稳定但语义不对”的问题。
+   - 定位：作为 A 的回退。若 T-0017 发现 `tree-sitter-highlight` 的类别模型与输出形状不合适，**先提交 ADR 修订**再切换，不在实现里私换。
+
+4. **方案 D：Kotlin 侧高亮库（如 JVM 语法高亮库）**：违反 G3 与 §2（计算密集逻辑不放 Kotlin），且无法复用 T-0019 的增量测试；排除。
+
+## 决定（方案 A，待批准）
+
+采用 **`tree-sitter` + `tree-sitter-highlight`**：Rust 持有 parser 与 highlight 配置，对外只暴露“文本 → 字节 span 列表”，Kotlin 只按类别取颜色绘制。选择理由：唯一同时满足 A10 增量判据、字节 span 契约与现有 `cc`/`cargo-ndk` 构建链的方案；方案 B 要重写 A10，方案 C 是 A 的回退。
+
+以下小节是约束性内容，T-0017 的实现必须遵守；具体函数签名、crate 版本与 query 内容可在实现时调整，但单位、类别语义、失败语义与所有权不得放宽。
+
+### 1. 框架与版本
+
+- 依赖 `tree-sitter` 与 `tree-sitter-highlight`，两者取**同一版本线**并在 `Cargo.lock` 中 pin；实际版本号在 T-0017 领取时按 `conventions.md` §6 确定并记录在任务单/PR。
+- grammar crate 与 `tree-sitter` 的兼容版本（`LANGUAGE` 常量类型随版本变化）由 `Cargo.lock` 解析结果保证；升级任一项都需要重新走 §6。
+- 不使用 `tree-sitter` 的 `wasm`、`std` 之外的可选 feature，除非 §6 另有批准。
+
+### 2. grammar 与 query 交付
+
+- JSON、Markdown 两个 grammar 以 crates.io 依赖引入，**不** vendor 预生成的 `parser.c`，**不**在构建期从 `grammar.js` 生成（避免 node/tree-sitter CLI）。
+- query 文件 vendor 到 `core/crates/rcode-syntax/queries/<language>/`，至少 `highlights.scm`，用 `include_str!` 嵌入。理由：query 里的节点名与 grammar 版本强绑定，vendor 后升级是显式 diff，而不是隐式漂移。
+- 每个 grammar 与 query 记录来源仓库、版本/commit 与许可证到仓库根的 `THIRD_PARTY_NOTICES.md`；`rcode-syntax/README.md` 链接过去。
+- `tree-sitter-markdown` 的 block/inline 双子 grammar 用法（是否两份 `HighlightConfiguration`、如何拼接 span）在 T-0017 的实现中固定下来并写进 crate README；本 ADR 不预设实现细节。
+- 语言选择：T-0017 只接受显式 `Language` 参数（`Json`、`Markdown`）；扩展名 → 语言的映射属 T-0018。
+
+### 3. 输出契约
+
+```rust
+pub struct Span { pub start_byte: u32, pub end_byte: u32, pub category: Category }
+```
+
+- 单位：**UTF-8 字节，相对 `text` 起点**，半开区间 `[start_byte, end_byte)`；与 `EditorCursorState`/`EditorLine.startByte` 一致。
+- 不变量（由测试锁定）：
+  - `0 <= start_byte < end_byte <= text.len()`；
+  - 两个边界都落在 UTF-8 字符边界上（tree-sitter 节点保证，测试兜底）；
+  - 按 `start_byte` 严格升序且互不重叠；
+  - 空文本返回空 `Vec`；任何输入都不 panic（把 `Parser::parse` 的 `Option` 映射为 `SyntaxError`，不 `unwrap`）。
+- 解析失败不是 API 失败：JSON 语法错误由 tree-sitter 产出 `ERROR`/缺失节点，照常返回可用的 span；只有 query 配置失败、内部状态错误才返回 `SyntaxError`。
+- 类别只在 Rust 定义，作为唯一跨边界语义；capture 名 → `Category` 的映射表写在 `rcode-syntax` 内（不放 query），未知 capture 归 `Other`。
+- 类别集合（18 类，冻结为 API；新增类别视为兼容变更，改名/删除不兼容）：
+  `Keyword, String, Number, Comment, Constant, Function, Type, Variable, Property, Operator, Punctuation, Tag, Attribute, MarkupHeading, MarkupLink, MarkupCode, MarkupEmphasis, Other`
+- 颜色、字体属性、主题全部留在 Kotlin（T-0020）；`rcode-syntax` 不感知主题。
+
+### 4. API 形状与线程
+
+- T-0017 交付纯全量接口：`SyntaxEngine::highlight(&self, language, text) -> Result<Vec<Span>, SyntaxError>`；`SyntaxEngine::new()` 负责编译/配置 query，失败即可诊断。
+- **不**在 T-0017 冻结增量接口（`SyntaxSession`/`Tree::edit` 的 FFI 形状属 T-0019），**不**在 T-0017 导出 UniFFI（FFI 形状属 T-0020）。这样避免两次冻结同一份协议。
+- `SyntaxEngine` 必须 `Send + Sync`：T-0020 会在 `Dispatchers.Default` 调用；内部不持有跨调用的可变状态（每次 `highlight` 自建 `Parser` 或使用 `&self` 可复用的解析器，二者择一，以基准结果决定）。
+- 10 MB 全量 parse + highlight 的耗时由 T-0017 的 Criterion 基准记录；是否分片、只高亮视口、或转成异步接口，由 **T-0020** 按数据决定，本 ADR 不预设。
+
+### 5. Markdown 内嵌代码（injections）
+
+M1 **不启用** injections：Markdown 只高亮自身标记（标题、列表、强调、链接、行内代码、代码块围栏），代码块内部按普通文本。理由：injections 需要语言注册表、`injections.scm` 与 block/inline 拼接，收益不抵 M1 风险。若将来要做，新增任务并在 T-0018 之后评估，不改变本 ADR 的所有权划分。
+
+### 6. 构建、体积与 CI
+
+- grammar 的 C 由 `cc` 在 `cargo-ndk` 下编译（arm64-v8a）；T-0017 记录 `cargo ndk -t arm64-v8a -- build -p rcode-syntax` 的结果与每个 grammar 的编译产物大小，作为 APK 增量估算；真实 APK 增量在 T-0020 接线后测。
+- T-0017 不修改 `scripts/build-core.sh`、不改 Gradle、不把 `rcode-syntax` 放进 `jniLibs`（`rcode-ffi` 尚未依赖它）。
+- 不在 CI 里降低现有检查；若后续要加交叉编译步骤，只增不减。
+
+### 7. 失败与降级
+
+- `SyntaxEngine::new()` 失败（query 配置错误、grammar 不兼容）是启动期可诊断错误，返回 `SyntaxError` 并记录日志，不 panic。
+- `highlight` 返回 `Err` 时 T-0020 的降级策略是“本次不高亮、照常编辑/绘制”，不得让高亮失败阻塞打开或输入。
+- 日志用 `tracing`（`rcode-*-` 现有约定），不把错误信息送到 UI 文案层。
+
+### 8. 测试契约（T-0017 交付，T-0019 扩展）
+
+- `insta` 快照：JSON、Markdown 各一份 fixture 至少，快照进仓库；新增/变更快照必须人工过目后再 `--accept`。
+- `proptest`：任意 UTF-8 文本（含 CJK、emoji、组合字符）满足第 3 节全部不变量；同输入两次结果一致。
+- 回归 seeds 放 `core/tests/regressions/` 并提交。
+- T-0019 在同一契约上增加“增量结果 == 全量结果”与“只重算受影响范围”的断言，不修改 span 语义。
+
+## 后果
+
+- **正面**：
+  - A10 有明确的实现路径与判据；T-0019 不必重新发明增量模型。
+  - span 是纯字节区间 + 类别，T-0020 的 FFI 协议可以做成批量数组（无嵌套、无字符串），易于做视口/预取。
+  - 构建链不新增 node、正则引擎或运行时 JSON；grammar 只是 C。
+  - 许可证与来源集中登记，评审可逐项核对。
+- **负面 / 风险**：
+  - `.so` 体积随语言数增长，M1 五种语言的增量要在 T-0020 前测出来；若超出预期，按需拆分语言包（后续 ADR）。
+  - grammar 与 query 必须同步升级；漂移会表现为快照变化或 capture 缺失。
+  - Kotlin grammar 只有第三方来源（T-0018），维护与许可证风险未消；T-0017 的框架必须允许“某语言不注册”。
+  - 10 MB 全量高亮可能超 4 ms 同步预算；视口/分片策略推迟到 T-0020，存在返工可能（本 ADR 已明确不提前冻结增量/FFI 接口以降低返工面）。
+  - `tree-sitter-markdown` 双子 grammar 的接入复杂，可能比 JSON 多花一天量级的时间。
+  - 类别集合若后来发现不足，新增类别需要同时改 Rust 与 Kotlin 映射；本 ADR 用 18 类预留了 Markdown 与常见代码语言的粒度。
+- **需要跟进的任务**：
+  - **T-0017**：按本 ADR 实现框架 + JSON/Markdown；填 `conventions.md` §6 清单；记录基准与体积；写 `THIRD_PARTY_NOTICES.md` 与 crate README；更新 `architecture.md` §3/§5。
+  - **T-0018**：追加 Kotlin/Python/Rust grammar 与扩展名映射；对 Kotlin grammar 单独做 §6 审批。
+  - **T-0019**：增量 API（`Tree::edit` + 增量 `parse`）与一致性测试；如需改变 span 语义，先修订本 ADR。
+  - **T-0020**：FFI 形状（批量 span、缓存键、视口/预取）、同步 4 ms 预算与降级策略；据基准决定分片/异步。
+  - **T-0025**：用 T-0017 的基准数据校准 A1–A3。
+  - **backlog**：Markdown injections（代码块内嵌高亮）在 T-0018 之后重新评估。
+
+## 待人类确认（Proposed 转 Accepted 的前置）
+
+- [ ] **Q-T17-1**：框架选 tree-sitter（方案 A）而不是 `lumis`（方案 B）。
+- [ ] **Q-T17-2**：grammar 以 crates.io crate 引入 + query vendor（不 vendor `parser.c`、不构建期生成）。
+- [ ] **Q-T17-3 / 本 ADR §5**：M1 不做 Markdown injections。
+- [ ] **Q-T17-4 / 本 ADR §3**：18 类 `Category` 冻结为 API。
+- [ ] **Q-T17-5/6 / 本 ADR §4**：T-0017 不导出 FFI、不冻结增量接口。
+- [ ] **Q-T17-8**：以 backlog 的“JSON + Markdown 先跑通”为准，并把 `roadmap.md` §1.2 的 `syntax(框架+Rust/JSON)` 改为 `syntax(框架+JSON/Markdown)`。
+- [ ] **§6 依赖清单**：`tree-sitter`、`tree-sitter-highlight`、`tree-sitter-json`、`tree-sitter-markdown` 逐项通过（许可证、近 12 个月维护、体积、替代方案、FFI/线程影响），并记录要 pin 的版本。
+- [ ] 以上全部确认后，本 ADR 状态改为 **Accepted**，T-0017 才能从“待确认”改为“Ready”。

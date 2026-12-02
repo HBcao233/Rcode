@@ -174,7 +174,7 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 - [ ] **V8** `CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax` 成功；grammar 编译产物大小已记录（APK 增量留 T-0020 测）。
 - [ ] **V9** 依赖检查清单（§6）五项逐条填写，并获人类批准；`Cargo.lock` 已提交；`./gradlew :app:assembleDebug` 仍通过。
 - [ ] **V10** `THIRD_PARTY_NOTICES.md` 列出每个 crate/grammar/query 的版本、许可证与来源；`rcode-syntax/README.md` 已写（职责、API 表、偏移单位、不变量、命令）。
-- [ ] **V11** ADR-0004 已提交（Proposed），内容与本任务单的选型一致；Accepted 由人类批准后更新状态。
+- [x] **V11** ADR-0004 已提交（Proposed，`.agents/decisions/0004-syntax-highlighting.md`），内容与本任务单的选型一致；Accepted 由人类批准后更新状态。
 - [ ] **V12** 未新增 Kotlin/Android 依赖、未改 Manifest/签名/包名、未改 Gradle/CI 分级；`git diff` 只包含本任务列出的文件。
 - [ ] **V13** DoD（`conventions.md` §7）本机可完成部分：`cargo fmt --check`、`cargo clippy`、`cargo test --workspace`、快照评审、基准、交叉编译均执行并贴结果；`architecture.md`/`roadmap.md`/`backlog.md`/任务单已更新。
 
@@ -198,8 +198,8 @@ CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
 ## 交接记录
 
 - 日期：2026-12-02
-- 分支与提交：`docs/m1-t17-syntax-framework`（本任务单；无代码）
-- 已完成：按 backlog T-0017 起草任务单；明确 tree-sitter 选型与备选对比、grammar/query 交付方式、类别与 API 形状、测试/基准/交叉编译验收；把 roadmap 依赖图与 backlog 的范围冲突记为 Q-T17-8。
-- 未完成：ADR-0004、§6 依赖审批、实现与测试均未开始。
-- 测试结果：本任务为文档起草，未运行测试（仅做只读调研：`core/` 现状、`architecture.md` §2/§5、`roadmap.md` M1/A10、`backlog.md` Q11/Q13、`scripts/build-core.sh`）。
-- 下一步建议：人类回答 Q-T17-1/2/3/8 并指定要 pin 的 crate 版本；随后领取任务，先写 ADR-0004 与 §6 清单。
+- 分支与提交：`docs/m1-t17-syntax-framework`；`5fdb640 docs(tasks): draft T-0017 syntax framework`（本任务单）；ADR-0004 见同分支后续提交
+- 已完成：按 backlog T-0017 起草任务单；明确 tree-sitter 选型与备选对比、grammar/query 交付方式、类别与 API 形状、测试/基准/交叉编译验收；把 roadmap 依赖图与 backlog 的范围冲突记为 Q-T17-8。同分支起草 `.agents/decisions/0004-syntax-highlighting.md`（Proposed）：记录方案 A/B/C/D 对比、grammar/query 交付、span 与 18 类 `Category` 契约、不导出 FFI/不冻结增量、injections 不进 M1、构建/体积与失败降级，并列出转 Accepted 的前置清单。
+- 未完成：人类确认（Q-T17-1/2/3/4/5/6/8、`conventions.md` §6 清单、ADR-0004 Accepted）、实现与测试均未开始。
+- 测试结果：本任务为文档起草，未运行测试（仅做只读调研：`core/` 现状、`architecture.md` §2/§5、`roadmap.md` M1/A10、`backlog.md` Q11/Q13、`scripts/build-core.sh`、ADR-0001..0003 的写法）。
+- 下一步建议：人类按 ADR-0004 的“待确认”清单逐项确认并指定要 pin 的 crate 版本；随后领取任务，先填 §6 清单，再从 JSON 快照测试开始。
