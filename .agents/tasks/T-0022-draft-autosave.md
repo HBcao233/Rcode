@@ -3,7 +3,7 @@
 - **ID**：T-0022
 - **里程碑**：M1（G4；A8/A9 的前半段，恢复流程见 T-0023）
 - **类型**：feat
-- **状态**：待确认（等待人类对 Q-T22-1…5 的选择；默认按“推荐”实现）
+- **状态**：Ready
 - **负责人**：未领取
 - **分支**：实现分支建议 `feat/m1-t22-draft-autosave`（本任务单由 `docs/m1-t22-draft-autosave` 起草）
 - **涉及模块**：platform（新建 `app/src/main/kotlin/com/hbcao/rcode/platform/draft/`）、state（`MainViewModel` 触发与生命周期）、app（`MainActivity.onStop`）、`app/src/test`、`CHANGELOG.md`、`architecture.md` §3.6
@@ -137,6 +137,7 @@
 - [ ] **V9** 10 MB 文档的草稿写入耗时与峰值已记录到交接记录；未阻塞输入，未在 `onDraw` 中触发。
 - [ ] **V10** DoD（`conventions.md` §7）本机可完成部分满足：`ktlintCheck`、`lintDebug`、`testDebugUnitTest`、`assembleDebug` 通过；`CHANGELOG.md`、`architecture.md` §3.6、任务单与 backlog 已更新。本任务不涉及 UI，不需要截图。
 - [ ] **V11** 未新增依赖、未改 Manifest/签名/包名、未新增 ADR；`git diff` 只包含本任务列出的文件。
+- [ ] **V12** 第一次按返回键时显示 Toast，在 2000 ms 内再次按返回键才退出（Q-T22-6）
 
 ## 测试方案
 
@@ -157,21 +158,18 @@
 ## 待确认/已确认
 
 - [x] **Q5 草稿策略**（`backlog.md` 已确认）：应用私有目录；保存成功或用户放弃后删除；单文件一份；保留 7 天。本任务按此实现。
-- [ ] **Q-T22-1 触发节奏**
-  - 推荐：编辑停顿 1 500 ms 写入；连续输入时最多 15 s 落盘一次；`Activity.onStop` 立即 flush。
-  - 备选：固定 10 s 定时写入（实现更简单，但杀进程前的输入窗口更大）。
-- [ ] **Q-T22-2 草稿内容形态**
-  - 推荐：存 `EditorSession::encode(format())` 的输出字节，并记录 `DocumentFormat` 与 `version`；恢复时可直接 `open(payload)`，保留 BOM/CRLF。
-  - 备选：只存规范化 UTF-8 文本，恢复时按原格式重新编码（多一次转换，`DocumentFormat` 仍需记录）。
-- [ ] **Q-T22-3 `untitled.txt` 是否自动保存**
-  - 推荐：保存，`DraftKey = "untitled"`；这样启动即编辑的文档也能被 G4 覆盖。
-  - 备选：只对已打开文件保存草稿（A8 的手动用例主要针对已打开文件）。
-- [ ] **Q-T22-4 10 MB 文档的写入频率**
-  - 推荐：与普通文档相同（停顿 15 s），由 `encode` + 写盘实测决定是否调大；失败不阻塞编辑。
-  - 备选：超过 10 MiB 时只在 `ON_STOP` 与每 60 s 写一次，降低 I/O 与耗电。
-- [ ] **Q-T22-5 “用户放弃”的删除时机**
-  - 推荐：`onSaved` 成功后删除；`runOpen` 的“放弃未保存编辑”确认为真时删除**旧文档**草稿；应用正常退出不删除（进程被杀时草稿必须保留）。T-0023 的“丢弃恢复内容”也走 `DraftStore.delete`。
-  - 备选：仅保存成功后删除，打开新文件时保留旧草稿，交给 T-0023 决定（会让 7 天内旧草稿一直存在，但恢复提示更完整）。
+- [x] **Q-T22-1 触发节奏**
+  - 编辑停顿 1 500 ms 写入；连续输入时最多 15 s 落盘一次；`Activity.onStop` 立即 flush。
+- [x] **Q-T22-2 草稿内容形态**
+  - 存 `EditorSession::encode(format())` 的输出字节，并记录 `DocumentFormat` 与 `version`；恢复时可直接 `open(payload)`，保留 BOM/CRLF。
+- [x] **Q-T22-3 `untitled.txt` 是否自动保存**
+  - 保存，`DraftKey = "untitled"`；这样启动即编辑的文档也能被 G4 覆盖。
+- [x] **Q-T22-4 10 MB 文档的写入频率**
+  - 与普通文档相同，由 `encode` + 写盘实测决定是否调大；失败不阻塞编辑。
+- [x] **Q-T22-5 “用户放弃”的删除时机**
+  - `onSaved` 成功后删除；`runOpen` 的“放弃未保存编辑”确认为真时删除**旧文档**草稿；应用正常退出不删除（进程被杀时草稿必须保留）。T-0023 的“丢弃恢复内容”也走 `DraftStore.delete`。
+- [x] **Q-T22-6 按返回键正常退出需确认是否在本任务加**
+  - 是。形态：第一次按返回键时显示 Toast，内容‘再按一次退出程序’，显示时长 2000 ms，在 2000 ms 内再次按返回键才退出
 
 ## 计划
 
@@ -193,4 +191,4 @@
 - 已完成：起草本任务单，明确存储格式、写入协议、触发策略、保留期与 A9 测试方案。
 - 未完成：Q-T22-1…5 待人类确认；实现、测试与文档更新均未开始。
 - 测试结果：本任务为文档起草，未运行测试。
-- 下一步建议：人类确认 Q-T22-1…5 后，把状态改为 Ready 并由实现 agent 按“计划”领取；恢复流程在 `DraftStore` 稳定后交给 T-0023。
+- 下一步建议：由实现 agent 按“计划”领取；恢复流程在 `DraftStore` 稳定后交给 T-0023。
