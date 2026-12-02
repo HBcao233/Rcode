@@ -4,8 +4,8 @@
 
 ## 当前状态
 
-- 当前里程碑：**M1 核心编辑器**（M1.0 最小编辑器纵切实现完成，待真机验证 A0.1–A0.3；T-0022 草稿自动保存已 Review；T-0023 草稿恢复已 Review；T-0017 高亮框架 + JSON/Markdown 已 Review，待合入 `main`；T-0018 任务单已起草，待确认）
-- 最近更新：2026-12-02（起草 T-0018 Kotlin/Python/Rust grammar 任务单；Q-T18-1..8 待人类确认）
+- 当前里程碑：**M1 核心编辑器**（M1.0 最小编辑器纵切实现完成，待真机验证 A0.1–A0.3；T-0022 草稿自动保存已 Review；T-0023 草稿恢复已 Review；T-0017 高亮框架 + JSON/Markdown 已 Review，待合入 `main`；T-0018 Kotlin/Python/Rust grammar 已 Review（分支 `feat/m1-t18-grammars`），grammar 体积超出 Q-T18-6 预算，待人类裁决）
+- 最近更新：2026-12-02（T-0018 实现完成：三语言 + `from_path` + capture 审计 + 快照/属性/基准；Kotlin 改用 `tree-sitter-kotlin-ng` 1.1.0 并自写 query；报告对象体积变化）
 
 ---
 

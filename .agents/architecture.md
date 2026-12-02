@@ -79,14 +79,15 @@ Kotlin 不得缓存完整文本副本作为权威数据。
 - 版本与缓存（T-0011）：版本号在会话生命周期内单调递增，`open` 也递增一次（即使字节内容相同），所以 Kotlin 的布局缓存键 `(document_id, version, line_index, font_config)` 中 `document_id` 只用于区分不同打开动作，不用于抵消版本回退；本任务不把文档 id 暴露到 FFI。
 - 撤销/重做（T-0008）：`EditorSession` 的 `Doc` 持有 `rcode-buffer::History`，与 `TextBuffer` 共用一把 `Mutex`。undo/redo 是一次 rope 替换，返回新版本号；历史按 64 MiB 文本字节截断最旧组，连续编辑在 500 ms 窗口内合并为一步。Kotlin 只拿到 `undo()`/`redo()`/`canUndo()`/`canRedo()`/`clearHistory()` 与组合边界，看不到组结构。
 
-### 3.3.1 语法高亮（T-0017，ADR-0004）
+### 3.3.1 语法高亮（T-0017 框架，T-0018 语言集，ADR-0004）
 - **归属**：高亮计算全部在 `core/crates/rcode-syntax`（纯 Rust，不接触 UniFFI/Android）；Kotlin 只按 `Category` 取主题颜色绘制（T-0020）。grammar 的 C 由 `cc` 在 `cargo-ndk` 下编译，不引入 node/tree-sitter CLI。
 - **span 契约**：`Span { start_byte, end_byte, category }`，单位是**相对传入文本起点的 UTF-8 字节**、半开区间；`0 <= start < end <= len`，两端都在字符边界，按 `start` 严格递增且互不重叠；空文本返回空 `Vec`。`u32` 足够（打开上限 64 MiB，Q-T12-3），更大的输入返回 `TextTooLarge` 而不是截断。
 - **失败语义**：文档本身的语法错误**不是** API 错误（tree-sitter 产出 `ERROR` 节点，照常返回能标出的 span）；只有 query 编译、grammar 加载或内部错误才返回 `SyntaxError`，调用方降级为“本次不高亮”，不得阻塞打开或输入（ADR-0004 §7）。
 - **类别**：18 个 `Category` 冻结为跨边界语义（ADR-0004 §3）；capture 名 → 类别的映射表在 `rcode-syntax/src/capture.rs`，`every_query_capture_is_audited` 保证 vendored query 里出现的每个 capture 都有显式条目（包括 `@none` 这类“故意不高亮”）。
 - **Markdown 双子 grammar**：block grammar 解析一次得到结构 span（标题、围栏、列表/引用标记），同一棵树给出 `inline` / `pipe_table_cell` 节点的字节范围，再逐个用 inline grammar 高亮；因此围栏代码块内容不会被当成 Markdown 再解析（Q-T17-3 不启用 injections），block span 与 inline span 重叠时 block 优先。
-- **线程与预算**：`SyntaxEngine` 不可变且 `Send + Sync`，每次 `highlight` 自建 `Highlighter`/`Parser`，调用间无隐藏状态；全量 10 MB 高亮实测 JSON 4.6 s、Markdown 30 s，远超同步 FFI 的 4 ms 预算，因此“视口 + 预取一屏、是否分片/异步”是 T-0020 的范围（基准数据见 `core/crates/rcode-syntax/README.md`）。
-- **分工**：T-0017 只交付框架 + JSON/Markdown 与全量接口；Kotlin/Python/Rust 与扩展名映射属 T-0018，`Tree::edit` 增量与一致性测试属 T-0019，FFI 与渲染属 T-0020。
+- **线程与预算**：`SyntaxEngine` 不可变且 `Send + Sync`，每次 `highlight` 自建 `Highlighter`/`Parser`，调用间无隐藏状态；全量 10 MB 高亮实测 JSON 4.5 s、Markdown 30 s，1 MiB 代码语言 0.6–0.7 s，远超同步 FFI 的 4 ms 预算，因此“视口 + 预取一屏、是否分片/异步”是 T-0020 的范围（基准数据见 `core/crates/rcode-syntax/README.md`）。
+- **语言选择**：语言由扩展名映射（`Language::from_path`，T-0018），大小写不敏、取最后一个扩展名、不做内容嗅探；未知扩展名返回 `None` → 不高亮但可正常编辑。M1 语言集为 Kotlin、Rust、JSON、Markdown、Python（Q11）。
+- **分工**：T-0017 交付框架 + JSON/Markdown 与全量接口；T-0018 追加 Kotlin/Python/Rust 与扩展名映射；`Tree::edit` 增量与一致性测试属 T-0019，FFI 与渲染属 T-0020。
 
 ### 3.4 线程模型
 - UI 线程：仅做绘制和输入分发。
@@ -144,7 +145,7 @@ Rcode/
 | 用途 | 候选 | 备注 |
 |---|---|---|
 | 文本缓冲 | `ropey` | 成熟的 rope 实现 |
-| 语法高亮 | `tree-sitter` + `tree-sitter-highlight`（0.27.2）、`tree-sitter-json`（0.24.8）、`tree-sitter-md`（0.5.4） | 见 ADR-0004；query vendor 在 `core/crates/rcode-syntax/queries/`，版本 pin 在 `core/Cargo.lock` |
+| 语法高亮 | `tree-sitter` + `tree-sitter-highlight`（0.27.2）、`tree-sitter-json`（0.24.8）、`tree-sitter-md`（0.5.4）、`tree-sitter-python`（0.25.0）、`tree-sitter-rust`（0.24.2）、`tree-sitter-kotlin-ng`（1.1.0） | 见 ADR-0004；query vendor 在 `core/crates/rcode-syntax/queries/`，版本 pin 在 `core/Cargo.lock` |
 | 文件遍历 | `ignore` | ripgrep 同源，支持 .gitignore |
 | 搜索 | `grep-regex`、`grep-searcher` | 与 ripgrep 相同 |
 | FFI | `uniffi` | 生成 Kotlin 绑定 |

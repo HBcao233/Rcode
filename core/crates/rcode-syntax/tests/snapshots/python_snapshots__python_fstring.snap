@@ -1,0 +1,14 @@
+---
+source: crates/rcode-syntax/tests/python_snapshots.rs
+expression: "support::render(text, &spans)"
+---
+   0..4    Variable       "name"
+   5..6    Operator       "="
+   7..14   String         "\"Rcode\""
+  15..20   Function       "print"
+  21..30   String         "f\"Hello, "
+  30..31   Punctuation    "{"
+  31..35   Variable       "name"
+  35..41   String         "!r:>10"
+  41..42   Punctuation    "}"
+  42..43   String         "\""

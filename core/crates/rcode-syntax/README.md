@@ -3,10 +3,10 @@
 Syntax highlighting for Rcode: tree-sitter grammars in, flat UTF-8 byte spans
 out. Pure Rust — no UniFFI, no Android APIs, no Kotlin.
 
-T-0017 ships JSON and Markdown. Kotlin/Python/Rust grammars and the
-file-extension → language mapping are T-0018; incremental parsing (`Tree::edit`)
-is T-0019; the FFI surface and the viewport/prefetch policy are T-0020. The
-framework choice and the contract are fixed by
+T-0017 shipped the framework and JSON/Markdown; T-0018 adds Kotlin, Python and
+Rust plus the file-extension → language mapping. Incremental parsing
+(`Tree::edit`) is T-0019; the FFI surface and the viewport/prefetch policy are
+T-0020. The framework choice and the contract are fixed by
 [ADR-0004](../../../.agents/decisions/0004-syntax-highlighting.md).
 
 ## Public API
@@ -15,7 +15,9 @@ framework choice and the contract are fixed by
 |---|---|
 | `SyntaxEngine::new() -> Result<SyntaxEngine, SyntaxError>` | Compile the grammars and the vendored queries once; intended for start-up. |
 | `SyntaxEngine::highlight(Language, &str) -> Result<Vec<Span>, SyntaxError>` | Full parse + highlight of the whole text. |
-| `Language::{Json, Markdown}` | Grammar selector; the caller always passes it explicitly. |
+| `Language::{Json, Kotlin, Markdown, Python, Rust}` | Grammar selector; the caller always passes it explicitly (use `Language::from_path` to derive it from a file name). |
+| `Language::from_path(&str) -> Option<Language>` | Pure, case-insensitive extension lookup (see below). |
+| `Language::ALL` | Every registered language, in compile order; used by the property tests. |
 | `Span { start_byte, end_byte, category }` | One half-open UTF-8 byte range and what to paint it as. |
 | `Category` | The frozen 18-value paint vocabulary (ADR-0004 §3); colors stay in Kotlin. |
 | `SyntaxError` | Query/language/parse/internal failures, all `thiserror`-described. |
@@ -24,6 +26,34 @@ framework choice and the contract are fixed by
 (asserted by `engine_is_send_and_sync`). Each call allocates its own
 `Highlighter`/`Parser`, so T-0020 can call it from `Dispatchers.Default` or from
 several threads without a lock.
+
+## File name → language (`Language::from_path`)
+
+```rust
+pub fn from_path(path: &str) -> Option<Language>
+```
+
+- **Extension only, no content sniffing** (Q-T18-5): shebangs, `Makefile`-style
+  names and unknown extensions all return `None`; the file is still editable,
+  it is just not highlighted in M1.
+- Case-insensitive (`Main.KT` → Kotlin) and uses the **last** extension
+  (`a.test.py` → Python).
+- Only the last path segment is considered (`/a/b/c.rs` → Rust).
+- A bare name (`README`), a trailing dot (`notes.`) and a dot-file whose whole
+  name is the extension (`.py`, `.kts`) return `None` — the same rule as
+  `std::path::Path`, which does not treat a leading dot as an extension.
+- Pure and allocation-free; Kotlin passes the SAF display name, it never reads
+  the document to choose a grammar (T-0020 wiring).
+
+| Extension | Language |
+|---|---|
+| `.kt`, `.kts` | `Kotlin` |
+| `.py`, `.pyi`, `.pyw` | `Python` |
+| `.rs` | `Rust` |
+| `.json` | `Json` |
+| `.md`, `.markdown` | `Markdown` |
+
+Everything else → `None`.
 
 ## Span contract
 
@@ -40,7 +70,7 @@ several threads without a lock.
   Only query compilation, grammar loading or tree-sitter internals produce
   `Err`. Callers degrade to "no highlighting for this pass" (ADR-0004 §7).
 - Deterministic: the same input returns the same spans in the same order
-  (`highlight_is_deterministic`, plus the `proptest` suite).
+  (`highlight_is_deterministic`, plus the 5 × 1000-case `proptest` suite).
 - `u32` offsets are enough because opening is capped at 64 MiB (Q-T12-3); a
   bigger string returns `SyntaxError::TextTooLarge` instead of truncating.
 
@@ -52,9 +82,15 @@ several threads without a lock.
 | `tree-sitter-highlight` | 0.27.2 | MIT | github.com/tree-sitter/tree-sitter (same version line) |
 | `tree-sitter-json` | 0.24.8 | MIT | github.com/tree-sitter/tree-sitter-json |
 | `tree-sitter-md` | 0.5.4 | MIT | github.com/tree-sitter-grammars/tree-sitter-markdown |
+| `tree-sitter-python` | 0.25.0 | MIT | github.com/tree-sitter/tree-sitter-python |
+| `tree-sitter-rust` | 0.24.2 | MIT | github.com/tree-sitter/tree-sitter-rust |
+| `tree-sitter-kotlin-ng` | 1.1.0 | MIT | github.com/tree-sitter-grammars/tree-sitter-kotlin |
 | `queries/json/highlights.scm` | — | MIT (via tree-sitter-json) | `queries/highlights.scm` of that crate |
 | `queries/markdown/highlights.scm` | — | MIT crate, query text from nvim-treesitter (Apache-2.0) | `tree-sitter-markdown/queries/highlights.scm` |
 | `queries/markdown_inline/highlights.scm` | — | MIT crate, query text from nvim-treesitter (Apache-2.0) | `tree-sitter-markdown-inline/queries/highlights.scm` |
+| `queries/python/highlights.scm` | — | MIT (via tree-sitter-python) | `queries/highlights.scm` of that crate |
+| `queries/rust/highlights.scm` | — | MIT (via tree-sitter-rust) | `queries/highlights.scm` of that crate, two documented deviations |
+| `queries/kotlin/highlights.scm` | — | MIT OR Apache-2.0 (Rcode) | **authored for Rcode** against tree-sitter-kotlin-ng 1.1.0 |
 
 Exact resolved versions are pinned in `core/Cargo.lock`; the full license text
 inventory lives in [`THIRD_PARTY_NOTICES.md`](../../../THIRD_PARTY_NOTICES.md).
@@ -65,10 +101,36 @@ The queries are vendored and embedded with `include_str!`. They are bound to
 grammar node names, so a grammar upgrade is an explicit diff of these files
 followed by re-running the capture audit test.
 
-**Local deviation:** in `queries/json/highlights.scm` the `(pair key: …)`
-pattern is moved *after* `(string)`. `tree-sitter-highlight` keeps the last
-capture that matches a node, and a JSON key is itself a `string` node; with the
-upstream order every key would be painted as a plain string.
+### Kotlin: no upstream query exists
+
+`tree-sitter-kotlin-ng` 1.1.0 ships **no** `queries/` directory, and the
+generated node names differ from the older fwcd grammar (`identifier` instead
+of `simple_identifier`, no `navigation_suffix`), so the nvim-treesitter and
+Helix Kotlin queries — the Q-T18-2 fallback — do not compile against it. The
+query in `queries/kotlin/` is therefore written for this repository, covering
+keywords (including modifiers), comments/KDoc, strings with interpolation,
+numbers, types, functions, parameters, member access/calls, annotations,
+labels, operators and punctuation. It is the smallest reliable set: anything
+the grammar cannot express is left unpainted instead of guessed.
+
+### Local deviations
+
+**JSON** — `(pair key: …)` is moved *after* `(string)`. `tree-sitter-highlight`
+keeps the last capture that matches a node, and a JSON key is itself a
+`string` node; with the upstream order every key would be painted as a plain
+string.
+
+**Rust** — two deviations from `tree-sitter-rust` 0.24.2:
+
+1. `(identifier) @variable` is added at the top: upstream leaves ordinary
+   locals (`let greeting = …`) unpainted, which makes the Rust snapshot look
+   half-empty next to Kotlin/Python.
+2. `integer_literal` / `float_literal` are `@number` instead of
+   `@constant.builtin`: upstream collapses numeric literals into `Constant`.
+
+**Kotlin** — `#lua-match?` is not used anywhere (Neovim-only predicate);
+the authored query only uses `#match?`, `#eq?` and `#any-of?`, which
+tree-sitter-highlight evaluates natively.
 
 ## Markdown: block + inline
 
@@ -89,42 +151,74 @@ Consequences:
 - Inline content is parsed in slices, which is what the block tree offers; a
   whole-document inline parse is slower and would paint code fences.
 
-## Capture audit (V13)
+## Capture audit (V13 / V6)
 
 Every capture name used by a vendored query has an explicit row in
 `src/capture.rs` (`MAPPED` or `NOT_HIGHLIGHTED`). `every_query_capture_is_audited`
 fails if a query starts using a name that is not listed. `Other` is the
 documented fallback for future captures, not a substitute for this table.
+Nothing in the five queries currently falls through to `Other`; the only
+unmapped captures are the private `@_helper`-style names, which are listed in
+`NOT_HIGHLIGHTED`.
 
 | Capture | Category | Notes |
 |---|---|---|
 | `string.special.key` | `Property` | JSON object keys (`pair` key field). |
-| `string` | `String` | JSON strings. |
-| `escape` | `String` | JSON escape sequences; M1 has no separate escape category. |
+| `string` | `String` | JSON/string literals. |
+| `escape` | `String` | Escape sequences (M1 has no separate escape category). |
 | `number` | `Number` | |
-| `constant.builtin` | `Constant` | `true`, `false`, `null`. |
-| `comment` | `Comment` | JSONC comments; strict JSON never has any. |
+| `number.float` | `Number` | Kotlin floats; no separate float category. |
+| `constant.builtin` | `Constant` | `true`/`false`/`null`, Rust booleans. |
+| `constant` | `Constant` | Upper-case by convention (Python/Rust/Kotlin). |
+| `boolean` | `Constant` | Kotlin `@boolean` if a grammar upgrade adds it. |
+| `comment` | `Comment` | |
+| `comment.documentation` | `Comment` | KDoc/`///` doc comments; M1 has no doc category. |
 | `text.title` | `MarkupHeading` | ATX heading text, setext paragraph. |
 | `text.literal` | `MarkupCode` | Inline code span, link title, indented/fenced code block. |
 | `text.uri` | `MarkupLink` | Link destinations and autolinks. |
 | `text.reference` | `MarkupLink` | Link labels and link text. |
-| `punctuation.special` | `Punctuation` | Heading markers, list markers, rule, quote markers. |
-| `punctuation.delimiter` | `Punctuation` | Fence and emphasis/code delimiters, link brackets. |
+| `punctuation.special` | `Punctuation` | Heading/list/quote markers, Kotlin interpolation braces and `?`. |
+| `punctuation.delimiter` | `Punctuation` | Fence/emphasis/code delimiters, `:`/`;`/`.`/`,`/`::`. |
+| `punctuation.bracket` | `Punctuation` | `()[]{}`, Rust generic angle brackets. |
 | `string.escape` | `String` | Backslash escapes, hard line breaks. |
+| `string.regexp` | `String` | Kotlin regex literals (authored query). |
+| `character` | `String` | Char literals; M1 has no `Character` category. |
+| `character.special` | `Punctuation` | Kotlin wildcard import `*`. |
 | `text.emphasis` | `MarkupEmphasis` | Italic. |
 | `text.strong` | `MarkupEmphasis` | Bold; M1 merges bold and italic (ADR-0004 §3). |
-| `none` | — | Not painted: upstream "leave this node alone". The enclosing block decides (`code_fence_content` is inside `fenced_code_block`). |
+| `keyword` | `Keyword` | |
+| `keyword.*` | `Keyword` | `conditional`, `coroutine`, `directive`, `exception`, `function`, `import`, `modifier`, `repeat`, `return`, `type` collapse onto `Keyword`. |
+| `function` | `Function` | |
+| `function.*` | `Function` | `builtin`, `call`, `macro`, `method` collapse onto `Function`. |
+| `type` | `Type` | |
+| `type.builtin`, `type.definition` | `Type` | Collapsed onto `Type`. |
+| `constructor` | `Type` | Constructors name a type. |
+| `module` | `Type` | Kotlin package segments; M1 has no namespace category. |
+| `label` | `Type` | Rust lifetimes and Kotlin labels; painted like types. |
+| `variable` | `Variable` | |
+| `variable.parameter` | `Variable` | |
+| `variable.builtin` | `Variable` | `self`, `this`, `super`, `it`, `field`. |
+| `variable.member` | `Property` | Kotlin class parameters and member access. |
+| `property` | `Property` | JSON keys, Python attributes, Rust fields. |
+| `operator` | `Operator` | |
+| `attribute` | `Attribute` | Kotlin annotations, Rust `#[…]`. |
+| `none` | — | Not painted: upstream "leave this node alone". |
+| `spell` | — | Neovim-only spell-check marker (Kotlin query). |
+| `embedded` | — | Neovim-only embedded-language marker; M1 has no injections. |
+| `_class`, `_function`, `_import` | — | Private predicate helpers of the Kotlin query. |
 
 Known granularity losses (visible in the snapshots, per ADR-0004 §3): bold and
 italic share `MarkupEmphasis`; list/quote/fence markers share `Punctuation`;
-JSON escapes share `String`.
+JSON escapes share `String`; `keyword.*`/`function.*`/`type.*` sub-kinds share
+their base category; Rust `#[derive(…)]` leaves the `#`/brackets/whitespace
+between attributes painted as `Attribute`.
 
 ## Tests and benchmarks
 
 ```bash
 cd core
-cargo test -p rcode-syntax          # unit + insta snapshots + 3 × 1000-case properties
-cargo bench -p rcode-syntax         # 10 MB and 4 KiB JSON/Markdown
+cargo test -p rcode-syntax          # unit + 7 insta snapshots + 5 × 1000-case properties
+cargo bench -p rcode-syntax         # 10 MB JSON/Markdown, 1 MB and 4 KiB × 5 languages
 cargo insta test -p rcode-syntax --review   # review snapshot changes
 ```
 
@@ -133,26 +227,38 @@ failure seeds go to `core/tests/regressions/prop_syntax.txt` and are committed.
 
 ### Measured on 2026-12-02 (WIKO GAR-AN60, aarch64, 8 cores, Termux)
 
-`cargo bench -p rcode-syntax`, release profile, median of 10 samples:
+`cargo bench -p rcode-syntax`, release profile, mean of 10 samples:
 
 | Case | Time | Throughput |
 |---|---|---|
-| `json_10mb` | 4.63 s | 2.16 MiB/s |
-| `markdown_10mb` | 30.27 s | 338 KiB/s |
-| `json_4kb` | 1.70 ms | 2.32 MiB/s |
-| `markdown_4kb` | 12.03 ms | 338 KiB/s |
+| `json_10mb` | 4.49 s | 2.23 MiB/s |
+| `markdown_10mb` | 30.14 s | 332 KiB/s |
+| `json_1mb` | 443 ms | 2.26 MiB/s |
+| `markdown_1mb` | 2.99 s | 335 KiB/s |
+| `kotlin_1mb` | 646 ms | 1.55 MiB/s |
+| `python_1mb` | 597 ms | 1.67 MiB/s |
+| `rust_1mb` | 676 ms | 1.48 MiB/s |
+| `json_4kb` | 1.62 ms | 2.41 MiB/s |
+| `markdown_4kb` | 11.89 ms | 336 KiB/s |
+| `kotlin_4kb` | 2.50 ms | 1.56 MiB/s |
+| `python_4kb` | 2.29 ms | 1.70 MiB/s |
+| `rust_4kb` | 2.63 ms | 1.49 MiB/s |
 
-Both languages scale linearly, but full-document highlighting is far outside the
-4 ms synchronous-FFI budget (`skills/rust-core`). Component measurements taken
-during the same session: raw block parse is 0.95 ms for 4 KiB JSON and 2.52 ms
-for 4 KiB Markdown; the Markdown *inline* grammar alone costs 10.2 ms for the
-same 4 KiB. T-0020 must therefore highlight the viewport (plus prefetch) and
-reuse parses rather than re-highlight the whole document per frame.
+All languages scale linearly. Even code grammars are 1.5–1.7 MiB/s, i.e. 4 KiB
+of text costs ≈2.3–2.6 ms (inside the 4 ms synchronous budget) but 1 MiB costs
+0.6–0.7 s and 10 MB Markdown 30 s — far outside it. The Markdown *inline* pass
+dominates that file (measured during T-0017: 10.2 ms of the 12.0 ms 4 KiB
+total). T-0020 must therefore highlight the viewport (plus prefetch) and reuse
+parses instead of re-highlighting the whole document per frame.
 
-### Android cross-compilation (V8)
+### Android cross-compilation and object sizes (V9)
 
-`CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build --release -p rcode-syntax`
-succeeds. Release object sizes for the APK-increment estimate:
+```bash
+CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build -p rcode-syntax
+CARGO_NDK_ON_ANDROID=1 cargo ndk -t arm64-v8a -- build --release -p rcode-syntax
+```
+
+Both succeed. Release object sizes for the APK-increment estimate:
 
 | Object | Size |
 |---|---|
@@ -160,7 +266,13 @@ succeeds. Release object sizes for the APK-increment estimate:
 | `tree-sitter-json` `parser.o` | 12.5 KB |
 | `tree-sitter-md` block `parser.o` + `scanner.o` | 404 KB + 28.5 KB |
 | `tree-sitter-md` inline `parser.o` + `scanner.o` | 409 KB + 4.4 KB |
+| `tree-sitter-python` `parser.o` + `scanner.o` | 457 KB + 6.3 KB |
+| `tree-sitter-rust` `parser.o` + `scanner.o` | 1.12 MB + 6.2 KB |
+| `tree-sitter-kotlin-ng` `parser.o` + `scanner.o` | 3.34 MB + 10 KB |
 
-So JSON adds ≈13 KB and Markdown ≈846 KB of grammar objects; the real `.so`
-delta is measured in T-0020 once `rcode-ffi` links this crate. `rcode-syntax` is
-not in `jniLibs` yet.
+T-0018 adds ≈4.9 MiB of grammar objects, which is **above the 1.5 MB budget of
+Q-T18-6**; it was reported to the human instead of dropping a language (see
+T-0018's handoff record). Kotlin alone is 3.34 MB — the kotlin-ng state tables
+are simply large. The other four languages together are ≈1.55 MiB. The real
+`.so` delta is measured in T-0020 once `rcode-ffi` links this crate;
+`rcode-syntax` is not in `jniLibs` yet.

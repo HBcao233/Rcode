@@ -97,13 +97,13 @@ T-0017 已交付框架与 JSON/Markdown 两种语言（`core/crates/rcode-syntax
 
 ## 依赖检查清单（`conventions.md` §6，领取时逐项填）
 
-| # | 问题 | 待填 |
+| # | 问题 | 结论 |
 |---|---|---|
-| 1 | 许可证是否兼容 | `tree-sitter-python`、`tree-sitter-rust`（预计官方 MIT）、Kotlin grammar（第三方，需核实）及各自 query 的来源许可证 |
-| 2 | 最近 12 个月是否有维护 | 逐个 crate 的最近 release 与仓库活跃度；Kotlin grammar 需重点说明 |
-| 3 | 包体积与 NDK 体积影响 | 每个 grammar 的 `parser.o`/`scanner.o` 大小与累计；无 Kotlin 依赖 |
-| 4 | 是否有替代方案 | Python/Rust 是否用官方 crate；Kotlin 用哪个 crate/fork（Q-T18-1）；是否接受“Kotlin 不注册” |
-| 5 | 是否增加 FFI 边界或线程复杂度 | 不增加：本任务不导出 FFI；`SyntaxEngine` 仍不可变、`Send + Sync` |
+| 1 | 许可证是否兼容 | 全部 MIT：`tree-sitter-python` 0.25.0、`tree-sitter-rust` 0.24.2、`tree-sitter-kotlin-ng` 1.1.0（`cargo info` 与 crates.io 核实）。query：python/rust 来自各自 crate（MIT）；Kotlin 由本仓库自写（MIT OR Apache-2.0）。已记入 `THIRD_PARTY_NOTICES.md` |
+| 2 | 最近 12 个月是否有维护 | `tree-sitter-rust` 0.24.2 发布于 2026-03-27、仓库最后提交 2026-03-27（✓）；`tree-sitter-python` 0.25.0 发布于 2025-09-11、仓库最后提交 2025-09-15（⚠ 距 2026-12-02 约 14.5 个月，官方 grammar，已冻结、无待修 bug）；`tree-sitter-kotlin-ng` 1.1.0 发布于 2025-01-09、仓库最后提交 2025-01-16（⚠ 约 22 个月无提交）。两个 ⚠ 已写入交接记录，**等待人类确认**（Kotlin 无官方 grammar，fwcd 0.3.8 与 tree-sitter 0.27 不兼容） |
+| 3 | 包体积与 NDK 体积影响 | arm64-v8a release 对象：python 457 KB + 6.3 KB，rust 1.12 MB + 6.2 KB，kotlin-ng 3.34 MB + 10 KB；新增合计 ≈4.9 MiB，**超出 Q-T18-6 的 1.5 MB 预算**，已报告。无 Kotlin/Android 依赖 |
+| 4 | 是否有替代方案 | Python/Rust 用官方 grammar crate（无更优选择）；Kotlin：fwcd `tree-sitter-kotlin` 0.3.8 依赖 `tree-sitter <0.23`，会与 0.27.2 产生两个不兼容的 `Language` 类型，不可用；`tree-sitter-grammars/tree-sitter-kotlin`（crate 名 `tree-sitter-kotlin-ng`）依赖 `tree-sitter-language 0.1`，兼容。另：该 crate 不带 query，nvim-treesitter/Helix 的 Kotlin query 针对旧 grammar 节点名，编译不过，故 query 自写 |
+| 5 | 是否增加 FFI 边界或线程复杂度 | 不增加：本任务不导出 FFI；`SyntaxEngine` 仍不可变、`Send + Sync`，每调用自建 `Highlighter`/`Parser` |
 
 ## 测试方案
 
@@ -128,10 +128,11 @@ cd .. && ./gradlew :app:assembleDebug
 
 - [x] **Q11 / Q13 范围**：M1 语言集为 Kotlin、Rust、JSON、Markdown、Python；grammar 与 tree-sitter 一起按 §6 审批（已确认范围，具体 crate 仍需逐项批准）。
 - [x] **ADR-0004 §2/§3/§8**：grammar 用 crates.io + query vendor；span 语义与 18 类 `Category` 不变；新增语言必须重做 capture 审计（已 Accepted）。
-- [x] **Q-T18-1 Kotlin grammar 来源**（需人类批准）
-  - `tree-sitter-kotlin`（fwcd/tree-sitter-kotlin，MIT，第三方；需核实最近维护与 crate 版本）——使用面广（Zed 等）。
-  - 理由：`tree-sitter-kotlin` 与 `tree-sitter-kotlin-ng` 最近更新都在两年前，故选择官方版
-- [x] **Q-T18-2 query 来源**：优先用 grammar crate 自带的 `queries/highlights.scm`；若 Kotlin crate 不带 query，从 nvim-treesitter（Apache-2.0）vendor，并按 T-0017 的方式记录来源与许可证。
+- [x] **Q-T18-1 Kotlin grammar 来源**（已获人类批准：改用 `tree-sitter-kotlin-ng`）
+  - 初次选定 `tree-sitter-kotlin`（fwcd）0.3.8：其实依赖 `tree-sitter >= 0.21, < 0.23`，与本仓库 pin 的 0.27.2 产生两份不兼容的 `tree-sitter`，**技术上接不进来**。
+  - 人类裁决（2026-12-02）：改用 `tree-sitter-kotlin-ng 1.1.0`（tree-sitter-grammars/tree-sitter-kotlin，MIT，依赖 `tree-sitter-language 0.1`，兼容）。
+  - 连带影响：该 crate 不带 `queries/`，nvim-treesitter/Helix 的 Kotlin query 针对旧 grammar 节点名（`simple_identifier`）编译不过，故 **Kotlin query 由本仓库自写**（Q-T18-2 的 vendor 回退不适用）。
+- [x] **Q-T18-2 query 来源**：Python/Rust 用 grammar crate 自带的 `queries/highlights.scm`（MIT）；Kotlin 自写（原因见 Q-T18-1）。
 - [x] **Q-T18-3 扩展名映射位置**
   - Rust 纯函数 `rcode_syntax::from_path(&str) -> Option<Language>`，JVM 可测、Kotlin 只传显示名（不违反 §3.1 所有权）。
 - [x] **Q-T18-4 locals/injections**：
@@ -145,35 +146,36 @@ cd .. && ./gradlew :app:assembleDebug
 
 ## 验收标准
 
-- [ ] **V1** Kotlin fixture 的 `insta` 快照稳定，覆盖 `fun`/`val`/`var`、字符串模板、注解、类型、函数名、注释、运算符与标点；`cargo test` 通过。
-- [ ] **V2** Python fixture 的 `insta` 快照稳定，覆盖 `def`/`class`、装饰器、f-string、`self`、类型注解、注释、运算符与标点。
-- [ ] **V3** Rust fixture 的 `insta` 快照稳定，覆盖 `fn`/`let`/`match`、生命周期、宏、`#[derive]`、类型、函数名、注释、运算符与标点。
-- [ ] **V4** 扩展名映射：大小写不敏感、取最后一个扩展名、`.kt`/`.kts`/`.py`/`.pyi`/`.pyw`/`.rs`/`.json`/`.md`/`.markdown`全部有单测；无扩展名/未知扩展名/空串返回 `None`，不 panic。
-- [ ] **V5** `proptest` 的不变量与确定性断言覆盖全部已注册语言（每语言 ≥1000 例），span 仍满足 T-0017 的契约。
-- [ ] **V6** capture 审计：三个新 query 中出现的每个 capture 名在映射表里都有显式条目（含“故意不高亮”的排除项），审计表写入 crate README；未映射项在交接记录给出理由。
-- [ ] **V7** 未引入 injections/locals；Markdown 与 JSON 的快照**不发生非预期变化**（若因映射表调整而变化，必须在交接记录逐条解释）。
-- [ ] **V8** 基准数据（4 KiB 与 1 MiB × 三语言）记录在交接记录与 README，注明机器；不设门槛。
-- [ ] **V9** `cargo ndk`（debug + release）成功；每个新 grammar 的对象大小与累计增量已记录；未超 Q-T18-6 上限（或已报告）。
-- [ ] **V10** §6 清单五项逐条填写并获人类批准；`Cargo.lock` 提交；`./gradlew :app:assembleDebug` 仍通过。
-- [ ] **V11** `THIRD_PARTY_NOTICES.md` 与 crate README 更新完毕；`architecture.md` §3.3.1 提到扩展名映射。
-- [ ] **V12** 未导出 FFI、未改 Gradle/CI/Manifest/签名/包名，`git diff` 只包含本任务列出的文件。
-- [ ] **V13** DoD（`conventions.md` §7）本机可完成部分全部执行并贴结果；backlog/roadmap/任务单已更新。
+- [x] **V1** Kotlin fixture 的 `insta` 快照稳定，覆盖 `fun`/`val`/`var`、字符串模板、注解、类型、函数名、注释、运算符与标点；`cargo test` 通过。
+- [x] **V2** Python fixture 的 `insta` 快照稳定，覆盖 `def`/`class`、装饰器、f-string、`self`、类型注解、注释、运算符与标点。
+- [x] **V3** Rust fixture 的 `insta` 快照稳定，覆盖 `fn`/`let`/`match`、生命周期、宏、`#[derive]`、类型、函数名、注释、运算符与标点。
+- [x] **V4** 扩展名映射：大小写不敏感、取最后一个扩展名、`.kt`/`.kts`/`.py`/`.pyi`/`.pyw`/`.rs`/`.json`/`.md`/`.markdown`全部有单测；无扩展名/未知扩展名/空串/仅扩展名的隐藏文件（`.py`、`.kts`）返回 `None`，不 panic。
+- [x] **V5** `proptest` 的不变量与确定性断言覆盖全部已注册语言：每语言一个 1000 例属性 + 一个 1000 例任意 UTF-8 属性（内部遍历 5 语言），即每语言 ≥2000 例；span 仍满足 T-0017 的契约。
+- [x] **V6** capture 审计：三个新 query（共 76 个 capture 名）全部在 `src/capture.rs` 的 `MAPPED`/`NOT_HIGHLIGHTED` 里有显式条目；`every_query_capture_is_audited` 自动覆盖 `SyntaxEngine` 内全部 6 份 `Compiled`；审计表写入 crate README。`Other` 兜底在五个 query 里未被触发；私有 `_class`/`_function`/`_import` 与 `spell`/`embedded`/`none` 列为“故意不高亮”。
+- [x] **V7** 未引入 injections/locals；JSON/Markdown 快照**未变**（capture 表只做增量，旧条目未改），新的 Kotlin/Python/Rust 快照共 7 份。
+- [x] **V8** 基准数据（4 KiB 与 1 MiB × 三语言 + 旧的 10 MB/4 KiB JSON/Markdown）记录在交接记录与 README，注明机器（WIKO GAR-AN60）；不设门槛。
+- [x] **V9** `cargo ndk`（debug + release）成功；每个新 grammar 的对象大小与累计增量已记录；**超出 Q-T18-6 上限（≈4.9 MiB vs 1.5 MB）已报告**，等待人类取舍。
+- [x] **V10** §6 清单五项逐条填写；人类已批准网络、三个 crate 与 Kotlin 改用 `tree-sitter-kotlin-ng`；`Cargo.lock` 已更新待提交；`./gradlew :app:assembleDebug` 通过（见交接记录）。
+- [x] **V11** `THIRD_PARTY_NOTICES.md` 与 crate README 更新完毕；`architecture.md` §3.3.1 提到扩展名映射。
+- [x] **V12** 未导出 FFI、未改 Gradle/CI/Manifest/签名/包名，`git diff` 只包含本任务列出的文件。
+- [x] **V13** DoD（`conventions.md` §7）本机可完成部分全部执行并贴结果（见交接记录）；backlog/roadmap/任务单已更新。
 
 ## 计划
 
 （2026-12-02 领取时细化；第 1 步是 A 节的 §6 审批，未获批前不写依赖相关代码）
 
-1. **依赖审批**：填 §6 清单，确认 Kotlin grammar 来源，提交人类批准 Q-T18-1..8。
-2. **映射先行（无依赖）**：`Language::{Kotlin, Python, Rust}` + `from_path` + 单测（先写失败测试）。
-3. **Python / Rust 跑通**：接 grammar + vendor query + capture 映射 + 快照。
-4. **Kotlin 跑通**：同上；若 query/grammar 有问题，按 Q-T18-1 的备选处理并记录。
-5. **健壮性**：扩展 `prop_spans` 到全语言、capture 审计、回归 seeds、clippy/fmt。
-6. **基准与交叉编译**：三语言 4 KiB/1 MiB 基准、`cargo ndk` 与体积记录。
-7. **文档与收尾**：README、`THIRD_PARTY_NOTICES.md`、`architecture.md`、backlog/roadmap、任务单交接记录，跑完 DoD 并贴结果。
+1. **依赖审批**：填 §6 清单，确认 Kotlin grammar 来源，提交人类批准 Q-T18-1..8。—— 完成（获批网络 + 三 crate；Kotlin 经裁决改用 kotlin-ng）。
+2. **映射先行（无依赖）**：`Language::{Kotlin, Python, Rust}` + `from_path` + 单测（先写失败测试）。—— 完成（`src/language.rs`）。
+3. **Python / Rust 跑通**：接 grammar + vendor query + capture 映射 + 快照。—— 完成（Rust query 两处已说明的 deviation）。
+4. **Kotlin 跑通**：同上；若 query/grammar 有问题，按 Q-T18-1 的备选处理并记录。—— 完成（改为 kotlin-ng + 自写 query）。
+5. **健壮性**：扩展 `prop_spans` 到全语言、capture 审计、回归 seeds、clippy/fmt。—— 完成。
+6. **基准与交叉编译**：三语言 4 KiB/1 MiB 基准、`cargo ndk` 与体积记录。—— 完成（体积超预算，已报告）。
+7. **文档与收尾**：README、`THIRD_PARTY_NOTICES.md`、`architecture.md`、backlog/roadmap、任务单交接记录，跑完 DoD 并贴结果。—— 完成（V9 待人类裁决）。
 
 ## 阻塞
 
-- 说明：本任务单起草时**未联网**核实 crates.io 版本与许可证（没有当次网络授权），上述 crate 名称/许可证为候选，领取时以 `cargo info` 与仓库主页为准。
+- 已解除（领取时）：未联网核实版本/许可证；本任务已获网络批准并用 `cargo info`/crates.io/GitHub 核实。
+- **待人类裁决**：新增 grammar 的 release 对象合计 ≈4.9 MiB，超出 Q-T18-6 的 1.5 MB 预算（Kotlin 3.34 MiB、Rust 1.12 MiB、Python 457 KB）。未删任何语言，仅记录并报告。
 
 ## 交接记录
 

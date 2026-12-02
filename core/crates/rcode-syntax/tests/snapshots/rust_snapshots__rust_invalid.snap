@@ -1,0 +1,9 @@
+---
+source: crates/rcode-syntax/tests/rust_snapshots.rs
+expression: "support::render(text, &spans)"
+---
+   0..2    Keyword        "fn"
+   3..7    Variable       "main"
+   7..8    Punctuation    "("
+   8..9    Punctuation    ")"
+  10..11   Punctuation    "{"

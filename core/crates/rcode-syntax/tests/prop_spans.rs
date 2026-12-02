@@ -1,9 +1,14 @@
-//! Property tests for the highlight span contract (V3, V5).
+//! Property tests for the highlight span contract (V5).
 //!
 //! Two generators: a syntax-flavoured piece generator (brackets, quotes,
-//! Markdown markers, CJK, emoji, combining marks) and arbitrary UTF-8 strings.
-//! For every input and both languages the spans must satisfy the contract in
-//! [`rcode_syntax::Span`], must be reproducible and must never panic.
+//! Markdown markers, code keywords, CJK, emoji, combining marks) and arbitrary
+//! UTF-8 strings. For every input and **every registered language** the spans
+//! must satisfy the contract in [`rcode_syntax::Span`], must be reproducible
+//! and must never panic.
+//!
+//! Each language gets its own 1000-case property (`json_`, `kotlin_`, …), and
+//! `arbitrary_utf8_…` runs 1000 cases with all five languages inside, so every
+//! language sees at least 2000 generated inputs.
 //!
 //! Failing seeds are written to `core/tests/regressions/prop_syntax.txt` (see
 //! `.agents/skills/testing-qa/SKILL.md`) and must be committed.
@@ -26,13 +31,14 @@ fn engine() -> Result<&'static SyntaxEngine, SyntaxError> {
     Ok(ENGINE.get_or_init(|| engine))
 }
 
-/// Characters and short runs that exercise both grammars: JSON punctuation,
-/// Markdown markers, escapes, CJK, astral-plane emoji, a combining mark, a
-/// zero-width space and an HTML entity.
+/// Characters and short runs that exercise all five grammars: JSON punctuation,
+/// Markdown markers, Kotlin/Python/Rust keywords, escapes, CJK, astral-plane
+/// emoji, a combining mark, a zero-width space and an HTML entity.
 const PIECES: &[&str] = &[
     "a", "Z", "0", " ", "\t", "\n", "\r\n", "\r", "{", "}", "[", "]", ":", ",", "\"", "\\", "\\n",
     "#", "*", "_", "`", "```", "-", ">", "(", ")", "|", "<", ">", "中", "文字", "🙂", "🚀",
-    "e\u{301}", "\u{200b}", "&amp;",
+    "e\u{301}", "\u{200b}", "&amp;", "'", "$", "@", "//", "/*", "*/", "fun ", "val ", "def ",
+    "fn ", "let ", "->", "=>",
 ];
 
 fn piece_text() -> impl Strategy<Value = String> {
@@ -108,22 +114,38 @@ proptest! {
     }
 
     #[test]
+    fn kotlin_spans_satisfy_the_contract(text in piece_text()) {
+        check(Language::Kotlin, &text)?;
+    }
+
+    #[test]
     fn markdown_spans_satisfy_the_contract(text in piece_text()) {
         check(Language::Markdown, &text)?;
     }
 
     #[test]
+    fn python_spans_satisfy_the_contract(text in piece_text()) {
+        check(Language::Python, &text)?;
+    }
+
+    #[test]
+    fn rust_spans_satisfy_the_contract(text in piece_text()) {
+        check(Language::Rust, &text)?;
+    }
+
+    #[test]
     fn arbitrary_utf8_spans_satisfy_the_contract(text in any::<String>()) {
-        check(Language::Json, &text)?;
-        check(Language::Markdown, &text)?;
+        for language in Language::ALL {
+            check(*language, &text)?;
+        }
     }
 }
 
 #[test]
 fn empty_text_has_no_spans() -> Result<(), Box<dyn std::error::Error>> {
     let engine = engine()?;
-    for language in [Language::Json, Language::Markdown] {
-        let spans = engine.highlight(language, "")?;
+    for language in Language::ALL {
+        let spans = engine.highlight(*language, "")?;
         assert!(spans.is_empty(), "{language} returned {spans:?}");
     }
     Ok(())

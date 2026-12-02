@@ -16,6 +16,9 @@ record required by `conventions.md` §6.
 | `tree-sitter-highlight` | 0.27.2 | MIT | https://github.com/tree-sitter/tree-sitter |
 | `tree-sitter-json` | 0.24.8 | MIT | https://github.com/tree-sitter/tree-sitter-json |
 | `tree-sitter-md` | 0.5.4 | MIT | https://github.com/tree-sitter-grammars/tree-sitter-markdown |
+| `tree-sitter-python` | 0.25.0 | MIT | https://github.com/tree-sitter/tree-sitter-python |
+| `tree-sitter-rust` | 0.24.2 | MIT | https://github.com/tree-sitter/tree-sitter-rust |
+| `tree-sitter-kotlin-ng` | 1.1.0 | MIT | https://github.com/tree-sitter-grammars/tree-sitter-kotlin |
 | `tree-sitter-language` | 0.1.9 | MIT | https://github.com/tree-sitter/tree-sitter |
 | `streaming-iterator` | 0.1.9 | MIT OR Apache-2.0 | https://github.com/smarnach/streaming-iterator |
 
@@ -38,6 +41,20 @@ JSON file) from the grammar crates above:
 | `queries/json/highlights.scm` | `tree-sitter-json` 0.24.8, `queries/highlights.scm` | MIT |
 | `queries/markdown/highlights.scm` | `tree-sitter-md` 0.5.4, `tree-sitter-markdown/queries/highlights.scm` | MIT (crate); query text originates from nvim-treesitter, Apache-2.0 |
 | `queries/markdown_inline/highlights.scm` | `tree-sitter-md` 0.5.4, `tree-sitter-markdown-inline/queries/highlights.scm` | MIT (crate); query text originates from nvim-treesitter, Apache-2.0 |
+| `queries/python/highlights.scm` | `tree-sitter-python` 0.25.0, `queries/highlights.scm` | MIT |
+| `queries/rust/highlights.scm` | `tree-sitter-rust` 0.24.2, `queries/highlights.scm` (two documented deviations) | MIT |
+| `queries/kotlin/highlights.scm` | Authored for Rcode against `tree-sitter-kotlin-ng` 1.1.0 node types | MIT OR Apache-2.0 (Rcode) |
+
+The Kotlin grammar crate ships no queries, and the existing nvim-treesitter /
+Helix Kotlin queries target the older fwcd grammar node names
+(`simple_identifier`), so they are not vendored. `queries/kotlin/highlights.scm`
+is Rcode's own file, not third-party text; the grammar it targets is MIT.
+
+The Rust query deviates from upstream in two documented places (`(identifier)
+@variable` added; numeric literals captured as `@number` instead of
+`@constant.builtin`); the JSON query moves the key pattern after `(string)`.
+These are listed in `core/crates/rcode-syntax/README.md` under "Local
+deviations".
 
 The Markdown query files carry the upstream comment
 `; From nvim-treesitter/nvim-treesitter`

@@ -44,7 +44,9 @@
   - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。（已实现：快照 + proptest + 基准 + `cargo ndk` 交叉编译；未接 FFI/jniLibs，属 T-0020）
   - 相关 skill：rust-core、testing-qa
 - [ ] **T-0018 Kotlin / Python / Rust grammar**（依赖 T-0017、Q11、Q13）
-  - 任务单 `T-0018-grammars.md` - In Progress（分支 `feat/m1-t18-grammars`，负责人 deepseek-v4p1-flash-1017）
+  - 任务单 `T-0018-grammars.md` - Review（分支 `feat/m1-t18-grammars`，负责人 deepseek-v4p1-flash-1017）
+  - 实现结果：`Language::{Kotlin, Python, Rust}` + `Language::from_path`（正则/扩展名表见 crate README）；Kotlin 用 `tree-sitter-kotlin-ng` 1.1.0（fwcd 0.3.8 依赖 tree-sitter <0.23，与 0.27.2 不兼容）；该 crate 不带 query，Kotlin query 由本仓库自写。
+  - 遗留：grammar 对象增量 ≈4.9 MiB，超出 Q-T18-6 的 1.5 MB 预算（Kotlin 单独 3.34 MiB），已报人类，待裁决（接受 / 拆包 / 改动态下发）。
   - 范围：`Language::{Kotlin, Python, Rust}` + vendor query + capture 审计扩展；`from_path` 扩展名映射。
   - 验收：每种语言一份快照；语言按扩展名选择。
   - 相关 skill：rust-core、testing-qa

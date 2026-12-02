@@ -13,8 +13,11 @@ use crate::capture::is_explicitly_audited;
 /// Vendored highlight queries (ADR-0004 §2). The query text is pinned with the
 /// grammar version, so it is a compile-time constant, not a runtime asset.
 const JSON_HIGHLIGHTS: &str = include_str!("../queries/json/highlights.scm");
+const KOTLIN_HIGHLIGHTS: &str = include_str!("../queries/kotlin/highlights.scm");
 const MARKDOWN_BLOCK_HIGHLIGHTS: &str = include_str!("../queries/markdown/highlights.scm");
 const MARKDOWN_INLINE_HIGHLIGHTS: &str = include_str!("../queries/markdown_inline/highlights.scm");
+const PYTHON_HIGHLIGHTS: &str = include_str!("../queries/python/highlights.scm");
+const RUST_HIGHLIGHTS: &str = include_str!("../queries/rust/highlights.scm");
 
 /// A [`HighlightConfiguration`] plus the category for each of its highlight
 /// slots (`configure` rewrites capture indices to indices into this vector).
@@ -30,8 +33,11 @@ struct Compiled {
 /// immutable and `Send + Sync`: T-0020 calls it from `Dispatchers.Default`.
 pub struct SyntaxEngine {
     json: Compiled,
+    kotlin: Compiled,
     markdown: Compiled,
     markdown_inline: Compiled,
+    python: Compiled,
+    rust: Compiled,
 }
 
 impl SyntaxEngine {
@@ -51,6 +57,21 @@ impl SyntaxEngine {
                 Language::Json,
                 tree_sitter_json::LANGUAGE.into(),
                 JSON_HIGHLIGHTS,
+            )?,
+            kotlin: compile(
+                Language::Kotlin,
+                tree_sitter_kotlin_ng::LANGUAGE.into(),
+                KOTLIN_HIGHLIGHTS,
+            )?,
+            python: compile(
+                Language::Python,
+                tree_sitter_python::LANGUAGE.into(),
+                PYTHON_HIGHLIGHTS,
+            )?,
+            rust: compile(
+                Language::Rust,
+                tree_sitter_rust::LANGUAGE.into(),
+                RUST_HIGHLIGHTS,
             )?,
             markdown: compile(
                 Language::Markdown,
@@ -97,20 +118,23 @@ impl SyntaxEngine {
             return Ok(Vec::new());
         }
         match language {
-            Language::Json => self.highlight_json(text),
+            Language::Json => self.highlight_single(language, &self.json, text),
+            Language::Kotlin => self.highlight_single(language, &self.kotlin, text),
             Language::Markdown => self.highlight_markdown(text),
+            Language::Python => self.highlight_single(language, &self.python, text),
+            Language::Rust => self.highlight_single(language, &self.rust, text),
         }
     }
 
-    fn highlight_json(&self, text: &str) -> Result<Vec<Span>, SyntaxError> {
+    /// One-grammar languages: a single `Highlighter` pass over the whole text.
+    fn highlight_single(
+        &self,
+        language: Language,
+        compiled: &Compiled,
+        text: &str,
+    ) -> Result<Vec<Span>, SyntaxError> {
         let mut highlighter = Highlighter::new();
-        run(
-            &mut highlighter,
-            &self.json,
-            text.as_bytes(),
-            0,
-            Language::Json,
-        )
+        run(&mut highlighter, compiled, text.as_bytes(), 0, language)
     }
 
     /// Markdown needs two passes: the block grammar paints structure (heading
@@ -331,13 +355,13 @@ mod tests {
 
     #[test]
     fn empty_text_has_no_spans() {
-        assert!(engine().highlight(Language::Json, "").unwrap().is_empty());
-        assert!(
-            engine()
-                .highlight(Language::Markdown, "")
-                .unwrap()
-                .is_empty()
-        );
+        let engine = engine();
+        for language in Language::ALL {
+            assert!(
+                engine.highlight(*language, "").unwrap().is_empty(),
+                "{language}"
+            );
+        }
     }
 
     #[test]
@@ -354,8 +378,26 @@ mod tests {
     fn single_character_inputs_do_not_panic() {
         let engine = engine();
         for text in ["a", "{", "\"", "\\", "#", "*", "`", "[", "中", "😀"] {
-            engine.highlight(Language::Json, text).unwrap();
-            engine.highlight(Language::Markdown, text).unwrap();
+            for language in Language::ALL {
+                engine.highlight(*language, text).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn code_languages_highlight_keywords() {
+        let engine = engine();
+        let cases = [
+            (Language::Kotlin, "fun main() { val x = 1 }\n"),
+            (Language::Python, "def main():\n    x = 1\n"),
+            (Language::Rust, "fn main() { let x = 1; }\n"),
+        ];
+        for (language, text) in cases {
+            let found = categories(&engine, language, text);
+            assert!(
+                found.contains(&Category::Keyword),
+                "{language} produced {found:?}"
+            );
         }
     }
 
@@ -418,8 +460,11 @@ mod tests {
         let engine = engine();
         let compiled = [
             (Language::Json, &engine.json),
+            (Language::Kotlin, &engine.kotlin),
             (Language::Markdown, &engine.markdown),
             (Language::Markdown, &engine.markdown_inline),
+            (Language::Python, &engine.python),
+            (Language::Rust, &engine.rust),
         ];
         for (language, compiled) in compiled {
             for name in compiled.config.names() {
