@@ -206,4 +206,4 @@
 
 ## 阻塞
 
-（暂无）
+- **T-0026 覆盖率门禁**：脚本、CI job、文档已完成，但本机（Termux/Android）无法产出 Rust 覆盖率数据——Termux `rustc 1.99.1` 写出的 raw profile 版本 11 与其 `llvm-profdata` 21.1.8（只接受 10）不匹配，且 instrumented 二进制退出时 SIGSEGV（5 行 probe 可复现，与仓库代码无关）。待人类批准 `git push` 由 CI 产出基线，或提供 Linux 环境；另需批准 `chmod +x scripts/coverage.sh`。详见 `tasks/T-0026-coverage-gate.md` 的“阻塞”与“交接记录”。

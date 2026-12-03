@@ -166,9 +166,46 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 
 ## 阻塞
 
-- （无）
+1. **本机（Termux/Android）无法产出覆盖率数据**，与仓库代码无关，已用最小复现确认：
+   - Termux 的 `rustc 1.99.1` 在 `-C instrument-coverage` 下写出的 raw profile 版本为 11，而 Termux `llvm-profdata` 21.1.8 只接受版本 10：`raw profile version mismatch: Profile uses raw profile format version = 11; expected version = 10`。用同一台机器的 `clang 21.1.8` 生成的 profile 可以正常读取，说明是 rust 包自带的 compiler-rt 与其 LLVM 工具不同版本。
+   - 该 rust 包的覆盖率 runtime 在进程退出时崩溃：任何 `-C instrument-coverage` 构建（含 5 行、无线程的 probe）写入 profraw 后均 SIGSEGV；`cargo llvm-cov --workspace` 因此在 `rcode-buffer` 的 `--lib` 测试后 `exit status: 101`，即使全部 69 个测试通过。换 `--test-threads=1` 无效；cargo-llvm-cov 0.9.2 与 `llvm-tools-preview` 在 rustup 之外无可用替换（Android host 不被 rustup 支持）。
+   - 影响：V1 真实基线、V2 真实数值、V3 真实运行的失败路径、V4 CI 验证、以及“按基线补测试”的 D 步都无法在本机完成。
+2. **需要人类决定如何取得基线**：
+   - 方案 A（推荐）：批准 `git push` 本分支，由 CI 的 `coverage` job 产出基线（需网络审批，且当前分支未推送）；
+   - 方案 B：提供一个可用的 Linux/desktop 环境执行 `./scripts/coverage.sh`。
+3. **需要批准 `chmod +x scripts/coverage.sh`**：仓库索引里当前是 `100644`，CI 的 `./scripts/coverage.sh` 需要可执行位（流程规定 `chmod` 需人类同意）。
 
 ## 交接记录
+
+- 日期：2026-12-03 13:16（本段）
+- 分支与提交：`chore/m1-t26-coverage-gate`，最后代码提交 `53c7580`（另含任务单/backlog 的文档提交）
+- 已完成：
+  - **B 门禁脚本** `scripts/coverage.sh`：一次 `cargo llvm-cov --workspace --no-report` 跑完测试，再用 `cargo llvm-cov report` 导出 `coverage.json`（`--json --summary-only`）与 `lcov.info`；`jq` 按 `/crates/<name>/` 前缀聚合 lines/regions/functions；`rcode-buffer`/`rcode-fs`/`rcode-syntax` 按 `MIN_LINES`（默认 80）检查行覆盖率，`rcode-ffi` 只报告；产物写到 `core/target/coverage/{coverage.json,lcov.info,summary.txt}`（git-ignored）。
+  - **脚本逻辑已在合成数据上验证**（本机无法真实运行，见阻塞；用 `$TMPDIR` 下的合成 `coverage.json` + 伪 `cargo` 驱动脚本，未修改仓库阈值）：
+    - 默认 80：`rcode-syntax` 60% → 退出码 1，打印每 crate 数值与 `by 20.00 pp`；
+    - `MIN_LINES=60`：全部 ok → 退出码 0；
+    - `MIN_LINES=101`：三个目标 crate 全部 FAIL 并打印差值 → 退出码 1（V3 的失败路径逻辑）；
+    - `MIN_LINES=101 --report-only` → 退出码 0（仅打印）；
+    - `MIN_LINES=abc` / `--nope` → 退出码 2；`summary.txt` 含表头、四个 crate 与 `line gate:` 行。
+  - **排除规则正则已核对**：`/(tests|benches|examples)/|/src/([^/]*/)*tests\.rs$|/src/test_text\.rs$` 命中 `tests/**`、`benches/**`、`examples/**`、`src/tests.rs`、`src/engine/tests.rs`、`src/session/tests.rs`、`src/test_text.rs`；生产文件（`src/lib.rs`、`src/engine/mod.rs`、`src/contest.rs`、`src/codec/test_text_helpers.rs`）不命中。
+  - **C CI**：`.github/workflows/ci.yml` 新增独立 `coverage` job（`dtolnay/rust-toolchain@stable` + `llvm-tools-preview`、`cargo install cargo-llvm-cov --locked`、`timeout-minutes: 30`、`Swatinem/rust-cache`、上传 `rust-coverage` artifact 保留 14 天、未加 `continue-on-error`、未改 `rust`/`android` 既有步骤）。
+  - **E 文档**：`conventions.md` §4 增补覆盖率命令/口径/排除规则/阈值改动需 ADR；`roadmap.md` A11 改为 `./scripts/coverage.sh` 并注明 T-0026 落地，变更记录加一行；三个 crate README 的测试小节加入覆盖率命令。
+  - **V7**：`cd core && cargo test --workspace` → 251 passed, 0 failed（20 个 test target，含 69 + 80 + 41 等）。
+  - **V8（Rust 部分）**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过（5.46s）。Gradle 三项未运行，本任务无 Kotlin/UI 改动，等 CI 或需要时补跑。
+- 未完成：
+  - **V1 真实基线**、**V2 真实数值/补测（D 步）**、**V3 真实运行的失败路径**、**V4 CI 验证**：均被本机工具链阻塞（见“阻塞”第 1、2 条）。
+  - V6 的 `./scripts/build-core.sh` 未改（`git diff` 可证），无需运行；APK 流程未触碰。
+- 测试结果：
+  - `cd core && cargo test --workspace` → 通过（251 passed, 0 failed）。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` → 通过。
+  - `bash -n scripts/coverage.sh` → 通过。
+  - 合成数据下的门禁路径（见上）→ 符合预期。
+  - `bash scripts/coverage.sh`（真实运行）→ 在本机以 101 失败：`rcode_buffer ... (signal: 11, SIGSEGV)`，为本机环境问题（见阻塞）。
+- 下一步建议：
+  1. 人类批准方案 A（`git push` 后看 CI `coverage` job）或提供 Linux 环境；
+  2. 批准 `chmod +x scripts/coverage.sh` 并补一个只改文件模式的提交（`git update-index --chmod=+x` 或 chmod 后 `git add`）；
+  3. 拿到基线后：若某目标 crate < 80%，从体积最小的 `rcode-fs` 开始补生产分支测试（`core/crates/rcode-fs/src/*.rs` 的错误路径、未覆盖 `match` 臂、边界条件），每补一个 crate 重跑 `./scripts/coverage.sh`；
+  4. 若合计补测 > 400 行（`conventions.md` §1），按 Q-T26-6 停下并拆成 T-0026a/b/c，本任务只交付基线 + 脚本 + CI + 已达标部分。
 
 - 日期：2026-12-03 13:02（起草）
 - 分支与提交：任务单分支 `docs/t26-coverage-gate`；实现分支拟为 `chore/m1-t26-coverage-gate`
