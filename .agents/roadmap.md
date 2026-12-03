@@ -4,7 +4,9 @@
 
 ## 当前状态
 
-> 当前里程碑：**M1 核心编辑器**（T-0020 高亮接入渲染实现完成，待审查；T-0019 增量高亮已在 `main`）
+> 当前里程碑：**M1 核心编辑器（已达成）**
+
+M1 已达成，已归档至 `tasks/m1/`
 
 ---
 
@@ -73,7 +75,7 @@ syntax(框架+JSON/Markdown) ─► 其余语言 ─┴────────�
                                                      性能验收（10 MB）◄── 渲染 + 高亮
 ```
 
-任务编号与状态见 `tasks/backlog.md` 的 “Ready（M1）” 与 “Backlog（M1）”。
+任务编号与状态见 `tasks/m1/backlog.md`。
 
 ### 1.3 验收标准（细化后，可测量）
 
@@ -157,18 +159,3 @@ syntax(框架+JSON/Markdown) ─► 其余语言 ─┴────────�
 - 修改里程碑范围需新增 ADR，并在本文件记录变更原因和日期。
 - 功能完成后勾选对应复选框，并在 `tasks/backlog.md` 归档。
 - 细化验收标准（不改变范围）可直接修改本文件，并在“当前状态”记录日期。
-- 2026-11-24：细化 M1 的范围边界、实施顺序与验收标准 A1–A12；范围本身未变。
-- 2026-12-02：起草 T-0022（草稿自动保存）任务单，细化存储格式、触发策略与 A9 测试方案；M1 范围未变。
-- 2026-12-02：T-0022 实现完成（`platform/draft` + `state/DraftAutosaveController` + ViewModel/Activity 接线），JVM 测试与构建通过；M1 范围未变。
-- 2026-12-02：T-0022 由 HBcao 审查通过；起草 T-0023（草稿恢复流程）任务单，待确认 6 个决策；M1 范围未变。
-- 2026-12-02：按人类决定细化 A8：启动时直接以 dirty 状态自动恢复**最新**一份草稿，不弹恢复对话框；多草稿/多标签页与文件变化检测留到 M2。M1 范围未变。
-- 2026-11-24：在 M1 前端新增“M1.0 最小编辑器纵切”（启动即编辑 untitled.txt + 输入法），作为 M1 第一步。M1 范围未变，仅调整顺序；IME 实现方案为 (a)（自定义 View + AndroidView），记录于 ADR-0002。
-- 2026-12-02：起草 T-0017（高亮框架与 JSON/Markdown 首批 grammar）任务单，明确 tree-sitter 选型/备选、grammar 与 query 交付方式、类别与 API 契约，并记 ADR-0004 与 §6 依赖审批为前置；发现 §1.2 依赖图与 backlog 的 T-0017 语言顺序不一致，记为 Q-T17-8 待人类决定。M1 范围未变。
-- 2026-12-02：按 Q-T17-8 的人类决定把 §1.2 依赖图的 `syntax(框架)` 改为 `syntax(框架+JSON/Markdown)`，语言顺序以 backlog 为准。M1 范围未变。
-- 2026-12-02：T-0017 实现完成（`core/crates/rcode-syntax`：tree-sitter 0.27.2 + tree-sitter-highlight 0.27.2 + tree-sitter-json 0.24.8 + tree-sitter-md 0.5.4；JSON/Markdown span 输出、快照/属性测试、Criterion 基准、arm64-v8a 交叉编译；未接 FFI/jniLibs），同日由 HBcao 审查通过，待合入 `main`。M1 范围未变。
-- 2026-12-02：起草 T-0018（Kotlin/Python/Rust grammar 与扩展名映射）任务单，明确 `Language::from_path`、query vendor、capture 审计扩展与体积上限，并把 Kotlin grammar 的第三方来源与 §6 审批列为前置（Q-T18-1..8）。M1 范围未变。
-- 2026-12-02：T-0019 实现完成（`SyntaxSession` 增量树 + 捕获缓存、自研单层 `QueryCursor` 遍历、`tree-sitter-highlight` 降为 dev-dependency oracle、错误树全量回退；11 份 `insta` 快照逐字节不变，五语言增量==全量属性测试、oracle 对拍、4 KiB/1 MiB 增量基准与 `cargo ndk` 均通过）；同日人类批准 D1–D5 与 ADR-0004 修订，**待人类合入 `main`**。M1 范围未变。
-- 2026-12-02：起草 T-0020（高亮接入渲染）任务单：确定 `viewport` 携带窗口 span、`set_language_hint`、Rust 内 `TextEdit` 队列与 `Dispatchers.Default` 单 worker 的候选方案，明确首次全量 parse（10 MB JSON 4.38 s / Markdown 23.66 s）与 4 ms 同步预算的取舍、18 类主题色板与降级路径；Q-T20-1..11 待人类确认。M1 范围未变。
-- 2026-12-03：T-0020 实现完成（`SyntaxSession::spans`、`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`、`TextEdit` 队列与独立语法锁、`viewport` 窗口 span、`SyntaxHighlightController` 单 worker 防抖调度、run 预计算与 18 类浅色色板、降级路径），Rust/Kotlin 检查与基准通过，**待审查**；`connectedDebugAndroidTest` 与手动五语言验证因无真机未运行。M1 范围未变。
-- 2026-12-03：起草 T-0026（Rust 覆盖率门禁）任务单：确定用 `cargo-llvm-cov` 统计 buffer（`rcode-buffer`）/ codec（`rcode-fs`）/ syntax（`rcode-syntax`）的行覆盖率、排除测试代码、独立 coverage job 与报告 artifact 的候选方案；基线数值待安装工具后测量，Q-T26-1..8 待人类确认。M1 范围未变。
-- 2026-12-03：T-0026 落地 A11：新增 `scripts/coverage.sh`（`cargo llvm-cov` 行覆盖率，排除测试代码，`MIN_LINES` 默认 80）与独立 `coverage` CI job（硬门禁 + `rust-coverage` artifact）；A11 从“工具待引入”变为可执行检查。M1 范围未变。
