@@ -318,5 +318,6 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
   - `adb devices` → 无设备，`connectedDebugAndroidTest` 与五语言手动验证未运行。
 - 体积：`app/src/main/jniLibs/arm64-v8a/librcode_ffi.so` 1 482 648 B → 10 025 272 B（+8 542 624 B ≈ +8.15 MiB；高于 T-0018 估计的 +5.8 MiB，仍在人类已接受的范围内；`.so` 被 `.gitignore` 忽略，不入库）。
 - 设计备注：`refresh_highlight` 只在自然语法错误时走 T-0019 的错误树全量回退；基准中若在文末追加任意非语法文本会触发该回退（≈0.55 s），因此增量基准使用合法注释行。首次 10 MB 全量 parse 仍在后台一次跑完，首帧纯文本（Q-T20-3）。
+- 2026-12-03 修复（人工验收发现）：run 绘制误把行首 `textOrigin` 当成每个 run 的起点，而 `Canvas.drawText(text, start, end, x, …)` 的 `x` 是该子串的起点，导致同一行所有 run 都画在第一列重叠。现在每个 run 使用 `textOrigin + xOffsets[startDisplay]`；新增仪器测试 `runsArePaintedAtTheirMeasuredOffsets`（`RecordingCanvas` 断言同一基线上 run 的 x 严格递增）作为回归。`compileDebugAndroidTestKotlin`、`ktlintCheck`、`testDebugUnitTest` 通过，仪器测试仍待真机运行。
 - 未完成/遗留：真机仪器测试、五语言手动验证、对比度人工确认（V10）、10 MB 正式 A1–A3 归 T-0025。
 - 下一步建议：审查 diff 后合入 `main`；有设备时跑 `./gradlew :app:connectedDebugAndroidTest` 并手动验证五种语言、软换行、超长行、错误语法与 10 MB 滚动。

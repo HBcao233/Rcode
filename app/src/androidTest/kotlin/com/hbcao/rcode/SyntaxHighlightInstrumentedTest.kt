@@ -3,6 +3,7 @@ package com.hbcao.rcode
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hbcao.rcode.bridge.UniffiEditorSession
@@ -119,6 +120,43 @@ class SyntaxHighlightInstrumentedTest {
         }
     }
 
+    @Test
+    fun runsArePaintedAtTheirMeasuredOffsets() {
+        // Regression (T-0020 drawing fix): `Canvas.drawText(text, start, end, x, ...)`
+        // takes x as the origin of the **range**; passing the line origin for every run
+        // would paint all of them in the first column on top of each other.
+        val session = UniffiEditorSession()
+        try {
+            session.open("val answer = 42\n".encodeToByteArray())
+            session.setLanguageHint("Answer.kt")
+            assertTrue(session.refreshHighlight().complete)
+
+            instrumentation.runOnMainSync {
+                val view = EditorView(instrumentation.targetContext, session, colors())
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT)
+                view.refreshViewport()
+
+                val canvas = RecordingCanvas(Bitmap.createBitmap(VIEW_WIDTH, VIEW_HEIGHT, Bitmap.Config.ARGB_8888))
+                view.draw(canvas)
+
+                // Group by baseline: one row's runs must have strictly increasing x.
+                val rows = canvas.textStarts.groupBy { it.second }
+                val row = rows.values.firstOrNull { it.size > 1 }
+                assertTrue("expected a row with several runs, got ${canvas.textStarts}", row != null)
+                val starts = row.orEmpty().map { it.first }
+                assertEquals("first run starts at the text origin", view.textOriginXPixels(), starts.first(), 0.5f)
+                for (index in 1 until starts.size) {
+                    assertTrue(
+                        "run $index must not be painted in the first column: $starts",
+                        starts[index] > starts[index - 1],
+                    )
+                }
+            }
+        } finally {
+            session.close()
+        }
+    }
+
     private fun colors() =
         EditorColors(
             background = Color.WHITE,
@@ -156,6 +194,25 @@ class SyntaxHighlightInstrumentedTest {
         private inline fun <T> counted(block: () -> T): T {
             ffiCalls += 1
             return block()
+        }
+    }
+
+    /** Records where each `drawText` range starts, to catch first-column overlap. */
+    private class RecordingCanvas(
+        bitmap: Bitmap,
+    ) : Canvas(bitmap) {
+        val textStarts = mutableListOf<Pair<Float, Float>>()
+
+        override fun drawText(
+            text: String,
+            start: Int,
+            end: Int,
+            x: Float,
+            y: Float,
+            paint: Paint,
+        ) {
+            textStarts += x to y
+            super.drawText(text, start, end, x, y, paint)
         }
     }
 

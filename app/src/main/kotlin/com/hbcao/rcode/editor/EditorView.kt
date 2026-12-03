@@ -3234,11 +3234,18 @@ class EditorView(
                 continue
             }
             for (run in runs) {
+                // `Canvas.drawText(text, start, end, x, y, paint)` takes x as the origin
+                // of the **substring**, not of the whole line. Each run therefore needs
+                // the measured advance of everything before it, otherwise every run is
+                // painted at the line start and they overlap (T-0020 drawing fix).
+                val runX =
+                    textOrigin +
+                        entry.layout.xOffsets[run.startDisplay.coerceIn(0, entry.layout.xOffsets.lastIndex)]
                 canvas.drawText(
                     entry.layout.displayText,
                     run.startDisplay,
                     run.endDisplay,
-                    textOrigin,
+                    runX,
                     y,
                     syntaxPaintFor(run.kind),
                 )
