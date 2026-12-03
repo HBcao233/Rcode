@@ -1150,9 +1150,35 @@ class EditorView(
         invalidate()
     }
 
+    /**
+     * `true` while the IME was open as the window lost focus.
+     *
+     * A screenshot preview, a permission dialog or the notification shade takes window
+     * focus for a moment and gives it straight back. Asking the IME to open on every
+     * focus gain popped the soft keyboard over the screen the user had just closed it
+     * on (a screenshot tap on Power + Volume Down showed a keyboard instead of the
+     * text), so it only comes back when it was open before the focus went away.
+     */
+    private var keyboardOpenAtWindowFocusLoss = false
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) showKeyboard()
+        if (hasWindowFocus) {
+            // Consume the flag: a second focus gain with no loss in between must not
+            // reopen a keyboard the user has closed meanwhile.
+            val restoreKeyboard = keyboardOpenAtWindowFocusLoss
+            keyboardOpenAtWindowFocusLoss = false
+            if (restoreKeyboard) showKeyboard()
+        } else {
+            keyboardOpenAtWindowFocusLoss = isKeyboardVisible()
+        }
+    }
+
+    /** `true` when the soft keyboard currently covers the bottom of the window. */
+    private fun isKeyboardVisible(): Boolean {
+        val frame = android.graphics.Rect()
+        getWindowVisibleDisplayFrame(frame)
+        return ImeVisibility.isVisible(resources.displayMetrics.heightPixels, frame.bottom)
     }
 
     override fun onAttachedToWindow() {
@@ -2758,6 +2784,16 @@ class EditorView(
 
     /** Test hook (T-0030): how often the view asked the IME to open (U5). */
     internal fun keyboardShowCountForTest(): Int = keyboardShowCount
+
+    /**
+     * Test hook (screenshot fix): plants the IME state read at window focus loss.
+     *
+     * The IME lives in another process, so an instrumented test cannot reliably open or
+     * close it; it plants the state the view would have observed instead.
+     */
+    internal fun recordKeyboardAtWindowFocusLossForTest(open: Boolean) {
+        keyboardOpenAtWindowFocusLoss = open
+    }
 
     /**
      * Test hook (T-0014): drawable text of [lineIndex]'s first segment when it is drawn.

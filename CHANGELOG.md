@@ -62,6 +62,12 @@ All notable changes are documented here. Format follows Keep a Changelog.
   rotation. English and Simplified Chinese strings are included.
 
 ### Fixed
+- Taking a screenshot no longer pops up the soft keyboard. SystemUI's screenshot
+  preview takes window focus for a moment and gives it back, and the editor asked the
+  IME to open on every window focus gain, so the keyboard appeared over the screen the
+  user had just closed it on. The keyboard now comes back only when it was open as the
+  window lost focus (`ImeVisibility`), which keeps returning from an app switch or the
+  notification shade behaving as before.
 - Line numbers stay in the gutter while the text scrolls horizontally. With the
   line-number gutter on and soft wrap off, the numbers were painted inside the scroll
   translation, so a left swipe dragged them out of the view and scrolled-in text was

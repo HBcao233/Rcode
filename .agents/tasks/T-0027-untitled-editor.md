@@ -112,3 +112,7 @@ cargo test --workspace                         -> 通过 (14 passed, 0 failed)
 
 - 下一步建议：
   - 已知限制：M1.0 无触摸定位/滚动、无 grapheme cluster 光标、进程被杀内容丢失（Q18），均由后续任务处理。
+
+## 后续修复
+
+- 问题 1：截屏时弹出软键盘。原因：`EditorView.onWindowFocusChanged` 在窗口重新获得焦点时无条件 `showKeyboard()`；SystemUI 的截屏预览（电源键 + 音量下）会短暂抢走窗口焦点再还回来，于是本来已收起的键盘被重新弹出（通知栏、权限对话框同理）。修复：窗口失焦时用 `ImeVisibility`（`getWindowVisibleDisplayFrame` 的 1/4 阈值，`adjustResize` 下各 API 都可用）记录键盘是否打开，重新获得焦点时只恢复原本打开着的键盘；该阈值与 T-0015 的“先收起键盘再打开菜单”共用同一个纯函数，JVM 单测 `ImeVisibilityTest`。新增仪器测试 `EditorKeyboardInstrumentedTest.windowFocusRegainDoesNotOpenAClosedKeyboard`（回归）与 `windowFocusRegainRestoresAnOpenKeyboard`（保留原行为）。

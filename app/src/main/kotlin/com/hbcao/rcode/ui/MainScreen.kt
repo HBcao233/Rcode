@@ -96,6 +96,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hbcao.rcode.R
 import com.hbcao.rcode.editor.EditorView
+import com.hbcao.rcode.editor.ImeVisibility
 import com.hbcao.rcode.editor.UnsupportedEncodingKind
 import com.hbcao.rcode.icons.Apps
 import com.hbcao.rcode.icons.Close
@@ -510,15 +511,13 @@ private const val IME_HIDE_POLL_MILLIS = 16L
 /**
  * Q-T15-3: whether the soft keyboard currently covers the bottom of the display.
  *
- * `getWindowVisibleDisplayFrame` already shrinks with `adjustResize` on every supported
- * API, unlike `WindowInsets.ime`, which is only reported from API 30. The 1/4 threshold
- * ignores status/navigation bars.
+ * The threshold itself lives in [ImeVisibility], which the editor also uses to decide
+ * whether a keyboard may come back when the window regains focus.
  */
 private fun isImeVisible(view: View): Boolean {
     val frame = Rect()
     view.getWindowVisibleDisplayFrame(frame)
-    val displayHeight = view.resources.displayMetrics.heightPixels
-    return displayHeight - frame.bottom > displayHeight / 4
+    return ImeVisibility.isVisible(view.resources.displayMetrics.heightPixels, frame.bottom)
 }
 
 @Composable

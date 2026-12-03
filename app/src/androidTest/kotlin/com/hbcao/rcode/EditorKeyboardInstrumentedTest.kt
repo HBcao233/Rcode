@@ -307,6 +307,48 @@ class EditorKeyboardInstrumentedTest {
         }
     }
 
+    /**
+     * Screenshot fix: a window-focus round trip must not open a keyboard the user had
+     * closed. SystemUI's screenshot preview (Power + Volume Down), a permission dialog
+     * or the notification shade takes window focus for a moment and gives it back, and
+     * the old unconditional `showKeyboard()` popped the IME over the screenshot.
+     */
+    @Test
+    fun windowFocusRegainDoesNotOpenAClosedKeyboard() {
+        withEditor("") { view, _ ->
+            view.requestFocus()
+            assertTrue("the editor must be focused", view.isFocused)
+            view.recordKeyboardAtWindowFocusLossForTest(open = false)
+            val keyboards = view.keyboardShowCountForTest()
+
+            view.onWindowFocusChanged(true)
+
+            assertEquals(
+                "regaining window focus must not open the IME",
+                keyboards,
+                view.keyboardShowCountForTest(),
+            )
+        }
+    }
+
+    /** Coming back from an app switch still restores a keyboard that was open. */
+    @Test
+    fun windowFocusRegainRestoresAnOpenKeyboard() {
+        withEditor("") { view, _ ->
+            view.requestFocus()
+            assertTrue("the editor must be focused", view.isFocused)
+            view.recordKeyboardAtWindowFocusLossForTest(open = true)
+            val keyboards = view.keyboardShowCountForTest()
+
+            view.onWindowFocusChanged(true)
+            assertEquals(keyboards + 1, view.keyboardShowCountForTest())
+
+            // The state is consumed: another focus gain does not ask the IME again.
+            view.onWindowFocusChanged(true)
+            assertEquals(keyboards + 1, view.keyboardShowCountForTest())
+        }
+    }
+
     private fun press(
         view: EditorView,
         keyCode: Int,
