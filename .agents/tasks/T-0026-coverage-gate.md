@@ -3,8 +3,8 @@
 - **ID**：T-0026
 - **里程碑**：M1（G5；`roadmap.md` A11）
 - **类型**：chore
-- **状态**：待确认（Q-T26-1..8 需要人类决定）
-- **负责人**：未指派（任务单由 deepseek-v4p1-flash-1017 起草，2026-12-03）
+- **状态**：Ready
+- **负责人**：未指派
 - **分支**：`chore/m1-t26-coverage-gate`（任务单由 `docs/t26-coverage-gate` 起草）
 - **涉及模块**：`core/crates/rcode-buffer`、`core/crates/rcode-fs`、`core/crates/rcode-syntax`（仅按基线补测试）、`.github/workflows/ci.yml`、`scripts/coverage.sh`（新建）、`.agents/conventions.md` §4、`.agents/roadmap.md` A11、`.agents/tasks/backlog.md`、本任务单
 - **相关 skill**：testing-qa、rust-core
@@ -18,8 +18,8 @@
 - `core/` 有四个 crate：`rcode-buffer`（rope、undo、视觉行/折行）、`rcode-fs`（codec，见 T-0009）、`rcode-syntax`（tree-sitter 高亮，T-0017–T-0020）、`rcode-ffi`（UniFFI 导出层）。A11 说的 “buffer / codec / syntax” 分别对应前三个；`rcode-ffi` 不在 A11 的名单里。
 - `.github/workflows/ci.yml` 的 `rust` job 只跑 `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`，没有任何覆盖率步骤；`android` job 依赖 `rust`。
 - 三个目标 crate 已有较完整的测试：`rcode-buffer/tests/prop_*.rs`（属性测试 + `core/tests/regressions/` 种子）、`rcode-fs/tests/prop_codec.rs`、`rcode-syntax/tests/{五个快照, prop_spans, session}.rs` 与 `src/**/tests.rs`（crate 内单测）。**但当前没有任何覆盖率基线数据**：不知道哪个 crate 已经 ≥ 80%，也不知道短板在哪些分支。
-- `core/rust-toolchain.toml` 固定 `stable`，components 只有 `rustfmt`、`clippy`，targets 只有 `aarch64-linux-android`。`cargo-llvm-cov` 需要 `llvm-tools-preview`，当前本机与 CI 都没有安装。
-- 本机（Termux）未安装 `cargo-llvm-cov`；CI 与本地都缺基线，因此本任务第一步必须是“先测量、再定门禁”，不能直接写死一个阈值就宣布完成。
+- `core/rust-toolchain.toml` 固定 `stable`，components 只有 `rustfmt`、`clippy`，targets 只有 `aarch64-linux-android`。`cargo-llvm-cov` 需要 `llvm-tools-preview`。
+- 本机（Termux）已安装 `cargo-llvm-cov`；CI 与本地都缺基线，因此本任务第一步必须是“先测量、再定门禁”，不能直接写死一个阈值就宣布完成。
 
 已知的文本冲突，需要人类裁决（见 Q-T26-1）：任务名与 A11 说的是“门禁”，而 `backlog.md` 的验收写的是“CI 中以报告形式输出”。两者可以同时成立（既产出报告、又在低于阈值时让 job 失败），但“只报告不拦截”与“门禁”不是一回事。
 
@@ -28,7 +28,7 @@
 1. **codec 在 `rcode-fs`，没有独立的 `rcode-codec` crate。** 任务单里的 buffer/codec/syntax 映射必须写清楚，否则实现时容易把 `rcode-fs` 漏掉。
 2. **`cargo llvm-cov` 的 `--fail-under-lines` 只作用于整次调用的总计**，不是按 crate。按 crate 门禁要么分三次 `-p` 运行（测试跑三遍，`rcode-syntax` 的属性测试不便宜），要么一次 `--workspace --json` 后按文件路径前缀聚合。后者只跑一遍测试，推荐后者。
 3. **覆盖率插桩会显著拖慢测试**：属性测试（proptest）在插桩下通常慢 2–5 倍，`rcode-syntax` 的五语言属性/快照测试本身已经不轻。coverage job 需要单独观察耗时，不能假设与 `cargo test` 同量级。
-4. **不要把 `llvm-tools-preview` 写进 `rust-toolchain.toml`。** 那会让所有开发者和 `android` job 都多下载一份与运行/APK 无关的组件；覆盖率是开发期工具，只应在 coverage job 和本地按需安装。
+4. **不要把 `llvm-tools-preview` 写进 `rust-toolchain.toml`。** 那会让所有开发者和 `android` job 都多下载一份与运行/APK 无关的组件；覆盖率是开发期工具，只应在 coverage job 安装。
 5. **测试代码本身不应计入生产覆盖率。** `tests/`、`benches/`、`src/**/tests.rs`（如 `rcode-syntax/src/engine/tests.rs`）与 `src/test_text.rs`（`#[cfg(test)]` 辅助）都属于测试代码；不排除会让“写了更多测试”反而抬高或稀释数字，失去 A11 的意义。
 6. **coverage 构建不能混入发布产物。** 覆盖率用 `-C instrument-coverage`，只允许在 CI job/本地脚本里运行；`./scripts/build-core.sh`、`./gradlew assembleDebug` 的流程保持不变，APK 不因此变大或变慢。
 
@@ -38,7 +38,7 @@
 
 #### A. 工具与基线
 
-- 本地按 Q12 的批准安装开发期工具：`rustup component add llvm-tools-preview`、`cargo install cargo-llvm-cov --locked`；记录实际版本（`cargo llvm-cov --version`、`rustc --version`）到交接记录。安装本身需要网络，按 `AGENTS.md` 先取得人类同意。
+- 记录实际版本（`cargo llvm-cov --version`、`rustc --version`）到交接记录。
 - 在 `main` 当前提交上跑一次全 workspace 覆盖率，产出：
   - 每个 crate 的 line / region / function 覆盖率（`rcode-buffer`、`rcode-fs`、`rcode-syntax`、`rcode-ffi`）；
   - 目标三个 crate 中低于 80% 的**生产文件**与未覆盖分支清单（只列文件名与行号，不在任务单里贴大段报告）。
@@ -99,9 +99,7 @@
 ## 测试方案
 
 ```bash
-# 本地首次（安装需人类同意；记录版本）
-rustup component add llvm-tools-preview
-cargo install cargo-llvm-cov --locked
+# 本地首次（记录版本）
 cargo llvm-cov --version
 rustc --version
 
@@ -128,30 +126,22 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 ## 待确认/已确认
 
 - [x] **Q12 工具批准**（`backlog.md` 已确认）：允许引入 `cargo-llvm-cov`，仅开发期使用，不进入 APK。本任务直接使用。
-- [ ] **Q-T26-1 门禁形态**：`backlog.md` 写“CI 中以报告形式输出”，任务名与 A11 写“门禁”，两者如何统一？
-  - 推荐：**硬门禁 + 报告**。coverage job 产出 artifact 与日志表格，同时任一目标 crate 行覆盖率 < 80% 时 job 失败；A11 的“≥ 80%”因此可被 CI 强制执行。`--report-only` 只留给本地排查。
-  - 备选：先只报告、观察 2 周再开硬门禁；若选此项，必须在任务单写明到期日期和后续任务编号，不能用 `continue-on-error` 无限期挂着。
-- [ ] **Q-T26-2 度量口径**
-  - 推荐：门禁用 **line coverage**（A11 未指定，行覆盖率最直观、对 80% 这个数字最稳定）；region/function 只打印在报告里，不作门禁。
-  - 备选：用 region coverage 作门禁（更严格，通常比行覆盖率低，可能更早触发补测）。
-- [ ] **Q-T26-3 统计范围与排除**
-  - 推荐：门禁范围 `rcode-buffer`、`rcode-fs`（codec）、`rcode-syntax`；`rcode-ffi` 只报告不设阈值（A11 未列，且其逻辑主要由 Kotlin 仪器测试覆盖）。排除 `tests/`、`benches/`、`examples/`、`src/**/tests.rs`、`src/test_text.rs`。
-  - 备选：把 `rcode-ffi` 也纳入门禁（需要先确认其现有覆盖率，可能大幅增加本任务工作量）。
-- [ ] **Q-T26-4 CI 安装方式**
-  - 推荐：`cargo install cargo-llvm-cov --locked` + `llvm-tools-preview` component，不新增 GitHub Action；`Swatinem/rust-cache` 已在用，可缓存构建产物。
-  - 备选：`taiki-e/install-action` 安装（更快、可复现），但属于新增第三方 Action，需要按依赖/供应链规则单独批准。
-- [ ] **Q-T26-5 CI 结构**
-  - 推荐：新增独立 `coverage` job，与 `rust` 并行；不把覆盖率塞进 `rust` job（属性测试在插桩下变慢，会拖长每次 push 的反馈时间，也不利于定位）。
-  - 备选：并入 `rust` job（少一个 job，但 fmt/clippy 失败与覆盖率失败混在一起）。
-- [ ] **Q-T26-6 基线不足 80% 时怎么办**
-  - 推荐：本任务内补生产代码测试直到三个 crate 均 ≥ 80%；若预计超过 400 行改动，先停下来报告并拆分后续任务，**不降低阈值**。
-  - 备选：先交付报告模式并记录差距，由人类决定是否接受低于 80% 的 M1 验收（需要修订 A11 并写 ADR）。
-- [ ] **Q-T26-7 是否把 coverage 设为分支保护的必需检查**
-  - 推荐：先在 PR 上稳定运行 1 周，再由人类在仓库设置里勾选；本任务的代码/配置不依赖该设置。
-  - 备选：本任务完成即设为必需检查（若 CI 在低配 runner 上偶发超时，会阻塞所有 PR）。
-- [ ] **Q-T26-8 本地可复现与脚本依赖**
-  - 推荐：`scripts/coverage.sh` 是本地与 CI 的唯一入口，使用 `bash` + `jq`；阈值用 `MIN_LINES` 覆盖，`--report-only` 仅供排查。文档写清首次安装命令。
-  - 备选：写一个 Rust 小工具解析覆盖率 JSON（避免 jq，但新增 crate/二进制，需要依赖审批，收益不大）。
+- [x] **Q-T26-1 门禁形态**：`backlog.md` 写“CI 中以报告形式输出”，任务名与 A11 写“门禁”，两者如何统一？
+  - **硬门禁 + 报告**。coverage job 产出 artifact 与日志表格，同时任一目标 crate 行覆盖率 < 80% 时 job 失败；A11 的“≥ 80%”因此可被 CI 强制执行。`--report-only` 只留给本地排查。
+- [x] **Q-T26-2 度量口径**
+  - 门禁用 **line coverage**（A11 未指定，行覆盖率最直观、对 80% 这个数字最稳定）；region/function 只打印在报告里，不作门禁。
+- [x] **Q-T26-3 统计范围与排除**
+  - 门禁范围 `rcode-buffer`、`rcode-fs`（codec）、`rcode-syntax`；`rcode-ffi` 只报告不设阈值（A11 未列，且其逻辑主要由 Kotlin 仪器测试覆盖）。排除 `tests/`、`benches/`、`examples/`、`src/**/tests.rs`、`src/test_text.rs`。
+- [x] **Q-T26-4 CI 安装方式**
+  - `cargo install cargo-llvm-cov --locked` + `llvm-tools-preview` component，不新增 GitHub Action；`Swatinem/rust-cache` 已在用，可缓存构建产物。
+- [x] **Q-T26-5 CI 结构**
+  - 新增独立 `coverage` job，与 `rust` 并行；不把覆盖率塞进 `rust` job（属性测试在插桩下变慢，会拖长每次 push 的反馈时间，也不利于定位）。
+- [x] **Q-T26-6 基线不足 80% 时怎么办**
+  - 本任务内补生产代码测试直到三个 crate 均 ≥ 80%；若预计超过 400 行改动，先停下来报告并拆分后续任务，**不降低阈值**。
+- [x] **Q-T26-7 是否把 coverage 设为分支保护的必需检查**
+  - 先在 PR 上稳定运行 1 周，再由人类在仓库设置里勾选；本任务的代码/配置不依赖该设置。
+- [x] **Q-T26-8 本地可复现与脚本依赖**
+  - `scripts/coverage.sh` 是本地与 CI 的唯一入口，使用 `bash` + `jq`；阈值用 `MIN_LINES` 覆盖，`--report-only` 仅供排查。文档写清首次安装命令。
 
 ## 验收标准
 
@@ -167,10 +157,10 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 
 ## 计划
 
-1. **装工具、测基线**：经人类同意后安装 `llvm-tools-preview` 与 `cargo-llvm-cov`；在 `main` 上跑全 workspace 覆盖率，把每 crate 数值与低于 80% 的生产文件记入任务单（V1）。
+1. **装工具、测基线**：`llvm-tools-preview` 与 `cargo-llvm-cov` 已安装；在 `main` 上跑全 workspace 覆盖率，把每 crate 数值与低于 80% 的生产文件记入任务单（V1）。
 2. **先写脚本与失败路径**：实现 `scripts/coverage.sh`（JSON 聚合 + 排除规则 + `MIN_LINES` + `--report-only`），先用 `MIN_LINES=101` 确认失败行为，再用默认阈值跑通（V3、V5）。
 3. **补测试到阈值**：按基线从 `rcode-fs` 开始补生产分支测试；每补一个 crate 就重跑脚本确认数字；若总量超限，停下来拆分（Q-T26-6、V2）。
-4. **接入 CI**：新增独立 `coverage` job，安装工具、运行脚本、上传 artifact、设置超时；不改 `rust`/`android` 的既有步骤（V4）。
+4. **接入 CI**：新增独立 `coverage` job，运行脚本、上传 artifact、设置超时；不改 `rust`/`android` 的既有步骤（V4）。
 5. **回归与排除核对**：重跑 `cargo fmt`/`clippy`/`cargo test`/Gradle 检查；核对报告文件列表与两次运行差异（V6、V7、V8）。
 6. **文档收尾**：更新 `conventions.md` §4、`roadmap.md` A11、`backlog.md`、crate README（如有测试小节）与本任务单；输出交接记录。
 
@@ -180,9 +170,9 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 
 ## 交接记录
 
-- 日期：2026-12-03（任务单起草，尚未实现）
+- 日期：2026-12-03 13:02（起草）
 - 分支与提交：任务单分支 `docs/t26-coverage-gate`；实现分支拟为 `chore/m1-t26-coverage-gate`
 - 已完成：任务单起草、backlog/roadmap 记录
-- 未完成：Q-T26-1..8 待人类确认；工具安装、基线测量、脚本、CI、补测、文档均未开始
-- 测试结果：未运行（起草阶段只写文档，不涉及代码）
-- 下一步建议：先由人类回答 Q-T26-1..8；确认后按“计划”第 1 步安装工具并测基线，再决定补测范围
+- 未完成：基线测量、脚本、CI、补测、文档均未开始
+- 测试结果：-
+- 下一步建议：确认后按“计划”第 1 步测基线，再决定补测范围
