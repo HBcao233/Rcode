@@ -40,6 +40,40 @@ jobs:
       - name: test
         run: cargo test --workspace
 
+  coverage:
+    name: Rust (coverage)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      - name: Install cargo-llvm-cov
+        run: cargo install cargo-llvm-cov --locked
+
+      - name: Coverage gate
+        working-directory: .
+        run: ./scripts/coverage.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-coverage
+          path: |
+            core/target/coverage/lcov.info
+            core/target/coverage/summary.txt
+          retention-days: 14
+
   android:
     name: Android (ktlint / unit test / assembleDebug)
     runs-on: ubuntu-24.04

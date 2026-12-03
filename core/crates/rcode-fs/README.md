@@ -89,3 +89,6 @@ cargo bench -p rcode-fs       # 10 MB synthetic document (LF / CRLF / BOM)
 Property-test failure seeds live in `core/tests/regressions/` and are
 committed. The 10 MB benchmarks generate their data in memory from a fixed
 seed, so no large fixture is checked in.
+
+Line coverage (A11, `>= 80%`) is measured for the whole workspace by
+`./scripts/coverage.sh`; see `.agents/conventions.md` §4.

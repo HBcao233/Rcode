@@ -159,3 +159,6 @@ cargo bench -p rcode-buffer       # 10 MB synthetic document
 ```
 
 Property-test failure seeds live in `core/tests/regressions/` and are committed.
+
+Line coverage (A11, `>= 80%`) is measured for the whole workspace by
+`./scripts/coverage.sh`; see `.agents/conventions.md` §4.

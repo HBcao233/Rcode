@@ -336,6 +336,9 @@ Snapshots live in `tests/snapshots/`, fixtures in `tests/fixtures/`. Property
 failure seeds go to `core/tests/regressions/prop_syntax.txt` and
 `core/tests/regressions/prop_syntax_session.txt`, and are committed.
 
+Line coverage (A11, `>= 80%`) is measured for the whole workspace by
+`./scripts/coverage.sh`; see `.agents/conventions.md` §4.
+
 T-0019 adds these test groups (`cargo test -p rcode-syntax` runs them all):
 
 | Test | What it proves |

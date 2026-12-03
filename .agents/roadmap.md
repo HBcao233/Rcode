@@ -93,7 +93,7 @@ syntax(框架+JSON/Markdown) ─► 其余语言 ─┴────────�
 | A8 | 草稿：编辑后进程被杀（`adb shell am force-stop` 或等效手段），重新打开应用**自动以 dirty 状态恢复最新草稿（无恢复对话框）**，恢复内容与杀前一致；恢复后可保存或丢弃 | 手动用例 + 仪器测试 |
 | A9 | 草稿写入中途失败，不破坏上一份有效草稿 | 单元测试（模拟写入失败） |
 | A10 | 高亮：每种语言的快照（`insta`）稳定；增量重解析结果与全量解析结果一致 | `insta` 快照 + `proptest` |
-| A11 | 编辑、撤销、保存、高亮在 M1 结束时，Rust 核心覆盖率 ≥ 80%（buffer / codec / syntax） | `cargo llvm-cov`（工具引入需走依赖检查，见 backlog 待确认 Q12） |
+| A11 | 编辑、撤销、保存、高亮在 M1 结束时，Rust 核心覆盖率 ≥ 80%（buffer / codec / syntax） | `./scripts/coverage.sh`（`cargo llvm-cov` 行覆盖率，CI `coverage` job 硬门禁；工具引入见 backlog Q12，落地任务 T-0026） |
 | A12 | 关键用户流程 Compose UI 测试通过：打开文件 → 输入 → 撤销 → 保存 → 重新打开核对内容 | Compose UI Test（仪器测试） |
 
 ### 1.4 M1 完成的条件
@@ -171,3 +171,4 @@ syntax(框架+JSON/Markdown) ─► 其余语言 ─┴────────�
 - 2026-12-02：起草 T-0020（高亮接入渲染）任务单：确定 `viewport` 携带窗口 span、`set_language_hint`、Rust 内 `TextEdit` 队列与 `Dispatchers.Default` 单 worker 的候选方案，明确首次全量 parse（10 MB JSON 4.38 s / Markdown 23.66 s）与 4 ms 同步预算的取舍、18 类主题色板与降级路径；Q-T20-1..11 待人类确认。M1 范围未变。
 - 2026-12-03：T-0020 实现完成（`SyntaxSession::spans`、`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`、`TextEdit` 队列与独立语法锁、`viewport` 窗口 span、`SyntaxHighlightController` 单 worker 防抖调度、run 预计算与 18 类浅色色板、降级路径），Rust/Kotlin 检查与基准通过，**待审查**；`connectedDebugAndroidTest` 与手动五语言验证因无真机未运行。M1 范围未变。
 - 2026-12-03：起草 T-0026（Rust 覆盖率门禁）任务单：确定用 `cargo-llvm-cov` 统计 buffer（`rcode-buffer`）/ codec（`rcode-fs`）/ syntax（`rcode-syntax`）的行覆盖率、排除测试代码、独立 coverage job 与报告 artifact 的候选方案；基线数值待安装工具后测量，Q-T26-1..8 待人类确认。M1 范围未变。
+- 2026-12-03：T-0026 落地 A11：新增 `scripts/coverage.sh`（`cargo llvm-cov` 行覆盖率，排除测试代码，`MIN_LINES` 默认 80）与独立 `coverage` CI job（硬门禁 + `rust-coverage` artifact）；A11 从“工具待引入”变为可执行检查。M1 范围未变。

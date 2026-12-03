@@ -42,6 +42,15 @@
 | Android 仪器测试 | Compose UI Test | 关键用户流程（打开、编辑、保存） |
 | 基准 | Criterion（Rust）、Macrobenchmark（Android） | 见成功指标 |
 
+覆盖率（`roadmap.md` A11）：Rust 核心按 **行覆盖率（line coverage）** 计，唯一入口是 `./scripts/coverage.sh`。
+
+- 门禁范围：`rcode-buffer`（buffer / undo / visual）、`rcode-fs`（codec）、`rcode-syntax`（语法高亮）各自 ≥ 80%；`rcode-ffi` 只打印数值、不设阈值（A11 未列，且其逻辑主要由 Kotlin 仪器测试覆盖）。
+- 排除规则：`tests/`、`benches/`、`examples/`、`src/**/tests.rs`、`src/test_text.rs` 不计入分母（见脚本内的 `--ignore-filename-regex`）。
+- 本地准备：`cargo install cargo-llvm-cov --locked`；工具链需带 `llvm-tools-preview`（rustup），或在 PATH 提供与 rustc 匹配的 `llvm-cov` / `llvm-profdata`。
+- 阈值可用 `MIN_LINES`（默认 80）覆盖，`--report-only` 仅供排查；CI 的 `coverage` job 使用默认硬门禁，改成“只报告不拦截”属于降低检查级别，需先写 ADR。
+- 报告写入 `core/target/coverage/{coverage.json,lcov.info,summary.txt}`，不入库。
+- Android/Termux 主机无法测量（rust 包写出的 raw profile 与打包的 LLVM 工具版本不匹配），请在 CI 或桌面主机上运行。
+
 Bug 修复必须先写能复现的测试。
 
 ## 5. Git 与提交
