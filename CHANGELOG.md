@@ -505,3 +505,19 @@ All notable changes are documented here. Format follows Keep a Changelog.
   `Android/data/<package>/files/crashes/` (every build type) and the next launch shows
   it in a dialog with Copy and Save as, so a crash can be collected on devices where
   `adb logcat` is not available (for example Android 7 without wireless debugging).
+
+### T-0020 (syntax highlighting in the editor)
+- Opening a Kotlin, Rust, Python, JSON or Markdown file now paints syntax colours.
+  The language is chosen from the file name's extension; unknown extensions, untitled
+  documents and files without an extension stay plain text. Colours never change the
+  font weight or style in M1, and the palette lives entirely in `ui/theme`.
+- Highlighting runs on a background worker, one parse at a time, debounced 120 ms after
+  the last edit and at most every 500 ms while typing continues. The first frame is
+  painted immediately without waiting for the parse, and the colours appear when the
+  pass finishes; opening, typing, undo/redo and saving never wait for it.
+- Only the loaded three-screen window is fetched with the text, in the same
+  `viewport` call, so text and colours always belong to the same document version.
+  Scrolling inside that window does not parse or transfer spans again.
+- Highlight failures (missing grammar, a query error, an invalid edit) degrade to plain
+  text with a log line and a bounded retry; the document stays editable and nothing is
+  shown to the user.

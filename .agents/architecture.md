@@ -90,11 +90,16 @@ Kotlin 不得缓存完整文本副本作为权威数据。
 - **线程与预算**：`SyntaxEngine` 不可变且 `Send + Sync`，全量调用自建 `QueryCursor`/`Parser`，调用间无隐藏状态；全量 10 MB 高亮实测 JSON 4.4 s、Markdown 23.7 s，1 MiB 代码语言 0.6–0.7 s，远超同步 FFI 的 4 ms 预算；4 KiB 单字符编辑约 70–320 µs。因此“视口 + 预取一屏、是否分片/异步”仍是 T-0020 的范围（基准数据见 `core/crates/rcode-syntax/README.md`）。
 - **语言选择**：语言由扩展名映射（`Language::from_path`，T-0018），大小写不敏、取最后一个扩展名、不做内容嗅探；未知扩展名返回 `None` → 不高亮但可正常编辑。M1 语言集为 Kotlin、Rust、JSON、Markdown、Python（Q11）。
 - **分工**：T-0017 交付框架 + JSON/Markdown 与全量接口；T-0018 追加 Kotlin/Python/Rust 与扩展名映射；T-0019 交付 `SyntaxSession` 增量与一致性测试；FFI 与渲染属 T-0020。
+- **FFI 形状（T-0020 Q-T20-1）**：所有能力挂在现有 `EditorSession` 上。`set_language_hint(file_name)` 只按显示名的扩展名选语言（未知/无扩展名 → `None` = 纯文本，不是错误），并清空该文档的语法树、编辑队列与 span 缓存，但不动文本、版本、光标、选区与历史；`open` 把语言重置为 `None`，调用方随后设置。`refresh_highlight()` 是唯一解析入口，返回 `HighlightRefresh { version, span_count, complete, fallback_full, elapsed_millis }`。`viewport(first_line, max_lines)` 在返回行文本的**同一个 `Doc` 锁快照**里带上窗口 span：`spans`（UTF-8 字节、已裁剪到返回行的字节范围、升序不重叠、单窗口上限 20 000）、`highlighted_version`（`0` = 当前版本无缓存，等于 `version` = 窗口 span 完整）与 `highlight_truncated`，因此文本与高亮不会错配。
+- **线程与锁（T-0020 Q-T20-4/Q-T20-5）**：`refresh_highlight` **只能**从后台线程调用，应用侧由 `SyntaxHighlightController` 的单个 worker 协程独占（`SyntaxSession` 是 `Send + !Sync`）。`Doc` 锁只用于取语言/generation/待处理 `TextEdit` 队列与 rope 快照，解析在独立的 syntax 锁下进行；锁序固定为 **syntax → doc**，而编辑路径与 `viewport` 只拿 doc，所以解析期间输入与首帧都不被阻塞（10 MB 首次全量仍可能数秒，Q-T20-3）。每条改变文本的编辑（插入/替换/删除/撤销/重做）都登记一次 `TextEdit`，`Point` 由 `Edit` 的字节偏移与 `removed` 文本推导；队列上限 4 096，超出时丢弃队列并递增 generation，让 worker 直接全量重画而不是回放上万条编辑。
+- **缓存与版本（T-0020 V5）**：worker 只在 `version` 与 `generation` 都未变时安装 `HighlightCache { version, spans }`；否则结果丢弃并返回 `complete = false`。`viewport` 只读取与本快照同版本的缓存，编辑后立即回到 `highlighted_version = 0`（纯文本绘制），因此旧 span 不会残留，乱序完成的刷新也不会覆盖新版本。
+- **降级（T-0020 Q-T20-9）**：grammar/query 编译失败只记录一次 `tracing::error!` 并在本 session 禁用它；`highlight` 返回 `Err` 时清空该版本缓存、记日志并返回 `complete = false`，客户端有界重试，下一次刷新可能重新上色。任何高亮失败都不影响打开、输入、保存，也不把错误文本送进 UI 文案层（ADR-0004 §7）。
 
 ### 3.4 线程模型
 - UI 线程：仅做绘制和输入分发。
 - Rust 内部：每个文档一个编辑任务队列（串行），搜索与解析使用独立线程池。
 - 禁止在 UI 线程调用可能超过 4 ms 的 Rust 函数（由 `perf-benchmark` skill 校验）。
+- 语法高亮（T-0020）：`state/SyntaxHighlightController` 在 `Dispatchers.Default` 上运行**单个** worker 协程（`SyntaxSession` 串行），按版本合并请求、编辑后防抖 120 ms、连续输入最长 500 ms 必刷一次；滚动、光标与选区移动不触发解析。UI 线程上唯一与高亮相关的 Rust 调用是 `viewport`（含三屏窗口 span，基准 p50 ≈155 µs / p99 < 4 ms 于 1 MiB Rust 文档），`EditorView.onDraw` 只读预计算的 run 与预建 `Paint`，零 FFI、零分配。
 
 ### 3.5 错误处理
 - Rust 侧错误使用 `thiserror` 定义枚举，经 UniFFI 映射为 Kotlin sealed 类型。

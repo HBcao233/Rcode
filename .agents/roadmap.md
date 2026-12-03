@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-> 当前里程碑：**M1 核心编辑器**（T-0019 增量高亮已合入 `main`；T-0020 高亮接入渲染任务单已起草，Q-T20-1..11 待人类确认）
+> 当前里程碑：**M1 核心编辑器**（T-0020 高亮接入渲染实现完成，待审查；T-0019 增量高亮已在 `main`）
 
 ---
 
@@ -169,3 +169,4 @@ syntax(框架+JSON/Markdown) ─► 其余语言 ─┴────────�
 - 2026-12-02：起草 T-0018（Kotlin/Python/Rust grammar 与扩展名映射）任务单，明确 `Language::from_path`、query vendor、capture 审计扩展与体积上限，并把 Kotlin grammar 的第三方来源与 §6 审批列为前置（Q-T18-1..8）。M1 范围未变。
 - 2026-12-02：T-0019 实现完成（`SyntaxSession` 增量树 + 捕获缓存、自研单层 `QueryCursor` 遍历、`tree-sitter-highlight` 降为 dev-dependency oracle、错误树全量回退；11 份 `insta` 快照逐字节不变，五语言增量==全量属性测试、oracle 对拍、4 KiB/1 MiB 增量基准与 `cargo ndk` 均通过）；同日人类批准 D1–D5 与 ADR-0004 修订，**待人类合入 `main`**。M1 范围未变。
 - 2026-12-02：起草 T-0020（高亮接入渲染）任务单：确定 `viewport` 携带窗口 span、`set_language_hint`、Rust 内 `TextEdit` 队列与 `Dispatchers.Default` 单 worker 的候选方案，明确首次全量 parse（10 MB JSON 4.38 s / Markdown 23.66 s）与 4 ms 同步预算的取舍、18 类主题色板与降级路径；Q-T20-1..11 待人类确认。M1 范围未变。
+- 2026-12-03：T-0020 实现完成（`SyntaxSession::spans`、`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`、`TextEdit` 队列与独立语法锁、`viewport` 窗口 span、`SyntaxHighlightController` 单 worker 防抖调度、run 预计算与 18 类浅色色板、降级路径），Rust/Kotlin 检查与基准通过，**待审查**；`connectedDebugAndroidTest` 与手动五语言验证因无真机未运行。M1 范围未变。
