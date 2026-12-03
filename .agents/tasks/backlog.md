@@ -43,7 +43,7 @@
   - 验收：A1、A2、A3 数值记录到 `docs/` 或任务单；按结果校准 `goals.md` §5 的成功指标表。
   - 相关 skill：perf-benchmark
 - [ ] **T-0026 Rust 覆盖率门禁**（依赖 Q12）
-  - 任务单 `T-0026-coverage-gate.md` - Ready
+  - 任务单 `T-0026-coverage-gate.md` - In Progress（分支 `chore/m1-t26-coverage-gate`，负责人 deepseek-v4p1-flash-1017）
   - 验收：buffer / codec / syntax 覆盖率 ≥ 80%（A11）；CI 中以报告形式输出。
   - 相关 skill：testing-qa、rust-core
 

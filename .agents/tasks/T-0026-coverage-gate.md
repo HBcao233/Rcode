@@ -3,8 +3,8 @@
 - **ID**：T-0026
 - **里程碑**：M1（G5；`roadmap.md` A11）
 - **类型**：chore
-- **状态**：Ready
-- **负责人**：未指派
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`chore/m1-t26-coverage-gate`（任务单由 `docs/t26-coverage-gate` 起草）
 - **涉及模块**：`core/crates/rcode-buffer`、`core/crates/rcode-fs`、`core/crates/rcode-syntax`（仅按基线补测试）、`.github/workflows/ci.yml`、`scripts/coverage.sh`（新建）、`.agents/conventions.md` §4、`.agents/roadmap.md` A11、`.agents/tasks/backlog.md`、本任务单
 - **相关 skill**：testing-qa、rust-core
