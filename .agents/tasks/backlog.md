@@ -36,34 +36,6 @@
 
 ## Backlog
 
-### 语法高亮
-
-- [x] **T-0017 高亮框架与 JSON/Markdown 首批 grammar**（依赖 Q11、Q13）
-  - 任务单 `T-0017-syntax-framework.md` - Reviewed（分支 `feat/m1-t17-syntax-framework`）
-  - 范围：`core/crates/rcode-syntax`，输出 span（字节范围 + 类别）；JSON、Markdown 两种语言先跑通。
-  - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。（已实现：快照 + proptest + 基准 + `cargo ndk` 交叉编译；未接 FFI/jniLibs，属 T-0020）
-  - 相关 skill：rust-core、testing-qa
-- [x] **T-0018 Kotlin / Python / Rust grammar**（依赖 T-0017、Q11、Q13）
-  - 任务单 `T-0018-grammars.md` - Reviewed by HBcao（分支 `feat/m1-t18-grammars`）
-  - 实现结果：`Language::{Kotlin, Python, Rust}` + `Language::from_path`（正则/扩展名表见 crate README）；Kotlin 用 `tree-sitter-kotlin-ng` 1.1.0（fwcd 0.3.8 依赖 tree-sitter <0.23，与 0.27.2 不兼容）；该 crate 不带 query，Kotlin query 由本仓库自写。
-  - 体积：grammar 对象增量 ≈4.92 MiB（Kotlin 3.34、Rust 1.12、Python 0.46 MiB），超出原 Q-T18-6 的 1.5 MB 上限；2026-12-02 人类裁决**接受**（APK ≈15 MB → ≈20 MB 仍可接受），上限作废；缩减方案（按语言拆包/按需加载）留给 M2。
-  - 范围：`Language::{Kotlin, Python, Rust}` + vendor query + capture 审计扩展；`from_path` 扩展名映射。
-  - 验收：每种语言一份快照；语言按扩展名选择。
-  - 相关 skill：rust-core、testing-qa
-- [x] **T-0019 增量解析与一致性测试**（依赖 T-0017、T-0018）
-  - 任务单 `T-0019-incremental.md` - Reviewed by HBcao（分支 `feat/m1-t19-incremental`；D1–D5 与 ADR-0004 修订已批准）
-  - 实现结果：`SyntaxSession`（`TextEdit`/`HighlightStats`）＋自研单层 `QueryCursor` 遍历；`tree-sitter-highlight` 降为 dev-dependency（oracle）；错误树走全量回退。
-  - 验收：A10 增量结果与全量解析一致（五种语言各 500 例随机编辑 + 300 例 fixture 编辑，树/span 均相等；另有 300 例 oracle 对拍）；单字符编辑只重算 dirty 行（4 KiB 比全量快 18–35×，1 MiB 快 7.6–35×）；11 份 `insta` 快照逐字节不变。
-  - 相关 skill：rust-core、testing-qa、perf-benchmark
-- [ ] **T-0020 高亮接入渲染**（依赖 T-0019、T-0014）
-  - 任务单 `T-0020-highlight-rendering.md` - Review（分支 `feat/m1-t20-highlight-rendering`，最后提交 `d9c4956`）
-  - 实现结果：`SyntaxSession::spans()`；`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`、`set_language_hint`、`refresh_highlight` 与 `viewport` 窗口 span；Rust 内 `TextEdit` 队列（独立语法锁、generation 与 4 096 上限）；Kotlin `SyntaxHighlightController` 单 worker + 120 ms 防抖 / 500 ms 上限 + 有界重试；`EditorView` 预计算 run、`onDraw` 零 FFI/零分配；18 类 `SyntaxColors` 浅色色板；失败降级为纯文本。
-  - 基准（aarch64 Termux，Android 11）：4 KiB 全量 2.23 ms；1 MiB 编辑+增量 73.4 ms；1 MiB 三屏 `viewport` 155 µs。`.so` +8.15 MiB。
-  - 未跑：真机 `connectedDebugAndroidTest`、五语言手动验证（无设备）；对比度待人类确认。
-  - 范围：`rcode-syntax` 只读 `spans()`；`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`set_language_hint`/`refresh_highlight` 与 `viewport` 带窗口 span；Rust 内 `TextEdit` 队列；`Dispatchers.Default` 单 worker 调度；span → run 预计算与按类别着色；`SyntaxColors` 主题色板；失败降级。
-  - 验收：高亮采用视口 + 预取一屏；高亮计算不在 UI 线程执行（≤4 ms 的 Rust 调用例外，需基准证明）。
-  - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui、perf-benchmark、testing-qa
-
 ### 质量与验收
 - [ ] **T-0024 关键流程 Compose UI 测试**（依赖 T-0013、T-0031）
   - 验收：A12 流程通过（打开 → 输入 → 撤销 → 保存 → 重新打开核对）。
@@ -201,6 +173,34 @@
   - 任务单 `T-0023-draft-recovery.md` - Reviewed
   - 范围：启动自动以 dirty 状态恢复最新草稿（无对话框）→ 保存或丢弃；多草稿/多标签页与文件变化检测留到 M2。
   - 验收：A8 手动用例通过（`adb shell am force-stop` 后重启自动恢复最新草稿、内容与杀前一致）；恢复后可保存或丢弃。
+
+### 语法高亮
+
+- [x] **T-0017 高亮框架与 JSON/Markdown 首批 grammar**（依赖 Q11、Q13）
+  - 任务单 `T-0017-syntax-framework.md` - Reviewed（分支 `feat/m1-t17-syntax-framework`）
+  - 范围：`core/crates/rcode-syntax`，输出 span（字节范围 + 类别）；JSON、Markdown 两种语言先跑通。
+  - 验收：`insta` 快照稳定；span 不跨越 UTF-8 字符边界。（已实现：快照 + proptest + 基准 + `cargo ndk` 交叉编译；未接 FFI/jniLibs，属 T-0020）
+  - 相关 skill：rust-core、testing-qa
+- [x] **T-0018 Kotlin / Python / Rust grammar**（依赖 T-0017、Q11、Q13）
+  - 任务单 `T-0018-grammars.md` - Reviewed by HBcao（分支 `feat/m1-t18-grammars`）
+  - 实现结果：`Language::{Kotlin, Python, Rust}` + `Language::from_path`（正则/扩展名表见 crate README）；Kotlin 用 `tree-sitter-kotlin-ng` 1.1.0（fwcd 0.3.8 依赖 tree-sitter <0.23，与 0.27.2 不兼容）；该 crate 不带 query，Kotlin query 由本仓库自写。
+  - 体积：grammar 对象增量 ≈4.92 MiB（Kotlin 3.34、Rust 1.12、Python 0.46 MiB），超出原 Q-T18-6 的 1.5 MB 上限；2026-12-02 人类裁决**接受**（APK ≈15 MB → ≈20 MB 仍可接受），上限作废；缩减方案（按语言拆包/按需加载）留给 M2。
+  - 范围：`Language::{Kotlin, Python, Rust}` + vendor query + capture 审计扩展；`from_path` 扩展名映射。
+  - 验收：每种语言一份快照；语言按扩展名选择。
+  - 相关 skill：rust-core、testing-qa
+- [x] **T-0019 增量解析与一致性测试**（依赖 T-0017、T-0018）
+  - 任务单 `T-0019-incremental.md` - Reviewed by HBcao（分支 `feat/m1-t19-incremental`；D1–D5 与 ADR-0004 修订已批准）
+  - 实现结果：`SyntaxSession`（`TextEdit`/`HighlightStats`）＋自研单层 `QueryCursor` 遍历；`tree-sitter-highlight` 降为 dev-dependency（oracle）；错误树走全量回退。
+  - 验收：A10 增量结果与全量解析一致（五种语言各 500 例随机编辑 + 300 例 fixture 编辑，树/span 均相等；另有 300 例 oracle 对拍）；单字符编辑只重算 dirty 行（4 KiB 比全量快 18–35×，1 MiB 快 7.6–35×）；11 份 `insta` 快照逐字节不变。
+  - 相关 skill：rust-core、testing-qa、perf-benchmark
+- [x] **T-0020 高亮接入渲染**（依赖 T-0019、T-0014）
+  - 任务单 `T-0020-highlight-rendering.md` - Reviewed（分支 `feat/m1-t20-highlight-rendering`）
+  - 实现结果：`SyntaxSession::spans()`；`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`、`set_language_hint`、`refresh_highlight` 与 `viewport` 窗口 span；Rust 内 `TextEdit` 队列（独立语法锁、generation 与 4 096 上限）；Kotlin `SyntaxHighlightController` 单 worker + 120 ms 防抖 / 500 ms 上限 + 有界重试；`EditorView` 预计算 run、`onDraw` 零 FFI/零分配；18 类 `SyntaxColors` 浅色色板；失败降级为纯文本。
+  - 基准（aarch64 Termux，Android 11）：4 KiB 全量 2.23 ms；1 MiB 编辑+增量 73.4 ms；1 MiB 三屏 `viewport` 155 µs。`.so` +8.15 MiB。
+  - 未跑：真机 `connectedDebugAndroidTest`、五语言手动验证（无设备）；对比度待人类确认。
+  - 范围：`rcode-syntax` 只读 `spans()`；`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`set_language_hint`/`refresh_highlight` 与 `viewport` 带窗口 span；Rust 内 `TextEdit` 队列；`Dispatchers.Default` 单 worker 调度；span → run 预计算与按类别着色；`SyntaxColors` 主题色板；失败降级。
+  - 验收：高亮采用视口 + 预取一屏；高亮计算不在 UI 线程执行（≤4 ms 的 Rust 调用例外，需基准证明）。
+  - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui、perf-benchmark、testing-qa
 
 ## 阻塞
 
