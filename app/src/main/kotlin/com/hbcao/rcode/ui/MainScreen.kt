@@ -142,6 +142,7 @@ import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.ui.theme.ActionBarColors
 import com.hbcao.rcode.ui.theme.EditorColors
+import com.hbcao.rcode.ui.theme.SyntaxColors
 import com.hbcao.rcode.ui.theme.actionBarColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -170,6 +171,8 @@ fun MainScreen(viewModel: MainViewModel) {
     val draftRecovery by viewModel.draftRecovery.collectAsStateWithLifecycle()
     val recoveryOutcome by viewModel.recoveryOutcome.collectAsStateWithLifecycle()
     val dirty by viewModel.dirty.collectAsStateWithLifecycle()
+    // T-0020: changes when the background worker cached spans for the current version.
+    val highlightVersion by viewModel.highlightVersion.collectAsStateWithLifecycle()
     val actionBarState by viewModel.actionBarState.collectAsStateWithLifecycle()
     val hardwareModifiers by viewModel.hardwareModifiers.collectAsStateWithLifecycle()
     val hardwareAction by viewModel.hardwareAction.collectAsStateWithLifecycle()
@@ -377,6 +380,9 @@ fun MainScreen(viewModel: MainViewModel) {
             },
             update = { view ->
                 view.showDocument(documentId)
+                // T-0020: rebuild the row runs without re-laying out the text; a no-op
+                // until the worker reports a completed pass for the loaded version.
+                view.applyHighlightedVersion(highlightVersion)
                 // Idempotent: the view records the anchor only when Shift turns on.
                 view.setShiftSelecting(actionBarState.shiftActive)
                 // T-0021: font size and line numbers, applied only when they changed.
@@ -756,6 +762,9 @@ private fun editorColors(): EditorColors {
         selection = (scheme.primary.toArgb() and 0x00FFFFFF) or (SELECTION_ALPHA shl 24),
         // T-0021 Q-T21-3: line numbers are de-emphasised against the code.
         lineNumber = scheme.onSurfaceVariant.toArgb(),
+        // T-0020 Q-T20-8: M1's only theme is the light one; keep the fallback in sync
+        // with the body text so unstyled ranges match the surrounding code.
+        syntax = SyntaxColors(fallback = scheme.onBackground.toArgb()),
     )
 }
 

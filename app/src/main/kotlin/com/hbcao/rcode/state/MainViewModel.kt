@@ -164,6 +164,29 @@ class MainViewModel(
     private var openToken: Long = 0
     private var pendingConfirmation: CompletableDeferred<Boolean>? = null
 
+    /**
+     * Document version whose syntax spans are cached and ready to draw (T-0020).
+     * `0` means "plain text"; the editor view redraws when it changes.
+     */
+    private val _highlightVersion = MutableStateFlow(0L)
+    val highlightVersion: StateFlow<Long> = _highlightVersion.asStateFlow()
+
+    /**
+     * Serialised background highlighting (T-0020 Q-T20-4). One worker parses, so the
+     * `Send + !Sync` Rust session is never used concurrently; edits only enqueue and
+     * never wait for a parse.
+     */
+    private val syntaxHighlight =
+        SyntaxHighlightController(
+            session = editorSession,
+            scope = viewModelScope,
+            // One worker coroutine serialises the `Send + !Sync` Rust session; a single
+            // parse runs at a time even on a multi-threaded dispatcher.
+            workerDispatcher = workDispatcher,
+            logger = logger,
+            onHighlighted = { version -> _highlightVersion.value = version },
+        )
+
     init {
         viewModelScope.launch { refresh() }
         refreshEditHistory()
@@ -235,6 +258,9 @@ class MainViewModel(
         if (_dirty.value != dirty) _dirty.value = dirty
         refreshEditHistory()
         if (dirty) scheduleDraft(version)
+        // T-0020: coalesces edits and parses on the background worker; scrolling and
+        // caret moves never reach this method.
+        syntaxHighlight.onVersionChanged(version)
     }
 
     /** Writes a pending draft immediately; `MainActivity.onStop` calls this (Q-T22-1). */
@@ -451,6 +477,9 @@ class MainViewModel(
             // Q-T22-5: only after the new document really opened is the discarded
             // text's draft removed; a failed open keeps the draft for recovery.
             discardedDraftKey?.let { oldKey -> draftAutosave?.onDiscarded(oldKey) }
+            // T-0020 Q-T20-2: the language follows the file name, never the path; the
+            // first frame is already painted as plain text, spans arrive asynchronously.
+            syntaxHighlight.onDocumentOpened(document.displayName)
             logger(
                 "open: read=${readNanos / NANOS_PER_MILLI}ms" +
                     " decode=${openNanos / NANOS_PER_MILLI}ms" +
@@ -749,6 +778,10 @@ class MainViewModel(
         _dirty.value = true
         // `open` clears the Rust history, so Undo/Redo are disabled for the restored text.
         refreshEditHistory()
+        // T-0020: highlight the restored file by its name; an untitled draft is plain text.
+        syntaxHighlight.onDocumentOpened(
+            if (record.key == DraftKey.UNTITLED) null else (writable?.displayName ?: record.displayName),
+        )
     }
 
     /** Title of the restored document, used by the one-shot [RecoveryOutcome.Restored]. */
@@ -909,6 +942,8 @@ class MainViewModel(
         lastSavedVersion = encoded.version
         refreshDirty()
         refreshEditHistory()
+        // T-0020: "save as" may give the document its first (or a new) extension.
+        syntaxHighlight.onFileNameChanged(target.displayName)
         val stillDirty = _dirty.value
         draftAutosave?.let { autosave ->
             // Q-T22-5: the bytes on disk are current, so the draft is redundant. A
@@ -993,6 +1028,7 @@ class MainViewModel(
     // endregion
 
     override fun onCleared() {
+        syntaxHighlight.cancel()
         editorSession.close()
     }
 

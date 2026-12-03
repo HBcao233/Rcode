@@ -18,4 +18,6 @@ data class EditorColors(
     val composingUnderline: Int,
     val selection: Int,
     val lineNumber: Int,
+    /** Syntax highlighting palette (T-0020); the default is the M1 light palette. */
+    val syntax: SyntaxColors = SyntaxColors(),
 )

@@ -195,6 +195,24 @@ class EditorView(
     /** Measures advances once per text range; shared by every line of this view. */
     private val layoutBuilder = LineLayoutBuilder(PaintLineMeasurer(textPaint))
 
+    /**
+     * Paints for the 18 syntax kinds (T-0020 Q-T20-7), indexed by
+     * [HighlightKind.ordinal]. Same typeface and size as [textPaint], colour only, so
+     * switching runs while drawing cannot re-shape or re-measure text. The default
+     * (unhighlighted) run uses [textPaint] itself.
+     */
+    private var syntaxPaints: Array<Paint> = createSyntaxPaints()
+
+    /** Document version the loaded rows' runs were built from (T-0020). */
+    private var appliedHighlightVersion: Long = 0
+
+    /** First line and line count of the loaded window, for a spans-only refresh. */
+    private var loadedFirstLine: Int = 0
+    private var loadedLineCount: Int = 1
+
+    /** Runs painted by the last `onDraw`, for the rendering tests (T-0020). */
+    private var drawnRunCount: Int = 0
+
     /** Laid-out lines for the current document/version/font; see [EditorLineLayoutCache]. */
     private var layoutCache = EditorLineLayoutCache(layoutBuilder, EditorLineLayoutCache.capacityFor(1))
 
@@ -2529,6 +2547,8 @@ class EditorView(
             }
         viewportSnapshot = viewport
         laidOutSlices = viewport.lines
+        loadedFirstLine = viewport.firstLine
+        loadedLineCount = viewport.lines.size.coerceAtLeast(1)
         layoutFirstRow = viewport.firstVisualRow + if (softWrapEnabled) startSegment else 0
         lineCount = viewport.lineCount
         visualRowCount = if (softWrapEnabled) viewport.visualRowCount.coerceAtLeast(1) else viewport.lineCount
@@ -2575,6 +2595,7 @@ class EditorView(
         val lastRowExclusive = layoutFirstRow + rows * SCREENS_LAID_OUT
         val firstLineIndex = viewport.lines.firstOrNull()?.index ?: 0
         val startSegment = layoutFirstRow - viewport.firstVisualRow
+        val highlightSpans = viewport.spans
         val result = ArrayList<SegmentRow>(rows * SCREENS_LAID_OUT)
         var row = layoutFirstRow
         var widest = maxLineWidth
@@ -2583,7 +2604,17 @@ class EditorView(
             if (!softWrapEnabled) {
                 val layout = layoutCache.layoutFor(documentId, viewport.version, fontConfig, line, window)
                 if (layout.width > widest) widest = layout.width
-                result += SegmentRow(row, line.index, 0, 0, line.text.length, line.startByte, layout)
+                result +=
+                    SegmentRow(
+                        row,
+                        line.index,
+                        0,
+                        0,
+                        line.text.length,
+                        line.startByte,
+                        layout,
+                        SyntaxHighlightRuns.runsForRow(line.startByte, layout.text, layout.displayText, highlightSpans),
+                    )
                 row += 1
                 continue
             }
@@ -2594,12 +2625,23 @@ class EditorView(
                 val segment = segments[index]
                 val slice = segmentSlice(line, segment)
                 val layout = layoutBuilder.layout(slice, window.coerceAtLeast(1f))
-                result += SegmentRow(row, line.index, base + index, segment.startUtf16, segment.endUtf16, slice.startByte, layout)
+                result +=
+                    SegmentRow(
+                        row,
+                        line.index,
+                        base + index,
+                        segment.startUtf16,
+                        segment.endUtf16,
+                        slice.startByte,
+                        layout,
+                        SyntaxHighlightRuns.runsForRow(slice.startByte, layout.text, layout.displayText, highlightSpans),
+                    )
                 row += 1
             }
         }
         maxLineWidth = widest
         laidOutRows = result
+        appliedHighlightVersion = viewport.highlightedVersion
         refreshLineLabels()
     }
 
@@ -2910,6 +2952,10 @@ class EditorView(
         viewportSnapshot = null
         laidOutSlices = emptyList()
         laidOutRows = emptyList()
+        appliedHighlightVersion = 0
+        drawnRunCount = 0
+        loadedFirstLine = 0
+        loadedLineCount = 1
         layoutFirstRow = 0
         visualRowCount = 1
         requestedWrapColumns = -1
@@ -3029,6 +3075,7 @@ class EditorView(
         this.textSizeSp = size
         textPaint.textSize = sp(size.toFloat())
         lineHeight = textPaint.fontSpacing
+        syntaxPaints = createSyntaxPaints()
         gutterPaint.textSize = sp((size - GUTTER_SIZE_STEP_SP).toFloat())
         gutterDigitWidth = gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
         updateGutterWidth()
@@ -3174,10 +3221,29 @@ class EditorView(
             canvas.drawRect(selectionRowRect, selectionPaint)
         }
         // Only fully visible rows are drawn; prefetch rows are laid out, not painted.
+        drawnRunCount = 0
         for (entry in laidOutRows) {
             if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
             if (entry.layout.displayText.isEmpty()) continue
-            canvas.drawText(entry.layout.displayText, textOrigin, rowTop(entry.row) + baselineOffset, textPaint)
+            val y = rowTop(entry.row) + baselineOffset
+            val runs = entry.runs
+            if (runs.isEmpty()) {
+                // No highlight (yet): one draw with the default text paint.
+                canvas.drawText(entry.layout.displayText, textOrigin, y, textPaint)
+                drawnRunCount += 1
+                continue
+            }
+            for (run in runs) {
+                canvas.drawText(
+                    entry.layout.displayText,
+                    run.startDisplay,
+                    run.endDisplay,
+                    textOrigin,
+                    y,
+                    syntaxPaintFor(run.kind),
+                )
+            }
+            drawnRunCount += runs.size
         }
         for (underline in composingUnderlines) {
             canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, composingPaint)
@@ -3244,6 +3310,61 @@ class EditorView(
     }
 
     /**
+     * Colour paint of a run; `null` is the default text colour (T-0020).
+     *
+     * Called from `onDraw`, so it only indexes a pre-built array: no allocation and
+     * no font metrics work happens here.
+     */
+    private fun syntaxPaintFor(kind: HighlightKind?): Paint = if (kind == null) textPaint else syntaxPaints[kind.ordinal]
+
+    /** Builds the 18 colour paints; called once and after a font-size change. */
+    private fun createSyntaxPaints(): Array<Paint> =
+        Array(HighlightKind.entries.size) { index ->
+            Paint(textPaint).apply { color = colors.syntax.colorFor(HighlightKind.entries[index]) }
+        }
+
+    /**
+     * Applies a completed highlight pass to the already loaded rows (T-0020).
+     *
+     * Called from `AndroidView.update` when the view model publishes a new
+     * `highlightVersion`; the version is the only trigger, so the view never polls.
+     * Text, layout and scroll position are unchanged, so only the run arrays are
+     * rebuilt and the view is invalidated; no `onDraw`-time FFI or allocation is
+     * added. The single `viewport` call fetches the spans of the same window the
+     * rows were laid out from (a ≤4 ms call by the T-0020 budget).
+     */
+    fun applyHighlightedVersion(highlightedVersion: Long) {
+        if (highlightedVersion <= 0) return
+        if (highlightedVersion == appliedHighlightVersion) return
+        if (highlightedVersion != laidOutVersion) return
+        val refreshed = session.viewport(loadedFirstLine, loadedLineCount)
+        if (refreshed.version != laidOutVersion || refreshed.highlightedVersion != highlightedVersion) return
+        viewportSnapshot = refreshed
+        laidOutSlices = refreshed.lines
+        for (entry in laidOutRows) {
+            entry.runs =
+                SyntaxHighlightRuns.runsForRow(
+                    entry.startByte,
+                    entry.layout.text,
+                    entry.layout.displayText,
+                    refreshed.spans,
+                )
+        }
+        appliedHighlightVersion = refreshed.highlightedVersion
+        invalidate()
+    }
+
+    /** Test hook (T-0020): runs painted by the last `onDraw`. */
+    internal fun drawnRunCountForTest(): Int = drawnRunCount
+
+    /** Test hook (T-0020): `highlightedVersion` of the loaded viewport. */
+    internal fun highlightedVersionForTest(): Long = viewportSnapshot?.highlightedVersion ?: 0
+
+    /** Test hook (T-0020): runs of the first loaded row of [lineIndex]. */
+    internal fun highlightRunsForTest(lineIndex: Int): List<HighlightRun> =
+        laidOutRows.firstOrNull { it.lineIndex == lineIndex }?.runs ?: emptyList()
+
+    /**
      * Builds one 12 dp teardrop pointing up: a rounded square with three 50% corners
      * and one square corner, rotated 45°; [mirrored] flips it horizontally for the
      * right-hand selection handle (Q-T31-2).
@@ -3302,6 +3423,8 @@ class EditorView(
         val endUtf16: Int,
         val startByte: Int,
         val layout: LaidOutLine,
+        /** Colour runs of [layout.displayText], rebuilt when highlight spans arrive. */
+        var runs: List<HighlightRun> = emptyList(),
     )
 
     // endregion
