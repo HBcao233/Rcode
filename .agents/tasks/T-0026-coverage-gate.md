@@ -3,7 +3,7 @@
 - **ID**：T-0026
 - **里程碑**：M1（G5；`roadmap.md` A11）
 - **类型**：chore
-- **状态**：In Progress
+- **状态**：In Progress（脚本/CI/文档/真实基线已完成；V1 第二次运行、V3 真实失败路径、V4 CI 待人类操作）
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`chore/m1-t26-coverage-gate`（任务单由 `docs/t26-coverage-gate` 起草）
 - **涉及模块**：`core/crates/rcode-buffer`、`core/crates/rcode-fs`、`core/crates/rcode-syntax`（仅按基线补测试）、`.github/workflows/ci.yml`、`scripts/coverage.sh`（新建）、`.agents/conventions.md` §4、`.agents/roadmap.md` A11、`.agents/tasks/backlog.md`、本任务单
@@ -146,14 +146,17 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 ## 验收标准
 
 - [ ] **V1 基线可复现**：记录四个 crate 的 lines/regions/functions、commit 哈希、`cargo llvm-cov`/`rustc` 版本；同一提交连续两次运行，每个目标 crate 的行覆盖率差异 < 1%。命令与输出摘要写入交接记录。
-- [ ] **V2 三个 crate 达标**：`rcode-buffer`、`rcode-fs`、`rcode-syntax` 的行覆盖率均 ≥ 80%；`./scripts/coverage.sh` 默认退出码 0，并打印每 crate 的数值。
+  - 已完成一次（95.66 / 99.69 / 94.85，见交接记录）；仍缺第二次运行与工具版本。
+- [x] **V2 三个 crate 达标**：`rcode-buffer`、`rcode-fs`、`rcode-syntax` 的行覆盖率均 ≥ 80%；`./scripts/coverage.sh` 默认退出码 0，并打印每 crate 的数值。
 - [ ] **V3 失败路径有效**：`MIN_LINES=101 ./scripts/coverage.sh` 退出码非 0，打印每个目标 crate 的实际值与差值；仓库中默认阈值仍是 80（`git diff` 证明没有为了测试而改阈值）。
+  - 脚本逻辑已用合成数据验证通过（退出码 1、逐 crate 差值、`--report-only` 退出 0）；真实数据的 `MIN_LINES=101` 运行待服务器执行。
 - [ ] **V4 CI 产出报告**：PR 上 `coverage` job 运行成功；job 日志含每 crate 汇总表；`rust-coverage` artifact 可下载且包含非空的 `lcov.info` 与 `summary.txt`；没有 `continue-on-error`。
-- [ ] **V5 排除规则正确**：报告中不存在 `tests/`、`benches/`、`src/**/tests.rs`、`src/test_text.rs` 的文件条目；四个 crate 都出现在汇总表中（`rcode-ffi` 标记为“仅报告”）。
-- [ ] **V6 无运行时/产物影响**：各 crate 的 `[dependencies]` 未新增；`./scripts/build-core.sh` 的构建命令未改；coverage 只在 CI job 与本地脚本中运行；APK 流程不受影响。
-- [ ] **V7 测试未退化**：`cargo test --workspace` 通过，测试数量不少于 `main`；未新增 `#[ignore]`；`git diff` 中没有被自动更新的 `.snap` 文件。
-- [ ] **V8 既有检查通过**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 全部通过（实际命令与结果写入交接记录）。
-- [ ] **V9 文档同步**：`conventions.md` §4 含覆盖率命令与口径；`roadmap.md` A11 有 T-0026 落地说明；`backlog.md` 状态更新；本任务单交接记录完整。任务无 UI 变化，不需要截图。
+  - 任务已就绪，待 push 批准后验证。
+- [x] **V5 排除规则正确**：报告中不存在 `tests/`、`benches/`、`src/**/tests.rs`、`src/test_text.rs` 的文件条目；四个 crate 都出现在汇总表中（`rcode-ffi` 标记为“仅报告”）。
+- [x] **V6 无运行时/产物影响**：各 crate 的 `[dependencies]` 未新增；`./scripts/build-core.sh` 的构建命令未改；coverage 只在 CI job 与本地脚本中运行；APK 流程不受影响。
+- [x] **V7 测试未退化**：`cargo test --workspace` 通过，测试数量不少于 `main`；未新增 `#[ignore]`；`git diff` 中没有被自动更新的 `.snap` 文件。
+- [x] **V8 既有检查通过**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 全部通过（实际命令与结果写入交接记录）。
+- [x] **V9 文档同步**：`conventions.md` §4 含覆盖率命令与口径；`roadmap.md` A11 有 T-0026 落地说明；`backlog.md` 状态更新；本任务单交接记录完整。任务无 UI 变化，不需要截图。
 
 ## 计划
 
@@ -166,18 +169,42 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 
 ## 阻塞
 
-1. **本机（Termux/Android）无法产出覆盖率数据**，与仓库代码无关，已用最小复现确认：
-   - Termux 的 `rustc 1.99.1` 在 `-C instrument-coverage` 下写出的 raw profile 版本为 11，而 Termux `llvm-profdata` 21.1.8 只接受版本 10：`raw profile version mismatch: Profile uses raw profile format version = 11; expected version = 10`。用同一台机器的 `clang 21.1.8` 生成的 profile 可以正常读取，说明是 rust 包自带的 compiler-rt 与其 LLVM 工具不同版本。
-   - 该 rust 包的覆盖率 runtime 在进程退出时崩溃：任何 `-C instrument-coverage` 构建（含 5 行、无线程的 probe）写入 profraw 后均 SIGSEGV；`cargo llvm-cov --workspace` 因此在 `rcode-buffer` 的 `--lib` 测试后 `exit status: 101`，即使全部 69 个测试通过。换 `--test-threads=1` 无效；cargo-llvm-cov 0.9.2 与 `llvm-tools-preview` 在 rustup 之外无可用替换（Android host 不被 rustup 支持）。
-   - 影响：V1 真实基线、V2 真实数值、V3 真实运行的失败路径、V4 CI 验证、以及“按基线补测试”的 D 步都无法在本机完成。
-2. **需要人类决定如何取得基线**：
-   - 方案 A（推荐）：批准 `git push` 本分支，由 CI 的 `coverage` job 产出基线（需网络审批，且当前分支未推送）；
-   - 方案 B：提供一个可用的 Linux/desktop 环境执行 `./scripts/coverage.sh`。
-3. **需要批准 `chmod +x scripts/coverage.sh`**：仓库索引里当前是 `100644`，CI 的 `./scripts/coverage.sh` 需要可执行位（流程规定 `chmod` 需人类同意）。
+- **已解除**：基线改由人类在 Debian GNU/Linux 12 服务器上运行 `bash scripts/coverage.sh` 得到（产物已复制回 `core/target/coverage/`），三个目标 crate 均远高于 80%，不需要 D 步补测。
+- **仍待人类操作**：
+  1. V1 要求的第二次运行（同一提交、不同时点，确认每个目标 crate 行覆盖率差异 < 1%）与服务器上的 `cargo llvm-cov --version` / `rustc --version`；
+  2. V3 的真实失败路径（可在服务器执行 `MIN_LINES=101 bash scripts/coverage.sh`，预期退出码 1）；
+  3. V4：批准 `git push` 本分支，确认 CI `coverage` job 绿灯、`rust-coverage` artifact 可下载（需网络审批）。
+- 本机限制（已写入 `conventions.md` §4）：Termux 的 rust 在 `-C instrument-coverage` 下写 raw profile v11，而其 `llvm-profdata` 只认 v10，且 instrumented 二进制退出时 SIGSEGV，所以覆盖率只能在 Linux/CI 上测量；与仓库代码无关。
 
 ## 交接记录
 
-- 日期：2026-12-03 13:16（本段）
+- 日期：2026-12-03 13:35（Debian 基线）
+- 分支与提交：`chore/m1-t26-coverage-gate`；被测代码树 = `53c7580`（仅文档变更在后，不影响 crate 代码）
+- **V1 基线（一次运行）**：命令 `bash scripts/coverage.sh`（在仓库根，Debian GNU/Linux 12；工具版本与第二次运行待补，见阻塞）：
+
+  | crate | lines | regions | functions | 门禁 |
+  |---|---|---|---|---|
+  | rcode-buffer | 95.66% | 95.71% | 88.70% | ≥ 80% ✅ |
+  | rcode-fs | 99.69% | 99.51% | 100.00% | ≥ 80% ✅ |
+  | rcode-syntax | 94.85% | 93.86% | 92.00% | ≥ 80% ✅ |
+  | rcode-ffi | 96.79% | 97.36% | 97.84% | 仅报告 |
+
+  脚本退出码 0；`summary.txt` 内容与此表一致。
+- **V2 通过**：三个目标 crate 行覆盖率 95.66 / 99.69 / 94.85 ≥ 80%，默认阈值下退出码 0。
+- **V5 通过（真实报告核对）**：`coverage.json` 只有 12 个文件，全部是生产文件（buffer 4、fs 1、syntax 4、ffi 3）；`lcov.info` 的 12 个 `SF:` 条目中命中排除正则（`tests|benches|examples|src/**/tests.rs|src/test_text.rs`）的为 0；四个 crate 都在汇总表中，`rcode-ffi` 标“report only”。
+- **D 步结论：无需补测**。生产文件行覆盖率最低为 `rcode-buffer/src/visual.rs` 91.94%，没有任何目标 crate 的生产文件低于 80%。
+- **未覆盖行清单（供后续参考，不阻塞门禁）**：`rcode-fs/src/codec.rs` 1 行（356）；`rcode-buffer` 共 65 行（history 12、lib 26、visual 27）；`rcode-syntax` 共 43 行（engine 9、language 3、session 31）；`rcode-ffi` 68 行（仅报告）。
+- **V7 通过**：`cd core && cargo test --workspace` → 251 passed, 0 failed；未新增 `#[ignore]`；无 `.snap` 变更。
+- **V8 通过**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`./gradlew :app:ktlintCheck :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 全部退出码 0。
+- **V6 通过**：四个 crate 的 `Cargo.toml` 无变更；`scripts/build-core.sh` 无变更；覆盖率只在 `scripts/coverage.sh` 与 `coverage` CI job 中运行。
+- **V9 通过**：`conventions.md` §4、`roadmap.md` A11 + 变更记录、三个 crate README、`backlog.md` 与本任务单均已更新。
+- 未完成：V1 的第二次运行与工具版本；V3 的真实失败路径；V4 的 CI 验证（需 push 批准）。
+- 下一步：
+  1. 人类在服务器补跑一次 `bash scripts/coverage.sh` 并给出 `cargo llvm-cov --version` / `rustc --version`，以及 `MIN_LINES=101 bash scripts/coverage.sh` 的退出码；
+  2. 批准 push 后确认 `coverage` job 与 artifact；
+  3. 三项齐备后将状态改为 Review 并归档 backlog。
+
+- 日期：2026-12-03 13:16（本地实现）
 - 分支与提交：`chore/m1-t26-coverage-gate`，最后代码提交 `53c7580`（另含任务单/backlog 的文档提交）
 - 已完成：
   - **B 门禁脚本** `scripts/coverage.sh`：一次 `cargo llvm-cov --workspace --no-report` 跑完测试，再用 `cargo llvm-cov report` 导出 `coverage.json`（`--json --summary-only`）与 `lcov.info`；`jq` 按 `/crates/<name>/` 前缀聚合 lines/regions/functions；`rcode-buffer`/`rcode-fs`/`rcode-syntax` 按 `MIN_LINES`（默认 80）检查行覆盖率，`rcode-ffi` 只报告；产物写到 `core/target/coverage/{coverage.json,lcov.info,summary.txt}`（git-ignored）。
