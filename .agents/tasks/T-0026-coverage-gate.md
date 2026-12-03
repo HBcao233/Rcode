@@ -3,7 +3,7 @@
 - **ID**：T-0026
 - **里程碑**：M1（G5；`roadmap.md` A11）
 - **类型**：chore
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`chore/m1-t26-coverage-gate`（任务单由 `docs/t26-coverage-gate` 起草）
 - **涉及模块**：`core/crates/rcode-buffer`、`core/crates/rcode-fs`、`core/crates/rcode-syntax`（仅按基线补测试）、`.github/workflows/ci.yml`、`scripts/coverage.sh`（新建）、`.agents/conventions.md` §4、`.agents/roadmap.md` A11、`.agents/tasks/backlog.md`、本任务单
@@ -148,7 +148,7 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 - [x] **V1 基线可复现**：记录四个 crate 的 lines/regions/functions、commit 哈希、`cargo llvm-cov`/`rustc` 版本；同一提交连续两次运行，每个目标 crate 的行覆盖率差异 < 1%。命令与输出摘要写入交接记录。
 - [x] **V2 三个 crate 达标**：`rcode-buffer`、`rcode-fs`、`rcode-syntax` 的行覆盖率均 ≥ 80%；`./scripts/coverage.sh` 默认退出码 0，并打印每 crate 的数值。
 - [x] **V3 失败路径有效**：`MIN_LINES=101 ./scripts/coverage.sh` 退出码非 0，打印每个目标 crate 的实际值与差值；仓库中默认阈值仍是 80（`git diff` 证明没有为了测试而改阈值）。
-- [ ] **V4 CI 产出报告**：PR 上 `coverage` job 运行成功；job 日志含每 crate 汇总表；`rust-coverage` artifact 可下载且包含非空的 `lcov.info` 与 `summary.txt`；没有 `continue-on-error`。
+- [x] **V4 CI 产出报告**：PR 上 `coverage` job 运行成功；job 日志含每 crate 汇总表；`rust-coverage` artifact 可下载且包含非空的 `lcov.info` 与 `summary.txt`；没有 `continue-on-error`。
 - [x] **V5 排除规则正确**：报告中不存在 `tests/`、`benches/`、`src/**/tests.rs`、`src/test_text.rs` 的文件条目；四个 crate 都出现在汇总表中（`rcode-ffi` 标记为“仅报告”）。
 - [x] **V6 无运行时/产物影响**：各 crate 的 `[dependencies]` 未新增；`./scripts/build-core.sh` 的构建命令未改；coverage 只在 CI job 与本地脚本中运行；APK 流程不受影响。
 - [x] **V7 测试未退化**：`cargo test --workspace` 通过，测试数量不少于 `main`；未新增 `#[ignore]`；`git diff` 中没有被自动更新的 `.snap` 文件。
@@ -206,3 +206,4 @@ cd .. && ./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug
 - **V8 通过**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`./gradlew :app:ktlintCheck :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 全部退出码 0。
 - **V6 通过**：四个 crate 的 `Cargo.toml` 无变更；`scripts/build-core.sh` 无变更；覆盖率只在 `scripts/coverage.sh` 与 `coverage` CI job 中运行。
 - **V9 通过**：`conventions.md` §4、`roadmap.md` A11 + 变更记录、三个 crate README、`backlog.md` 与本任务单均已更新。
+- **V4 通过**
