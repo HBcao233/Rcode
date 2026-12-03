@@ -56,7 +56,7 @@
   - 验收：A10 增量结果与全量解析一致（五种语言各 500 例随机编辑 + 300 例 fixture 编辑，树/span 均相等；另有 300 例 oracle 对拍）；单字符编辑只重算 dirty 行（4 KiB 比全量快 18–35×，1 MiB 快 7.6–35×）；11 份 `insta` 快照逐字节不变。
   - 相关 skill：rust-core、testing-qa、perf-benchmark
 - [ ] **T-0020 高亮接入渲染**（依赖 T-0019、T-0014）
-  - 任务单 `T-0020-highlight-rendering.md` - 待确认（Q-T20-1..11 待人类确认；起草于 `docs/m1-t20-highlight-rendering`）
+  - 任务单 `T-0020-highlight-rendering.md` - Ready
   - 范围：`rcode-syntax` 只读 `spans()`；`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`set_language_hint`/`refresh_highlight` 与 `viewport` 带窗口 span；Rust 内 `TextEdit` 队列；`Dispatchers.Default` 单 worker 调度；span → run 预计算与按类别着色；`SyntaxColors` 主题色板；失败降级。
   - 验收：高亮采用视口 + 预取一屏；高亮计算不在 UI 线程执行（≤4 ms 的 Rust 调用例外，需基准证明）。
   - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui、perf-benchmark、testing-qa

@@ -3,9 +3,9 @@
 - **ID**：T-0020
 - **里程碑**：M1（G2 性能、G3 核心逻辑复用；roadmap “能正确显示语法高亮”、A1/A2/A10 的渲染部分）
 - **类型**：feat
-- **状态**：待确认（Q-T20-1..11 待人类确认）
-- **负责人**：未领取（起草：deepseek-v4p1-flash-1017，2026-12-02）
-- **分支**：`docs/m1-t20-highlight-rendering`（任务单起草分支，基于 `main` 的 `f448aa3`）；实现建议 `feat/m1-t20-highlight-rendering`
+- **状态**：Ready
+- **负责人**：未领取（2026-12-02）
+- **分支**：实现建议 `feat/m1-t20-highlight-rendering`
 - **涉及模块**：`core/crates/rcode-syntax`（只加只读访问器）、`core/crates/rcode-ffi`（`Cargo.toml`、`src/lib.rs`、`src/editor.rs`，建议新建 `src/syntax.rs`）、`app/src/main/kotlin/.../editor/`（`EditorSessionApi.kt`、`EditorView.kt`、`EditorLineLayout.kt`，新建 `SyntaxHighlightRuns.kt`）、`app/src/main/kotlin/.../bridge/UniffiEditorSession.kt`、`app/src/main/kotlin/.../state/`（`MainViewModel.kt`，新建 `SyntaxHighlightController.kt`）、`app/src/main/kotlin/.../ui/theme/`（`EditorColors.kt`，新建 `SyntaxColors.kt`）、`app/src/main/kotlin/.../ui/MainScreen.kt`、`app/src/test`、`app/src/androidTest`、`.agents/architecture.md` §3.3.1/§3.4、`CHANGELOG.md`、`tasks/backlog.md`、本任务单
 - **相关 skill**：uniffi-bridge、editor-rendering、kotlin-compose-ui、perf-benchmark、testing-qa
 
@@ -182,7 +182,6 @@ pub struct HighlightRefresh {
 - A1–A3 的正式 Macrobenchmark 判定与 `goals.md` 成功指标校准（T-0025）、覆盖率门禁（T-0026）。
 - 多文档/多标签页；搜索；Kotlin 侧高亮计算。
 - 新增第三方依赖（只允许 `rcode-ffi` 增加 workspace path 依赖 `rcode-syntax`）、改 Manifest/权限/签名/包名/CI 分级。
-- 首屏“只解析可见窗口”的窗口化解析（见 Q-T20-3 备选，若选它必须先修订 ADR-0004）。
 
 ## 依赖与前置
 
@@ -221,39 +220,28 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 
 - [x] **A10 不变**：本任务不改变 span 语义、18 类 `Category`、快照与 capture 审计（已确认，ADR-0004 §3/§8）。
 - [x] **不新增第三方依赖**：只让 `rcode-ffi` 依赖 workspace 内的 `rcode-syntax`（已确认）。
-- [ ] **Q-T20-1 FFI 形状**
-  - [ ] **推荐**：所有能力挂在现有 `EditorSession` 上（`set_language_hint`、`refresh_highlight`，并让 `viewport` 一起返回窗口 span）。Kotlin 不需要计算 `TextEdit`，一次 `viewport` 同时拿到文本 + 高亮，版本天然一致。
-  - [ ] 备选：独立 UniFFI 对象 `SyntaxSessionHandle`，Kotlin 显式编排 `edit`/`highlight`/窗口读取。优点是可以有多个独立 session；代价是 Kotlin 要自己构造 `TextEdit`（它没有编辑点的行列信息）并维护两份版本号，且必须保证 edit 与 highlight 的调用顺序，M1 没有多文档需求，不推荐。
-- [ ] **Q-T20-2 语言来源与时机**
-  - [ ] **推荐**：`set_language_hint(file_name)` 在 `open`/草稿恢复/另存为成功后由 `MainViewModel` 调用；`open` 把语言清空；未命名与未知扩展名一律 `None`（纯文本编辑，不算错误）。用文件名而非完整路径，避免把内容/路径送进 Rust 日志。
-  - [ ] 备选：扩展 `open(bytes, file_name)`，把语言随打开一起传入。少一次调用，但要改所有 `open` 调用点（含草稿恢复、测试与 `EditorSessionApi` 假实现），且恢复草稿时文件名来自草稿元数据，收益不大。
-- [ ] **Q-T20-3 “视口 + 预取”的边界与首次全量 parse**
-  - [ ] **推荐**：跨 FFI 与绘制只按“已加载的 3 屏”返回 span；但首次 `SyntaxSession::highlight` 仍是全文档解析（tree-sitter 需要全文上下文才能正确解析），在后台一次跑完，结果超过 4 ms 是预期内的。首屏先画纯文本，A1 不受影响；10 MB 的实际等待与 CPU 代价由 T-0025 判定是否需要在 M2 分片/降级。
-  - [ ] 备选：超过阈值（如 2 MiB）时暂不高亮，等空闲/停止滚动后再算。能显著降低大文件 CPU 峰值，但 M1 “正确显示高亮”的承诺会打折扣，且需要定义“空闲”并新增状态；如选它需同步修订 ADR-0004 §4/§7。
-- [ ] **Q-T20-4 调度与线程**
-  - [ ] **推荐**：`SyntaxHighlightController` 用单个串行协程（`Dispatchers.Default.limitedParallelism(1)`），版本合并 + 120 ms 防抖 + 最长 500 ms 延迟；滚动不触发解析；`onCleared` 取消。`refresh_highlight` 只允许出现在这个 worker 里（代码审查 + 仪器测试双保险）。
-  - [ ] 备选：每次版本变化立即解析。实现简单，但连续输入会积压长文档的全量解析，反而更慢。
-- [ ] **Q-T20-5 `TextEdit` 与编辑队列**
-  - [ ] **推荐**：在 Rust 内登记；`Doc` 只追加 `TextEdit`，worker 消费；`refresh_highlight` 期间不持 `Doc` 锁跑解析，文本快照用 rope clone 后在锁外 `to_string()`；语法锁与 `Doc` 锁的固定获取顺序写进注释。编辑不会被解析阻塞。
-  - [ ] 备选：Kotlin 侧在每次编辑后调用 `session.edit(...)`。需要 Kotlin 知道旧/新行列，而 `EditorSession` 并不返回这些信息；会重复 Rust 已有的行索引，排除。
-- [ ] **Q-T20-6 窗口 span 的契约**
-  - [ ] **推荐**：span 随 `viewport` 返回，只覆盖 `lines` 的字节范围；跨越窗口边界的 span 裁到边界；返回 `highlighted_version`（`0` = 尚未高亮）与 `highlight_truncated`；单次窗口 span 上限建议 20 000，超过则截断并置位（超长单行保护）。
-  - [ ] 备选：单独的 `highlight_window(first_line, max_lines)` 调用。接口更干净，但两次调用之间版本可能变化，Kotlin 需要额外校验与重试。
-- [ ] **Q-T20-7 渲染方式**
-  - [ ] **推荐**：draw 路径外预计算每行 run（覆盖整行，含默认色段），`onDraw` 只按 run 画 `drawText`；18 个预建 `Paint`（同字体，只换颜色）；不改变字体粗细/斜体。可测试、零分配、无逐字符 FFI。
-  - [ ] 备选：用 `StaticLayout`/`Spannable` 渲染。与自定义 Canvas 行布局、tab 展开、软换行段和光标几何冲突，且引入逐帧对象，排除。
-- [ ] **Q-T20-8 主题色板**
-  - [ ] **推荐**：`SyntaxColors`（18 类 + fallback）作为 `EditorColors` 的带默认值字段；M1 单一浅色色板，初版颜色取范围 E 的列表，最终值在实现 PR 里由人类确认；只用颜色，不用字体样式。
-  - [ ] 备选：M1 只用 6–8 个粗粒度颜色（keyword/string/comment/number/function/type/other），减少视觉工作量。代价是与 Rust 的 18 类语义不完全对齐，后续仍要补。
-- [ ] **Q-T20-9 降级与错误处理**
-  - [ ] **推荐**：session 创建失败 → 该文档禁用高亮、`tracing::error!` 记录一次、编辑照常；`highlight` 返回 `Err` → 清空该版本缓存、记录日志、下一次刷新重试；未知扩展名不算错误。UI 不弹窗。
-  - [ ] 备选：失败时向用户显示一次性提示。M1 没有设置页/诊断 UI，提示会打扰输入，且 ADR-0004 §7 要求“不把错误信息送到 UI 文案层”，不推荐。
-- [ ] **Q-T20-10 接口兼容与测试改动面**
-  - [ ] **推荐**：`EditorSessionApi` 新增方法给默认实现（不支持高亮时返回空/`null`），`EditorColors` 新字段带默认值，`EditorViewportSnapshot` 新字段带默认值；这样 8 个 androidTest 假 session 与现有构造不用全改，只有真正验证高亮的测试覆盖新路径。
-  - [ ] 备选：强制所有假实现补齐（编译期更严格，但要动 8+ 个测试文件，超出本任务范围）。
-- [ ] **Q-T20-11 基准与“≤4 ms”的判定**
-  - [ ] **推荐**：`viewport`（含 3 屏 span）在 1 MiB 文本上 p99 < 4 ms 作为 UI 线程门槛；`refresh_highlight` 只记录不设门槛；绘制成本与 10 MB 滚动首版数据记录，正式 A2 归 T-0025。若 `viewport` 超门槛，先降低窗口 span 上限再考虑分片。
-  - [ ] 备选：把 `viewport` 的 span 也改成异步推送。会让文本与高亮来自不同快照，增加撕裂风险，不推荐。
+- [x] **Q-T20-1 FFI 形状**
+  - 所有能力挂在现有 `EditorSession` 上（`set_language_hint`、`refresh_highlight`，并让 `viewport` 一起返回窗口 span）。Kotlin 不需要计算 `TextEdit`，一次 `viewport` 同时拿到文本 + 高亮，版本天然一致。
+- [x] **Q-T20-2 语言来源与时机**
+  - `set_language_hint(file_name)` 在 `open`/草稿恢复/另存为成功后由 `MainViewModel` 调用；`open` 把语言清空；未命名与未知扩展名一律 `None`（纯文本编辑，不算错误）。用文件名而非完整路径，避免把内容/路径送进 Rust 日志。
+- [x] **Q-T20-3 “视口 + 预取”的边界与首次全量 parse**
+  - 跨 FFI 与绘制只按“已加载的 3 屏”返回 span；但首次 `SyntaxSession::highlight` 仍是全文档解析（tree-sitter 需要全文上下文才能正确解析），在后台一次跑完，结果超过 4 ms 是预期内的。首屏先画纯文本，A1 不受影响；10 MB 的实际等待与 CPU 代价由 T-0025 判定是否需要在 M2 分片/降级。
+- [x] **Q-T20-4 调度与线程**
+  - `SyntaxHighlightController` 用单个串行协程（`Dispatchers.Default.limitedParallelism(1)`），版本合并 + 120 ms 防抖 + 最长 500 ms 延迟；滚动不触发解析；`onCleared` 取消。`refresh_highlight` 只允许出现在这个 worker 里（代码审查 + 仪器测试双保险）。
+- [x] **Q-T20-5 `TextEdit` 与编辑队列**
+  - **推荐**：在 Rust 内登记；`Doc` 只追加 `TextEdit`，worker 消费；`refresh_highlight` 期间不持 `Doc` 锁跑解析，文本快照用 rope clone 后在锁外 `to_string()`；语法锁与 `Doc` 锁的固定获取顺序写进注释。编辑不会被解析阻塞。
+- [x] **Q-T20-6 窗口 span 的契约**
+  - span 随 `viewport` 返回，只覆盖 `lines` 的字节范围；跨越窗口边界的 span 裁到边界；返回 `highlighted_version`（`0` = 尚未高亮）与 `highlight_truncated`；单次窗口 span 上限建议 20 000，超过则截断并置位（超长单行保护）。
+- [x] **Q-T20-7 渲染方式**
+  - **推荐**：draw 路径外预计算每行 run（覆盖整行，含默认色段），`onDraw` 只按 run 画 `drawText`；18 个预建 `Paint`（同字体，只换颜色）；不改变字体粗细/斜体。可测试、零分配、无逐字符 FFI。
+- [x] **Q-T20-8 主题色板**
+  - `SyntaxColors`（18 类 + fallback）作为 `EditorColors` 的带默认值字段；M1 单一浅色色板，初版颜色取范围 E 的列表，最终值在实现 PR 里由人类确认；只用颜色，不用字体样式。
+- [x] **Q-T20-9 降级与错误处理**
+  - session 创建失败 → 该文档禁用高亮、`tracing::error!` 记录一次、编辑照常；`highlight` 返回 `Err` → 清空该版本缓存、记录日志、下一次刷新重试；未知扩展名不算错误。UI 不弹窗。
+- [x] **Q-T20-10 接口兼容与测试改动面**
+  - `EditorSessionApi` 新增方法给默认实现（不支持高亮时返回空/`null`），`EditorColors` 新字段带默认值，`EditorViewportSnapshot` 新字段带默认值；这样 8 个 androidTest 假 session 与现有构造不用全改，只有真正验证高亮的测试覆盖新路径。
+- [x] **Q-T20-11 基准与“≤4 ms”的判定**
+  - `viewport`（含 3 屏 span）在 1 MiB 文本上 p99 < 4 ms 作为 UI 线程门槛；`refresh_highlight` 只记录不设门槛；绘制成本与 10 MB 滚动首版数据记录，正式 A2 归 T-0025。若 `viewport` 超门槛，先降低窗口 span 上限再考虑分片。
 
 ## 验收标准
 
@@ -268,7 +256,7 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 - [ ] **V9** 性能：`viewport`（3 屏 span）p99 < 4 ms（目标文本规模见 Q-T20-11，记录机器）；`refresh_highlight` 在 4 KiB/1 MiB（尽量含 10 MB）上的耗时记录；首帧对比 T-0014 无退化；`.so` 体积变化记录。
 - [ ] **V10** 主题：18 类都有颜色且映射穷举；颜色只在 `ui/theme/` 定义；M1 不引入字体样式；浅色背景上对比度经人工确认。
 - [ ] **V11** 检查全绿：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace`、`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`；有真机时 `connectedDebugAndroidTest` 通过（若未跑需在交接记录写明原因）。
-- [ ] **V12** 文档与范围：`architecture.md` §3.3.1/§3.4、`rcode-syntax`/`rcode-ffi` README、`CHANGELOG.md`、backlog/roadmap/任务单已更新；无新增第三方依赖、无 Manifest/权限/签名/包名/CI 改动；ADR 无需新增（除非 Q-T20-3 选备选）。
+- [ ] **V12** 文档与范围：`architecture.md` §3.3.1/§3.4、`rcode-syntax`/`rcode-ffi` README、`CHANGELOG.md`、backlog/roadmap/任务单已更新；无新增第三方依赖、无 Manifest/权限/签名/包名/CI 改动；ADR 无需新增。
 
 ## 计划
 
@@ -284,13 +272,13 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 
 ## 阻塞
 
-- 无阻塞项；**若 Q-T20-3 选“窗口化首次解析”或 Q-T20-1 选独立 session 对象，会触发 ADR-0004 修订审批**。
+- 无
 
 ## 交接记录
 
 - 日期：2026-12-02 20:35（起草）
 - 分支与提交：`docs/m1-t20-highlight-rendering`（基于 `main` 的 `f448aa3`）
-- 已完成：按 backlog T-0020 起草任务单。核实的事实：`rcode-ffi` 未依赖 `rcode-syntax`；`SyntaxSession` 只有 `highlight(&str)`、缺只读 `spans()`；`rcode_buffer::Edit` 无行列，`TextEdit` 的 `Point` 必须由 `removed` + 编辑后文本推导；`EditorView.onDraw` 目前零 FFI/零分配，仪器测试已有断言；`EditorSessionApi`/`EditorColors` 在 8 个 androidTest 文件里被构造，新增成员需默认实现/默认值。据此把 FFI 形状、语言提示、Rust 内编辑队列、`Dispatchers.Default` 串行调度、窗口 span 契约、run 预计算与主题色板写成可执行的 Q-T20-1..11 与 V1..V12，并记录首次全量 parse（10 MB JSON 4.38 s / Markdown 23.66 s）与 4 ms 预算的冲突。
-- 未完成：Q-T20-1..11 未确认；未写代码、未写测试、未跑基准。
-- 测试结果：本任务为文档起草，未运行测试（引用的数字来自 T-0019 交接记录与 `rcode-syntax/README.md`）。
-- 下一步建议：人类先答 Q-T20-1（推荐挂 `EditorSession` + `viewport` 带窗口 span）、Q-T20-3（推荐首次全量、异步）、Q-T20-6（窗口契约与上限）与 Q-T20-11（4 ms 判定）；领取后按计划第 3 步先写 `TextEdit` 推导的失败测试，再实现队列与刷新。
+- 已完成：核实的事实：`rcode-ffi` 未依赖 `rcode-syntax`；`SyntaxSession` 只有 `highlight(&str)`、缺只读 `spans()`；`rcode_buffer::Edit` 无行列，`TextEdit` 的 `Point` 必须由 `removed` + 编辑后文本推导；`EditorView.onDraw` 目前零 FFI/零分配，仪器测试已有断言；`EditorSessionApi`/`EditorColors` 在 8 个 androidTest 文件里被构造，新增成员需默认实现/默认值。据此把 FFI 形状、语言提示、Rust 内编辑队列、`Dispatchers.Default` 串行调度、窗口 span 契约、run 预计算与主题色板写成可执行的 Q-T20-1..11 与 V1..V12，并记录首次全量 parse（10 MB JSON 4.38 s / Markdown 23.66 s）与 4 ms 预算的冲突。
+- 未完成：-
+- 测试结果：-
+- 下一步建议：领取后按计划第 3 步先写 `TextEdit` 推导的失败测试，再实现队列与刷新。
