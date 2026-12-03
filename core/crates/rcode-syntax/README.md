@@ -19,6 +19,7 @@ fixed by [ADR-0004](../../../.agents/decisions/0004-syntax-highlighting.md).
 | `SyntaxSession::new(Language)` / `SyntaxSession::with_engine(Arc<SyntaxEngine>, Language)` | Incremental highlight state for one document. Share one engine across sessions. |
 | `SyntaxSession::edit(TextEdit)` | Apply one edit (already applied to the caller's text) to the tree and the caches. |
 | `SyntaxSession::highlight(&str) -> Result<&[Span], SyntaxError>` | Reparse and re-query only what changed; returns the full span list of `text`. |
+| `SyntaxSession::spans() -> &[Span]` | Read-only view of the last `highlight` result; never parses, empty before the first highlight and after `reset` (T-0020 rendering). |
 | `SyntaxSession::stats() -> HighlightStats` | Work the last `highlight` did (`reparsed_bytes`, `queried_bytes`, `rehighlighted_ranges`, `reused_spans`). |
 | `SyntaxSession::reset()` | Drop the tree/cache; the next `highlight` is a full one. |
 | `TextEdit { start_byte, old_end_byte, new_end_byte, *_position }` | One edit in UTF-8 bytes and `tree_sitter::Point`s (row + byte column). |

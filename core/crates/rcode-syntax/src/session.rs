@@ -299,6 +299,21 @@ impl SyntaxSession {
         self.stats
     }
 
+    /// The spans of the last successful [`SyntaxSession::highlight`] call.
+    ///
+    /// This is a read-only accessor: it never parses, never re-queries and never
+    /// changes [`SyntaxSession::stats`]. Before the first `highlight` (and after
+    /// [`SyntaxSession::reset`]) it returns an empty slice; after an error it
+    /// returns whatever the last complete pass produced (an error may have dropped
+    /// the cache, in which case the slice is empty as well).
+    ///
+    /// The offsets are UTF-8 bytes relative to the text of that last `highlight`
+    /// call, with the same invariants as [`SyntaxEngine::highlight`].
+    #[must_use]
+    pub fn spans(&self) -> &[Span] {
+        &self.spans
+    }
+
     /// Drop the tree and every cache; the next [`SyntaxSession::highlight`]
     /// highlights the whole text again.
     ///

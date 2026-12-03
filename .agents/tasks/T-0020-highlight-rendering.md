@@ -3,9 +3,9 @@
 - **ID**：T-0020
 - **里程碑**：M1（G2 性能、G3 核心逻辑复用；roadmap “能正确显示语法高亮”、A1/A2/A10 的渲染部分）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取（2026-12-02）
-- **分支**：实现建议 `feat/m1-t20-highlight-rendering`
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017（2026-12-02）
+- **分支**：`feat/m1-t20-highlight-rendering`
 - **涉及模块**：`core/crates/rcode-syntax`（只加只读访问器）、`core/crates/rcode-ffi`（`Cargo.toml`、`src/lib.rs`、`src/editor.rs`，建议新建 `src/syntax.rs`）、`app/src/main/kotlin/.../editor/`（`EditorSessionApi.kt`、`EditorView.kt`、`EditorLineLayout.kt`，新建 `SyntaxHighlightRuns.kt`）、`app/src/main/kotlin/.../bridge/UniffiEditorSession.kt`、`app/src/main/kotlin/.../state/`（`MainViewModel.kt`，新建 `SyntaxHighlightController.kt`）、`app/src/main/kotlin/.../ui/theme/`（`EditorColors.kt`，新建 `SyntaxColors.kt`）、`app/src/main/kotlin/.../ui/MainScreen.kt`、`app/src/test`、`app/src/androidTest`、`.agents/architecture.md` §3.3.1/§3.4、`CHANGELOG.md`、`tasks/backlog.md`、本任务单
 - **相关 skill**：uniffi-bridge、editor-rendering、kotlin-compose-ui、perf-benchmark、testing-qa
 
@@ -282,3 +282,9 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 - 未完成：-
 - 测试结果：-
 - 下一步建议：领取后按计划第 3 步先写 `TextEdit` 推导的失败测试，再实现队列与刷新。
+- 日期：2026-12-02（领取）
+- 分支与提交：`feat/m1-t20-highlight-rendering`（基于 `main` 的 `ac92b52`）
+- 已完成：领取任务，分支创建；基线 `cargo test --workspace` 全绿。
+- 未完成：计划第 1–7 步。
+- 测试结果：`cargo test --workspace` 通过（基线）。
+- 下一步建议：按计划第 1 步加 `SyntaxSession::spans()`，再进 FFI 数据类型。

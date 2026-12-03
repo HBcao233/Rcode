@@ -281,6 +281,43 @@ fn highlight_without_edit_returns_the_cached_spans() {
     assert_eq!(session.stats(), crate::HighlightStats::default());
 }
 
+#[test]
+fn spans_returns_the_last_highlight_result_without_side_effects() {
+    let mut session = SyntaxSession::with_engine(engine(), Language::Rust);
+    assert!(session.spans().is_empty(), "nothing highlighted yet");
+
+    let text = "fn main() { let value = 1; }\n";
+    let first = session.highlight(text).unwrap().to_vec();
+    assert_eq!(session.spans(), first.as_slice());
+
+    // Reading the cache must not recompute or reset the incremental state.
+    let stats = session.stats();
+    assert_eq!(session.spans(), first.as_slice());
+    assert_eq!(session.stats(), stats);
+    assert_eq!(session.spans(), first.as_slice());
+    let cached = session.spans().to_vec();
+    assert_eq!(session.highlight(text).unwrap(), cached.as_slice());
+
+    // A successful edit followed by a highlight replaces the cache.
+    let (edited, edit) = apply(text, text.len(), text.len(), "\nfn other() {}");
+    session.edit(edit).unwrap();
+    let second = session.highlight(&edited).unwrap().to_vec();
+    assert_eq!(session.spans(), second.as_slice());
+    assert_ne!(first, second);
+
+    // `reset` clears the cache until the next highlight.
+    session.reset();
+    assert!(session.spans().is_empty());
+    assert_eq!(session.highlight(&edited).unwrap(), second.as_slice());
+}
+
+#[test]
+fn spans_is_empty_for_empty_text_and_unknown_grammar_stays_usable() {
+    let mut session = SyntaxSession::with_engine(engine(), Language::Json);
+    assert!(session.highlight("").unwrap().is_empty());
+    assert!(session.spans().is_empty());
+}
+
 // --- Realistic multi-line documents -----------------------------------------
 
 /// The snapshot fixtures are the largest realistic inputs in the crate; edits
