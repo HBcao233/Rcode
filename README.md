@@ -1,13 +1,16 @@
 <div align="center">
   <h1>Rcode - Code Editor for Android</h1>
   <img src=".github/logo.png" width="250">
+
+  [![](https://github.com/HBcao233/Rcode/actions/workflows/ci.yml/badge.svg)](https://github.com/HBcao233/Rcode/actions/workflows/ci.yml)
+
 </div>
 
 A native Android code editor. Kotlin + Jetpack Compose for the UI, Rust for the core logic, connected via [UniFFI](https://mozilla.github.io/uniffi-rs/).
 
 English | [简体中文](README-zh_CN.md)
 
-> Status: **M1 (In progress)**. The app opens `untitled.txt` with an IME-capable canvas editor.
+> Status: M1 (Done), **M2 (In progress)**.
 
 - [x] Open/Save file
 - [x] Canvas line rendering
@@ -15,9 +18,18 @@ English | [简体中文](README-zh_CN.md)
 - [x] Selection
 - [x] Bottom actions buttons
 - [x] Hardware keyboard
-- [ ] Hardware mouse
-- [ ] Line number display
-- [ ] Soft line break
+- [x] Hardware mouse
+- [x] Line number display
+- [x] Soft line break
+- [x] Draft recovery
+- [x] Code Highlight
+- [ ] Multiple tabs
+- [ ] Files Tree
+- [ ] Search
+- [ ] Global Search
+- [ ] Theme
+- [ ] Settings
+- [ ] File change check
 
 ## Layout
 

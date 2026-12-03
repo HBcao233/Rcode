@@ -1,13 +1,16 @@
 <div align="center">
   <h1>Rcode - Android 代码编辑器</h1>
   <img src=".github/logo.png" width="250">
+
+  [![](https://github.com/HBcao233/Rcode/actions/workflows/ci.yml/badge.svg)](https://github.com/HBcao233/Rcode/actions/workflows/ci.yml)
+
 </div>
 
 Android 原生高性能代码编辑器。UI 使用 Kotlin + Jetpack Compose，核心逻辑使用 Rust，两者通过 [UniFFI](https://mozilla.github.io/uniffi-rs/) 连接。
 
 [English](README.md) | 简体中文
 
-> 状态：**M1 (进行中)**。应用启动自动打开 `untitled.txt`。
+> 状态：M1 (已达成), **M2 (进行中)**。
 
 - [x] 打开文件/保存文件
 - [x] 可见行渲染
@@ -15,9 +18,18 @@ Android 原生高性能代码编辑器。UI 使用 Kotlin + Jetpack Compose，�
 - [x] 选区
 - [x] 底部快捷按钮
 - [x] 实体键盘输入
-- [ ] 实体鼠标输入
-- [ ] 行号显示
-- [ ] 软换行
+- [x] 实体鼠标输入
+- [x] 行号显示
+- [x] 软换行
+- [x] 草稿恢复
+- [x] 代码高亮
+- [ ] 多标签页
+- [ ] 文件树
+- [ ] 搜索
+- [ ] 全局搜索
+- [ ] 主题
+- [ ] 设置
+- [ ] 文件变化检测
 
 ## 目录结构
 
