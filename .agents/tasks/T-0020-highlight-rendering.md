@@ -285,13 +285,13 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 - 测试结果：-
 - 下一步建议：领取后按计划第 3 步先写 `TextEdit` 推导的失败测试，再实现队列与刷新。
 - 日期：2026-12-02（领取）
-- 分支与提交：`feat/m1-t20-highlight-rendering`（基于 `main` 的 `ac92b52`）
+- 分支与提交：`feat/m1-t20-highlight-rendering`（基于已确认任务单的分支 `docs/m1-t20-highlight-rendering` 的 `ac92b52`；`main` 当时为 `f448aa3`）
 - 已完成：领取任务，分支创建；基线 `cargo test --workspace` 全绿。
 - 未完成：计划第 1–7 步。
 - 测试结果：`cargo test --workspace` 通过（基线）。
 - 下一步建议：按计划第 1 步加 `SyntaxSession::spans()`，再进 FFI 数据类型。
 - 日期：2026-12-03（实现完成，转 Review）
-- 分支与提交：`feat/m1-t20-highlight-rendering`，最后提交 `d9c4956`（实现提交：`0728105` syntax `spans()`、`d5fde35` FFI、`10a4cfb` Kotlin API、`c9ff9ee` run 转换、`978f925` 调度/绘制/主题、`2a1f8df` 测试与基准、`d9c4956` 文档）
+- 分支与提交：`feat/m1-t20-highlight-rendering`，最后实现提交 `d9c4956`，任务单状态提交为分支 HEAD（实现提交：`0728105` syntax `spans()`、`d5fde35` FFI、`10a4cfb` Kotlin API、`c9ff9ee` run 转换、`978f925` 调度/绘制/主题、`2a1f8df` 测试与基准、`d9c4956` 文档）
 - 已完成（V1–V12）：
   - V1 `SyntaxSession::spans()`（只读、不触发解析），`rcode-syntax` 既有快照全绿。
   - V2 `src/syntax.rs` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`；`set_language_hint`（扩展名映射、`None` 为纯文本、不改文本/版本/光标/选区/历史）；`refresh_highlight`；`viewport` 新增 `spans`/`highlighted_version`/`highlight_truncated`。
