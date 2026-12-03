@@ -3168,6 +3168,54 @@ mod tests {
     }
 
     #[test]
+    fn incremental_refresh_reports_incremental_stats() {
+        let session = EditorSession::new();
+        let text = "fn handler(value: usize) -> usize { value + 1 }\n".repeat(100);
+        open_ok(&session, text.as_bytes());
+        session.set_language_hint(Some("bench.rs".to_string()));
+        assert!(refresh_now(&session).complete);
+
+        // Insert inside an identifier, which keeps the document valid Rust.
+        let at = text.find("handler").unwrap_or(3) + 1;
+        session.move_cursor(at as u32);
+        session.insert_text("x".to_string());
+        let refresh = refresh_now(&session);
+        assert!(refresh.complete);
+        assert!(
+            !refresh.fallback_full,
+            "an ordinary edit must stay incremental"
+        );
+        let stats = session
+            .syntax_lock()
+            .session
+            .as_ref()
+            .map(|session| session.stats());
+        assert!(stats.is_some_and(|stats| stats.queried_bytes < text.len() as u64));
+    }
+
+    #[test]
+    fn appending_a_comment_stays_incremental() {
+        let session = EditorSession::new();
+        let text = "fn handler(value: usize) -> usize { value + 1 }\n".repeat(100);
+        open_ok(&session, text.as_bytes());
+        session.set_language_hint(Some("bench.rs".to_string()));
+        assert!(refresh_now(&session).complete);
+
+        // The caret is at the end after `open`; append a comment, which keeps the
+        // document valid.
+        session.insert_text("// note\n".to_string());
+        let refresh = refresh_now(&session);
+        assert!(refresh.complete);
+        assert!(!refresh.fallback_full, "appending must stay incremental");
+        let stats = session
+            .syntax_lock()
+            .session
+            .as_ref()
+            .map(|session| session.stats());
+        assert!(stats.is_some_and(|stats| stats.queried_bytes < text.len() as u64));
+    }
+
+    #[test]
     fn viewport_truncates_a_window_with_too_many_spans() {
         let session = EditorSession::new();
         let text = "a".repeat(2 * (MAX_WINDOW_SPANS + 10));
