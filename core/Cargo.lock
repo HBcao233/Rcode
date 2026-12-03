@@ -709,6 +709,7 @@ dependencies = [
  "criterion",
  "rcode-buffer",
  "rcode-fs",
+ "rcode-syntax",
  "thiserror",
  "tracing",
  "tracing-android",

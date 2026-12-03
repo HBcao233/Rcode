@@ -4,11 +4,13 @@
 //! panic across the FFI boundary (see `.agents/conventions.md` §3).
 
 mod editor;
+mod syntax;
 
 pub use editor::{
     DocumentFormat, EditorCursor, EditorError, EditorLine, EditorSelection, EditorSession,
     EditorViewport, EncodedDocument, LineEnding, OpenedDocument, UnsupportedEncodingKind,
 };
+pub use syntax::{HighlightKind, HighlightRefresh, HighlightSpan, SyntaxLanguage};
 
 use std::sync::Once;
 

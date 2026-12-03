@@ -46,9 +46,20 @@ use std::time::Instant;
 
 use rcode_buffer::{BufferError, History, TextBuffer, VisualIndex};
 use rcode_fs::codec;
+use rcode_syntax::{SyntaxEngine, SyntaxSession, TextEdit as SyntaxTextEdit};
+
+use crate::syntax::{HighlightRefresh, HighlightSpan, MAX_WINDOW_SPANS, SyntaxLanguage};
 
 /// Upper bound for one viewport request, so a bad caller cannot allocate without limit.
 const MAX_VIEWPORT_LINES: u32 = 10_000;
+
+/// Upper bound for the queued syntax edits of one document.
+///
+/// A long parse may take seconds while the user keeps typing; beyond this many
+/// edits the queue is dropped and the generation is bumped, so the next refresh
+/// simply highlights the newest text in full instead of replaying thousands of
+/// edits. The cap only bounds memory, not correctness (T-0020 Q-T20-5).
+const MAX_PENDING_SYNTAX_EDITS: usize = 4_096;
 
 /// Errors returned by editing-session operations.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -303,6 +314,20 @@ pub struct EditorViewport {
     pub visual_row_count: u32,
     /// Global visual row of the first segment of [`Self::first_line`].
     pub first_visual_row: u32,
+    /// Highlight spans of the returned window only (T-0020 Q-T20-6).
+    ///
+    /// Offsets are UTF-8 bytes from the document start, clipped to the byte range
+    /// covered by [`Self::lines`] (first line start through the line after the
+    /// last one, or the document end). Sorted by `start_byte`, non-overlapping.
+    /// Empty while no highlight is cached for [`Self::version`].
+    pub spans: Vec<HighlightSpan>,
+    /// Document version the cached spans belong to; `0` means the current version
+    /// has no cached spans yet (draw plain text). Equal to [`Self::version`] means
+    /// the window spans are complete.
+    pub highlighted_version: u64,
+    /// `true` when the window held more spans than the transfer limit and only a
+    /// prefix was returned (very long highlighted line).
+    pub highlight_truncated: bool,
 }
 
 /// Line ending to write for every `\n` of the buffer text.
@@ -408,6 +433,58 @@ pub struct EncodedDocument {
 #[derive(uniffi::Object)]
 pub struct EditorSession {
     inner: Mutex<Doc>,
+    /// Parse/highlight state, serialised by its own lock (T-0020 Q-T20-5).
+    ///
+    /// Lock order is always `syntax` then `inner`; the editing paths take only
+    /// `inner`, and `viewport` takes only `inner`. A long parse therefore never
+    /// blocks typing or opening a document.
+    syntax: Mutex<SyntaxState>,
+}
+
+/// Highlight state owned by [`EditorSession`] between refreshes.
+///
+/// The language, the edit queue, the generation and the span cache live in
+/// [`Doc`] because `viewport` and the editing paths must read/reset them under the
+/// document lock. This struct only owns the expensive, serialised part: the
+/// compiled engine and the incremental session tree.
+#[derive(Default)]
+struct SyntaxState {
+    /// Compiled grammars and queries; built on the first refresh, `None` until then.
+    engine: Option<Arc<SyntaxEngine>>,
+    /// `true` after [`SyntaxEngine::new`] failed: highlighting stays off for the
+    /// whole session, editing is unaffected (Q-T20-9).
+    engine_failed: bool,
+    /// Incremental tree of the document, if one was built.
+    session: Option<SyntaxSession>,
+    /// `Doc::syntax_generation` the session was built for; a mismatch (open,
+    /// language change, dropped queue) discards the session.
+    generation: u64,
+    /// Language the session was built for.
+    language: Option<SyntaxLanguage>,
+}
+
+impl SyntaxState {
+    /// The shared engine, building it on first use.
+    ///
+    /// # Errors
+    ///
+    /// The engine's error message, once: callers set [`Self::engine_failed`].
+    fn engine(&mut self) -> Result<Arc<SyntaxEngine>, String> {
+        if let Some(engine) = &self.engine {
+            return Ok(Arc::clone(engine));
+        }
+        let engine = Arc::new(SyntaxEngine::new().map_err(|error| error.to_string())?);
+        self.engine = Some(Arc::clone(&engine));
+        Ok(engine)
+    }
+}
+
+/// Cached highlight output of the whole document for one version.
+struct HighlightCache {
+    /// Document version the spans were computed from.
+    version: u64,
+    /// All spans of the document, sorted and non-overlapping.
+    spans: Vec<HighlightSpan>,
 }
 
 /// Number of bytes above which an `usize` length or offset is reported as
@@ -415,6 +492,101 @@ pub struct EditorSession {
 /// total without silently wrapping.
 fn to_u32(value: usize) -> u32 {
     value.min(u32::MAX as usize) as u32
+}
+
+/// Builds the incremental [`SyntaxTextEdit`] for an edit that was already applied
+/// to `buffer`.
+///
+/// `rcode_buffer::Edit` only has byte offsets, so the three positions are derived
+/// here (Q-T20-5): `start_position` from the **new** text (the prefix before the
+/// edit is unchanged), `old_end_position` by advancing `start_position` over the
+/// removed text, and `new_end_position` from the new text.
+fn syntax_edit(buffer: &TextBuffer, edit: &rcode_buffer::Edit) -> SyntaxTextEdit {
+    let start_position = point_at(buffer, edit.start_byte);
+    SyntaxTextEdit {
+        start_byte: to_u32(edit.start_byte),
+        old_end_byte: to_u32(edit.old_end_byte),
+        new_end_byte: to_u32(edit.new_end_byte),
+        start_position,
+        old_end_position: advance_point(start_position, &edit.removed),
+        new_end_position: point_at(buffer, edit.new_end_byte),
+    }
+}
+
+/// `tree_sitter::Point` of a UTF-8 byte offset: zero-based row plus **byte**
+/// column inside that row.
+fn point_at(buffer: &TextBuffer, byte: usize) -> rcode_syntax::Point {
+    let byte = byte.min(buffer.len_bytes());
+    let row = buffer.byte_to_line(byte).unwrap_or(0);
+    let line_start = buffer.line_to_byte(row).unwrap_or(0);
+    rcode_syntax::Point::new(row, byte.saturating_sub(line_start))
+}
+
+/// Clips the cached document spans to a viewport window.
+///
+/// Returns the spans that intersect `window_start..window_end`, clipped to it, in
+/// cache order (sorted, non-overlapping), plus whether the transfer limit cut the
+/// list. A span is never empty after clipping because it must intersect the
+/// window.
+fn window_spans(
+    spans: &[HighlightSpan],
+    window_start: u32,
+    window_end: u32,
+) -> (Vec<HighlightSpan>, bool) {
+    let mut window = Vec::new();
+    let mut truncated = false;
+    if window_start >= window_end {
+        return (window, false);
+    }
+    for span in spans {
+        if span.end_byte <= window_start {
+            continue;
+        }
+        if span.start_byte >= window_end {
+            break;
+        }
+        if window.len() >= MAX_WINDOW_SPANS {
+            truncated = true;
+            break;
+        }
+        window.push(HighlightSpan {
+            start_byte: span.start_byte.max(window_start),
+            end_byte: span.end_byte.min(window_end),
+            kind: span.kind,
+        });
+    }
+    (window, truncated)
+}
+
+/// Queues one edit for the highlight worker.
+///
+/// Above [`MAX_PENDING_SYNTAX_EDITS`] the queue is dropped and the generation is
+/// bumped: a parse has not consumed it for a long time, and a full rebuild from
+/// the newest text is cheaper and still correct.
+fn queue_syntax_edit(
+    edits: &mut Vec<SyntaxTextEdit>,
+    cache: &mut Option<HighlightCache>,
+    generation: &mut u64,
+    edit: SyntaxTextEdit,
+) {
+    if edits.len() >= MAX_PENDING_SYNTAX_EDITS {
+        edits.clear();
+        *cache = None;
+        *generation = generation.wrapping_add(1);
+        return;
+    }
+    edits.push(edit);
+}
+
+/// Advances a point over `removed` text (`\n` is the only line break in the buffer).
+fn advance_point(start: rcode_syntax::Point, removed: &str) -> rcode_syntax::Point {
+    match removed.rfind('\n') {
+        None => rcode_syntax::Point::new(start.row, start.column + removed.len()),
+        Some(last) => rcode_syntax::Point::new(
+            start.row + removed.bytes().filter(|byte| *byte == b'\n').count(),
+            removed.len() - last - 1,
+        ),
+    }
 }
 
 /// Clamps a `u64` count (visual rows) to a `usize` for [`to_u32`].
@@ -447,6 +619,18 @@ struct Doc {
     /// `dirty`. Updated after every text edit, rebuilt on `open` and when the wrap
     /// width changes.
     visual: VisualIndex,
+    /// Language selected by [`EditorSession::set_language_hint`]; `None` means plain
+    /// text (unknown extension, untitled document) and produces no spans.
+    syntax_language: Option<SyntaxLanguage>,
+    /// Bumped by `open`, `set_language_hint` and a dropped edit queue; the worker
+    /// discards its tree when the value it started from no longer matches.
+    syntax_generation: u64,
+    /// Edits applied since the last successful refresh, in order (T-0020 Q-T20-5).
+    /// They describe the document as it is now, so the worker can replay them onto
+    /// the incremental tree without holding this lock during the parse.
+    pending_syntax_edits: Vec<SyntaxTextEdit>,
+    /// Last complete highlight of the whole document for one version.
+    highlight: Option<HighlightCache>,
 }
 
 impl Doc {
@@ -458,6 +642,10 @@ impl Doc {
             selection_anchor: 0,
             format: DocumentFormat::new_file(),
             visual: VisualIndex::new(0),
+            syntax_language: None,
+            syntax_generation: 0,
+            pending_syntax_edits: Vec::new(),
+            highlight: None,
         }
     }
 
@@ -466,6 +654,30 @@ impl Doc {
         self.history
             .record(edit, inserted, caret_before, Instant::now());
         self.visual.apply_edit(&self.buffer, edit);
+        if edit.changed {
+            let syntax_edit = syntax_edit(&self.buffer, edit);
+            self.push_syntax_edit(syntax_edit);
+        }
+    }
+
+    /// Queues one edit for the highlight worker, dropping the queue (and the
+    /// generation) when it exceeds [`MAX_PENDING_SYNTAX_EDITS`].
+    fn push_syntax_edit(&mut self, edit: SyntaxTextEdit) {
+        queue_syntax_edit(
+            &mut self.pending_syntax_edits,
+            &mut self.highlight,
+            &mut self.syntax_generation,
+            edit,
+        );
+    }
+
+    /// Forgets every syntax state that depends on the old text (open, language
+    /// change): queued edits, span cache and the worker's session generation.
+    fn reset_syntax(&mut self, language: Option<SyntaxLanguage>) {
+        self.syntax_language = language;
+        self.syntax_generation = self.syntax_generation.wrapping_add(1);
+        self.pending_syntax_edits.clear();
+        self.highlight = None;
     }
 
     fn cursor_info(&self) -> EditorCursor {
@@ -515,6 +727,7 @@ impl EditorSession {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(Doc::new()),
+            syntax: Mutex::new(SyntaxState::default()),
         })
     }
 
@@ -549,6 +762,10 @@ impl EditorSession {
         doc.cursor = 0;
         doc.collapse_selection();
         doc.format = decoded.format.into();
+        // T-0020 Q-T20-2: the language of the previous file must not leak into the
+        // new one. The caller sets the new hint after this call; until then the
+        // document is plain text. Old spans and queued edits die with the text.
+        doc.reset_syntax(None);
         // Same background step as opening: the visual row index must match the new
         // text before the first viewport is served (ADR-0003 §4).
         {
@@ -827,6 +1044,9 @@ impl EditorSession {
             cursor,
             selection_anchor,
             visual,
+            syntax_generation: generation,
+            pending_syntax_edits,
+            highlight,
             ..
         } = &mut *doc;
         let mut applied: Option<rcode_buffer::Edit> = None;
@@ -841,6 +1061,10 @@ impl EditorSession {
                 *selection_anchor = new_cursor;
                 if let Some(edit) = applied {
                     visual.apply_edit(buffer, &edit);
+                    if edit.changed {
+                        let syntax_edit = syntax_edit(buffer, &edit);
+                        queue_syntax_edit(pending_syntax_edits, highlight, generation, syntax_edit);
+                    }
                 }
                 Some(buffer.version())
             }
@@ -864,6 +1088,9 @@ impl EditorSession {
             cursor,
             selection_anchor,
             visual,
+            syntax_generation: generation,
+            pending_syntax_edits,
+            highlight,
             ..
         } = &mut *doc;
         let mut applied: Option<rcode_buffer::Edit> = None;
@@ -878,6 +1105,10 @@ impl EditorSession {
                 *selection_anchor = new_cursor;
                 if let Some(edit) = applied {
                     visual.apply_edit(buffer, &edit);
+                    if edit.changed {
+                        let syntax_edit = syntax_edit(buffer, &edit);
+                        queue_syntax_edit(pending_syntax_edits, highlight, generation, syntax_edit);
+                    }
                 }
                 Some(buffer.version())
             }
@@ -1012,6 +1243,172 @@ impl EditorSession {
         to_u32(self.lock().buffer.len_bytes())
     }
 
+    /// Sets the highlighting language from a file name (T-0020 Q-T20-2).
+    ///
+    /// Only the extension is inspected ([`rcode_syntax::Language::from_path`]); an
+    /// unknown extension, no extension or `None` selects plain text, which is not
+    /// an error. Use the display name rather than a full path: the string is never
+    /// logged and never reaches the document.
+    ///
+    /// This resets the syntax state of the document (incremental tree, queued
+    /// edits and span cache) but **not** the text, version, caret, selection, undo
+    /// history or `dirty`. Calling it again with the same language is a no-op, so a
+    /// save-as that does not change the extension keeps the existing spans.
+    ///
+    /// Returns the language that was selected.
+    pub fn set_language_hint(&self, file_name: Option<String>) -> Option<SyntaxLanguage> {
+        let language = file_name
+            .as_deref()
+            .and_then(rcode_syntax::Language::from_path)
+            .map(SyntaxLanguage::from);
+        let mut doc = self.lock();
+        if doc.syntax_language != language {
+            doc.reset_syntax(language);
+        }
+        language
+    }
+
+    /// Parses and highlights the document on the calling thread (T-0020).
+    ///
+    /// **Only call this from a background thread** (`Dispatchers.Default` in the
+    /// app, one coroutine per session): a full markdown pass of 10 MB takes tens of
+    /// seconds. The call never blocks editing: the document lock is only held to
+    /// take a rope snapshot and the queued edits, and the parse itself runs under
+    /// the separate syntax lock.
+    ///
+    /// Sequence: apply the queued [`SyntaxTextEdit`]s to the incremental tree, take
+    /// a text snapshot, highlight it, then cache the spans if the text and the
+    /// language generation did not change meanwhile. The result's
+    /// `complete == false` means exactly that a newer version exists: retry after
+    /// the next edit.
+    ///
+    /// Failures degrade instead of failing the document (ADR-0004 §7): a missing
+    /// grammar, a query error or an invalid queued edit is logged, the cache is
+    /// cleared and `complete` is `false`; editing, opening and saving are
+    /// unaffected. This function never panics.
+    ///
+    /// # Errors
+    ///
+    /// Reserved for future fatal conditions; the current implementation reports
+    /// every highlighting problem through [`HighlightRefresh::complete`] instead of
+    /// an error, so callers must treat `Ok` with `complete == false` as "retry".
+    #[allow(clippy::unnecessary_wraps)]
+    pub fn refresh_highlight(&self) -> Result<HighlightRefresh, EditorError> {
+        let mut syntax = self.syntax_lock();
+
+        // Snapshot under the document lock: language, generation, queued edits, text
+        // and version all belong to the same instant.
+        let (version, generation, language, edits, snapshot) = {
+            let mut doc = self.lock();
+            if doc.syntax_language.is_none() {
+                // Plain text: nothing to parse and no cache to keep.
+                doc.highlight = None;
+                return Ok(HighlightRefresh::empty(doc.buffer.version(), true));
+            }
+            let edits = std::mem::take(&mut doc.pending_syntax_edits);
+            let version = doc.buffer.version();
+            let generation = doc.syntax_generation;
+            let language = doc.syntax_language;
+            let snapshot = doc.buffer.clone();
+            (version, generation, language, edits, snapshot)
+        };
+
+        let Some(language) = language else {
+            return Ok(HighlightRefresh::empty(version, true));
+        };
+        if syntax.engine_failed {
+            return Ok(HighlightRefresh::empty(version, true));
+        }
+        let engine = match syntax.engine() {
+            Ok(engine) => engine,
+            Err(message) => {
+                syntax.engine_failed = true;
+                tracing::error!(error = %message, "syntax engine unavailable; highlighting disabled");
+                return Ok(HighlightRefresh::empty(version, true));
+            }
+        };
+
+        // Convert outside the document lock: the rope clone is cheap, the string is
+        // O(n) and must not delay typing.
+        let text = snapshot.to_string();
+
+        let mut had_edits = !edits.is_empty();
+        let stale = syntax.session.is_none()
+            || syntax.generation != generation
+            || syntax.language != Some(language);
+        if stale {
+            // A new document, a new language, or a dropped queue: the queued edits
+            // have no valid baseline (a session validates edits against the length
+            // of its last highlight), so the full parse below covers them.
+            had_edits = false;
+            syntax.session = Some(SyntaxSession::with_engine(
+                Arc::clone(&engine),
+                language.into(),
+            ));
+            syntax.generation = generation;
+            syntax.language = Some(language);
+        } else if let Some(session) = syntax.session.as_mut() {
+            for edit in edits {
+                if session.edit(edit).is_err() {
+                    // The tree and the queue disagree (should not happen): start
+                    // over rather than feed a corrupt baseline.
+                    *session = SyntaxSession::with_engine(engine.clone(), language.into());
+                    had_edits = false;
+                    break;
+                }
+            }
+        }
+
+        let Some(session) = syntax.session.as_mut() else {
+            return Ok(HighlightRefresh::empty(version, true));
+        };
+        let started = Instant::now();
+        let parsed = session
+            .highlight(&text)
+            .map(|spans| spans.iter().map(HighlightSpan::from).collect::<Vec<_>>());
+        let stats = session.stats();
+        let elapsed_millis = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+
+        match parsed {
+            Ok(spans) => {
+                let span_count = to_u32(spans.len());
+                let fallback_full = had_edits && stats.reparsed_bytes == text.len() as u64;
+                let mut doc = self.lock();
+                let current = doc.buffer.version();
+                let current_generation = doc.syntax_generation;
+                let complete = current == version && current_generation == generation;
+                if complete {
+                    doc.highlight = Some(HighlightCache { version, spans });
+                }
+                Ok(HighlightRefresh {
+                    version,
+                    span_count,
+                    complete,
+                    fallback_full,
+                    elapsed_millis,
+                })
+            }
+            Err(error) => {
+                tracing::error!(
+                    error = %error,
+                    version,
+                    "highlight failed; the document stays plain until the next refresh"
+                );
+                let mut doc = self.lock();
+                if doc.buffer.version() == version && doc.syntax_generation == generation {
+                    doc.highlight = None;
+                }
+                Ok(HighlightRefresh {
+                    version,
+                    span_count: 0,
+                    complete: false,
+                    fallback_full: false,
+                    elapsed_millis,
+                })
+            }
+        }
+    }
+
     /// Returns up to `max_lines` consecutive lines starting at `first_line`.
     ///
     /// `first_line` is clamped to the document, and `max_lines` to `1..=10000`.
@@ -1046,7 +1443,35 @@ impl EditorSession {
                         .collect(),
                 }
             })
-            .collect();
+            .collect::<Vec<_>>();
+
+        // T-0020 Q-T20-6: the spans of exactly the returned window. Taking them from
+        // the same lock as `lines` and `version` makes text and highlighting
+        // impossible to pair wrongly in the renderer.
+        let version = doc.buffer.version();
+        let (spans, highlighted_version, highlight_truncated) = match &doc.highlight {
+            Some(cache) if cache.version == version => {
+                let window_start = lines.first().map_or(0, |line| line.start_byte);
+                let window_end = match lines.last() {
+                    Some(line) => {
+                        let next = line.index as usize + 1;
+                        if next < line_count {
+                            to_u32(
+                                doc.buffer
+                                    .line_to_byte(next)
+                                    .unwrap_or(doc.buffer.len_bytes()),
+                            )
+                        } else {
+                            to_u32(doc.buffer.len_bytes())
+                        }
+                    }
+                    None => 0,
+                };
+                let (spans, truncated) = window_spans(&cache.spans, window_start, window_end);
+                (spans, cache.version, truncated)
+            }
+            _ => (Vec::new(), 0, false),
+        };
         EditorViewport {
             version: doc.buffer.version(),
             line_count: to_u32(line_count),
@@ -1056,6 +1481,9 @@ impl EditorSession {
             selection: doc.selection_info(),
             visual_row_count: to_u32(fit_usize(doc.visual.rows())),
             first_visual_row: to_u32(fit_usize(doc.visual.visual_row_of_line(first))),
+            spans,
+            highlighted_version,
+            highlight_truncated,
         }
     }
 
@@ -1170,11 +1598,19 @@ impl EditorSession {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+
+    /// Locks the highlight state; always acquired **before** [`Self::lock`].
+    fn syntax_lock(&self) -> MutexGuard<'_, SyntaxState> {
+        self.syntax
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::syntax::HighlightKind;
 
     fn session_with(text: &str) -> Arc<EditorSession> {
         let session = EditorSession::new();
@@ -2384,5 +2820,432 @@ mod tests {
         assert!(session.open(b"\xFF".to_vec()).is_err());
         assert_selection(&session, 0, 4);
         assert_eq!(session.text(), "keep me");
+    }
+
+    // ------------------------------------------------- syntax / highlight (T-0020)
+
+    /// Takes the queued edits so a test can assert one edit at a time.
+    fn take_syntax_edits(session: &EditorSession) -> Vec<SyntaxTextEdit> {
+        std::mem::take(&mut session.lock().pending_syntax_edits)
+    }
+
+    #[allow(clippy::panic)]
+    fn refresh_now(session: &EditorSession) -> HighlightRefresh {
+        match session.refresh_highlight() {
+            Ok(refresh) => refresh,
+            Err(error) => panic!("refresh_highlight failed: {error}"),
+        }
+    }
+
+    #[test]
+    fn text_edit_positions_cover_insert_replace_delete_and_multibyte() {
+        let session = EditorSession::new();
+        session.insert_text("ab\ncd\nef".to_string());
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 0,
+                old_end_byte: 0,
+                new_end_byte: 8,
+                start_position: rcode_syntax::Point::new(0, 0),
+                old_end_position: rcode_syntax::Point::new(0, 0),
+                new_end_position: rcode_syntax::Point::new(2, 2),
+            }]
+        );
+
+        // Insertion at the start of line 1: the prefix is unchanged, so the start
+        // position is the same in the old and the new text.
+        session.move_cursor(3);
+        session.insert_text("X".to_string());
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 3,
+                old_end_byte: 3,
+                new_end_byte: 4,
+                start_position: rcode_syntax::Point::new(1, 0),
+                old_end_position: rcode_syntax::Point::new(1, 0),
+                new_end_position: rcode_syntax::Point::new(1, 1),
+            }]
+        );
+
+        // Deleting it again: `old_end_position` advances over the removed text.
+        session.delete_backward();
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 3,
+                old_end_byte: 4,
+                new_end_byte: 3,
+                start_position: rcode_syntax::Point::new(1, 0),
+                old_end_position: rcode_syntax::Point::new(1, 1),
+                new_end_position: rcode_syntax::Point::new(1, 0),
+            }]
+        );
+
+        // Replacement by CJK + emoji: byte columns, not character columns.
+        let replaced = session.replace_range(3, 5, "中🙂".to_string());
+        assert!(replaced.is_ok(), "valid range: {replaced:?}");
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 3,
+                old_end_byte: 5,
+                new_end_byte: 10,
+                start_position: rcode_syntax::Point::new(1, 0),
+                old_end_position: rcode_syntax::Point::new(1, 2),
+                new_end_position: rcode_syntax::Point::new(1, 7),
+            }]
+        );
+        assert_eq!(session.text(), "ab\n中🙂\nef");
+    }
+
+    #[test]
+    fn text_edit_positions_cover_multiline_removal_and_empty_lines() {
+        let session = EditorSession::new();
+        open_ok(&session, b"one\n\ntwo\n");
+        assert_eq!(session.text(), "one\n\ntwo\n");
+
+        // Remove "\n\ntwo" starting at the end of line 0: the removed text spans two
+        // line breaks, so the old end row is start.row + 2 and its column is the
+        // byte count after the last newline.
+        let removed = session.delete_range(3, 8);
+        assert!(removed.is_ok(), "valid range: {removed:?}");
+        assert_eq!(session.text(), "one\n");
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 3,
+                old_end_byte: 8,
+                new_end_byte: 3,
+                start_position: rcode_syntax::Point::new(0, 3),
+                old_end_position: rcode_syntax::Point::new(2, 3),
+                new_end_position: rcode_syntax::Point::new(0, 3),
+            }]
+        );
+
+        // Editing an empty line: the edit stays on its own row.
+        let inserted = session.replace_range(4, 4, "x".to_string());
+        assert!(inserted.is_ok(), "empty range: {inserted:?}");
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 4,
+                old_end_byte: 4,
+                new_end_byte: 5,
+                start_position: rcode_syntax::Point::new(1, 0),
+                old_end_position: rcode_syntax::Point::new(1, 0),
+                new_end_position: rcode_syntax::Point::new(1, 1),
+            }]
+        );
+    }
+
+    #[test]
+    fn undo_and_redo_queue_their_edits() {
+        let session = EditorSession::new();
+        session.insert_text("abc".to_string());
+        session.end_composition();
+        let _ = take_syntax_edits(&session);
+
+        assert!(session.undo().is_some());
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 0,
+                old_end_byte: 3,
+                new_end_byte: 0,
+                start_position: rcode_syntax::Point::new(0, 0),
+                old_end_position: rcode_syntax::Point::new(0, 3),
+                new_end_position: rcode_syntax::Point::new(0, 0),
+            }]
+        );
+
+        assert!(session.redo().is_some());
+        assert_eq!(
+            take_syntax_edits(&session),
+            vec![SyntaxTextEdit {
+                start_byte: 0,
+                old_end_byte: 0,
+                new_end_byte: 3,
+                start_position: rcode_syntax::Point::new(0, 0),
+                old_end_position: rcode_syntax::Point::new(0, 0),
+                new_end_position: rcode_syntax::Point::new(0, 3),
+            }]
+        );
+    }
+
+    #[test]
+    fn noop_edits_queue_nothing() {
+        let session = session_with("abc");
+        let _ = take_syntax_edits(&session);
+        assert_eq!(session.insert_text(String::new()), session.version());
+        assert_eq!(
+            session.delete_range(1, 1).unwrap_or_default(),
+            session.version()
+        );
+        assert!(take_syntax_edits(&session).is_empty());
+    }
+
+    #[test]
+    fn open_clears_language_edits_cache_and_generation() {
+        let session = EditorSession::new();
+        open_ok(&session, b"fn main() {}\n");
+        assert_eq!(
+            session.set_language_hint(Some("main.rs".to_string())),
+            Some(SyntaxLanguage::Rust)
+        );
+        let refresh = refresh_now(&session);
+        assert!(refresh.complete);
+        assert!(refresh.span_count > 0);
+        let before = session.viewport(0, 10);
+        assert_eq!(before.highlighted_version, before.version);
+        assert!(!before.spans.is_empty());
+
+        session.insert_text("// x".to_string());
+        assert!(!session.lock().pending_syntax_edits.is_empty());
+        let generation = session.lock().syntax_generation;
+
+        open_ok(&session, b"{\"k\": 1}\n");
+        let doc = session.lock();
+        assert_eq!(doc.syntax_language, None, "a new file starts as plain text");
+        assert!(doc.pending_syntax_edits.is_empty());
+        assert!(doc.highlight.is_none());
+        assert!(doc.syntax_generation > generation);
+        drop(doc);
+
+        let viewport = session.viewport(0, 10);
+        assert_eq!(viewport.highlighted_version, 0);
+        assert!(viewport.spans.is_empty());
+    }
+
+    #[test]
+    fn language_hint_maps_extensions_and_none_is_plain_text() {
+        let session = EditorSession::new();
+        assert_eq!(session.set_language_hint(None), None);
+        assert_eq!(session.set_language_hint(Some("README".to_string())), None);
+        assert_eq!(session.set_language_hint(Some("a.txt".to_string())), None);
+        assert_eq!(
+            session.set_language_hint(Some("Main.KT".to_string())),
+            Some(SyntaxLanguage::Kotlin)
+        );
+        assert_eq!(
+            session.set_language_hint(Some("a.test.py".to_string())),
+            Some(SyntaxLanguage::Python)
+        );
+        assert_eq!(
+            session.set_language_hint(Some("notes.md".to_string())),
+            Some(SyntaxLanguage::Markdown)
+        );
+        assert_eq!(
+            session.set_language_hint(Some("data.json".to_string())),
+            Some(SyntaxLanguage::Json)
+        );
+
+        // Plain text: a refresh is a cheap no-op with an empty cache.
+        session.set_language_hint(None);
+        let refresh = refresh_now(&session);
+        assert!(refresh.complete);
+        assert_eq!(refresh.span_count, 0);
+        let viewport = session.viewport(0, 10);
+        assert_eq!(viewport.highlighted_version, 0);
+        assert!(viewport.spans.is_empty());
+    }
+
+    #[test]
+    fn language_hint_does_not_change_text_caret_or_version() {
+        let session = session_with("fn main() {}\n");
+        session.set_selection(0, 2);
+        let before = (
+            session.text(),
+            session.version(),
+            session.cursor(),
+            session.selection(),
+            session.can_undo(),
+        );
+        assert_eq!(
+            session.set_language_hint(Some("main.rs".to_string())),
+            Some(SyntaxLanguage::Rust)
+        );
+        assert_eq!(
+            (
+                session.text(),
+                session.version(),
+                session.cursor(),
+                session.selection(),
+                session.can_undo(),
+            ),
+            before
+        );
+    }
+
+    #[test]
+    fn refresh_applies_the_queue_and_serves_window_spans() {
+        let session = EditorSession::new();
+        let text = "fn one() {}\nfn two() {}\nfn three() {}\n".to_string();
+        open_ok(&session, text.as_bytes());
+        assert_eq!(
+            session.set_language_hint(Some("main.rs".to_string())),
+            Some(SyntaxLanguage::Rust)
+        );
+
+        let first = refresh_now(&session);
+        assert!(first.complete, "no edit while parsing");
+        assert!(first.span_count > 0);
+        assert!(!first.fallback_full);
+
+        let all = session.viewport(0, 10);
+        assert_eq!(all.highlighted_version, all.version);
+        assert_eq!(all.spans.len(), first.span_count as usize);
+        assert_spans_are_sorted_and_inside(&all.spans, 0, text.len() as u32);
+
+        // A window that starts on line 1 only returns spans of that window.
+        let window = session.viewport(1, 1);
+        assert_eq!(window.highlighted_version, window.version);
+        let start = window.lines[0].start_byte;
+        let end = start + window.lines[0].text.len() as u32 + 1;
+        assert_spans_are_sorted_and_inside(&window.spans, start, end);
+        assert!(
+            all.spans.len() > window.spans.len(),
+            "the full window has more spans than one line"
+        );
+
+        // Edits are applied by the next refresh; the result is complete again.
+        session.move_cursor(0);
+        session.insert_text("// comment\n".to_string());
+        let second = refresh_now(&session);
+        assert!(second.complete);
+        assert_eq!(
+            session.viewport(0, 10).highlighted_version,
+            session.version()
+        );
+        let after = session.viewport(0, 1);
+        assert!(
+            after
+                .spans
+                .iter()
+                .any(|span| span.kind == HighlightKind::Comment),
+            "the new comment must be highlighted: {:?}",
+            after.spans
+        );
+    }
+
+    #[test]
+    fn refresh_reports_incomplete_when_the_text_moves_during_the_parse() {
+        let session = EditorSession::new();
+        open_ok(&session, b"fn main() {}\n");
+        session.set_language_hint(Some("main.rs".to_string()));
+        // A stale cache must not be served after the text changed.
+        assert!(refresh_now(&session).complete);
+        session.insert_text("fn other() {}\n".to_string());
+        let viewport = session.viewport(0, 10);
+        assert_eq!(
+            viewport.highlighted_version, 0,
+            "spans of version N-1 are hidden"
+        );
+        assert!(viewport.spans.is_empty());
+    }
+
+    #[test]
+    fn invalid_queued_edit_degrades_to_a_full_pass() {
+        let session = EditorSession::new();
+        open_ok(&session, b"fn main() {}\n");
+        session.set_language_hint(Some("main.rs".to_string()));
+        assert!(refresh_now(&session).complete);
+
+        // A bogus edit (start > old_end) must be logged and dropped, not panic.
+        session.lock().pending_syntax_edits.push(SyntaxTextEdit {
+            start_byte: 5,
+            old_end_byte: 1,
+            new_end_byte: 5,
+            start_position: rcode_syntax::Point::new(0, 5),
+            old_end_position: rcode_syntax::Point::new(0, 1),
+            new_end_position: rcode_syntax::Point::new(0, 5),
+        });
+        let refresh = refresh_now(&session);
+        assert!(refresh.complete);
+        assert!(refresh.span_count > 0, "the full pass still highlights");
+        assert!(take_syntax_edits(&session).is_empty());
+    }
+
+    #[test]
+    fn viewport_truncates_a_window_with_too_many_spans() {
+        let session = EditorSession::new();
+        let text = "a".repeat(2 * (MAX_WINDOW_SPANS + 10));
+        open_ok(&session, text.as_bytes());
+        let version = session.version();
+        let spans = (0..MAX_WINDOW_SPANS + 10)
+            .map(|index| HighlightSpan {
+                start_byte: index as u32 * 2,
+                end_byte: index as u32 * 2 + 1,
+                kind: HighlightKind::Other,
+            })
+            .collect();
+        session.lock().highlight = Some(HighlightCache { version, spans });
+
+        let viewport = session.viewport(0, 1);
+        assert!(viewport.highlight_truncated);
+        assert_eq!(viewport.spans.len(), MAX_WINDOW_SPANS);
+        assert_eq!(viewport.highlighted_version, version);
+        assert_spans_are_sorted_and_inside(&viewport.spans, 0, text.len() as u32);
+    }
+
+    #[test]
+    fn viewport_clips_spans_that_straddle_the_window() {
+        let session = EditorSession::new();
+        open_ok(&session, b"abcdefghij\n");
+        let version = session.version();
+        session.lock().highlight = Some(HighlightCache {
+            version,
+            spans: vec![
+                HighlightSpan {
+                    start_byte: 0,
+                    end_byte: 4,
+                    kind: HighlightKind::Keyword,
+                },
+                HighlightSpan {
+                    start_byte: 7,
+                    end_byte: 11,
+                    kind: HighlightKind::String,
+                },
+            ],
+        });
+        // Line 0 covers bytes 0..=11 (text 10 bytes + newline): both spans fit.
+        let full = session.viewport(0, 1);
+        assert_eq!(full.spans.len(), 2);
+        assert_eq!((full.spans[0].start_byte, full.spans[0].end_byte), (0, 4));
+        assert_eq!((full.spans[1].start_byte, full.spans[1].end_byte), (7, 11));
+
+        // A window that starts at byte 6 (line 1) clips a span straddling its left
+        // edge and drops anything outside it.
+        open_ok(&session, b"abcde\nfghij\n");
+        let version = session.version();
+        session.lock().highlight = Some(HighlightCache {
+            version,
+            spans: vec![HighlightSpan {
+                start_byte: 2,
+                end_byte: 9,
+                kind: HighlightKind::Keyword,
+            }],
+        });
+        let window = session.viewport(1, 1);
+        assert_eq!(window.lines[0].start_byte, 6);
+        assert_eq!(window.spans.len(), 1);
+        assert_eq!(
+            (window.spans[0].start_byte, window.spans[0].end_byte),
+            (6, 9),
+            "the span is clipped to the window start"
+        );
+    }
+
+    #[track_caller]
+    fn assert_spans_are_sorted_and_inside(spans: &[HighlightSpan], start: u32, end: u32) {
+        let mut previous_end = start;
+        for span in spans {
+            assert!(span.start_byte < span.end_byte, "empty span {span:?}");
+            assert!(span.start_byte >= start, "span before the window: {span:?}");
+            assert!(span.end_byte <= end, "span past the window: {span:?}");
+            assert!(span.start_byte >= previous_end, "spans overlap: {span:?}");
+            previous_end = span.end_byte;
+        }
     }
 }
