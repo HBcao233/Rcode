@@ -43,8 +43,8 @@
   - 验收：A1、A2、A3 数值记录到 `docs/` 或任务单；按结果校准 `goals.md` §5 的成功指标表。
   - 相关 skill：perf-benchmark
 - [ ] **T-0026 Rust 覆盖率门禁**（依赖 Q12）
-  - 任务单 `T-0026-coverage-gate.md` - In Progress（分支 `chore/m1-t26-coverage-gate`，负责人 deepseek-v4p1-flash-1017）
-  - 进展：`scripts/coverage.sh` + 独立 `coverage` CI job + 文档已完成；Debian 服务器基线 buffer 95.66% / fs 99.69% / syntax 94.85%（ffi 96.79%，仅报告），无需补测；待第二次运行、`MIN_LINES=101` 真实验证与 push 后的 CI 绿灯。
+  - 任务单 `T-0026-coverage-gate.md` - Review（分支 `chore/m1-t26-coverage-gate`）
+  - 进展：`scripts/coverage.sh` + 独立 `coverage` CI job + 文档已完成；Debian 服务器基线 buffer 95.66% / fs 99.69% / syntax 94.85%（ffi 96.79%，仅报告），重复运行差异 0%，`MIN_LINES=101` 正确失败；仅剩 push 后验证 CI。
   - 验收：buffer / codec / syntax 覆盖率 ≥ 80%（A11）；CI 中以报告形式输出。
   - 相关 skill：testing-qa、rust-core
 
@@ -207,4 +207,4 @@
 
 ## 阻塞
 
-- **T-0026 覆盖率门禁**：本机（Termux/Android）无法产出 Rust 覆盖率数据（raw profile 版本不匹配 + instrumented 进程退出 SIGSEGV，与仓库代码无关），已改在 Debian 服务器测量：三个目标 crate 行覆盖率 95.66% / 99.69% / 94.85%，均已达标。仍待：同一提交的第二次运行（差异 < 1%）、`MIN_LINES=101` 真实失败路径、以及人类批准 `git push` 后确认 CI `coverage` job 与 artifact。详见 `tasks/T-0026-coverage-gate.md`。
+- 无
