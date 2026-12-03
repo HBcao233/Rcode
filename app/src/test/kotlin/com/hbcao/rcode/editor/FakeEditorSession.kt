@@ -34,6 +34,21 @@ class FakeEditorSession(
     // Test hook (T-0012): lets open-error mapping be exercised without a Rust session.
     var openFailure: Exception? = null
 
+    // Test hooks (T-0020): highlighting scheduling without the Rust parser.
+
+    /** Number of `refreshHighlight` calls; the controller tests assert coalescing. */
+    var highlightRefreshCalls: Int = 0
+
+    /** Overrides what `refreshHighlight` reports; `null` means "an empty complete pass". */
+    var highlightResult: HighlightRefreshResult? = null
+
+    /** Language selected by the last [setLanguageHint]. */
+    var languageHint: SyntaxLanguage? = null
+
+    /** Spans returned by [viewport] when [highlightedVersion] matches. */
+    var viewportSpans: List<HighlightSpanState> = emptyList()
+    var viewportHighlightedVersion: Long = 0
+
     override fun text(): String = document
 
     // Test fake: the real decoding (BOM, newline detection, encoding errors) lives in
@@ -390,6 +405,8 @@ class FakeEditorSession(
             selection = selectionState(),
             visualRowCount = visualRowCount(),
             firstVisualRow = visualRowOfLine(first),
+            spans = if (viewportHighlightedVersion == documentVersion) viewportSpans else emptyList(),
+            highlightedVersion = viewportHighlightedVersion,
         )
     }
 
@@ -456,6 +473,43 @@ class FakeEditorSession(
     }
 
     override fun visualRowCount(): Int = rowsPerLine().sum()
+
+    // region syntax (T-0020)
+
+    override fun setLanguageHint(fileName: String?): SyntaxLanguage? {
+        languageHint = languageForTest(fileName)
+        return languageHint
+    }
+
+    override fun refreshHighlight(): HighlightRefreshResult {
+        highlightRefreshCalls += 1
+        return highlightResult ?: HighlightRefreshResult(
+            version = documentVersion,
+            spanCount = 0,
+            complete = true,
+            fallbackFull = false,
+            elapsedMillis = 0,
+        )
+    }
+
+    /** Extension mapping mirroring `Language::from_path` for the JVM tests only. */
+    private fun languageForTest(fileName: String?): SyntaxLanguage? {
+        if (fileName == null) return null
+        val name = fileName.substringAfterLast('/')
+        val dot = name.lastIndexOf('.')
+        // No extension, a bare dot, or a dot-file (`.py`) has no language, like Rust.
+        if (dot <= 0 || dot == name.lastIndex) return null
+        return when (name.substring(dot + 1).lowercase()) {
+            "kt", "kts" -> SyntaxLanguage.Kotlin
+            "py", "pyi", "pyw" -> SyntaxLanguage.Python
+            "rs" -> SyntaxLanguage.Rust
+            "json" -> SyntaxLanguage.Json
+            "md", "markdown" -> SyntaxLanguage.Markdown
+            else -> null
+        }
+    }
+
+    // endregion
 
     override fun visualRowOfLine(line: Int): Int {
         val rows = rowsPerLine()

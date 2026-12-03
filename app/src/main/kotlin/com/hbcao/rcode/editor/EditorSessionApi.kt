@@ -69,6 +69,82 @@ enum class LineEdge {
 }
 
 /**
+ * Highlighting language selected from the document's file name (T-0020).
+ *
+ * One-to-one with the Rust `SyntaxLanguage`. [EditorSessionApi.setLanguageHint] maps
+ * the extension; a file with no known extension is plain text (`null`), not an
+ * error.
+ */
+enum class SyntaxLanguage {
+    Json,
+    Markdown,
+    Kotlin,
+    Python,
+    Rust,
+}
+
+/**
+ * What a [HighlightSpanState] should be painted as (T-0020).
+ *
+ * One-to-one with the frozen 18-value Rust `Category` (ADR-0004 §3).
+ * `ui/theme/SyntaxColors` maps every variant to a colour with an exhaustive `when`,
+ * so adding a variant here fails compilation until a colour exists.
+ */
+enum class HighlightKind {
+    Keyword,
+    String,
+    Number,
+    Comment,
+    Constant,
+    Function,
+    Type,
+    Variable,
+    Property,
+    Operator,
+    Punctuation,
+    Tag,
+    Attribute,
+    MarkupHeading,
+    MarkupLink,
+    MarkupCode,
+    MarkupEmphasis,
+    Other,
+}
+
+/**
+ * One highlighted half-open range, in UTF-8 bytes from the document start.
+ *
+ * [EditorViewportSnapshot.spans] only contains spans of the returned lines, clipped
+ * to their byte range and sorted by [startByte]; [startByte] is always lower than
+ * [endByte].
+ */
+data class HighlightSpanState(
+    val startByte: Int,
+    val endByte: Int,
+    val kind: HighlightKind,
+)
+
+/**
+ * Result of [EditorSessionApi.refreshHighlight] (T-0020).
+ *
+ * Highlighting problems are degraded, not thrown: [complete] `false` means the text
+ * (or the language) changed during the parse, so the result was discarded and the
+ * caller should retry after the next edit. The document stays editable throughout.
+ */
+data class HighlightRefreshResult(
+    /** Document version this pass started from. */
+    val version: Long,
+    /** Number of cached spans for the whole document, not just the window. */
+    val spanCount: Int,
+    /** `false` when the result was discarded because a newer version exists. */
+    val complete: Boolean,
+    /** `true` when a full re-highlight was needed after an error tree (T-0019 D1). */
+    val fallbackFull: Boolean,
+    /** Parse + query time in milliseconds (logs and benchmarks only). */
+    val elapsedMillis: Int,
+)
+
+/**
  * Normalized selection in document coordinates, in UTF-8 bytes.
  *
  * [startByte] is never greater than [endByte]; equal endpoints ([isEmpty]) mean
@@ -117,6 +193,21 @@ data class EditorViewportSnapshot(
     val visualRowCount: Int = lineCount,
     /** Global visual row of the first segment of [firstLine]. */
     val firstVisualRow: Int = firstLine,
+    /**
+     * Highlight spans of the returned lines only (T-0020 Q-T20-6).
+     *
+     * UTF-8 bytes from the document start, clipped to the window covered by [lines],
+     * sorted by [HighlightSpanState.startByte] and non-overlapping. Empty while no
+     * highlight is cached for [version].
+     */
+    val spans: List<HighlightSpanState> = emptyList(),
+    /**
+     * Document version the cached spans belong to; `0` means "draw plain text".
+     * Equal to [version] means [spans] are complete for the loaded window.
+     */
+    val highlightedVersion: Long = 0,
+    /** `true` when the window had more spans than the transfer limit. */
+    val highlightTruncated: Boolean = false,
 )
 
 /**
@@ -374,6 +465,36 @@ interface EditorSessionApi : AutoCloseable {
 
     /** Total visual rows in the document; at least 1. */
     fun visualRowCount(): Int
+
+    /**
+     * Selects the highlighting language from a file name (T-0020 Q-T20-2).
+     *
+     * Only the extension is inspected; `null`, a name without an extension or an
+     * unknown extension selects plain text (returned as `null`), which is not an
+     * error. Stored on the Rust session; the text, version, caret, selection and undo
+     * history are untouched. The default implementation reports plain text, so a fake
+     * session does not have to support highlighting (Q-T20-10).
+     *
+     * @return the language that was selected.
+     */
+    fun setLanguageHint(fileName: String?): SyntaxLanguage? = null
+
+    /**
+     * Parses and highlights the document; **background threads only** (T-0020).
+     *
+     * A call may take seconds on a large file. The default implementation reports a
+     * completed pass with zero spans, so fake sessions stay usable (Q-T20-10).
+     * `complete == false` means a newer version exists and the caller should retry;
+     * highlight failures never throw.
+     */
+    fun refreshHighlight(): HighlightRefreshResult =
+        HighlightRefreshResult(
+            version = version(),
+            spanCount = 0,
+            complete = true,
+            fallbackFull = false,
+            elapsedMillis = 0,
+        )
 
     override fun close() = Unit
 }

@@ -8,9 +8,13 @@ import com.hbcao.rcode.editor.EditorSelectionState
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EditorViewportSnapshot
 import com.hbcao.rcode.editor.EncodedDocument
+import com.hbcao.rcode.editor.HighlightKind
+import com.hbcao.rcode.editor.HighlightRefreshResult
+import com.hbcao.rcode.editor.HighlightSpanState
 import com.hbcao.rcode.editor.LineEdge
 import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.editor.OpenedDocumentState
+import com.hbcao.rcode.editor.SyntaxLanguage
 import com.hbcao.rcode.editor.UnsupportedEncodingKind
 import com.hbcao.rcode.editor.VisualRowLocation
 import com.hbcao.rcode.editor.WrapCheckpoint
@@ -23,8 +27,11 @@ import uniffi.rcode_ffi.EditorSession
 import uniffi.rcode_ffi.EditorViewport
 import uniffi.rcode_ffi.OpenedDocument
 import uniffi.rcode_ffi.DocumentFormat as NativeDocumentFormat
+import uniffi.rcode_ffi.HighlightKind as NativeHighlightKind
+import uniffi.rcode_ffi.HighlightRefresh as NativeHighlightRefresh
 import uniffi.rcode_ffi.LineEdge as NativeLineEdge
 import uniffi.rcode_ffi.LineEnding as NativeLineEnding
+import uniffi.rcode_ffi.SyntaxLanguage as NativeSyntaxLanguage
 import uniffi.rcode_ffi.UnsupportedEncodingKind as NativeUnsupportedEncodingKind
 import uniffi.rcode_ffi.VisualRowLocation as NativeVisualRowLocation
 import uniffi.rcode_ffi.WrapCheckpoint as NativeWrapCheckpoint
@@ -152,6 +159,10 @@ class UniffiEditorSession(
 
     override fun visualRowCount(): Int = native.visualRowCount().toInt()
 
+    override fun setLanguageHint(fileName: String?): SyntaxLanguage? = native.setLanguageHint(fileName)?.toState()
+
+    override fun refreshHighlight(): HighlightRefreshResult = native.refreshHighlight().toState()
+
     override fun close() {
         native.close()
     }
@@ -236,6 +247,46 @@ class UniffiEditorSession(
             complete = complete,
         )
 
+    private fun NativeHighlightRefresh.toState() =
+        HighlightRefreshResult(
+            version = version.toLong(),
+            spanCount = spanCount.toInt(),
+            complete = complete,
+            fallbackFull = fallbackFull,
+            elapsedMillis = elapsedMillis.toInt(),
+        )
+
+    private fun NativeSyntaxLanguage.toState() =
+        when (this) {
+            NativeSyntaxLanguage.JSON -> SyntaxLanguage.Json
+            NativeSyntaxLanguage.MARKDOWN -> SyntaxLanguage.Markdown
+            NativeSyntaxLanguage.KOTLIN -> SyntaxLanguage.Kotlin
+            NativeSyntaxLanguage.PYTHON -> SyntaxLanguage.Python
+            NativeSyntaxLanguage.RUST -> SyntaxLanguage.Rust
+        }
+
+    private fun NativeHighlightKind.toState() =
+        when (this) {
+            NativeHighlightKind.KEYWORD -> HighlightKind.Keyword
+            NativeHighlightKind.STRING -> HighlightKind.String
+            NativeHighlightKind.NUMBER -> HighlightKind.Number
+            NativeHighlightKind.COMMENT -> HighlightKind.Comment
+            NativeHighlightKind.CONSTANT -> HighlightKind.Constant
+            NativeHighlightKind.FUNCTION -> HighlightKind.Function
+            NativeHighlightKind.TYPE -> HighlightKind.Type
+            NativeHighlightKind.VARIABLE -> HighlightKind.Variable
+            NativeHighlightKind.PROPERTY -> HighlightKind.Property
+            NativeHighlightKind.OPERATOR -> HighlightKind.Operator
+            NativeHighlightKind.PUNCTUATION -> HighlightKind.Punctuation
+            NativeHighlightKind.TAG -> HighlightKind.Tag
+            NativeHighlightKind.ATTRIBUTE -> HighlightKind.Attribute
+            NativeHighlightKind.MARKUP_HEADING -> HighlightKind.MarkupHeading
+            NativeHighlightKind.MARKUP_LINK -> HighlightKind.MarkupLink
+            NativeHighlightKind.MARKUP_CODE -> HighlightKind.MarkupCode
+            NativeHighlightKind.MARKUP_EMPHASIS -> HighlightKind.MarkupEmphasis
+            NativeHighlightKind.OTHER -> HighlightKind.Other
+        }
+
     private fun EditorSelection.toState() =
         EditorSelectionState(
             startByte = startByte.toInt(),
@@ -252,6 +303,9 @@ class UniffiEditorSession(
             selection = selection.toState(),
             visualRowCount = visualRowCount.toInt(),
             firstVisualRow = firstVisualRow.toInt(),
+            spans = spans.map { HighlightSpanState(it.startByte.toInt(), it.endByte.toInt(), it.kind.toState()) },
+            highlightedVersion = highlightedVersion.toLong(),
+            highlightTruncated = highlightTruncated,
         )
 
     private fun Int.offset(): UInt = coerceAtLeast(0).toUInt()
