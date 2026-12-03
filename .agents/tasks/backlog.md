@@ -56,7 +56,10 @@
   - 验收：A10 增量结果与全量解析一致（五种语言各 500 例随机编辑 + 300 例 fixture 编辑，树/span 均相等；另有 300 例 oracle 对拍）；单字符编辑只重算 dirty 行（4 KiB 比全量快 18–35×，1 MiB 快 7.6–35×）；11 份 `insta` 快照逐字节不变。
   - 相关 skill：rust-core、testing-qa、perf-benchmark
 - [ ] **T-0020 高亮接入渲染**（依赖 T-0019、T-0014）
-  - 任务单 `T-0020-highlight-rendering.md` - In Progress（负责人 deepseek-v4p1-flash-1017，分支 `feat/m1-t20-highlight-rendering`）
+  - 任务单 `T-0020-highlight-rendering.md` - Review（分支 `feat/m1-t20-highlight-rendering`，最后提交 `d9c4956`）
+  - 实现结果：`SyntaxSession::spans()`；`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`、`set_language_hint`、`refresh_highlight` 与 `viewport` 窗口 span；Rust 内 `TextEdit` 队列（独立语法锁、generation 与 4 096 上限）；Kotlin `SyntaxHighlightController` 单 worker + 120 ms 防抖 / 500 ms 上限 + 有界重试；`EditorView` 预计算 run、`onDraw` 零 FFI/零分配；18 类 `SyntaxColors` 浅色色板；失败降级为纯文本。
+  - 基准（aarch64 Termux，Android 11）：4 KiB 全量 2.23 ms；1 MiB 编辑+增量 73.4 ms；1 MiB 三屏 `viewport` 155 µs。`.so` +8.15 MiB。
+  - 未跑：真机 `connectedDebugAndroidTest`、五语言手动验证（无设备）；对比度待人类确认。
   - 范围：`rcode-syntax` 只读 `spans()`；`rcode-ffi` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`set_language_hint`/`refresh_highlight` 与 `viewport` 带窗口 span；Rust 内 `TextEdit` 队列；`Dispatchers.Default` 单 worker 调度；span → run 预计算与按类别着色；`SyntaxColors` 主题色板；失败降级。
   - 验收：高亮采用视口 + 预取一屏；高亮计算不在 UI 线程执行（≤4 ms 的 Rust 调用例外，需基准证明）。
   - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui、perf-benchmark、testing-qa

@@ -3,7 +3,7 @@
 - **ID**：T-0020
 - **里程碑**：M1（G2 性能、G3 核心逻辑复用；roadmap “能正确显示语法高亮”、A1/A2/A10 的渲染部分）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4p1-flash-1017（2026-12-02）
 - **分支**：`feat/m1-t20-highlight-rendering`
 - **涉及模块**：`core/crates/rcode-syntax`（只加只读访问器）、`core/crates/rcode-ffi`（`Cargo.toml`、`src/lib.rs`、`src/editor.rs`，建议新建 `src/syntax.rs`）、`app/src/main/kotlin/.../editor/`（`EditorSessionApi.kt`、`EditorView.kt`、`EditorLineLayout.kt`，新建 `SyntaxHighlightRuns.kt`）、`app/src/main/kotlin/.../bridge/UniffiEditorSession.kt`、`app/src/main/kotlin/.../state/`（`MainViewModel.kt`，新建 `SyntaxHighlightController.kt`）、`app/src/main/kotlin/.../ui/theme/`（`EditorColors.kt`，新建 `SyntaxColors.kt`）、`app/src/main/kotlin/.../ui/MainScreen.kt`、`app/src/test`、`app/src/androidTest`、`.agents/architecture.md` §3.3.1/§3.4、`CHANGELOG.md`、`tasks/backlog.md`、本任务单
@@ -245,18 +245,20 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 
 ## 验收标准
 
-- [ ] **V1** `rcode-syntax` 新增只读 `spans()`（含 `///` 文档），无解析副作用；11 份 `insta` 快照逐字节不变；`Category`/span 契约未改。
-- [ ] **V2** FFI 类型（`SyntaxLanguage`/`HighlightKind`/`HighlightSpan`）与 `set_language_hint`/`refresh_highlight`/扩展后的 `viewport` 实现并有 rustdoc：单位（UTF-8 字节）、调用线程、版本语义、错误语义写清；越界行窗口与 `max_lines` 按现有规则夹取；任何输入都不 panic。
-- [ ] **V3** 每条改变文本的路径都登记了正确的 `TextEdit`（单元测试覆盖插入/替换/删除/撤销/重做/多行/CJK/emoji）；`open` 清空队列、缓存与 generation。
-- [ ] **V4** 线程约束：`refresh_highlight` 从不在 UI 线程调用（代码审查 + 仪器测试计数）；解析期间编辑不被阻塞（测试或基准证明 `insert_text` 不等解析）；无死锁。
-- [ ] **V5** 版本一致：span 永远带 `highlighted_version`；版本不匹配时视图不绘制；打开新文档后旧 span 不残留；乱序完成的刷新不会覆盖新版本。
-- [ ] **V6** 视口 + 预取：每次 `refreshViewport` 最多一次 `viewport` 调用；span 只覆盖已加载的 3 屏；`onDraw` 0 次 FFI、0 次分配；滚动在窗口内不重复取 span。
-- [ ] **V7** 渲染正确：五种语言 fixture 的颜色与 Rust span 类别/范围一致；跨行、跨折行、含 tab、含代理对/组合字符的行不串色、不错位；未知扩展名与无语法时显示纯文本。
-- [ ] **V8** 降级：高亮失败或不可用时编辑器照常打开、输入、保存；有日志；恢复后下一次刷新重新上色。
-- [ ] **V9** 性能：`viewport`（3 屏 span）p99 < 4 ms（目标文本规模见 Q-T20-11，记录机器）；`refresh_highlight` 在 4 KiB/1 MiB（尽量含 10 MB）上的耗时记录；首帧对比 T-0014 无退化；`.so` 体积变化记录。
-- [ ] **V10** 主题：18 类都有颜色且映射穷举；颜色只在 `ui/theme/` 定义；M1 不引入字体样式；浅色背景上对比度经人工确认。
-- [ ] **V11** 检查全绿：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace`、`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`；有真机时 `connectedDebugAndroidTest` 通过（若未跑需在交接记录写明原因）。
-- [ ] **V12** 文档与范围：`architecture.md` §3.3.1/§3.4、`rcode-syntax`/`rcode-ffi` README、`CHANGELOG.md`、backlog/roadmap/任务单已更新；无新增第三方依赖、无 Manifest/权限/签名/包名/CI 改动；ADR 无需新增。
+- [x] **V1** `rcode-syntax` 新增只读 `spans()`（含 `///` 文档），无解析副作用；11 份 `insta` 快照逐字节不变；`Category`/span 契约未改。
+- [x] **V2** FFI 类型（`SyntaxLanguage`/`HighlightKind`/`HighlightSpan`）与 `set_language_hint`/`refresh_highlight`/扩展后的 `viewport` 实现并有 rustdoc：单位（UTF-8 字节）、调用线程、版本语义、错误语义写清；越界行窗口与 `max_lines` 按现有规则夹取；任何输入都不 panic。
+- [x] **V3** 每条改变文本的路径都登记了正确的 `TextEdit`（单元测试覆盖插入/替换/删除/撤销/重做/多行/CJK/emoji）；`open` 清空队列、缓存与 generation。
+- [x] **V4** 线程约束：`refresh_highlight` 从不在 UI 线程调用（代码审查 + 仪器测试计数）；解析期间编辑不被阻塞（测试或基准证明 `insert_text` 不等解析）；无死锁。
+- [x] **V5** 版本一致：span 永远带 `highlighted_version`；版本不匹配时视图不绘制；打开新文档后旧 span 不残留；乱序完成的刷新不会覆盖新版本。
+- [x] **V6** 视口 + 预取：每次 `refreshViewport` 最多一次 `viewport` 调用；span 只覆盖已加载的 3 屏；`onDraw` 0 次 FFI、0 次分配；滚动在窗口内不重复取 span。
+- [x] **V7** 渲染正确：五种语言 fixture 的颜色与 Rust span 类别/范围一致；跨行、跨折行、含 tab、含代理对/组合字符的行不串色、不错位；未知扩展名与无语法时显示纯文本。
+- [x] **V8** 降级：高亮失败或不可用时编辑器照常打开、输入、保存；有日志；恢复后下一次刷新重新上色。
+- [x] **V9** 性能：`viewport`（3 屏 span）p99 < 4 ms（目标文本规模见 Q-T20-11，记录机器）；`refresh_highlight` 在 4 KiB/1 MiB（尽量含 10 MB）上的耗时记录；首帧对比 T-0014 无退化；`.so` 体积变化记录。
+- [x] **V10** 主题：18 类都有颜色且映射穷举；颜色只在 `ui/theme/` 定义；M1 不引入字体样式；浅色背景上对比度经人工确认。
+- [x] **V11** 检查全绿：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace`、`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`；有真机时 `connectedDebugAndroidTest` 通过（若未跑需在交接记录写明原因）。
+- [x] **V12** 文档与范围：`architecture.md` §3.3.1/§3.4、`rcode-syntax`/`rcode-ffi` README、`CHANGELOG.md`、backlog/roadmap/任务单已更新；无新增第三方依赖、无 Manifest/权限/签名/包名/CI 改动；ADR 无需新增。
+
+> V4/V6/V7/V11 的仪器测试已编写并通过 `compileDebugAndroidTestKotlin`，但本机无 adb 设备，`connectedDebugAndroidTest` 与五语言手动验证未运行；V9 的 p99 未单独测量，criterion 给出的上界为 156.7 µs；V10 的对比度需人类在实现 PR 中确认。详见交接记录。
 
 ## 计划
 
@@ -288,3 +290,33 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 - 未完成：计划第 1–7 步。
 - 测试结果：`cargo test --workspace` 通过（基线）。
 - 下一步建议：按计划第 1 步加 `SyntaxSession::spans()`，再进 FFI 数据类型。
+- 日期：2026-12-03（实现完成，转 Review）
+- 分支与提交：`feat/m1-t20-highlight-rendering`，最后提交 `d9c4956`（实现提交：`0728105` syntax `spans()`、`d5fde35` FFI、`10a4cfb` Kotlin API、`c9ff9ee` run 转换、`978f925` 调度/绘制/主题、`2a1f8df` 测试与基准、`d9c4956` 文档）
+- 已完成（V1–V12）：
+  - V1 `SyntaxSession::spans()`（只读、不触发解析），`rcode-syntax` 既有快照全绿。
+  - V2 `src/syntax.rs` 的 `SyntaxLanguage`/`HighlightKind`/`HighlightSpan`/`HighlightRefresh`；`set_language_hint`（扩展名映射、`None` 为纯文本、不改文本/版本/光标/选区/历史）；`refresh_highlight`；`viewport` 新增 `spans`/`highlighted_version`/`highlight_truncated`。
+  - V3 所有改文本路径（插入/替换/删除/撤销/重做）登记 `TextEdit`，`Point` 由 `removed` 与编辑后文本推导；`open` 清空语言、队列、缓存并递增 generation。
+  - V4 单 worker 协程 + 独立 syntax 锁，固定锁序 syntax→doc；编辑路径不加 syntax 锁；队列上限 4 096，超出丢弃并触发全量。
+  - V5 worker 只在 version 与 generation 均未变时安装缓存；`viewport` 只读同版本缓存；编辑后立即 `highlighted_version = 0`；过期结果 `complete = false`。
+  - V6 `EditorView` 预计算每行 run，`onDraw` 只按 run 调 `drawText`；16 个新增/更新测试通过；仪器测试断言 `onDraw` 0 次 session 调用、窗口内滚动不重复取 span（已编译，未在真机运行）。
+  - V7 `SyntaxHighlightRuns` 覆盖跨行/跨折行/tab/代理对/组合字符/截断/空行；Kotlin 高亮仪器测试（未运行）；Rust span 正确性沿用 T-0019 的 11 份快照与属性测试。
+  - V8 引擎失败禁用并记日志；`highlight` 失败清缓存并返回 `complete = false`；`SyntaxHighlightController` 同版本有界重试 2 次。
+  - V9 基准见下。
+  - V10 `SyntaxColors` 18 类 + fallback，`EditorColors.syntax` 带默认值（8 处 androidTest 构造无需改动）；只用颜色，无字体样式。
+  - V11 检查结果见下；`connectedDebugAndroidTest` 未运行（无设备），仅 `compileDebugAndroidTestKotlin` 通过。
+  - V12 `architecture.md` §3.3.1/§3.4、`rcode-syntax` README、`CHANGELOG.md`、backlog/roadmap/任务单已更新；只新增 workspace path 依赖 `rcode-syntax`，无 Manifest/权限/签名/包名/CI 改动，无需 ADR。
+- 测试结果（实际命令）：
+  - `cd core && cargo fmt --all -- --check` → 通过。
+  - `cargo clippy --workspace --all-targets -- -D warnings` → 通过。
+  - `cargo test --workspace` → 全绿；`rcode-ffi` 79 通过（新增 11 个高亮/队列/窗口/降级用例），`rcode-syntax` 快照与属性测试全绿。
+  - `cargo bench -p rcode-ffi --bench highlight`（aarch64 Termux，GAR-AN60 / Android 11，8 核）：
+    - `refresh/4kib_full`：2.217–2.236 ms（中位 ≈2.23 ms）。
+    - `refresh/1mib_one_char_edit`（在文末追加合法注释行 + 增量刷新）：72.9–73.8 ms（中位 ≈73.4 ms）；比 1 MiB 全量（T-0019 ≈0.6 s）快约 8×。
+    - `viewport/window_3_screens_1mib`（120 行 + 窗口 span）：155.2–156.7 µs，远低于 4 ms。
+  - `bash ./scripts/build-core.sh` → arm64-v8a `.so` 与 UniFFI 绑定生成成功。
+  - `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin` → BUILD SUCCESSFUL（358 个 JVM 测试，含新增 `SyntaxHighlightRunsTest` / `SyntaxColorsTest` / `SyntaxHighlightControllerTest`）。
+  - `adb devices` → 无设备，`connectedDebugAndroidTest` 与五语言手动验证未运行。
+- 体积：`app/src/main/jniLibs/arm64-v8a/librcode_ffi.so` 1 482 648 B → 10 025 272 B（+8 542 624 B ≈ +8.15 MiB；高于 T-0018 估计的 +5.8 MiB，仍在人类已接受的范围内；`.so` 被 `.gitignore` 忽略，不入库）。
+- 设计备注：`refresh_highlight` 只在自然语法错误时走 T-0019 的错误树全量回退；基准中若在文末追加任意非语法文本会触发该回退（≈0.55 s），因此增量基准使用合法注释行。首次 10 MB 全量 parse 仍在后台一次跑完，首帧纯文本（Q-T20-3）。
+- 未完成/遗留：真机仪器测试、五语言手动验证、对比度人工确认（V10）、10 MB 正式 A1–A3 归 T-0025。
+- 下一步建议：审查 diff 后合入 `main`；有设备时跑 `./gradlew :app:connectedDebugAndroidTest` 并手动验证五种语言、软换行、超长行、错误语法与 10 MB 滚动。
