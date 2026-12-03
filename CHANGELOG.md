@@ -521,3 +521,6 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Highlight failures (missing grammar, a query error, an invalid edit) degrade to plain
   text with a log line and a bounded retry; the document stays editable and nothing is
   shown to the user.
+- Colours stay on screen while typing: after an edit the spans of unaffected tokens are
+  shifted with the text and only the edited token waits for the next background pass,
+  so the document no longer flashes to plain text on every keystroke.

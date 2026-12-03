@@ -249,7 +249,7 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 - [x] **V2** FFI 类型（`SyntaxLanguage`/`HighlightKind`/`HighlightSpan`）与 `set_language_hint`/`refresh_highlight`/扩展后的 `viewport` 实现并有 rustdoc：单位（UTF-8 字节）、调用线程、版本语义、错误语义写清；越界行窗口与 `max_lines` 按现有规则夹取；任何输入都不 panic。
 - [x] **V3** 每条改变文本的路径都登记了正确的 `TextEdit`（单元测试覆盖插入/替换/删除/撤销/重做/多行/CJK/emoji）；`open` 清空队列、缓存与 generation。
 - [x] **V4** 线程约束：`refresh_highlight` 从不在 UI 线程调用（代码审查 + 仪器测试计数）；解析期间编辑不被阻塞（测试或基准证明 `insert_text` 不等解析）；无死锁。
-- [x] **V5** 版本一致：span 永远带 `highlighted_version`；版本不匹配时视图不绘制；打开新文档后旧 span 不残留；乱序完成的刷新不会覆盖新版本。
+- [x] **V5** 版本一致：span 永远带 `highlighted_version`；同一文档编辑后旧 span 按 `TextEdit` 平移并继续绘制（仅丢弃被编辑命中的 token），打开新文档/切换语言后旧 span 不残留；乱序完成的刷新不会覆盖新版本。
 - [x] **V6** 视口 + 预取：每次 `refreshViewport` 最多一次 `viewport` 调用；span 只覆盖已加载的 3 屏；`onDraw` 0 次 FFI、0 次分配；滚动在窗口内不重复取 span。
 - [x] **V7** 渲染正确：五种语言 fixture 的颜色与 Rust span 类别/范围一致；跨行、跨折行、含 tab、含代理对/组合字符的行不串色、不错位；未知扩展名与无语法时显示纯文本。
 - [x] **V8** 降级：高亮失败或不可用时编辑器照常打开、输入、保存；有日志；恢复后下一次刷新重新上色。
@@ -319,5 +319,6 @@ bash ./scripts/build-core.sh                # 重新生成 UniFFI Kotlin 绑定
 - 体积：`app/src/main/jniLibs/arm64-v8a/librcode_ffi.so` 1 482 648 B → 10 025 272 B（+8 542 624 B ≈ +8.15 MiB；高于 T-0018 估计的 +5.8 MiB，仍在人类已接受的范围内；`.so` 被 `.gitignore` 忽略，不入库）。
 - 设计备注：`refresh_highlight` 只在自然语法错误时走 T-0019 的错误树全量回退；基准中若在文末追加任意非语法文本会触发该回退（≈0.55 s），因此增量基准使用合法注释行。首次 10 MB 全量 parse 仍在后台一次跑完，首帧纯文本（Q-T20-3）。
 - 2026-12-03 修复（人工验收发现）：run 绘制误把行首 `textOrigin` 当成每个 run 的起点，而 `Canvas.drawText(text, start, end, x, …)` 的 `x` 是该子串的起点，导致同一行所有 run 都画在第一列重叠。现在每个 run 使用 `textOrigin + xOffsets[startDisplay]`；新增仪器测试 `runsArePaintedAtTheirMeasuredOffsets`（`RecordingCanvas` 断言同一基线上 run 的 x 严格递增）作为回归。`compileDebugAndroidTestKotlin`、`ktlintCheck`、`testDebugUnitTest` 通过，仪器测试仍待真机运行。
+- 2026-12-03 修复（人工验收发现）：连续输入时颜色整片闪回黑色。原因是每次编辑使 `viewport` 的 span 清空直到下一次解析。现在 `HighlightCache` 带 `generation`，编辑后按 `TextEdit` 平移未受影响的 span、加宽/修剪被编辑命中的 span，`viewport` 继续返回这些仍对齐的旧 span（`highlighted_version` 可落后一个版本）；`open`/语言切换仍清空缓存。新增 `edits_keep_the_previous_spans_until_the_next_pass` 与 `undo_and_redo_shift_the_cached_spans`。`cargo test --workspace`、clippy、ktlint、JVM 测试与 `assembleDebug` 均通过；`.so` 重新构建（10 025 064 B）。
 - 未完成/遗留：真机仪器测试、五语言手动验证、对比度人工确认（V10）、10 MB 正式 A1–A3 归 T-0025。
 - 下一步建议：审查 diff 后合入 `main`；有设备时跑 `./gradlew :app:connectedDebugAndroidTest` 并手动验证五种语言、软换行、超长行、错误语法与 10 MB 滚动。

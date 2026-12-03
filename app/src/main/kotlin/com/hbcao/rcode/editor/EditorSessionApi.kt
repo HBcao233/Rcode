@@ -202,8 +202,13 @@ data class EditorViewportSnapshot(
      */
     val spans: List<HighlightSpanState> = emptyList(),
     /**
-     * Document version the cached spans belong to; `0` means "draw plain text".
-     * Equal to [version] means [spans] are complete for the loaded window.
+     * Version the cached spans were computed (and then shifted) from.
+     *
+     * After an edit the spans of unaffected tokens are shifted by the edit and still
+     * returned, so this value can be older than [version] until the background pass
+     * catches up; the renderer keeps its colours meanwhile instead of flashing to
+     * plain text (T-0020 flicker fix). `0` means there are no spans for the current
+     * document (plain text, or the document just opened).
      */
     val highlightedVersion: Long = 0,
     /** `true` when the window had more spans than the transfer limit. */

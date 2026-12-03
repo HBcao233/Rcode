@@ -319,11 +319,14 @@ pub struct EditorViewport {
     /// Offsets are UTF-8 bytes from the document start, clipped to the byte range
     /// covered by [`Self::lines`] (first line start through the line after the
     /// last one, or the document end). Sorted by `start_byte`, non-overlapping.
-    /// Empty while no highlight is cached for [`Self::version`].
+    /// Empty only when the document has no cached spans at all (plain text, or a
+    /// document that was just opened or switched language).
     pub spans: Vec<HighlightSpan>,
-    /// Document version the cached spans belong to; `0` means the current version
-    /// has no cached spans yet (draw plain text). Equal to [`Self::version`] means
-    /// the window spans are complete.
+    /// Document version the returned spans were computed from (they are shifted
+    /// through edits, so unaffected tokens stay aligned and keep their colour while
+    /// the background pass catches up). `0` means no spans for this document; a
+    /// value lower than [`Self::version`] means the window is drawn with the last
+    /// complete pass and will be refreshed.
     pub highlighted_version: u64,
     /// `true` when the window held more spans than the transfer limit and only a
     /// prefix was returned (very long highlighted line).
@@ -480,11 +483,66 @@ impl SyntaxState {
 }
 
 /// Cached highlight output of the whole document for one version.
+///
+/// After an edit the cache is **kept** (same document generation) and adjusted by
+/// [`HighlightCache::apply_edit`], so the renderer can keep its colours until the
+/// next pass finishes instead of flashing to plain text on every keystroke
+/// (T-0020 flicker fix). [`Self::version`] still says which version the offsets
+/// came from.
 struct HighlightCache {
-    /// Document version the spans were computed from.
+    /// `Doc::syntax_generation` the spans were computed for; a new document or
+    /// language resets it, so old colours can never leak into a new file.
+    generation: u64,
+    /// Document version the spans were computed (and then shifted) from.
     version: u64,
     /// All spans of the document, sorted and non-overlapping.
     spans: Vec<HighlightSpan>,
+}
+
+impl HighlightCache {
+    /// Maps the cached spans through an edit so they stay aligned with the text.
+    ///
+    /// Spans before the edit are unchanged and spans after it shift by the edit
+    /// delta. A span the edit overlaps keeps its surviving part: typing inside a
+    /// token widens it (the new character keeps the token colour) and a deletion
+    /// trims it, so only text that really changed can be miscoloured for the
+    /// moment until the next pass. The result stays sorted and non-overlapping,
+    /// so the renderer's invariants still hold.
+    fn apply_edit(&mut self, edit: &rcode_buffer::Edit) {
+        let start = to_u32(edit.start_byte);
+        let old_end = to_u32(edit.old_end_byte);
+        let new_end = to_u32(edit.new_end_byte);
+        let delta = i64::from(new_end) - i64::from(old_end);
+        let mut kept = Vec::with_capacity(self.spans.len());
+        for mut span in self.spans.drain(..) {
+            if span.end_byte <= start {
+                kept.push(span);
+            } else if span.start_byte >= old_end {
+                span.start_byte = (i64::from(span.start_byte) + delta) as u32;
+                span.end_byte = (i64::from(span.end_byte) + delta) as u32;
+                kept.push(span);
+            } else {
+                // The edit overlaps this span. Keep the part that survives, so the
+                // token around the caret does not flash to plain text while typing.
+                let new_start = if span.start_byte > start {
+                    new_end
+                } else {
+                    span.start_byte
+                };
+                let new_end_byte = if span.end_byte >= old_end {
+                    (i64::from(span.end_byte) + delta) as u32
+                } else {
+                    new_end
+                };
+                if new_start < new_end_byte {
+                    span.start_byte = new_start;
+                    span.end_byte = new_end_byte;
+                    kept.push(span);
+                }
+            }
+        }
+        self.spans = kept;
+    }
 }
 
 /// Number of bytes above which an `usize` length or offset is reported as
@@ -655,6 +713,11 @@ impl Doc {
             .record(edit, inserted, caret_before, Instant::now());
         self.visual.apply_edit(&self.buffer, edit);
         if edit.changed {
+            // Keep the visible colours aligned with the text instead of dropping
+            // every span on each keystroke (T-0020 flicker fix).
+            if let Some(cache) = &mut self.highlight {
+                cache.apply_edit(edit);
+            }
             let syntax_edit = syntax_edit(&self.buffer, edit);
             self.push_syntax_edit(syntax_edit);
         }
@@ -1064,6 +1127,9 @@ impl EditorSession {
                     if edit.changed {
                         let syntax_edit = syntax_edit(buffer, &edit);
                         queue_syntax_edit(pending_syntax_edits, highlight, generation, syntax_edit);
+                        if let Some(cache) = highlight.as_mut() {
+                            cache.apply_edit(&edit);
+                        }
                     }
                 }
                 Some(buffer.version())
@@ -1108,6 +1174,9 @@ impl EditorSession {
                     if edit.changed {
                         let syntax_edit = syntax_edit(buffer, &edit);
                         queue_syntax_edit(pending_syntax_edits, highlight, generation, syntax_edit);
+                        if let Some(cache) = highlight.as_mut() {
+                            cache.apply_edit(&edit);
+                        }
                     }
                 }
                 Some(buffer.version())
@@ -1378,7 +1447,11 @@ impl EditorSession {
                 let current_generation = doc.syntax_generation;
                 let complete = current == version && current_generation == generation;
                 if complete {
-                    doc.highlight = Some(HighlightCache { version, spans });
+                    doc.highlight = Some(HighlightCache {
+                        generation,
+                        version,
+                        spans,
+                    });
                 }
                 Ok(HighlightRefresh {
                     version,
@@ -1450,7 +1523,11 @@ impl EditorSession {
         // impossible to pair wrongly in the renderer.
         let version = doc.buffer.version();
         let (spans, highlighted_version, highlight_truncated) = match &doc.highlight {
-            Some(cache) if cache.version == version => {
+            // Same document generation: the cache may be one version behind after an
+            // edit, but `apply_edit` kept its offsets aligned (widening or trimming
+            // the spans the edit touched). Serving it keeps the colours stable while
+            // the background pass runs (T-0020 flicker fix).
+            Some(cache) if cache.generation == doc.syntax_generation => {
                 let window_start = lines.first().map_or(0, |line| line.start_byte);
                 let window_end = match lines.last() {
                     Some(line) => {
@@ -1473,7 +1550,7 @@ impl EditorSession {
             _ => (Vec::new(), 0, false),
         };
         EditorViewport {
-            version: doc.buffer.version(),
+            version,
             line_count: to_u32(line_count),
             first_line: to_u32(first),
             lines,
@@ -3130,19 +3207,62 @@ mod tests {
     }
 
     #[test]
-    fn refresh_reports_incomplete_when_the_text_moves_during_the_parse() {
+    fn edits_keep_the_previous_spans_until_the_next_pass() {
         let session = EditorSession::new();
         open_ok(&session, b"fn main() {}\n");
         session.set_language_hint(Some("main.rs".to_string()));
-        // A stale cache must not be served after the text changed.
-        assert!(refresh_now(&session).complete);
-        session.insert_text("fn other() {}\n".to_string());
+        let first = refresh_now(&session);
+        assert!(first.complete);
+        let previous = session.version();
+        assert!(!session.viewport(0, 10).spans.is_empty());
+
+        // Typing inside the function name widens that token's span; every span stays
+        // aligned and is served one version behind, so the screen does not flash to
+        // plain text while the background pass runs (T-0020 flicker fix).
+        let at = session.text().find("main").unwrap_or(3) as u32 + 1;
+        session.move_cursor(at);
+        session.insert_text("x".to_string());
         let viewport = session.viewport(0, 10);
-        assert_eq!(
-            viewport.highlighted_version, 0,
-            "spans of version N-1 are hidden"
+        assert_eq!(viewport.highlighted_version, previous);
+        assert!(!viewport.spans.is_empty());
+        assert!(
+            viewport
+                .spans
+                .iter()
+                .any(|span| span.start_byte <= at && at < span.end_byte),
+            "the edited token keeps its colour: {:?}",
+            viewport.spans
         );
-        assert!(viewport.spans.is_empty());
+        assert_spans_are_sorted_and_inside(&viewport.spans, 0, session.byte_length());
+
+        // The next completed pass replaces the shifted cache.
+        let second = refresh_now(&session);
+        assert!(second.complete);
+        assert_eq!(session.viewport(0, 10).highlighted_version, second.version);
+    }
+
+    #[test]
+    fn undo_and_redo_shift_the_cached_spans() {
+        let session = EditorSession::new();
+        open_ok(&session, b"fn main() {}\nfn other() {}\n");
+        session.set_language_hint(Some("main.rs".to_string()));
+        assert!(refresh_now(&session).complete);
+        let version = session.version();
+        let before = session.viewport(0, 10).spans;
+
+        // Insert a whole line at the top: every span shifts by its byte length.
+        session.move_cursor(0);
+        session.insert_text("// added\n".to_string());
+        let shifted = session.viewport(0, 10);
+        assert_eq!(shifted.highlighted_version, version);
+        assert_eq!(shifted.spans.len(), before.len());
+        assert_spans_are_sorted_and_inside(&shifted.spans, 0, session.byte_length());
+
+        // Undo removes it again; the cache shifts back.
+        assert!(session.undo().is_some());
+        let restored = session.viewport(0, 10);
+        assert_eq!(restored.highlighted_version, version);
+        assert_eq!(restored.spans, before);
     }
 
     #[test]
@@ -3221,6 +3341,7 @@ mod tests {
         let text = "a".repeat(2 * (MAX_WINDOW_SPANS + 10));
         open_ok(&session, text.as_bytes());
         let version = session.version();
+        let generation = session.lock().syntax_generation;
         let spans = (0..MAX_WINDOW_SPANS + 10)
             .map(|index| HighlightSpan {
                 start_byte: index as u32 * 2,
@@ -3228,7 +3349,11 @@ mod tests {
                 kind: HighlightKind::Other,
             })
             .collect();
-        session.lock().highlight = Some(HighlightCache { version, spans });
+        session.lock().highlight = Some(HighlightCache {
+            generation,
+            version,
+            spans,
+        });
 
         let viewport = session.viewport(0, 1);
         assert!(viewport.highlight_truncated);
@@ -3242,7 +3367,9 @@ mod tests {
         let session = EditorSession::new();
         open_ok(&session, b"abcdefghij\n");
         let version = session.version();
+        let generation = session.lock().syntax_generation;
         session.lock().highlight = Some(HighlightCache {
+            generation,
             version,
             spans: vec![
                 HighlightSpan {
@@ -3267,7 +3394,9 @@ mod tests {
         // edge and drops anything outside it.
         open_ok(&session, b"abcde\nfghij\n");
         let version = session.version();
+        let generation = session.lock().syntax_generation;
         session.lock().highlight = Some(HighlightCache {
+            generation,
             version,
             spans: vec![HighlightSpan {
                 start_byte: 2,
