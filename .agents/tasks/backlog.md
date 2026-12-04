@@ -1,0 +1,209 @@
+# 任务：M2 日常可用（草稿）
+
+- **里程碑**：M2（`roadmap.md` §M2）
+- **状态**：**草稿，待人类确认**（2026-12-04 起草）。本文件只做拆解与提问，未创建任务单；`待确认` 未清空前，任何任务都不进入 Ready。
+- **上游**：M1 已归档到 `tasks/m1/backlog.md`。M1 的 A1–A3、A12 尚无实测结果（见下方“M1 欠账”），M2 的部分验收依赖这两个任务。
+- **范围原则**：只有 `roadmap.md` §M2 列出的 7 项功能是 M2 承诺范围。除此之外的遗留项一律放进“候选任务”，需人类批准后才算进 M2。修改范围仍需 ADR（`roadmap.md` §变更规则）。
+
+## 1. roadmap M2 验收（编号化，供任务引用）
+
+| 编号 | 验收项 | 判定方法 |
+|---|---|---|
+| M2-A1 | 在 10 万文件的目录中，全局搜索首条结果 < 1 s | Macrobenchmark 或 tracing 计时；目录构成与参考机型见 Q31 |
+| M2-A2 | 所有设置（字号、字体、行号、软换行、Tab、自动保存间隔、主题）重启后保留 | 仪器测试 + 手动用例（杀进程后重启） |
+| M2-A3 | 主要页面通过 Compose UI 测试：标签页、文件树、查找/替换、全局搜索、设置 | Compose UI Test（仪器测试） |
+
+## 2. 依赖图（实施顺序）
+
+```
+M1 欠账（并行，先跑基线）
+  T-0024 Compose UI 测试 ─┬─► 供 T-0038/T-0043/T-0045/T-0047/T-0049 的 UI 测试复用
+  T-0025 10 MB 基准      ─┴─► 供 T-0044/T-0046/T-0055 对照
+
+多文档主线
+  T-0036 ADR-0005 多文档模型
+     └─► T-0037 会话层多文档 ──► T-0038 标签页 UI ──► T-0039 多草稿与工作区恢复
+
+工作区主线
+  T-0036 ─► T-0040 ADR-0006 工作区访问方式（SAF tree vs 全盘）
+     └─► T-0041 工作区打开（SAF tree）──► T-0042 文件树枚举 ──► T-0043 文件树 UI
+
+搜索主线
+  T-0044 当前文件查找（Rust，无新依赖风险低）──► T-0045 查找/替换 UI
+  T-0041 + T-0042 ─► T-0046 全局搜索（rcode-search）──► T-0047 全局搜索 UI
+  T-0046 ──► 100k 文件性能验收（M2-A1）
+
+设置/主题主线（可与上面并行，但尽早落地，其它任务要用它持久化）
+  T-0048 设置存储（DataStore）──► T-0049 设置页 UI ──► T-0050 主题（浅/深 + 跟随系统）
+  T-0049 ──► M2-A2 验收
+
+文件生命周期
+  T-0051 外部文件变化检测（依赖 T-0048；可与 T-0049 并行）
+```
+
+## 3. M1 欠账（P0，沿用原编号，先于 M2 新功能）
+
+- [ ] **T-0024 关键流程 Compose UI 测试**（M1-A12；无代码依赖，纯测试）
+  - 范围：打开 → 输入 → 撤销 → 保存 → 重新打开核对内容的仪器测试；测试用 `DocumentIo` / `DocumentSaver` 假实现，不依赖真机 SAF。
+  - 包含：把 `ui-test-junit4` 接到 CI 可跑的路径（若 CI 无模拟器，明确记录“仅本地/真机执行”并写入任务单）。
+  - 验收：A12 流程在仪器测试中通过；测试失败时能定位到具体步骤。
+  - 相关 skill：testing-qa、kotlin-compose-ui
+
+- [ ] **T-0025 10 MB 性能基准（Macrobenchmark）**（M1-A1/A2/A3；依赖 Q10/Q31 的测试文件与机型）
+  - 范围：`androidx.benchmark` Macrobenchmark：打开 10 MB 文件首屏、滚动帧时长、空闲内存；结果写入 `docs/` 并校准 `goals.md` §5。
+  - 验收：A1 < 500 ms、A2 >16 ms 帧 < 5%、A3 内存 < 150 MB 的实测值记录，未达标项给出原因与后续任务。
+  - 需审批依赖：`androidx.benchmark:benchmark-macro-junit4`、`androidx.profileinstaller`（如缺）。
+  - 相关 skill：perf-benchmark、android-build
+
+## 4. M2 Backlog
+
+### 4.1 多文档与标签页（roadmap §M2 “多标签页”）
+
+- [ ] **T-0036 ADR-0005：多文档会话模型与标签页语义**（依赖 Q16、Q17、Q18）
+  - 范围：决定 Rust 侧多文档方案（推荐 A：Kotlin 每个标签持有一个 `EditorSession`，Rust 不引入全局文档注册表；备选 B：`rcode-ffi` 增加文档 id 注册表）。同时确定：标签上限、关闭脏标签的三选（保存/丢弃/取消）、draft-key 与文档 id 的映射、切换标签时视图状态（scrollX/scrollY/光标/折叠）归属、`document_id` 的含义（M1 中由 Kotlin 每次打开 +1）。
+  - 验收：ADR 记录取舍与代价（内存/FFI 调用量/`SyntaxSession` 生命周期）、被否决方案与理由；人类批准为 Accepted。
+  - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui
+
+- [ ] **T-0037 会话层多文档支持**（依赖 T-0036）
+  - 范围（按 ADR 结论）：若选 A，只做 Kotlin 侧 `DocumentSession` 持有者（`EditorSession` 集合、每文档 `SyntaxHighlightController`、按文档串行化、标签关闭时释放）；若选 B，`rcode-ffi` 增加 `open_document`/`close_document`/`list_documents` 与全部编辑接口的文档 id 参数（破坏性变更，需同步改 `bridge/`、`editor/`、`state/`）。
+  - 包含：标签数量上限的强制（超出时拒绝并提示）；后台标签不解析高亮（只保留当前标签的 worker）。
+  - 不包含：标签栏 UI（T-0038）、草稿（T-0039）。
+  - 验收：当前标签切换后 `viewport`/编辑/撤销互不串扰；关闭标签后其 `SyntaxSession` 与缓存被释放；`EditorView` 布局缓存在切换时按 `document_id` 正确失效。
+  - 相关 skill：uniffi-bridge、rust-core、editor-rendering、testing-qa
+
+- [ ] **T-0038 标签页 UI**（依赖 T-0037）
+  - 范围：顶部标签栏（横向可滚动、超长名省略、活动标签高亮、脏点、关闭按钮）；切换动画不做；标签为空时回到 M1 的 untitled 行为；切换标签保存/恢复 `EditorView` 视口（scrollX/scrollY）与光标。
+  - 验收：新建/切换/关闭标签后内容与光标正确；关闭脏标签按 ADR 三选执行；切换标签不触发整库重排的可见卡顿（记录切换耗时）。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+- [ ] **T-0039 多草稿保存与恢复**（依赖 T-0037、T-0038、Q18）
+  - 范围：`DraftAutosaveController` 从“单文档”扩展为“每标签一份”（`DraftKey` 已有，无需改格式）；启动恢复从“只取最新一份”改为“恢复上次工作区/标签集合 + 各自草稿”，不弹对话框（沿用 M1 Q-T23-1）。`DraftRecord` 需增加标签顺序字段或由工作区文件记录顺序。
+  - 不包含：原文件变化检测（T-0051）。
+  - 验收：杀进程后重启，标签集合与顺序、每标签 dirty 内容与光标恢复（手动 + 仪器测试）；单份草稿损坏不影响其它标签；7 天清理仍生效。
+  - 相关 skill：kotlin-compose-ui、testing-qa
+
+### 4.2 工作区与文件树（roadmap §M2 “文件树”）
+
+- [ ] **T-0040 ADR-0006：工作区文件访问方式（SAF tree vs 全盘路径）**（依赖 Q19、Q20、Q21）
+  - 背景：`ignore` crate 需要真实路径；SAF tree 只能经 `DocumentsContract`/`ContentResolver` 逐目录查询，10 万文件枚举可能远慢于 M2-A1。备选：`MANAGE_EXTERNAL_STORAGE`（Play 需申报）、`ACTION_OPEN_DOCUMENT_TREE` 分目录惰性列举、或两者并存。
+  - 验收：ADR 给出 M2 的确定方案与 M2-A1 的可达性判断；明确 `.gitignore` 匹配在哪一侧（`ignore` crate 只用于匹配相对路径亦可）；人类批准为 Accepted。
+  - 相关 skill：rust-core、kotlin-compose-ui、android-build
+
+- [ ] **T-0041 工作区打开与持久化**（依赖 T-0040、Q19）
+  - 范围：`ACTION_OPEN_DOCUMENT_TREE` 选择目录、`takePersistableUriPermission`、工作区状态（URI、显示名）持久化到 `DataStore`（T-0048）；与“打开单个文件”并存；切换工作区时释放旧权限；无持久权限时降级为“只读/不可用”提示。
+  - 验收：重启后工作区自动恢复；权限失效有可见提示且不崩溃；释放权限不误伤仍打开的标签。
+  - 相关 skill：kotlin-compose-ui、android-build
+
+- [ ] **T-0042 文件树枚举（Rust/Kotlin 分工 + .gitignore）**（依赖 T-0041、Q21、Q22）
+  - 范围：`core/crates/rcode-workspace`（新 crate）或 `rcode-search` 的子模块：给定目录枚举（惰性、可取消、排序：目录优先 + 名称）、`.gitignore`/`.ignore`/全局 gitignore 匹配、文件数上限与截断标记。SAF 路径下由 Kotlin 提供“读目录”回调，Rust 只做匹配与排序；真实路径下用 `ignore::WalkBuilder`。
+  - 包含：Criterion 基准（10 万文件）；`ignore` 语义与 ripgrep 一致的回归用例。
+  - 需审批依赖：`ignore`（Q23）。
+  - 验收：10 万文件目录首屏目录树 < 300 ms（惰性，只列展开层）；被忽略项不出现；与 `git check-ignore` 对照的用例通过。
+  - 相关 skill：rust-core、perf-benchmark、testing-qa
+
+- [ ] **T-0043 文件树 UI**（依赖 T-0042、Q20）
+  - 范围：侧栏/抽屉（`Drawer` 或 `ModalNavigationDrawer`）、展开/折叠、目录懒加载、文件图标（复用 `icons/`）、当前文件高亮、点击打开到新标签或当前标签（按 Q 结论）、刷新与“隐藏被忽略项”开关。
+  - 不包含：新建/重命名/删除/移动（若 Q20 批准，另立任务，删除类操作需人类审批）。
+  - 验收：10 万文件目录中展开与滚动不阻塞 UI（枚举在 `Dispatchers.IO`/Rust 线程）；点击文件与标签联动正确；M2-A3 的文件树页面 UI 测试通过。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+### 4.3 当前文件查找/替换（roadmap §M2 “当前文件查找/替换，支持正则”）
+
+- [ ] **T-0044 缓冲区查找/替换核心（Rust）**（依赖 Q24、Q25）
+  - 范围：`rcode-buffer` 或 `rcode-search` 内的缓冲区内搜索：字面量 + 正则、大小写敏感、全词、增量（基于版本号与“上次匹配”游标）、匹配总数（有上限）；替换单个/全部（走既有 `replace_range` 生成一个撤销组）。不把全文复制到 Kotlin。
+  - 验收：与 `regex` crate 语义对照的 proptest；全量替换是一个撤销步；空模式/零宽匹配不死循环（有界）；10 MB 文件单次 `find_next` < 4 ms（Criterion）。
+  - 需审批依赖：`regex`（若允许用 `grep-regex` 复用 T-0046 的依赖可不新增，Q23）。
+  - 相关 skill：rust-core、uniffi-bridge、testing-qa、perf-benchmark
+
+- [ ] **T-0045 查找/替换 UI**（依赖 T-0044）
+  - 范围：底栏 `Search` 按钮打开查找栏（M1 只有视觉反馈，T-0028 已留接口）；上一个/下一个、匹配计数、大小写/正则/全词开关、替换模式折叠、替换全部确认、`Esc`/返回关闭；匹配项在编辑器中高亮（与选区高亮分层，避免覆盖语法色）。
+  - 验收：M2-A3 的查找页面 UI 测试通过；查找栏打开时输入法不遮挡目标行；替换后 dirty 与撤销行为正确。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+### 4.4 全局搜索（roadmap §M2 “全局搜索”）
+
+- [ ] **T-0046 全局搜索核心（`rcode-search`）**（依赖 T-0041、T-0042、Q25、Q23）
+  - 范围：`core/crates/rcode-search`：并发文件遍历（`ignore`）+ 行内匹配（`grep-regex`/`grep-searcher`）、二进制与超大文件跳过、结果流式回传（UniFFI 回调或分页拉取）、可取消、结果总数上限与 `truncated` 标记、每文件结果上限与上下文行数。
+  - 包含：Criterion 基准 + 10 万文件实测；线程池与取消语义（`rayon` 或 std 线程 + `AtomicBool`）。
+  - 需审批依赖：`ignore`、`grep-regex`、`grep-searcher`、`rayon`（Q23）。
+  - 验收：M2-A1（首条结果 < 1 s，10 万文件）在参考机型达成或给出 A1 校准数据；取消后线程在 200 ms 内退出；结果按文件分组到达且不丢行。
+  - 相关 skill：rust-core、uniffi-bridge、perf-benchmark、testing-qa
+
+- [ ] **T-0047 全局搜索 UI**（依赖 T-0046）
+  - 范围：搜索面板/页面：查询输入、结果按文件分组、命中行预览与高亮片段、点击跳转到对应文件的对应行（打开标签并 `setSelection` + 滚动）、进度与取消、空结果与错误提示、结果上限提示。
+  - 验收：M2-A3 的全局搜索页面 UI 测试通过；跳转后光标落在命中处且滚动到可见；大结果集滚动流畅（引用 T-0025 的帧指标方法）。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+### 4.5 设置与主题（roadmap §M2 “设置页”“主题”）
+
+- [ ] **T-0048 设置存储（DataStore）**（依赖 Q26）
+  - 范围：`platform/settings` + `state/SettingsRepository`：字号（8–32 sp，默认 14，沿用 Q8）、字体、行号、软换行（默认关，Q7）、Tab 宽度与软/硬 Tab、自动保存间隔（默认 1500 ms / 最长 15 s，沿用 T-0022）、主题模式；一次性迁移：首启读取默认值，不写“迁移标记”以外的冗余键。
+  - 包含：JVM 单测（默认值、越界夹取、损坏值回退到默认）；Kotlin `Flow` 暴露给 ViewModel。
+  - 需审批依赖：`androidx.datastore:datastore-preferences`（Q26）。
+  - 验收：M2-A2 的重启保留由本任务提供存储层测试；非法值不导致崩溃。
+  - 相关 skill：kotlin-compose-ui、testing-qa
+
+- [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、Q26、Q27）
+  - 范围：设置页面（`Settings` 图标，当前 `icons/Settings.kt` 已有但无入口）：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置、自动保存间隔、换行符显示（LF/CRLF，T-0009 遗留）；把 M1 会话内设置 `EditorViewSettings` 改为读存储；`Edit` 菜单（T-0021）与新设置页保持单一真源。
+  - 包含：智能 HOME 开关（T-0029 Q-T29-3 遗留，若 Q 批准进 M2）。
+  - 验收：M2-A2 手动用例（逐项改值 → 杀进程 → 重开）与 M2-A3 设置页 UI 测试通过；改动即时生效且不重排整库（除字体/字号）。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+- [ ] **T-0050 主题：浅色/深色 + 跟随系统**（依赖 T-0048、T-0049、Q28）
+  - 范围：`ui/theme` 增加浅/深两套 `EditorColors` + `SyntaxColors`（18 类目全覆盖）+ `ActionBarColors`；`MaterialTheme` 由设置驱动并支持“跟随系统”；状态栏/导航栏配色；对比度检查（T-0020 遗留“对比度待人类确认”在此一次性确认）。
+  - 包含：深色下选区/手柄/光标/脏点/行号槽的可见性（T-0035、T-0031 遗留样式）；Markdown 粗体/斜体等字体属性**仅当** Q28 批准，否则不做。
+  - 验收：切换主题无需重启即生效；两套色板的高亮类别均有定义（单测断言无缺项）；深色下 M1 手选用例复测通过。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+### 4.6 文件生命周期（roadmap §M2 “外部文件变化检测”）
+
+- [ ] **T-0051 外部文件变化检测与冲突处理**（依赖 T-0048、Q29）
+  - 范围：在标签激活、应用回到前台、保存前三个时机检查当前文件的外部变化（SAF 用 `OpenableColumns.SIZE` + `lastModified`，不可靠时用前 4 KiB 哈希，Q29）；变化且本地 dirty 时提示“重载 / 保留我的内容 / 另存为”，不自动合并；未 dirty 时静默重载并保留光标附近位置。
+  - 包含：草稿记录补充 `externalSize`/`externalMtime`/`externalHash`（格式版本 +1，旧草稿视为无基线）；保存前重读校验（与 T-0010 的备份事务衔接）。
+  - 验收：仪器测试模拟“外部改写 + 本地 dirty”三种选择的最终内容；旧版本草稿文件仍可读；重载清空撤销历史并保持语言/选区语义正确。
+  - 相关 skill：kotlin-compose-ui、testing-qa
+
+## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）
+
+以下条目来自 M1 的遗留备注，价值明确但会增加 M2 范围；**批准前不排期、不建任务单**。
+
+- [ ] **T-0052 词级移动与删除**（T-0029 遗留）：`Ctrl+←/→`、`Ctrl+Backspace/Delete`，需要 `rcode-buffer` 的词边界 API（T-0016 的 `select_word_at` 不适用）；同时评估 `unicode-segmentation`（需 §6 审批）。
+- [ ] **T-0053 外部入口与最近打开**（Q14 遗留）：`ACTION_VIEW`/`ACTION_EDIT` 接收外部文件、最近打开列表、新建空白文档。注意 `ACTION_VIEW` 与多标签的交互（新标签或替换当前标签）。
+- [ ] **T-0054 保存格式显式切换**（T-0009 遗留）：状态栏显示 BOM/换行符，允许“另存为 LF/CRLF/带 BOM”，需扩展 `DocumentFormat` 语义与 A6 的往返契约。
+- [ ] **T-0055 高亮大文件优化**（ADR-0004 遗留）：语法错误文档的错误树全量回退改为 dirty 局部回退；10 MB 首次全量解析的分片/降级（若 T-0025 证明影响可用性）。
+- [ ] **T-0056 语言包按需加载**（T-0018 / ADR-0004 遗留，需新 ADR）：按语言拆分 `.so` 或动态特性，目标是把 ≈5.8 MiB grammar 体积移出基础包。当前体积已被人类接受，优先级低。
+- [ ] **T-0057 磁盘级崩溃恢复**（T-0010/T-0022 遗留，“M2 评估”）：journal 或启动检查；评估结论写入 ADR 或任务单即可，实现视结论。推荐 M2 只做启动时的半写文件清理 + 保存前重读校验，不做 journal（Q30）。
+- [ ] **T-0058 大文件流式读取**（T-0012 遗留）：>64 MiB 文件的流式解码，当前硬上限 64 MiB 依赖“M2/流式读取”。
+- [ ] **T-0059 无障碍支持**（ADR-0002 遗留）：编辑器 Canvas 的 `AccessibilityNodeProvider` 文本暴露、TalkBack 走查。
+- [ ] **T-0060 剪贴板 M2 验证项**（T-0031 遗留）：复制多字节/跨行文本与系统剪贴板逐字节一致（可由 T-0024 的测试骨架覆盖，避免单开任务）。
+
+## 6. 待人类确认
+
+**范围与模型（阻塞后续任务，优先回答）**
+
+- [ ] **Q16 多文档模型**：
+  - Kotlin 每标签一个 `EditorSession`（推荐，M1 代码基本可复用，Rust 无全局状态；代价是内存与 FFI 调用量随标签数线性增长，标签上限 8），还是 `rcode-ffi` 引入文档注册表与文档 id（按 T-0011 的原设想，改动面大）。
+- [ ] **Q17 标签上限与关闭脏标签**：推荐上限 8 个；关闭脏标签弹“保存 / 丢弃 / 取消”三选。
+- [ ] **Q18 启动恢复范围**：恢复上次的标签集合 + 顺序 + 各自草稿（推荐，T-0039），还是维持 M1 的“只恢复最新一份草稿”。
+- [ ] **Q19 工作区与单文件并存**：保留 M1 的“打开单个文件”，并新增“打开文件夹”；两者共用标签栏（推荐）。
+- [ ] **Q20 文件树能力边界**：M2 只做浏览 + 打开（推荐）；新建/重命名/删除/移动是否进 M2（删除类操作需额外审批）。
+- [ ] **Q21 工作区访问方式（ADR-0006 的核心）**：推荐 M2 先用 SAF `ACTION_OPEN_DOCUMENT_TREE` + 惰性列举，接受 10 万文件可能达不到 M2-A1 并据此校准指标；`MANAGE_EXTERNAL_STORAGE`/真实路径方案需 Play 申报，是否同时评估？
+- [ ] **Q22 `.gitignore` 语义**：使用 `ignore` crate 与 ripgrep 一致（嵌套 `.gitignore`、`.ignore`、全局 gitignore、`.git/info/exclude`）；是否需要“显示被忽略项”开关（推荐要）。
+
+**依赖与实现**
+
+- [ ] **Q23 M2 新依赖审批汇总**（逐项按 `conventions.md` §6 在 PR 中回答）：`ignore`、`grep-regex`、`grep-searcher`、`regex`、`rayon`、`androidx.datastore:datastore-preferences`、`androidx.benchmark:benchmark-macro-junit4`（+ `profileinstaller`）、可选 `unicode-segmentation`。
+- [ ] **Q24 正则能力**：使用 Rust `regex`（不支持 lookaround/反向引用）。接受该限制并在 UI 注明（推荐），还是引入 PCRE2（体积/许可/维护成本都更高）？
+- [ ] **Q25 搜索上限与跳过规则**：结果上限（推荐 1 000 条，超出标记 `truncated`）、每文件上限（推荐 50 条）、单文件大小上限（推荐 5 MB）、跳过二进制（推荐 `grep-searcher` 的二进制检测）、是否搜索隐藏文件（推荐默认不搜，可开关）。
+- [ ] **Q26 设置存储与键集合**：`DataStore Preferences`（推荐）还是 `SharedPreferences`；需要持久化的键清单与默认值是否同意本文 T-0048 的列表。
+- [ ] **Q27 字体**：M2 只支持系统 `monospace`（推荐，零体积），还是打包等宽字体（体积 + 许可审查）。
+- [ ] **Q28 主题范围**：浅/深两套手写色板 + 跟随系统（推荐）；是否要 Material You 动态色（API 31+）与 VS Code 主题导入（ADR-0004 记录为备选，需要新 ADR）；Markdown 粗体/斜体是否进 M2。
+- [ ] **Q29 外部变化检测机制**：SAF 元数据不可靠时用“前 4 KiB 哈希”作为兜底（推荐）；冲突处理只做提示，不做自动合并（推荐）。
+- [ ] **Q30 磁盘级崩溃恢复**：M2 只做启动清理 + 保存前重读校验（推荐），journal 留到 M3 之后。
+- [ ] **Q31 性能测试数据与机型**：M2-A1 的 10 万文件目录构成（目录深度、平均文件大小、命中位置）与参考机型，与 M1 Q10 保持同一台机器（推荐）。
+- [ ] **Q32 M1 欠账处置**：T-0024 / T-0025 是否作为 M2 的 P0 先做（推荐是：M1-A12 与 M1-A1–A3 尚无实测，且 M2-A1 需要同一套基准设施）。
+
+## 7. 阻塞
+
+- M2 全部任务在 Q16–Q22 有结论前不进入 Ready（T-0044 的缓冲区内搜索除外：它不依赖多文档与工作区模型，可在 Q23/Q24 回答后先做）。
+- 未创建任何任务单；本文件为规划稿。
