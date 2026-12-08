@@ -3,9 +3,9 @@
 - **ID**：T-0037
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Ready（2026-12-08 09:55 起草，未领取）
-- **负责人**：未领取（规划 agent `deepseek-v4p1-flash-1017` 起草）
-- **分支**：领取时创建 `feat/m2-t37-document-sessions`；本草稿提交在 `docs/m2-t37-draft-session-task`
+- **状态**：In Progress（2026-12-08 领取）
+- **负责人**：实现 agent `deepseek-v4p1-flash-1017 <high>`
+- **分支**：`feat/m2-t37-document-sessions`（从 `main` 创建；本草稿提交在 `docs/m2-t37-draft-session-task`）
 - **依赖**：T-0036 / ADR-0005（Accepted）；M1 的 T-0011（编辑会话）、T-0012（SAF 打开）、T-0013（保存事务）、T-0020（语法高亮）、T-0022/T-0023（草稿）；backlog Q16–Q18、Q32
 - **涉及模块**：ffi（`rcode-ffi` 附加接口）、syntax（共享 `SyntaxEngine`、可取消解析）、buffer（历史计量/裁剪原语）、state（`MainViewModel`、`DocumentSession`、`HistoryBudgetController`）、editor（`EditorView` 会话重绑与布局缓存）、platform（`DocumentIo` 引用计数）、`MainActivity`、测试与 `architecture.md`
 - **相关 skill**：uniffi-bridge、rust-core、editor-rendering、kotlin-compose-ui、testing-qa
@@ -176,7 +176,13 @@ ADR-0005 已选择**方案 A**：Kotlin 每个标签持有一个 `EditorSession`
 
 ## 计划
 
-（实现 agent 领取后填写，3–7 步。建议顺序：Rust 历史原语 → 共享引擎/取消/释放 → Kotlin 会话层与工厂 → `MainViewModel` 拆分 → `EditorView` 最小重绑 → 历史预算与软提示 → 测试与文档。）
+1. **Rust 历史计量与裁剪**：`rcode-buffer::History::trim_to`（只删已闭合组、保留最新组、不改文本）+ `rcode-ffi` 的 `history_bytes` / `trim_history_to` / `HistoryTrim`，先写单元测试。
+2. **Rust 共享引擎与高亮取消/释放**：`rcode-syntax::shared_engine()`（`OnceLock`，失败缓存）、`SyntaxEngine`/`SyntaxSession` 的可取消路径（parse 与 query 的 progress callback）、`cancel_highlight` / `release_highlight`，覆盖取消不安装、`keep_span_cache`、共享 `Arc`。
+3. **Kotlin 会话层**：`EditorSessionFactory`、`DocumentSession`、`DocumentSessionHost`（有序标签、活动标签、URI 去重、空白标签复用、关闭策略、`tabId`/`documentId` 语义、`DocumentIo` 引用计数），JVM 假 session 测试先行。
+4. **`MainViewModel` 拆分**：单文档字段迁入 `DocumentSession`，打开/保存/草稿/恢复只作用于活动标签，保留 M1 失败回滚；`MainActivity` 改为注入工厂。
+5. **`EditorView` 最小重绑**：session/input handler 可替换、`showDocument` 失效布局缓存、重置 Shift 锚点/手柄/菜单/fling、旧 `InputConnection` 不写旧会话。
+6. **历史预算与内存软提示**：`HistoryBudgetController`（128 MiB、后台最旧优先、500 ms 防抖/切换立即）与 200/180 MiB 迟滞计量。
+7. **验证与文档**：补齐 JVM/仪器编译、Rust 取消延迟实测、`architecture.md` 与 ADR-0004 实现说明更新，任务单记录命令与结果。
 
 ## 阻塞
 
