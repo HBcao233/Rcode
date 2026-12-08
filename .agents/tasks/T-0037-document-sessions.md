@@ -3,7 +3,7 @@
 - **ID**：T-0037
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Review（2026-12-08 11:16 实现完成，DoD 自检通过，待独立审查）
+- **状态**：Reviewed by HBcao （设备用例待补测）
 - **负责人**：实现 agent `deepseek-v4p1-flash-1017 <high>`
 - **分支**：`feat/m2-t37-document-sessions`（从 `main` 创建；本草稿提交在 `docs/m2-t37-draft-session-task`）
 - **依赖**：T-0036 / ADR-0005（Accepted）；M1 的 T-0011（编辑会话）、T-0012（SAF 打开）、T-0013（保存事务）、T-0020（语法高亮）、T-0022/T-0023（草稿）；backlog Q16–Q18、Q32
