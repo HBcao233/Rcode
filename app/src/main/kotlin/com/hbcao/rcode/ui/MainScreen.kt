@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -56,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +131,8 @@ import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.document.toDocumentKey
 import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.state.ActionBarState
+import com.hbcao.rcode.state.CloseRequest
+import com.hbcao.rcode.state.CloseTabAction
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.DraftRecoveryFailure
 import com.hbcao.rcode.state.DraftRecoveryState
@@ -141,6 +147,7 @@ import com.hbcao.rcode.state.RecoveryOutcome
 import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
+import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.ui.theme.ActionBarColors
 import com.hbcao.rcode.ui.theme.EditorColors
 import com.hbcao.rcode.ui.theme.SyntaxColors
@@ -179,12 +186,19 @@ fun MainScreen(viewModel: MainViewModel) {
     val hardwareAction by viewModel.hardwareAction.collectAsStateWithLifecycle()
     val editHistoryState by viewModel.editHistoryState.collectAsStateWithLifecycle()
     val editorViewSettings by viewModel.editorViewSettings.collectAsStateWithLifecycle()
+    // T-0038: the tab strip, the dirty-close dialog and the 200 MiB soft hint.
+    val tabs by viewModel.tabs.collectAsStateWithLifecycle()
+    val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
+    val closeRequest by viewModel.closeRequest.collectAsStateWithLifecycle()
+    val memoryPressure by viewModel.memoryPressure.collectAsStateWithLifecycle()
     val coreStatus = coreStatusText(state)
     val editorColors = editorColors()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val isSaving = saveRequest is SaveRequest.Saving
+    // Q-T38-6: a pending close dialog or a save freezes activation, closing and "+".
+    val tabStripEnabled = closeRequest == null && saveRequest == null
     val openDocumentLauncher =
         rememberLauncherForActivityResult(OpenDocumentWithWriteAccess()) { uri ->
             if (uri != null) viewModel.openDocument(uri.toDocumentKey())
@@ -194,7 +208,6 @@ fun MainScreen(viewModel: MainViewModel) {
             // Q-T13-4: a cancelled picker leaves the document untouched.
             if (uri != null) viewModel.saveAs(uri.toDocumentKey()) else viewModel.cancelSave()
         }
-    val documentId = (documentState as? DocumentUiState.Opened)?.documentId ?: 0L
     val failureMessage = openError?.let { openFailureText(it, context) }
     val saveMessage = saveOutcome?.let { saveOutcomeText(it) }
     val recoveryMessage = recoveryOutcome?.let { recoveryOutcomeText(it) }
@@ -274,6 +287,11 @@ fun MainScreen(viewModel: MainViewModel) {
     // T-0028: the bottom bar drives the editor through the current view instance.
     // A plain holder (not snapshot state) is enough: callbacks read it on click only.
     val editorHolder = remember { EditorViewHolder() }
+    // T-0038: the view model drives the tab hand-over through the live view; drop the
+    // handle when the `AndroidView` leaves the composition so no destroyed view leaks.
+    DisposableEffect(viewModel) {
+        onDispose { editorHolder.view?.let(viewModel::detachEditorViewport) }
+    }
     val readOnly = (documentState as? DocumentUiState.Opened)?.canWrite == false
     val saveEnabled = !isSaving && !readOnly
     val moveHorizontal: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretHorizontalBarAction(delta) }
@@ -285,49 +303,62 @@ fun MainScreen(viewModel: MainViewModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        documentTitle(documentState, dirty)
-                        documentSubtitle(
-                            openRequest = openRequest,
-                            saveRequest = saveRequest,
-                            draftRecovery = draftRecovery,
-                            documentState = documentState,
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            documentTitle(documentState, dirty)
+                            documentSubtitle(
+                                openRequest = openRequest,
+                                saveRequest = saveRequest,
+                                draftRecovery = draftRecovery,
+                                documentState = documentState,
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { /* do something */ }) {
+                            Icon(
+                                imageVector = Menu,
+                                contentDescription = "Sidebar",
+                            )
+                        }
+                    },
+                    actions = {
+                        EditorSettingsMenuButton(
+                            settings = editorViewSettings,
+                            onDecreaseTextSize = viewModel::decreaseTextSize,
+                            onIncreaseTextSize = viewModel::increaseTextSize,
+                            onLineNumbersChange = viewModel::setLineNumbersVisible,
+                            onSoftWrapChange = viewModel::setSoftWrap,
                         )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { /* do something */ }) {
-                        Icon(
-                            imageVector = Menu,
-                            contentDescription = "Sidebar",
+                        MoreMenuButton(
+                            saveEnabled = !isSaving,
+                            onSave = viewModel::saveDocument,
+                            onSaveAs = viewModel::saveAsNewDocument,
+                            openEnabled = openRequest == null && saveRequest == null,
+                            onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
                         )
-                    }
-                },
-                actions = {
-                    EditorSettingsMenuButton(
-                        settings = editorViewSettings,
-                        onDecreaseTextSize = viewModel::decreaseTextSize,
-                        onIncreaseTextSize = viewModel::increaseTextSize,
-                        onLineNumbersChange = viewModel::setLineNumbersVisible,
-                        onSoftWrapChange = viewModel::setSoftWrap,
-                    )
-                    MoreMenuButton(
-                        saveEnabled = !isSaving,
-                        onSave = viewModel::saveDocument,
-                        onSaveAs = viewModel::saveAsNewDocument,
-                        openEnabled = openRequest == null && saveRequest == null,
-                        onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
-                    )
-                    /*Text(
-                        text = coreStatus,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,  // rgb(73, 69, 79)
-                        modifier = Modifier.padding(end = 8.dp),
-                    )*/
-                },
-            )
+                        /*Text(
+                            text = coreStatus,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,  // rgb(73, 69, 79)
+                            modifier = Modifier.padding(end = 8.dp),
+                        )*/
+                    },
+                )
+                // T-0038 / Q-T38-1: the strip is always visible below the app bar and
+                // above the editor; it is part of the top bar, so `innerPadding` keeps
+                // the editor content out from under it.
+                TabStrip(
+                    tabs = tabs,
+                    activeTabId = activeTabId,
+                    enabled = tabStripEnabled,
+                    onSelect = viewModel::requestActivateTab,
+                    onClose = viewModel::requestCloseTab,
+                    onNewTab = viewModel::newTab,
+                )
+            }
         },
         bottomBar = {
             BottomActionBar(
@@ -377,12 +408,21 @@ fun MainScreen(viewModel: MainViewModel) {
                     // T-0034: the view owns the font metrics; the view model rebuilds the
                     // Rust row index off the UI thread (ADR-0003 §5).
                     onWrapColumnsRequested = viewModel::requestWrapColumns,
-                ).also { editorHolder.view = it }
+                ).also { view ->
+                    editorHolder.view = view
+                    // T-0038: bind to the active tab and restore its viewport; a switch
+                    // later goes through `requestActivateTab`.
+                    viewModel.attachEditorViewport(view)
+                }
             },
             update = { view ->
-                // T-0037: a tab switch swaps the session; the id resets the viewport and
-                // the line layout cache. Idempotent while the same tab stays active.
-                view.rebindSession(viewModel.editorSession, documentId)
+                // T-0038: the session/document binding happens in `attachEditorViewport`
+                // and on a tab switch, never per recomposition (that would reset the
+                // restored viewport).
+                if (editorHolder.view !== view) {
+                    editorHolder.view = view
+                    viewModel.attachEditorViewport(view)
+                }
                 // T-0020: rebuild the row runs without re-laying out the text; a no-op
                 // until the worker reports a completed pass for the loaded version.
                 view.applyHighlightedVersion(highlightVersion)
@@ -396,6 +436,15 @@ fun MainScreen(viewModel: MainViewModel) {
     }
 
     OpenRequestDialogs(openRequest = openRequest, viewModel = viewModel, context = context)
+
+    CloseDirtyTabDialog(closeRequest = closeRequest, viewModel = viewModel)
+
+    MemoryPressureDialogs(
+        visible = memoryPressure,
+        viewModel = viewModel,
+        tabs = tabs,
+        activeTabId = activeTabId,
+    )
 
     shownCrashReport?.let { report ->
         // Resolve strings in composition; `Context.getString` in a click callback would
@@ -1549,3 +1598,191 @@ internal const val FONT_INCREASE_TAG = "editor_settings_font_increase"
 private const val MENU_ROW_MIN_HEIGHT_DP = 48
 private const val MENU_ROW_PADDING_DP = 4
 private const val MENU_VALUE_PADDING_DP = 8
+
+/**
+ * Save / Discard / Cancel dialog for a dirty tab (T-0038, ADR-0005 §2, Q-T38-6).
+ *
+ * Dismissing it (outside tap or back) means Cancel, so no state can leak: the tab
+ * keeps its text, its draft and the active selection.
+ */
+@Composable
+private fun CloseDirtyTabDialog(
+    closeRequest: CloseRequest?,
+    viewModel: MainViewModel,
+) {
+    val request = closeRequest ?: return
+    AlertDialog(
+        onDismissRequest = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) },
+        title = { Text(stringResource(R.string.tabs_close_dirty_title)) },
+        text = { Text(stringResource(R.string.tabs_close_dirty_message, request.displayName)) },
+        confirmButton = {
+            if (CloseTabAction.Save in request.actions) {
+                TextButton(onClick = { viewModel.resolveCloseRequest(CloseTabAction.Save) }) {
+                    Text(stringResource(R.string.tabs_close_save))
+                }
+            }
+        },
+        dismissButton = {
+            Row {
+                if (CloseTabAction.Discard in request.actions) {
+                    TextButton(onClick = { viewModel.resolveCloseRequest(CloseTabAction.Discard) }) {
+                        Text(stringResource(R.string.tabs_close_discard))
+                    }
+                }
+                TextButton(onClick = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        },
+    )
+}
+
+/**
+ * 200 MiB soft hint and its "manage tabs" sheet (ADR-0005 §6, Q-T38-4).
+ *
+ * The hint appears once per crossing of the threshold; "Continue" only closes it and
+ * does not reset the hysteresis, so it comes back only after the total drops below
+ * 180 MiB and rises again. The sheet lists every tab with its size, dirty dot and
+ * close button; selecting and closing go through the same view-model actions as the
+ * strip, so the dirty-close dialog works from here too.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MemoryPressureDialogs(
+    visible: Boolean,
+    viewModel: MainViewModel,
+    tabs: List<TabUiState>,
+    activeTabId: Long,
+) {
+    val context = LocalContext.current
+    var dismissed by rememberSaveable { mutableStateOf(false) }
+    var managing by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (!visible) dismissed = false
+    }
+
+    if (visible && !dismissed) {
+        val total = remember(visible, tabs) { viewModel.totalTabBytes() }
+        AlertDialog(
+            onDismissRequest = { dismissed = true },
+            title = { Text(stringResource(R.string.tabs_memory_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.tabs_memory_message,
+                        Formatter.formatShortFileSize(context, total),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { dismissed = true }) {
+                    Text(stringResource(R.string.tabs_memory_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        dismissed = true
+                        managing = true
+                    },
+                ) {
+                    Text(stringResource(R.string.tabs_memory_manage))
+                }
+            },
+        )
+    }
+
+    if (managing) {
+        ModalBottomSheet(onDismissRequest = { managing = false }) {
+            ManageTabsSheet(
+                tabs = tabs,
+                activeTabId = activeTabId,
+                onSelect = viewModel::requestActivateTab,
+                onClose = { tabId ->
+                    // Close the sheet first so the dirty-close dialog is not covered.
+                    managing = false
+                    viewModel.requestCloseTab(tabId)
+                },
+            )
+        }
+    }
+}
+
+/** Rows of the "manage tabs" sheet: name, size, dirty dot, active marker, close. */
+@Composable
+private fun ManageTabsSheet(
+    tabs: List<TabUiState>,
+    activeTabId: Long,
+    onSelect: (Long) -> Unit,
+    onClose: (Long) -> Unit,
+) {
+    val context = LocalContext.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.tabs_manage_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        LazyColumn(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag(TABS_MANAGE_LIST_TAG),
+        ) {
+            items(tabs, key = { it.tabId }) { tab ->
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(tab.tabId) }
+                            .testTag(manageTabTag(tab.tabId))
+                            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (tab.dirty) {
+                        val colors = actionBarColors()
+                        Box(
+                            modifier =
+                                Modifier
+                                    .padding(end = TITLE_DIRTY_DOT_GAP_DP)
+                                    .size(TITLE_DIRTY_DOT_SIZE_DP)
+                                    .background(colors.dirtyDot, CircleShape),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tab.displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text =
+                                stringResource(
+                                    R.string.tabs_manage_size,
+                                    Formatter.formatShortFileSize(context, tab.byteLength),
+                                ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (tab.tabId == activeTabId) {
+                        Text(
+                            text = stringResource(R.string.tabs_current),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                    }
+                    IconButton(onClick = { onClose(tab.tabId) }) {
+                        Icon(
+                            imageVector = Close,
+                            contentDescription = stringResource(R.string.tabs_close, tab.displayName),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

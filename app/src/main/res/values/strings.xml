@@ -77,4 +77,19 @@
     <string name="crash_report_saved">Crash log saved.</string>
     <string name="crash_report_save_failed">Could not save the crash log.</string>
     <string name="editor_exit_press_again">Press back again to exit</string>
+    <string name="tabs_new">New tab</string>
+    <string name="tabs_switch_to">Switch to %1$s</string>
+    <string name="tabs_close">Close %1$s</string>
+    <string name="tabs_current">Current tab</string>
+    <string name="tabs_strip_description">Tab bar; scroll sideways to see more tabs</string>
+    <string name="tabs_close_dirty_title">Save changes?</string>
+    <string name="tabs_close_dirty_message">%1$s has unsaved changes.</string>
+    <string name="tabs_close_save">Save</string>
+    <string name="tabs_close_discard">Discard</string>
+    <string name="tabs_memory_title">Many tabs open</string>
+    <string name="tabs_memory_message">The open documents total %1$s. Editing may slow down; you can keep going and close tabs later.</string>
+    <string name="tabs_memory_continue">Continue</string>
+    <string name="tabs_memory_manage">Manage tabs</string>
+    <string name="tabs_manage_title">Tabs</string>
+    <string name="tabs_manage_size">%1$s</string>
 </resources>

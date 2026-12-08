@@ -77,4 +77,19 @@
     <string name="crash_report_saved">崩溃日志已保存。</string>
     <string name="crash_report_save_failed">保存崩溃日志失败。</string>
     <string name="editor_exit_press_again">再按一次退出程序</string>
+    <string name="tabs_new">新建标签页</string>
+    <string name="tabs_switch_to">切换到 %1$s</string>
+    <string name="tabs_close">关闭 %1$s</string>
+    <string name="tabs_current">当前标签页</string>
+    <string name="tabs_strip_description">标签栏，可横向滚动查看更多标签</string>
+    <string name="tabs_close_dirty_title">保存修改？</string>
+    <string name="tabs_close_dirty_message">%1$s 有未保存的修改。</string>
+    <string name="tabs_close_save">保存</string>
+    <string name="tabs_close_discard">丢弃</string>
+    <string name="tabs_memory_title">打开的文档较多</string>
+    <string name="tabs_memory_message">当前打开的文档共 %1$s，编辑可能变慢；可以继续使用，稍后关闭部分标签页。</string>
+    <string name="tabs_memory_continue">继续</string>
+    <string name="tabs_memory_manage">管理标签页</string>
+    <string name="tabs_manage_title">标签页</string>
+    <string name="tabs_manage_size">%1$s</string>
 </resources>
