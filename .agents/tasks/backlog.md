@@ -59,7 +59,7 @@ M1 欠账（并行，先跑基线）
 
 ### 4.1 多文档与标签页（roadmap §M2 “多标签页”）
 
-- [ ] **T-0036 ADR-0005：多文档会话模型与标签页语义**（依赖 Q16、Q17、Q18）
+- [x] **T-0036 ADR-0005：多文档会话模型与标签页语义**（依赖 Q16、Q17、Q18）
   - 范围：决定 Rust 侧多文档方案（推荐 A：Kotlin 每个标签持有一个 `EditorSession`，Rust 不引入全局文档注册表；备选 B：`rcode-ffi` 增加文档 id 注册表）。同时确定：标签上限、关闭脏标签的三选（保存/丢弃/取消）、draft-key 与文档 id 的映射、切换标签时视图状态（scrollX/scrollY/光标/折叠）归属、`document_id` 的含义（M1 中由 Kotlin 每次打开 +1）。
   - 验收：ADR 记录取舍与代价（内存/FFI 调用量/`SyntaxSession` 生命周期）、被否决方案与理由；人类批准为 Accepted。
   - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui
