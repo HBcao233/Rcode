@@ -3,9 +3,9 @@
 - **ID**：T-0038
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：领取时创建 `feat/m2-t38-tab-strip`
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017（agent）
+- **分支**：`feat/m2-t38-tab-strip`
 - **依赖**：T-0037（Reviewed by HBcao，设备用例待补测）；T-0036 / ADR-0005（Accepted）；T-0024（Compose UI 测试骨架，尚未完成，见“阻塞”）；backlog Q16–Q18、Q32
 - **涉及模块**：ui（标签栏、关闭对话框、内存提示、资源文案）、state（`MainViewModel` 标签动作与关闭状态机）、editor（`EditorView` 滚动读写与切换时序）、session（`TabUiState` 扩展）、`MainScreen`、测试与 `architecture.md`
 - **相关 skill**：kotlin-compose-ui、editor-rendering、testing-qa
