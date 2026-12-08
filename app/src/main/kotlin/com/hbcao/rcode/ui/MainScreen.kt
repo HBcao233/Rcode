@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,8 +33,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -292,8 +296,7 @@ fun MainScreen(viewModel: MainViewModel) {
     DisposableEffect(viewModel) {
         onDispose { editorHolder.view?.let(viewModel::detachEditorViewport) }
     }
-    val readOnly = (documentState as? DocumentUiState.Opened)?.canWrite == false
-    val saveEnabled = !isSaving && !readOnly
+
     val moveHorizontal: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretHorizontalBarAction(delta) }
     val moveVertical: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretVerticalBarAction(delta) }
     val insertText: (String) -> Unit = { text -> editorHolder.view?.insertTextBarAction(text) }
@@ -307,7 +310,7 @@ fun MainScreen(viewModel: MainViewModel) {
                 TopAppBar(
                     title = {
                         Column {
-                            documentTitle(documentState, dirty)
+                            documentTitle(documentState)
                             documentSubtitle(
                                 openRequest = openRequest,
                                 saveRequest = saveRequest,
@@ -333,19 +336,17 @@ fun MainScreen(viewModel: MainViewModel) {
                             onSoftWrapChange = viewModel::setSoftWrap,
                         )
                         MoreMenuButton(
+                            coreStatus = coreStatus,
                             saveEnabled = !isSaving,
+                            onNewTab = viewModel::newTab,
                             onSave = viewModel::saveDocument,
                             onSaveAs = viewModel::saveAsNewDocument,
                             openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
                             onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
                         )
-                        /*Text(
-                            text = coreStatus,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,  // rgb(73, 69, 79)
-                            modifier = Modifier.padding(end = 8.dp),
-                        )*/
                     },
+                    expandedHeight = 48.dp,
+                    windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
                 )
                 // T-0038 / Q-T38-1: the strip is always visible below the app bar and
                 // above the editor; it is part of the top bar, so `innerPadding` keeps
@@ -356,7 +357,6 @@ fun MainScreen(viewModel: MainViewModel) {
                     enabled = tabStripEnabled,
                     onSelect = viewModel::requestActivateTab,
                     onClose = viewModel::requestCloseTab,
-                    onNewTab = viewModel::newTab,
                 )
             }
         },
@@ -369,7 +369,7 @@ fun MainScreen(viewModel: MainViewModel) {
                         hardwareAction = hardwareAction,
                         history = editHistoryState,
                         dirty = dirty,
-                        saveEnabled = saveEnabled,
+                        saveEnabled = !isSaving,
                         onToggleCtrl = viewModel::toggleCtrl,
                         onToggleShift = viewModel::toggleShift,
                         onOtherButton = viewModel::onActionBarButtonPressed,
@@ -625,29 +625,13 @@ private fun OpenRequestDialogs(
 }
 
 @Composable
-private fun documentTitle(
-    documentState: DocumentUiState,
-    dirty: Boolean,
-) {
+private fun documentTitle(documentState: DocumentUiState) {
     val name =
         when (documentState) {
             DocumentUiState.Untitled -> stringResource(R.string.editor_title_untitled)
             is DocumentUiState.Opened -> documentState.fileName
         }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        // T-0028: the same dot as the Save button replaces the `* ` prefix; it
-        // precedes the file name so the name itself stays untouched.
-        if (dirty) {
-            val colors = actionBarColors()
-            Box(
-                modifier =
-                    Modifier
-                        .padding(end = TITLE_DIRTY_DOT_GAP_DP)
-                        .size(TITLE_DIRTY_DOT_SIZE_DP)
-                        .testTag(TITLE_DIRTY_DOT_TAG)
-                        .background(colors.dirtyDot, CircleShape),
-            )
-        }
         Text(
             text = name,
             style = MaterialTheme.typography.titleMedium,
@@ -938,7 +922,9 @@ private fun EditorSettingsMenuButton(
 
 @Composable
 private fun MoreMenuButton(
+    coreStatus: String,
     saveEnabled: Boolean,
+    onNewTab: () -> Unit,
     onSave: () -> Unit,
     onSaveAs: () -> Unit,
     openEnabled: Boolean,
@@ -988,6 +974,7 @@ private fun MoreMenuButton(
             text = { Text("创建新文件") },
             onClick = {
                 showMenu = false
+                onNewTab()
             },
             trailingIcon = { Icon(File, contentDescription = null) },
         )
@@ -1068,6 +1055,18 @@ private fun MoreMenuButton(
             text = { Text("退出") },
             onClick = { showMenu = false },
             trailingIcon = { Icon(ExitToApp, contentDescription = null) },
+        )
+
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = coreStatus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, // rgb(73, 69, 79)
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            },
+            onClick = {},
         )
     }
 }
@@ -1572,7 +1571,7 @@ private class EditorViewHolder {
 /** Q-T28-5: dirty-dot geometry and the fixed 4-space Tab insert (range item 3). */
 private val DIRTY_DOT_SIZE_DP = 6.dp
 
-/** Distance from the icon's top-right corner; keeps the dot clear of the drawn glyph. */
+/** Distance from the icon's top-right corner;. */
 private val DIRTY_DOT_OFFSET_DP = 5.dp
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp

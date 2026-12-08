@@ -2,22 +2,17 @@ package com.hbcao.rcode.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,12 +33,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hbcao.rcode.R
-import com.hbcao.rcode.icons.Add
 import com.hbcao.rcode.icons.Close
+import com.hbcao.rcode.icons.File
 import com.hbcao.rcode.state.session.TabUiState
+import com.hbcao.rcode.ui.theme.actionBarColors
 
 /** Fixed height of the tab strip; the editor never sits behind it (Q-T38-1). */
-val TAB_STRIP_HEIGHT: Dp = 44.dp
+val TAB_STRIP_HEIGHT: Dp = 32.dp
 
 /** testTag of the whole strip, for Compose UI tests. */
 const val TAB_STRIP_TAG: String = "tab_strip"
@@ -89,7 +84,6 @@ fun TabStrip(
     enabled: Boolean,
     onSelect: (Long) -> Unit,
     onClose: (Long) -> Unit,
-    onNewTab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -100,6 +94,7 @@ fun TabStrip(
         if (index >= 0) listState.animateScrollToItem(index)
     }
     val stripDescription = stringResource(R.string.tabs_strip_description)
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -109,43 +104,21 @@ fun TabStrip(
                 .height(TAB_STRIP_HEIGHT)
                 .testTag(TAB_STRIP_TAG),
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
+        LazyRow(
+            state = listState,
+            modifier =
+                Modifier
+                    .semantics { contentDescription = stripDescription },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LazyRow(
-                state = listState,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = stripDescription },
-                contentPadding = PaddingValues(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items(tabs, key = { it.tabId }) { tab ->
-                    TabItem(
-                        tab = tab,
-                        active = tab.tabId == activeTabId,
-                        enabled = enabled,
-                        onSelect = onSelect,
-                        onClose = onClose,
-                    )
-                }
-            }
-            IconButton(
-                onClick = onNewTab,
-                enabled = enabled,
-                modifier =
-                    Modifier
-                        .padding(end = 4.dp)
-                        .size(44.dp)
-                        .testTag(TAB_NEW_TAG),
-            ) {
-                Icon(
-                    imageVector = Add,
-                    contentDescription = stringResource(R.string.tabs_new),
-                    modifier = Modifier.size(20.dp),
+            items(tabs, key = { it.tabId }) { tab ->
+                TabItem(
+                    tab = tab,
+                    active = tab.tabId == activeTabId,
+                    enabled = enabled,
+                    onSelect = onSelect,
+                    onClose = onClose,
+                    modifier = Modifier.fillParentMaxWidth(0.34f),
                 )
             }
         }
@@ -160,16 +133,16 @@ private fun TabItem(
     enabled: Boolean,
     onSelect: (Long) -> Unit,
     onClose: (Long) -> Unit,
+    modifier: Modifier,
 ) {
     val switchLabel = stringResource(R.string.tabs_switch_to, tab.displayName)
     val closeLabel = stringResource(R.string.tabs_close, tab.displayName)
     val container = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+
     Column(
         modifier =
-            Modifier
+            modifier
                 .height(TAB_STRIP_HEIGHT)
-                .widthIn(min = TAB_MIN_WIDTH, max = TAB_MAX_WIDTH)
-                .clip(RoundedCornerShape(topStart = TAB_CORNER, topEnd = TAB_CORNER))
                 .background(container)
                 .clickable(enabled = enabled) { onSelect(tab.tabId) }
                 .testTag(tabTag(tab.tabId))
@@ -178,48 +151,6 @@ private fun TabItem(
                     contentDescription = switchLabel
                 },
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (tab.dirty) {
-                Box(
-                    modifier =
-                        Modifier
-                            .padding(start = 8.dp)
-                            .size(TAB_DIRTY_DOT_SIZE)
-                            .testTag(tabDirtyTag(tab.tabId))
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
-                )
-            }
-            Text(
-                text = tab.displayName,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier =
-                    Modifier
-                        .weight(1f, fill = false)
-                        .padding(start = 6.dp, end = 2.dp),
-            )
-            IconButton(
-                onClick = { onClose(tab.tabId) },
-                enabled = enabled,
-                modifier =
-                    Modifier
-                        .size(TAB_CLOSE_TOUCH)
-                        .testTag(tabCloseTag(tab.tabId)),
-            ) {
-                Icon(
-                    imageVector = Close,
-                    contentDescription = closeLabel,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
         // Indicator bar under the active tab: colour alone is not enough on a grey strip.
         Box(
             modifier =
@@ -228,20 +159,72 @@ private fun TabItem(
                     .height(TAB_INDICATOR_HEIGHT)
                     .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent),
         )
+
+        Row(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (tab.dirty) {
+                val colors = actionBarColors()
+                Box(
+                    modifier =
+                        Modifier
+                            .padding(start = TAB_DIRTY_DOT_GAP_DP)
+                            .size(TAB_DIRTY_DOT_SIZE)
+                            .testTag(tabDirtyTag(tab.tabId))
+                            .background(colors.dirtyDot, CircleShape),
+                )
+            }
+
+            Icon(
+                imageVector = File,
+                contentDescription = null,
+                modifier =
+                    Modifier
+                        .padding(start = TAB_DIRTY_DOT_GAP_DP, end = TAB_DIRTY_DOT_GAP_DP)
+                        .size(TAB_ICON_SIZE),
+            )
+
+            Text(
+                text = tab.displayName,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier =
+                    Modifier
+                        .weight(1f),
+            )
+
+            IconButton(
+                onClick = { onClose(tab.tabId) },
+                enabled = enabled,
+                modifier =
+                    Modifier
+                        .padding(end = 2.dp)
+                        .size(TAB_CLOSE_SIZE)
+                        .testTag(tabCloseTag(tab.tabId)),
+            ) {
+                Icon(
+                    imageVector = Close,
+                    contentDescription = closeLabel,
+                    modifier = Modifier.size(TAB_CLOSE_SIZE),
+                )
+            }
+        }
     }
 }
 
-/** Q-T38-3: the strip scrolls, so a tab is wide enough to read but never dominant. */
-private val TAB_MIN_WIDTH = 96.dp
-private val TAB_MAX_WIDTH = 220.dp
-
 /** Q-T38-3: close button touch target; also the row height. */
-private val TAB_CLOSE_TOUCH = 44.dp
+private val TAB_CLOSE_SIZE = 16.dp
 
 /** Q-T38-3: dirty dot diameter. */
 private val TAB_DIRTY_DOT_SIZE = 6.dp
-
-private val TAB_CORNER = 6.dp
+private val TAB_DIRTY_DOT_GAP_DP = 4.dp
 
 /** Height of the active-tab indicator line. */
 private val TAB_INDICATOR_HEIGHT = 2.dp
+
+private val TAB_ICON_SIZE = 16.dp
