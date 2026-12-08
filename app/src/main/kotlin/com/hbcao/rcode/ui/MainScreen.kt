@@ -4,56 +4,36 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
-import android.os.SystemClock
 import android.text.format.Formatter
-import android.view.View
-import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -69,34 +49,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,45 +68,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hbcao.rcode.R
 import com.hbcao.rcode.editor.EditorView
-import com.hbcao.rcode.editor.ImeVisibility
 import com.hbcao.rcode.editor.UnsupportedEncodingKind
-import com.hbcao.rcode.icons.Apps
 import com.hbcao.rcode.icons.Close
-import com.hbcao.rcode.icons.Code
-import com.hbcao.rcode.icons.Edit
-import com.hbcao.rcode.icons.ExitToApp
-import com.hbcao.rcode.icons.File
-import com.hbcao.rcode.icons.FileDownload
-import com.hbcao.rcode.icons.FolderOpen
-import com.hbcao.rcode.icons.Help
-import com.hbcao.rcode.icons.History
-import com.hbcao.rcode.icons.KeyboardArrowDown
-import com.hbcao.rcode.icons.KeyboardArrowLeft
-import com.hbcao.rcode.icons.KeyboardArrowRight
-import com.hbcao.rcode.icons.KeyboardArrowUp
-import com.hbcao.rcode.icons.KeyboardTab
 import com.hbcao.rcode.icons.Menu
-import com.hbcao.rcode.icons.MoreHoriz
-import com.hbcao.rcode.icons.MoreVert
-import com.hbcao.rcode.icons.Redo
 import com.hbcao.rcode.icons.Save
-import com.hbcao.rcode.icons.Search
-import com.hbcao.rcode.icons.Settings
-import com.hbcao.rcode.icons.Terminal2
-import com.hbcao.rcode.icons.Undo
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.document.toDocumentKey
-import com.hbcao.rcode.state.ActionBarItemId
-import com.hbcao.rcode.state.ActionBarState
 import com.hbcao.rcode.state.CloseRequest
 import com.hbcao.rcode.state.CloseTabAction
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.DraftRecoveryFailure
 import com.hbcao.rcode.state.DraftRecoveryState
-import com.hbcao.rcode.state.EditHistoryState
-import com.hbcao.rcode.state.EditorViewSettings
-import com.hbcao.rcode.state.HardwareModifiersState
 import com.hbcao.rcode.state.MainUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.OpenFailure
@@ -152,16 +89,18 @@ import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.state.session.TabUiState
-import com.hbcao.rcode.ui.theme.ActionBarColors
 import com.hbcao.rcode.ui.theme.EditorColors
 import com.hbcao.rcode.ui.theme.SyntaxColors
 import com.hbcao.rcode.ui.theme.actionBarColors
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+
+/** Q-T15-3: how long to wait for the IME to finish hiding before opening the menu anyway. */
+const val IME_HIDE_TIMEOUT_MILLIS = 400L
+
+/** Q-T15-3: polling interval while waiting for the IME to hide. */
+const val IME_HIDE_POLL_MILLIS = 16L
 
 /**
  * Main (and currently only) screen: the M1 editor.
@@ -328,7 +267,7 @@ fun MainScreen(viewModel: MainViewModel) {
                         }
                     },
                     actions = {
-                        EditorSettingsMenuButton(
+                        EditorMenuButton(
                             settings = editorViewSettings,
                             onDecreaseTextSize = viewModel::decreaseTextSize,
                             onIncreaseTextSize = viewModel::increaseTextSize,
@@ -552,24 +491,6 @@ private const val SAVE_MIME_TYPE = "*/*"
 
 /** Plain text for the crash-report Save as picker. */
 private const val CRASH_LOG_MIME_TYPE = "text/plain"
-
-/** Q-T15-3: how long to wait for the IME to finish hiding before opening the menu anyway. */
-private const val IME_HIDE_TIMEOUT_MILLIS = 400L
-
-/** Q-T15-3: polling interval while waiting for the IME to hide. */
-private const val IME_HIDE_POLL_MILLIS = 16L
-
-/**
- * Q-T15-3: whether the soft keyboard currently covers the bottom of the display.
- *
- * The threshold itself lives in [ImeVisibility], which the editor also uses to decide
- * whether a keyboard may come back when the window regains focus.
- */
-private fun isImeVisible(view: View): Boolean {
-    val frame = Rect()
-    view.getWindowVisibleDisplayFrame(frame)
-    return ImeVisibility.isVisible(view.resources.displayMetrics.heightPixels, frame.bottom)
-}
 
 @Composable
 private fun OpenRequestDialogs(
@@ -806,776 +727,16 @@ private fun editorColors(): EditorColors {
 /** 28% alpha for the selection highlight (Q-T31-3 window is 24%–32%). */
 private const val SELECTION_ALPHA = 72
 
-/**
- * T-0021: the `Edit` top-bar button and its session-only view settings menu.
- *
- * The menu holds the line-number checkbox (Q-T21-2) and the font-size stepper
- * (Q-T21-1: `A−`, the current size in its own size, `A+`, step 1, disabled at the
- * bounds). It stays open while the stepper is used so the size can be adjusted
- * repeatedly; a touch outside, Back or a menu item that closes it dismisses it.
- *
- * The values live in the view model (Q-T21-5), so rotation keeps them; nothing is
- * written to disk.
- */
-@Composable
-private fun EditorSettingsMenuButton(
-    settings: EditorViewSettings,
-    onDecreaseTextSize: () -> Unit,
-    onIncreaseTextSize: () -> Unit,
-    onLineNumbersChange: (Boolean) -> Unit,
-    onSoftWrapChange: (Boolean) -> Unit,
-) {
-    // Saved state: the menu reopens after a rotation with the same settings visible.
-    var showMenu by rememberSaveable { mutableStateOf(false) }
-    val decreaseLabel = stringResource(R.string.editor_settings_font_decrease)
-    val increaseLabel = stringResource(R.string.editor_settings_font_increase)
-    IconButton(
-        onClick = { showMenu = true },
-        modifier = Modifier.testTag(EDIT_MENU_BUTTON_TAG),
-    ) {
-        Icon(
-            imageVector = Edit,
-            contentDescription = stringResource(R.string.action_bar_edit),
-        )
-    }
-
-    DropdownMenu(
-        expanded = showMenu,
-        onDismissRequest = { showMenu = false },
-        modifier = Modifier.width(IntrinsicSize.Max),
-    ) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.editor_settings_line_numbers)) },
-            trailingIcon = {
-                Checkbox(
-                    checked = settings.lineNumbers,
-                    onCheckedChange = onLineNumbersChange,
-                    modifier = Modifier.testTag(LINE_NUMBERS_CHECKBOX_TAG),
-                )
-            },
-            onClick = { onLineNumbersChange(!settings.lineNumbers) },
-            modifier = Modifier.testTag(LINE_NUMBERS_ITEM_TAG),
-        )
-
-        // T-0034 / Q-T34-6: while the Rust index rebuilds off the UI thread the box is
-        // disabled, so the user cannot queue a second width.
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.editor_settings_soft_wrap)) },
-            trailingIcon = {
-                Checkbox(
-                    checked = settings.softWrap,
-                    onCheckedChange = onSoftWrapChange,
-                    enabled = !settings.wrapBuilding,
-                    modifier = Modifier.testTag(SOFT_WRAP_CHECKBOX_TAG),
-                )
-            },
-            onClick = { if (!settings.wrapBuilding) onSoftWrapChange(!settings.softWrap) },
-            enabled = !settings.wrapBuilding,
-            modifier = Modifier.testTag(SOFT_WRAP_ITEM_TAG),
-        )
-
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.editor_settings_font_size)) },
-            onClick = {},
-        )
-
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = MENU_ROW_MIN_HEIGHT_DP.dp)
-                    .padding(horizontal = MENU_ROW_PADDING_DP.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TextButton(
-                onClick = onDecreaseTextSize,
-                enabled = settings.canDecreaseTextSize,
-                modifier =
-                    Modifier
-                        .testTag(FONT_DECREASE_TAG)
-                        .semantics { contentDescription = decreaseLabel },
-            ) {
-                Text(stringResource(R.string.editor_settings_font_decrease_label))
-            }
-            Text(
-                text = stringResource(R.string.editor_settings_font_size_value, settings.textSizeSp),
-                fontSize = settings.textSizeSp.sp,
-                modifier =
-                    Modifier
-                        .testTag(FONT_VALUE_TAG)
-                        .padding(horizontal = MENU_VALUE_PADDING_DP.dp),
-            )
-            TextButton(
-                onClick = onIncreaseTextSize,
-                enabled = settings.canIncreaseTextSize,
-                modifier =
-                    Modifier
-                        .testTag(FONT_INCREASE_TAG)
-                        .semantics { contentDescription = increaseLabel },
-            ) {
-                Text(stringResource(R.string.editor_settings_font_increase_label))
-            }
-        }
-    }
-}
-
-@Composable
-private fun MoreMenuButton(
-    coreStatus: String,
-    saveEnabled: Boolean,
-    onNewTab: () -> Unit,
-    onSave: () -> Unit,
-    onSaveAs: () -> Unit,
-    openEnabled: Boolean,
-    onOpenFile: () -> Unit,
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    var menuPending by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val view = LocalView.current
-
-    // Q-T15-3 (follow-up): the dropdown is measured against the `adjustResize` window.
-    // If it is created while the IME is still up it keeps the reduced height and clips
-    // its last items even after the keyboard has hidden. Hide the IME first and open the
-    // menu only once the keyboard is actually gone (with a timeout, so a stuck IME can
-    // never make the button dead).
-    LaunchedEffect(menuPending) {
-        if (!menuPending) return@LaunchedEffect
-        withTimeoutOrNull(IME_HIDE_TIMEOUT_MILLIS) {
-            while (isImeVisible(view)) delay(IME_HIDE_POLL_MILLIS)
-        }
-        // Let the resized window settle before the popup measures its height.
-        withFrameNanos { }
-        withFrameNanos { }
-        menuPending = false
-        showMenu = true
-    }
-
-    IconButton(onClick = {
-        focusManager.clearFocus()
-        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
-            ?.hideSoftInputFromWindow(view.windowToken, 0)
-        menuPending = true
-    }) {
-        Icon(
-            imageVector = MoreVert,
-            contentDescription = "更多选项",
-        )
-    }
-
-    DropdownMenu(
-        expanded = showMenu,
-        onDismissRequest = { showMenu = false }, // 点击外部/菜单外区域时收起
-        modifier = Modifier.width(IntrinsicSize.Max), // 菜单宽度适配内容
-    ) {
-        DropdownMenuItem(
-            text = { Text("创建新文件") },
-            onClick = {
-                showMenu = false
-                onNewTab()
-            },
-            trailingIcon = { Icon(File, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("保存") },
-            enabled = saveEnabled,
-            onClick = {
-                showMenu = false
-                onSave()
-            },
-            trailingIcon = { Icon(Save, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("另存为") },
-            enabled = saveEnabled,
-            onClick = {
-                showMenu = false
-                onSaveAs()
-            },
-            trailingIcon = { Icon(FileDownload, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("打开文件") },
-            enabled = openEnabled,
-            onClick = {
-                showMenu = false
-                onOpenFile()
-            },
-            trailingIcon = { Icon(FolderOpen, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("关闭文件") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(Close, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("最近打开") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(History, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("查找文件") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(Search, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("控制台") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(Code, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("终端") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(Terminal2, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("正在运行中的进程") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(Apps, contentDescription = null) },
-        )
-
-        HorizontalDivider()
-
-        DropdownMenuItem(
-            text = { Text("设置") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(Settings, contentDescription = null) },
-        )
-        DropdownMenuItem(
-            text = { Text("帮助") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(Help, contentDescription = null) },
-        )
-
-        HorizontalDivider()
-
-        DropdownMenuItem(
-            text = { Text("退出") },
-            onClick = { showMenu = false },
-            trailingIcon = { Icon(ExitToApp, contentDescription = null) },
-        )
-
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = coreStatus,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, // rgb(73, 69, 79)
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            },
-            onClick = {},
-        )
-    }
-}
-
-/** One bottom-bar button; the list is rebuilt whenever the editor state changes (T-0028). */
-private data class ActionItem(
-    val id: ActionBarItemId,
-    val enabled: Boolean = true,
-    /** Modifier toggles (Ctrl/Shift) keep the SelectedAction tint while active. */
-    val active: Boolean = false,
-    /** Save: show the unsaved-changes dot (Q-T28-5). */
-    val showDirtyDot: Boolean = false,
-    val onClick: () -> Unit,
-    val icon: @Composable (Color) -> Unit,
-    /**
-     * T-0033: action repeated while the button is held (Q-T33-4). Only the four
-     * arrows set it; `null` keeps the button a plain tap.
-     */
-    val onRepeatStep: (() -> Unit)? = null,
-)
-
-/** Icon button; [contentDescription] is the TalkBack name and comes from strings.xml. */
-private fun iconItem(
-    id: ActionBarItemId,
-    contentDescription: String,
-    imageVector: ImageVector,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    active: Boolean = false,
-    showDirtyDot: Boolean = false,
-    onRepeatStep: (() -> Unit)? = null,
-): ActionItem =
-    ActionItem(
-        id = id,
-        enabled = enabled,
-        active = active,
-        showDirtyDot = showDirtyDot,
-        onClick = onClick,
-        icon = { tint ->
-            Icon(
-                imageVector = imageVector,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        onRepeatStep = onRepeatStep,
-    )
-
-/** Text button (CTRL, SHFT, brackets); the visible label also names the button. */
-private fun textItem(
-    id: ActionBarItemId,
-    label: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    active: Boolean = false,
-    showDirtyDot: Boolean = false,
-): ActionItem =
-    ActionItem(
-        id = id,
-        enabled = enabled,
-        active = active,
-        showDirtyDot = showDirtyDot,
-        onClick = onClick,
-        icon = { tint ->
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                color = tint,
-                modifier = Modifier.semantics { this.contentDescription = contentDescription },
-            )
-        },
-    )
-
-@Composable
-private fun row1Items(
-    state: ActionBarState,
-    hardwareModifiers: HardwareModifiersState,
-    hardwareAction: ActionBarItemId?,
-    history: EditHistoryState,
-    dirty: Boolean,
-    saveEnabled: Boolean,
-    onToggleCtrl: () -> Unit,
-    onToggleShift: () -> Unit,
-    onOtherButton: () -> Unit,
-    onTab: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
-    onSave: () -> Unit,
-): List<ActionItem> =
-    listOf(
-        textItem(
-            id = ActionBarItemId.Ctrl,
-            label = stringResource(R.string.action_bar_ctrl_label),
-            contentDescription = stringResource(R.string.action_bar_ctrl),
-            active = state.ctrlActive || hardwareModifiers.ctrl,
-            onClick = onToggleCtrl,
-        ),
-        iconItem(
-            id = ActionBarItemId.Tab,
-            contentDescription = stringResource(R.string.action_bar_tab),
-            imageVector = KeyboardTab,
-            active = hardwareAction == ActionBarItemId.Tab,
-            onClick = {
-                onOtherButton()
-                onTab()
-            },
-        ),
-        textItem(
-            id = ActionBarItemId.Shift,
-            label = stringResource(R.string.action_bar_shift_label),
-            contentDescription = stringResource(R.string.action_bar_shift),
-            active = state.shiftActive || hardwareModifiers.shift,
-            onClick = onToggleShift,
-        ),
-        iconItem(
-            id = ActionBarItemId.Undo,
-            contentDescription = stringResource(R.string.action_bar_undo),
-            imageVector = Undo,
-            enabled = history.canUndo,
-            onClick = {
-                onOtherButton()
-                onUndo()
-            },
-        ),
-        iconItem(
-            id = ActionBarItemId.Redo,
-            contentDescription = stringResource(R.string.action_bar_redo),
-            imageVector = Redo,
-            enabled = history.canRedo,
-            onClick = {
-                onOtherButton()
-                onRedo()
-            },
-        ),
-        iconItem(
-            id = ActionBarItemId.Search,
-            contentDescription = stringResource(R.string.action_bar_search),
-            imageVector = Search,
-            onClick = onOtherButton,
-        ),
-        iconItem(
-            id = ActionBarItemId.Save,
-            contentDescription = stringResource(R.string.action_bar_save),
-            imageVector = Save,
-            enabled = saveEnabled,
-            showDirtyDot = dirty,
-            onClick = {
-                onOtherButton()
-                onSave()
-            },
-        ),
-        iconItem(
-            id = ActionBarItemId.More,
-            contentDescription = stringResource(R.string.action_bar_more),
-            imageVector = MoreHoriz,
-            onClick = onOtherButton,
-        ),
-    )
-
-@Composable
-private fun row2Items(
-    hardwareAction: ActionBarItemId?,
-    onOtherButton: () -> Unit,
-    onMoveHorizontal: (Int) -> Unit,
-    onMoveVertical: (Int) -> Unit,
-    onInsertText: (String) -> Unit,
-): List<ActionItem> {
-    val braceOpen = stringResource(R.string.action_bar_brace_open_label)
-    val braceClose = stringResource(R.string.action_bar_brace_close_label)
-    val bracketOpen = stringResource(R.string.action_bar_bracket_open_label)
-    val bracketClose = stringResource(R.string.action_bar_bracket_close_label)
-    return listOf(
-        iconItem(
-            id = ActionBarItemId.MoveLeft,
-            contentDescription = stringResource(R.string.action_bar_move_left),
-            imageVector = KeyboardArrowLeft,
-            active = hardwareAction == ActionBarItemId.MoveLeft,
-            onClick = {
-                onOtherButton()
-                onMoveHorizontal(-1)
-            },
-            onRepeatStep = {
-                onOtherButton()
-                onMoveHorizontal(-1)
-            },
-        ),
-        iconItem(
-            id = ActionBarItemId.MoveRight,
-            contentDescription = stringResource(R.string.action_bar_move_right),
-            imageVector = KeyboardArrowRight,
-            active = hardwareAction == ActionBarItemId.MoveRight,
-            onClick = {
-                onOtherButton()
-                onMoveHorizontal(1)
-            },
-            onRepeatStep = {
-                onOtherButton()
-                onMoveHorizontal(1)
-            },
-        ),
-        iconItem(
-            id = ActionBarItemId.MoveUp,
-            contentDescription = stringResource(R.string.action_bar_move_up),
-            imageVector = KeyboardArrowUp,
-            active = hardwareAction == ActionBarItemId.MoveUp,
-            onClick = {
-                onOtherButton()
-                onMoveVertical(-1)
-            },
-            onRepeatStep = {
-                onOtherButton()
-                onMoveVertical(-1)
-            },
-        ),
-        iconItem(
-            id = ActionBarItemId.MoveDown,
-            contentDescription = stringResource(R.string.action_bar_move_down),
-            imageVector = KeyboardArrowDown,
-            active = hardwareAction == ActionBarItemId.MoveDown,
-            onClick = {
-                onOtherButton()
-                onMoveVertical(1)
-            },
-            onRepeatStep = {
-                onOtherButton()
-                onMoveVertical(1)
-            },
-        ),
-        textItem(
-            id = ActionBarItemId.BraceOpen,
-            label = braceOpen,
-            contentDescription = stringResource(R.string.action_bar_brace_open),
-            active = hardwareAction == ActionBarItemId.BraceOpen,
-            onClick = {
-                onOtherButton()
-                onInsertText(braceOpen)
-            },
-        ),
-        textItem(
-            id = ActionBarItemId.BraceClose,
-            label = braceClose,
-            contentDescription = stringResource(R.string.action_bar_brace_close),
-            active = hardwareAction == ActionBarItemId.BraceClose,
-            onClick = {
-                onOtherButton()
-                onInsertText(braceClose)
-            },
-        ),
-        textItem(
-            id = ActionBarItemId.BracketOpen,
-            label = bracketOpen,
-            contentDescription = stringResource(R.string.action_bar_bracket_open),
-            active = hardwareAction == ActionBarItemId.BracketOpen,
-            onClick = {
-                onOtherButton()
-                onInsertText(bracketOpen)
-            },
-        ),
-        textItem(
-            id = ActionBarItemId.BracketClose,
-            label = bracketClose,
-            contentDescription = stringResource(R.string.action_bar_bracket_close),
-            active = hardwareAction == ActionBarItemId.BracketClose,
-            onClick = {
-                onOtherButton()
-                onInsertText(bracketClose)
-            },
-        ),
-    )
-}
-
-@Composable
-private fun BottomActionBar(
-    row1Items: List<ActionItem>,
-    row2Items: List<ActionItem>,
-    modifier: Modifier = Modifier,
-) {
-    val colors = actionBarColors()
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
-        // rgb(255, 255, 255)
-    ) {
-        ActionBarRow(items = row1Items, colors = colors)
-        ActionBarRow(items = row2Items, colors = colors)
-    }
-}
-
-@Composable
-private fun ActionBarRow(
-    items: List<ActionItem>,
-    colors: ActionBarColors,
-) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        items(items, key = { it.id }) { item ->
-            ActionBarButton(
-                item = item,
-                colors = colors,
-                modifier = Modifier.fillParentMaxWidth(1f / 8f).height(BUTTON_HEIGHT_DP),
-            )
-        }
-    }
-}
-
-/**
- * One button: the SelectedAction blue while pressed (every item) or while a modifier
- * toggle is active, the disabled content color when it cannot act (T-0028, B1/E1/V2).
- *
- * The press itself is one `pointerInput` gesture (T-0033, Q-T33-6) instead of
- * `clickable`, because a held arrow has to repeat: the gesture emits
- * [PressInteraction]s manually so the tint still works (T-0032), runs [HoldRepeat]
- * through the four arrows, and exposes `role` + `onClick` semantics so TalkBack and
- * `performClick()` keep working. The press tint is held for
- * [ActionBarFeedback.TINT_AFTER_RELEASE_MILLIS] after the last release (Q-T32-4), so
- * a quick tap does not flash by unseen; the click itself fires on release without
- * extra delay.
- */
-@Composable
-private fun ActionBarButton(
-    item: ActionItem,
-    colors: ActionBarColors,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val momentarilyTinted = rememberPressTint(interactionSource)
-    // The rows are rebuilt on every state change; the gesture must keep calling the
-    // latest callbacks without restarting mid-press, hence `rememberUpdatedState`
-    // instead of `pointerInput` keys.
-    val click by rememberUpdatedState(item.onClick)
-    val repeatStep by rememberUpdatedState(item.onRepeatStep)
-    val tint =
-        when {
-            !item.enabled -> colors.disabled
-            item.active || momentarilyTinted -> colors.selected
-            else -> LocalContentColor.current
-        }
-    Box(
-        modifier =
-            modifier
-                .semantics {
-                    role = Role.Button
-                    if (item.enabled) {
-                        onClick {
-                            click()
-                            true
-                        }
-                    } else {
-                        disabled()
-                    }
-                }.pointerInput(item.enabled) {
-                    if (!item.enabled) return@pointerInput
-                    val touchSlop = viewConfiguration.touchSlop
-                    val hold = HoldRepeat()
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val press = PressInteraction.Press(down.position)
-                        interactionSource.tryEmit(press)
-                        var outcome = HoldOutcome(end = PressEnd.Cancelled, stepped = false)
-                        try {
-                            outcome = awaitPress(down, hold, touchSlop, repeatStep)
-                        } finally {
-                            interactionSource.tryEmit(
-                                if (outcome.end == PressEnd.Released) {
-                                    PressInteraction.Release(press)
-                                } else {
-                                    PressInteraction.Cancel(press)
-                                },
-                            )
-                        }
-                        // Q-T33-5: a hold that already repeated must not click again.
-                        if (outcome.end == PressEnd.Released && !outcome.stepped) click()
-                    }
-                }.testTag(item.id.tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        item.icon(tint)
-        if (item.showDirtyDot) {
-            // Q-T28-5 (user feedback): the dot sits beside the icon's top-right
-            // corner instead of on top of it; it is drawn outside the icon bounds
-            // and the button keeps its size.
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = -DIRTY_DOT_OFFSET_DP * 2, y = DIRTY_DOT_OFFSET_DP)
-                        .size(DIRTY_DOT_SIZE_DP)
-                        .testTag(DIRTY_DOT_TAG)
-                        .background(colors.dirtyDot, CircleShape),
-            )
-        }
-    }
-}
-
-/**
- * `true` while a button should be tinted: during the press and for the rest of the
- * window after the last release (Q-T32-4).
- *
- * The raw interaction stream is collected instead of `collectIsPressedAsState()`:
- * a quick tap delivers Press and Release before the next frame, so the derived
- * `pressed` state may never be `true` in composition and the tint would be lost.
- * Every release restarts the window, so a rapid second tap extends it.
- */
-@Composable
-private fun rememberPressTint(interactionSource: InteractionSource): Boolean {
-    var tinted by remember { mutableStateOf(false) }
-    LaunchedEffect(interactionSource) {
-        val tint = PressTint()
-        var clearJob: Job? = null
-        interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is PressInteraction.Press -> {
-                    clearJob?.cancel()
-                    tint.onPress(SystemClock.elapsedRealtime())
-                    tinted = true
-                }
-
-                is PressInteraction.Release,
-                is PressInteraction.Cancel,
-                -> {
-                    clearJob?.cancel()
-                    val releasedAtMillis = SystemClock.elapsedRealtime()
-                    tint.onRelease(releasedAtMillis)
-                    clearJob =
-                        launch {
-                            val remaining = tint.remainingMillis(releasedAtMillis)
-                            if (remaining > 0) delay(remaining)
-                            tinted = false
-                        }
-                }
-            }
-        }
-    }
-    return tinted
-}
-
-/**
- * One bottom-bar press: a tap clicks on release; a held arrow repeats every
- * [HoldRepeat.delayForStep] until the pointer is released or cancelled (T-0033).
- *
- * The waits use [AwaitPointerEventScope.withTimeoutOrNull], the timeout that is
- * allowed inside Compose's restricted pointer coroutine. [onStep] is `null` for
- * buttons that must not repeat: a long press on them still clicks on release.
- */
-private suspend fun AwaitPointerEventScope.awaitPress(
-    down: PointerInputChange,
-    hold: HoldRepeat,
-    touchSlop: Float,
-    onStep: (() -> Unit)?,
-): HoldOutcome {
-    var end: PressEnd? = null
-    var step = 0
-    var stepped = false
-    while (end == null) {
-        end =
-            withTimeoutOrNull(hold.delayForStep(step)) {
-                awaitPressEnd(down.id, down.position, touchSlop)
-            }
-        if (end == null) {
-            step += 1
-            if (onStep != null) {
-                onStep()
-                stepped = true
-            }
-        }
-    }
-    return HoldOutcome(end = end, stepped = stepped)
-}
-
-/**
- * Waits until [pointerId] is released ([PressEnd.Released]) or the press is cancelled
- * ([PressEnd.Cancelled]). A move beyond [touchSlop] from the down position is a
- * cancel: that is how a held arrow stops when the finger slides off the button, and
- * how an unconsumed down lets the parent `LazyRow` take over the drag (T-0033).
- */
-private suspend fun AwaitPointerEventScope.awaitPressEnd(
-    pointerId: PointerId,
-    downPosition: Offset,
-    touchSlop: Float,
-): PressEnd {
-    while (true) {
-        val event = awaitPointerEvent()
-        val change = event.changes.firstOrNull { it.id == pointerId } ?: return PressEnd.Cancelled
-        if (!change.pressed) return PressEnd.Released
-        if (change.isConsumed) return PressEnd.Cancelled
-        if ((change.position - downPosition).getDistance() > touchSlop) return PressEnd.Cancelled
-    }
-}
-
 /** Holds the editor view for the bottom-bar callbacks; not observable state. */
 private class EditorViewHolder {
     var view: EditorView? = null
 }
 
 /** Q-T28-5: dirty-dot geometry and the fixed 4-space Tab insert (range item 3). */
-private val DIRTY_DOT_SIZE_DP = 6.dp
+val DIRTY_DOT_SIZE_DP = 6.dp
 
-/** Distance from the icon's top-right corner;. */
-private val DIRTY_DOT_OFFSET_DP = 5.dp
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
-private val BUTTON_HEIGHT_DP = 36.dp
 private const val TAB_INSERT_TEXT = "    "
 
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
@@ -1593,11 +754,6 @@ internal const val SOFT_WRAP_CHECKBOX_TAG = "editor_settings_soft_wrap_checkbox"
 internal const val FONT_DECREASE_TAG = "editor_settings_font_decrease"
 internal const val FONT_VALUE_TAG = "editor_settings_font_value"
 internal const val FONT_INCREASE_TAG = "editor_settings_font_increase"
-
-/** Stepper row metrics: a 48 dp tap target and a small gap around the value. */
-private const val MENU_ROW_MIN_HEIGHT_DP = 48
-private const val MENU_ROW_PADDING_DP = 4
-private const val MENU_VALUE_PADDING_DP = 8
 
 /** Test tags for the T-0038 dirty-close dialog and the memory hint (Compose UI tests). */
 internal const val DOCUMENT_TITLE_TAG = "document_title"
