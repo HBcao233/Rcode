@@ -55,7 +55,13 @@ class DraftAutosaveControllerTest {
         displayName: String = "a.txt",
         format: DocumentFormat = FORMAT,
     ) {
-        onVersionChanged(version, key, format, path, displayName)
+        onVersionChanged(
+            version = version,
+            key = key,
+            format = format,
+            path = path,
+            displayName = displayName,
+        )
     }
 
     private fun RecordingDraftStore.singlePayload(): String =

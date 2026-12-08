@@ -420,18 +420,13 @@ class MainViewModel(
     private fun scheduleDraft(version: Long) {
         val tab = activeDocument
         val autosave = tab.draftAutosave ?: return
-        val displayName =
-            if (tab.documentKey == null) {
-                DraftKey.UNTITLED_DISPLAY_NAME
-            } else {
-                tab.displayName
-            }
+
         autosave.onVersionChanged(
             version = version,
             key = tab.draftKey,
             format = tab.format,
             path = tab.path.ifEmpty { null },
-            displayName = displayName,
+            displayName = tab.displayName,
         )
     }
 
@@ -637,6 +632,7 @@ class MainViewModel(
                     documentHost.replaceSession(
                         tab = target,
                         session = session,
+                        draftKey = DraftKey(key.uri),
                         documentKey = key,
                         displayName = document.displayName,
                         path = document.path,
@@ -1156,14 +1152,14 @@ class MainViewModel(
      * (Q-T23-3). `null` means read-only recovery (lost grant, or the `untitled` draft).
      */
     private suspend fun adoptDraftDocument(key: DraftKey): WritableDocument? {
-        if (key == DraftKey.UNTITLED) return null
+        if (key.isUntitled()) return null
         return try {
             withContext(ioDispatcher) { documentIo.adopt(DocumentKey(key.value)) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // V4: losing the grant is not a failure of the recovery itself.
-            logger("draft: adopting ${key.value} failed; restoring read-only", e)
+            logger("draft: adopting $key failed; restoring read-only", e)
             null
         }
     }
@@ -1209,44 +1205,30 @@ class MainViewModel(
         opened: OpenedDocumentState,
     ) {
         val tab = activeDocument
-        val highlightName: String?
-        if (record.key == DraftKey.UNTITLED) {
-            tab.documentKey = null
-            tab.document = null
-            tab.displayName = DraftKey.UNTITLED_DISPLAY_NAME
-            tab.path = ""
-            tab.canWrite = false
-            tab.draftKey = DraftKey.UNTITLED
-            tab.format = opened.format
-            tab.lastSavedVersion = opened.version - 1
-            highlightName = null
-        } else {
-            val key = DocumentKey(record.key.value)
-            val displayName = writable?.displayName ?: record.displayName
-            val path = writable?.path ?: record.path ?: record.key.value
-            // A restored file draft is a new document identity for the editor (M1
-            // reset the viewport on recovery); saving/save-as later keep it.
-            documentHost.replaceSession(
-                tab = tab,
-                session = tab.session,
-                documentKey = key,
-                displayName = displayName,
-                path = path,
-                canWrite = writable?.canWrite == true,
-                document = writable?.savable,
-                version = opened.version - 1,
-                format = opened.format,
-            )
-            documentHost.retainDocument(key)
-            highlightName = displayName
-        }
-        if (record.key != DraftKey.UNTITLED) bindActiveTabToView()
+        val documentKey = if (record.key.isUntitled()) null else DocumentKey(record.key.value)
+        val displayName = writable?.displayName ?: record.displayName
+        val path = writable?.path ?: record.path ?: record.key.value
+        // A restored file draft is a new document identity for the editor (M1
+        // reset the viewport on recovery); saving/save-as later keep it.
+        documentHost.replaceSession(
+            tab = tab,
+            session = tab.session,
+            draftKey = record.key,
+            documentKey = documentKey,
+            displayName = displayName,
+            path = path,
+            canWrite = writable?.canWrite == true,
+            document = writable?.savable,
+            version = opened.version - 1,
+            format = opened.format,
+        )
+        if (documentKey != null) documentHost.retainDocument(documentKey)
+
+        bindActiveTabToView()
         publishActive()
-        _dirty.value = tab.dirty
-        // `open` clears the Rust history, so Undo/Redo are disabled for the restored text.
-        refreshEditHistory()
+
         // T-0020: highlight the restored file by its name; an untitled draft is plain text.
-        syntaxHighlight.onDocumentOpened(tab.session, highlightName)
+        syntaxHighlight.onDocumentOpened(tab.session, displayName)
     }
 
     /** Title of the restored document, used by the one-shot [RecoveryOutcome.Restored]. */

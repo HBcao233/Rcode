@@ -89,7 +89,7 @@ class FileDraftStoreTest {
             val store = newStore()
             val untitled =
                 record(
-                    key = DraftKey.UNTITLED,
+                    key = DraftKey.untitled(1),
                     payload = ByteArray(0),
                     path = null,
                     displayName = DraftKey.UNTITLED_DISPLAY_NAME,
@@ -97,8 +97,8 @@ class FileDraftStoreTest {
 
             assertTrue(store.write(untitled) is DraftWriteResult.Written)
 
-            val read = store.read(DraftKey.UNTITLED)
-            assertEquals(DraftKey.UNTITLED, read?.key)
+            val read = store.read(DraftKey.untitled(1))
+            assertEquals(DraftKey.untitled(1), read?.key)
             assertNull(read?.path)
             assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, read?.displayName)
             assertEquals(0, read?.payload?.size)

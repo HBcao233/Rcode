@@ -32,7 +32,7 @@ class DocumentSessionHostTest {
 
         assertEquals(1L, tab.tabId)
         assertEquals(0L, tab.documentId)
-        assertEquals(DraftKey.UNTITLED, tab.draftKey)
+        assertEquals(DraftKey("untitled:1"), tab.draftKey)
         assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, tab.displayName)
         assertNull(tab.documentKey)
         assertTrue(tab.isPristineUntitled)
@@ -72,6 +72,7 @@ class DocumentSessionHostTest {
         host.replaceSession(
             tab = tab,
             session = replacement,
+            draftKey = DraftKey("content://a"),
             documentKey = DocumentKey("content://a"),
             displayName = "a.txt",
             path = "content://a",
@@ -83,7 +84,10 @@ class DocumentSessionHostTest {
 
         assertEquals(1L, tab.tabId)
         assertEquals(1L, tab.documentId)
+        assertEquals(DraftKey("content://a"), tab.draftKey)
+        assertEquals(DocumentKey("content://a"), tab.documentKey)
         assertSame(replacement, tab.session)
+
         assertEquals(1, host.tabs.value.size)
         assertEquals(
             "a.txt",
@@ -106,15 +110,16 @@ class DocumentSessionHostTest {
         val host = DocumentSessionHost(Factory())
         val tab = host.activeSession
         host.replaceSession(
-            tab,
-            openedSession("alpha"),
-            DocumentKey("content://a"),
-            "a.txt",
-            "content://a",
-            true,
-            null,
-            2,
-            DocumentFormat.NEW_FILE,
+            tab = tab,
+            session = openedSession("alpha"),
+            draftKey = DraftKey("content://a"),
+            documentKey = DocumentKey("content://a"),
+            displayName = "a.txt",
+            path = "content://a",
+            canWrite = true,
+            document = null,
+            version = 2,
+            format = DocumentFormat.NEW_FILE,
         )
         val identity = tab.documentId
 
@@ -244,7 +249,7 @@ class DocumentSessionHostTest {
         assertNull(next?.documentKey)
         // The new tab keeps the M1 sentinel key and gets a fresh documentId, so the
         // editor resets its viewport after the old tab's document is gone.
-        assertEquals(DraftKey.UNTITLED, next?.draftKey)
+        assertEquals(DraftKey("untitled:${next!!.tabId}"), next?.draftKey)
         assertEquals(1L, next?.documentId)
     }
 

@@ -55,7 +55,7 @@ class MainViewModelDraftTest {
             advanceUntilIdle()
 
             assertEquals(1, store.records.size)
-            assertEquals(DraftKey.UNTITLED, store.records.single().key)
+            assertEquals(DraftKey("untitled:1"), store.records.single().key)
             assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, store.records.single().displayName)
             assertNull(store.records.single().path)
             assertEquals("draft", store.singlePayload())
@@ -168,7 +168,7 @@ class MainViewModelDraftTest {
             session.insertText("unsaved")
             viewModel.onDocumentVersionChanged(session.version())
             advanceUntilIdle()
-            assertEquals(DraftKey.UNTITLED, store.records.single().key)
+            assertEquals(DraftKey("untitled:1"), store.records.single().key)
 
             viewModel.openDocument(key)
             advanceUntilIdle()
@@ -176,7 +176,7 @@ class MainViewModelDraftTest {
             // ADR-0005 §2: the dirty untitled tab stays open, so its draft must stay
             // too; nothing is "discarded" by opening a file.
             assertNull(viewModel.openRequest.value)
-            assertFalse(store.deleted.contains(DraftKey.UNTITLED))
+            assertFalse(store.deleted.contains(DraftKey("untitled:1")))
             assertEquals(2, viewModel.tabs.value.size)
             assertEquals("alpha", viewModel.editorSession.text())
         }
@@ -206,7 +206,7 @@ class MainViewModelDraftTest {
             viewModel.cancelOpen()
             advanceUntilIdle()
 
-            assertFalse(store.deleted.contains(DraftKey.UNTITLED))
+            assertFalse(store.deleted.contains(DraftKey.untitled(1)))
             assertEquals(1, store.records.size)
             assertEquals(1, viewModel.tabs.value.size)
         }

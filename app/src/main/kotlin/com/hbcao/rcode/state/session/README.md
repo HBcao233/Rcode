@@ -17,8 +17,7 @@
 - `documentId`：仅在安装新的 `EditorSession` 时分配，进程内单调递增、不持久化；
   保存、另存为、同一文件重载不变；复用原始空白标签加载文件时改变，用于
   `EditorView.rebindSession` 重置视口与行布局缓存。
-- 文件标签按 `DocumentKey.uri` 去重；首个未命名标签用 `DraftKey.UNTITLED`（M1
-  兼容），其余用 `untitled:<tabId>`。
+- 文件标签按 `DocumentKey.uri` 去重。
 
 ## 生命周期
 

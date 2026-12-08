@@ -61,7 +61,7 @@ class MainViewModelRecoveryTest {
             val viewModel = newViewModel(session = session, store = store)
             advanceUntilIdle()
 
-            assertEquals(listOf("deleteExpired", "list", "read:${DraftKey.UNTITLED_VALUE}"), store.calls)
+            assertEquals(listOf("deleteExpired", "list", "read:untitled:1"), store.calls)
             assertEquals("restored text", session.text())
             assertEquals(RecoveryOutcome.Restored(DraftKey.UNTITLED_DISPLAY_NAME), viewModel.recoveryOutcome.value)
             assertEquals(DraftRecoveryState.Idle, viewModel.draftRecovery.value)
@@ -177,7 +177,7 @@ class MainViewModelRecoveryTest {
             )
             assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
             assertFalse(viewModel.dirty.value)
-            assertEquals(listOf(DraftKey.UNTITLED), store.deleted)
+            assertEquals(listOf(DraftKey.untitled(1)), store.deleted)
         }
 
     @Test
@@ -196,7 +196,7 @@ class MainViewModelRecoveryTest {
             assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
             assertEquals("", session.text())
             assertFalse(viewModel.dirty.value)
-            assertEquals(listOf(DraftKey.UNTITLED), store.deleted)
+            assertEquals(listOf(DraftKey.untitled(1)), store.deleted)
         }
 
     @Test
@@ -209,7 +209,7 @@ class MainViewModelRecoveryTest {
             val viewModel = newViewModel(session = session, store = store)
             advanceUntilIdle()
             assertEquals(
-                DraftRecoveryState.Restoring(DraftKey.UNTITLED),
+                DraftRecoveryState.Restoring(DraftKey.untitled(1)),
                 viewModel.draftRecovery.value,
             )
 
@@ -285,7 +285,7 @@ class MainViewModelRecoveryTest {
             viewModel.saveAs(created)
             advanceUntilIdle()
 
-            assertTrue(store.deleted.contains(DraftKey.UNTITLED))
+            assertTrue(store.deleted.contains(DraftKey.untitled(1)))
             assertTrue(viewModel.saveOutcome.value is SaveOutcome.Saved)
             assertFalse(viewModel.dirty.value)
         }
@@ -311,7 +311,7 @@ class MainViewModelRecoveryTest {
         savedAt: Long,
     ): DraftRecord =
         DraftRecord(
-            key = DraftKey.UNTITLED,
+            key = DraftKey.untitled(1),
             path = null,
             displayName = DraftKey.UNTITLED_DISPLAY_NAME,
             documentVersion = 3,

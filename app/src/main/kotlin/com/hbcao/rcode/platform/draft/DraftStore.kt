@@ -13,6 +13,8 @@ import com.hbcao.rcode.editor.DocumentFormat
 value class DraftKey(
     val value: String,
 ) {
+    fun isUntitled(): Boolean = value.startsWith("untitled:")
+
     companion object {
         /** Key value used before any file is opened. */
         const val UNTITLED_VALUE = "untitled"
@@ -20,8 +22,9 @@ value class DraftKey(
         /** Display name stored for the [UNTITLED_VALUE] draft. */
         const val UNTITLED_DISPLAY_NAME = "untitled.txt"
 
-        /** Draft of the in-memory `untitled.txt`, which has no URI. */
-        val UNTITLED = DraftKey(UNTITLED_VALUE)
+        fun untitled(tabId: Long): DraftKey = DraftKey("untitled:$tabId")
+
+        fun uri(value: String): DraftKey = DraftKey(value)
     }
 }
 

@@ -42,9 +42,6 @@ class DocumentSessionHost(
     private var nextTabId: Long = 1L
     private var nextDocumentId: Long = 0L
 
-    /** The very first tab keeps `documentId = 0` (M1's untitled viewport identity). */
-    private var createdAnyTab: Boolean = false
-
     private val _tabs = MutableStateFlow<List<TabUiState>>(emptyList())
 
     /** Immutable snapshots of the tabs, in display order. */
@@ -59,14 +56,14 @@ class DocumentSessionHost(
     private val documentReferences = mutableMapOf<String, Int>()
 
     init {
-        createInitialTab()
+        appendUntitledTab()
     }
 
     /** The tab the editor and the save/open flows operate on. */
     val activeSession: DocumentSession
         get() =
             sessions.firstOrNull { it.tabId == _activeTabId.value }
-                ?: createInitialTab()
+                ?: appendUntitledTab()
 
     /** All tabs in order; callers must not mutate the returned list. */
     fun allSessions(): List<DocumentSession> = sessions.toList()
@@ -90,30 +87,21 @@ class DocumentSessionHost(
     /**
      * Creates a new untitled tab at the end and activates it.
      *
-     * @param displayName name shown in the tab strip; `untitled.txt` by default.
-     * @param draftKey draft identity; `untitled:<tabId>` when omitted.
      * @param documentKey file backing the "new file with a name" case (ADR-0005 §8);
      *   `null` for a plain untitled tab.
      */
-    fun appendUntitledTab(
-        displayName: String = DraftKey.UNTITLED_DISPLAY_NAME,
-        draftKey: ((Long) -> DraftKey)? = null,
-        documentKey: DocumentKey? = null,
-        path: String = "",
-        canWrite: Boolean = false,
-        document: SavableDocument? = null,
-    ): DocumentSession {
+    fun appendUntitledTab(documentKey: DocumentKey? = null): DocumentSession {
         val session = sessionFactory.create()
         val tabId = nextTabId++
         return appendTab(
             session = session,
             tabId = tabId,
             documentKey = documentKey,
-            displayName = displayName,
-            draftKey = draftKey?.invoke(tabId) ?: DraftKey("untitled:$tabId"),
-            path = path,
-            canWrite = canWrite,
-            document = document,
+            displayName = DraftKey.UNTITLED_DISPLAY_NAME,
+            draftKey = DraftKey.untitled(tabId),
+            path = "",
+            canWrite = false,
+            document = null,
             version = session.version(),
             format = session.format(),
         )
@@ -163,7 +151,8 @@ class DocumentSessionHost(
     fun replaceSession(
         tab: DocumentSession,
         session: EditorSessionApi,
-        documentKey: DocumentKey,
+        draftKey: DraftKey,
+        documentKey: DocumentKey?,
         displayName: String,
         path: String,
         canWrite: Boolean,
@@ -178,7 +167,7 @@ class DocumentSessionHost(
         tab.path = path
         tab.canWrite = canWrite
         tab.document = document
-        tab.draftKey = DraftKey(documentKey.uri)
+        tab.draftKey = draftKey
         tab.lastSavedVersion = version
         tab.format = format
         tab.viewState = TabViewState()
@@ -209,7 +198,7 @@ class DocumentSessionHost(
         removed.draftAutosave = null
 
         if (sessions.isEmpty()) {
-            return createInitialTab()
+            return appendUntitledTab()
         }
         val next = sessions[index.coerceAtMost(sessions.lastIndex)]
         if (wasActive) {
@@ -311,32 +300,10 @@ class DocumentSessionHost(
         return tab
     }
 
-    private fun createInitialTab(): DocumentSession {
-        val session = sessionFactory.create()
-        val documentId = if (createdAnyTab) allocateDocumentId() else 0L
-        createdAnyTab = true
-        val tab =
-            DocumentSession(
-                tabId = nextTabId++,
-                documentId = documentId,
-                session = session,
-                documentKey = null,
-                displayName = DraftKey.UNTITLED_DISPLAY_NAME,
-                // M1 compatibility: the first untitled tab keeps the sentinel key
-                // (T-0039 migrates it); later untitled tabs use `untitled:<tabId>`.
-                draftKey = DraftKey.UNTITLED,
-                lastSavedVersion = session.version(),
-                format = session.format(),
-            )
-        sessions += tab
-        _activeTabId.value = tab.tabId
-        publish()
-        return tab
-    }
-
     private fun allocateDocumentId(): Long {
+        val current = nextDocumentId
         nextDocumentId += 1
-        return nextDocumentId
+        return current
     }
 
     private fun publish() {
