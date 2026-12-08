@@ -18,6 +18,7 @@ import com.hbcao.rcode.platform.document.AtomicDocumentSaver
 import com.hbcao.rcode.platform.document.ContentResolverDocumentIo
 import com.hbcao.rcode.platform.draft.FileDraftStore
 import com.hbcao.rcode.state.MainViewModel
+import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.ui.MainScreen
 import java.io.File
 
@@ -76,7 +77,9 @@ class MainActivity : ComponentActivity() {
     private fun newMainViewModel(): MainViewModel =
         MainViewModel(
             bridge = UniffiCoreBridge(),
-            editorSession = UniffiEditorSession(),
+            // ADR-0005 §1: one Rust session per tab; the ViewModel creates the first
+            // untitled tab itself.
+            sessionFactory = EditorSessionFactory { UniffiEditorSession() },
             // Only the platform layer touches ContentResolver (architecture.md §2).
             documentIo = ContentResolverDocumentIo(contentResolver),
             documentSaver = AtomicDocumentSaver(cacheDir),

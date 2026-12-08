@@ -41,6 +41,7 @@ class SyntaxHighlightControllerTest {
                     debounceMillis = 120,
                     maxDelayMillis = 500,
                     onHighlighted = { version -> published += version },
+                    onSessionClosed = { session -> session.close() },
                 )
             try {
                 block(Harness(session, controller, published))
@@ -134,6 +135,56 @@ class SyntaxHighlightControllerTest {
             advanceUntilIdle()
             assertEquals(2, h.session.highlightRefreshCalls)
             assertEquals(SyntaxLanguage.Json, h.controller.currentLanguage)
+        }
+
+    @Test
+    fun `switching tabs cancels and releases the old session but keeps it open`() =
+        controllerTest { h ->
+            val next = FakeEditorSession("print(1)\n")
+            h.controller.onDocumentOpened(next, "b.py")
+            advanceUntilIdle()
+
+            assertEquals("the old pass must be cancelled", 1, h.session.cancelHighlightCalls)
+            assertEquals(
+                "a small document keeps its span cache across the switch",
+                listOf(true),
+                h.session.releaseHighlightCalls,
+            )
+            assertEquals("a background tab is not closed", 0, h.session.closeCalls)
+            assertEquals(SyntaxLanguage.Python, h.controller.currentLanguage)
+            assertEquals(1, next.highlightRefreshCalls)
+            assertEquals(listOf(next.version()), h.published)
+        }
+
+    @Test
+    fun `switching away from a large document drops its span cache`() =
+        controllerTest { h ->
+            val big = FakeEditorSession("a".repeat((1 shl 20) + 1))
+            h.controller.onDocumentOpened(big, "big.txt")
+            advanceUntilIdle()
+
+            val next = FakeEditorSession("fn main() {}\n")
+            h.controller.onDocumentOpened(next, "b.rs")
+            advanceUntilIdle()
+
+            assertEquals(listOf(false), big.releaseHighlightCalls)
+            assertEquals(0, big.closeCalls)
+        }
+
+    @Test
+    fun `closing a document drops the cache then closes the session`() =
+        controllerTest { h ->
+            h.controller.onDocumentOpened("a.rs")
+            advanceUntilIdle()
+            val version = h.session.version()
+
+            h.controller.onDocumentClosed(h.session)
+            advanceUntilIdle()
+
+            assertEquals(listOf(false), h.session.releaseHighlightCalls)
+            assertEquals("closing is deferred until after the release", 1, h.session.closeCalls)
+            assertNull(h.controller.currentLanguage)
+            assertEquals(listOf(version), h.published)
         }
 
     @Test

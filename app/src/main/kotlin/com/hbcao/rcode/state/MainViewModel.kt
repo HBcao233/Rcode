@@ -19,6 +19,11 @@ import com.hbcao.rcode.platform.draft.DraftKey
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
+import com.hbcao.rcode.state.session.DocumentSession
+import com.hbcao.rcode.state.session.DocumentSessionHost
+import com.hbcao.rcode.state.session.EditorSessionFactory
+import com.hbcao.rcode.state.session.HistoryBudgetController
+import com.hbcao.rcode.state.session.MemoryPressureController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -43,8 +48,8 @@ import kotlinx.coroutines.withContext
  */
 class MainViewModel(
     private val bridge: CoreBridge,
-    /** Authoritative editing session; survives configuration changes with this ViewModel. */
-    val editorSession: EditorSessionApi,
+    /** Creates the Rust session of a new tab (ADR-0005 §1); fake in JVM tests. */
+    private val sessionFactory: EditorSessionFactory,
     private val documentIo: DocumentIo,
     /** Save transaction (T-0013); [com.hbcao.rcode.platform.document.AtomicDocumentSaver] in production. */
     private val documentSaver: DocumentSaver,
@@ -60,10 +65,25 @@ class MainViewModel(
      */
     private val draftStore: DraftStore? = null,
 ) : ViewModel() {
+    /** Tabs in display order and the active one (ADR-0005 §1); T-0038 renders them. */
+    private val documentHost = DocumentSessionHost(sessionFactory, logger)
+
+    /** Immutable tab snapshots for the (future) tab strip. */
+    val tabs: StateFlow<List<com.hbcao.rcode.state.session.TabUiState>> = documentHost.tabs
+
+    /** Stable identity of the active tab. */
+    val activeTabId: StateFlow<Long> = documentHost.activeTabId
+
+    /** The tab the editor, open and save flows operate on. */
+    private val activeDocument: DocumentSession get() = documentHost.activeSession
+
+    /** Session of the active tab; survives configuration changes with this ViewModel. */
+    val editorSession: EditorSessionApi get() = activeDocument.session
+
     private val _state = MutableStateFlow<MainUiState>(MainUiState.Loading)
     val state: StateFlow<MainUiState> = _state.asStateFlow()
 
-    private val _documentState = MutableStateFlow<DocumentUiState>(DocumentUiState.Untitled)
+    private val _documentState = MutableStateFlow<DocumentUiState>(documentHost.activeDocumentState())
     val documentState: StateFlow<DocumentUiState> = _documentState.asStateFlow()
 
     /** Non-null while a confirmation dialog (or a read) is in flight. */
@@ -127,31 +147,30 @@ class MainViewModel(
     val editorViewSettings: StateFlow<EditorViewSettings> = _editorViewSettings.asStateFlow()
 
     /** Document the next in-place save writes to; `null` until a file is opened (T-0013). */
-    var currentDocument: SavableDocument? = null
-        private set
+    val currentDocument: SavableDocument? get() = activeDocument.document
 
-    private var currentKey: DocumentKey? = null
+    private val currentKey: DocumentKey? get() = activeDocument.documentKey
 
     /** Version of the text that is on disk: the open result or the last successful save. */
-    private var lastSavedVersion: Long = editorSession.version()
-    private var documentId: Long = 0
+    private var lastSavedVersion: Long
+        get() = activeDocument.lastSavedVersion
+        set(value) {
+            activeDocument.lastSavedVersion = value
+        }
+
+    /** Identity of the active `EditorSession`; assigned by the host, never incremented here. */
+    private val documentId: Long get() = activeDocument.documentId
     private var openJob: Job? = null
 
     /** Format detected by the last `open`; drafts encode with it (Q-T22-2). */
-    private var currentFormat: DocumentFormat = DocumentFormat.NEW_FILE
-
-    /** Draft autosave (T-0022); `null` when no [draftStore] was injected. */
-    private val draftAutosave: DraftAutosaveController? =
-        draftStore?.let { store ->
-            DraftAutosaveController(
-                store = store,
-                session = editorSession,
-                scope = viewModelScope,
-                workDispatcher = workDispatcher,
-                ioDispatcher = ioDispatcher,
-                logger = logger,
-            )
+    private var currentFormat: DocumentFormat
+        get() = activeDocument.format
+        set(value) {
+            activeDocument.format = value
         }
+
+    /** Draft autosave of the active tab (T-0022); `null` when no store was injected. */
+    private val draftAutosave: DraftAutosaveController? get() = activeDocument.draftAutosave
 
     /** Identifies the active save, so a cancelled job cannot clear a newer request. */
     private var saveJob: Job? = null
@@ -185,14 +204,87 @@ class MainViewModel(
             workerDispatcher = workDispatcher,
             logger = logger,
             onHighlighted = { version -> _highlightVersion.value = version },
+            // Closing a tab is deferred to the worker, after its cancelled pass exits
+            // and its span cache was released (ADR-0005 §4). Only sessions that no tab
+            // references any more are closed, so `onCleared` cannot close twice.
+            // Only sessions that no tab references are closed by the worker callback;
+            // `closingSessions` lets `onCleared` avoid closing one twice.
+            onSessionClosed = { closed ->
+                closingSessions.remove(closed)
+                closed.close()
+            },
         )
 
+    /** Sessions queued for a close by the highlight worker; see `onCleared`. */
+    private val closingSessions =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet<EditorSessionApi>()
+
+    /** Global 128 MiB undo budget across all tabs (ADR-0005 §5). */
+    private val historyBudget =
+        HistoryBudgetController(
+            scope = viewModelScope,
+            workDispatcher = workDispatcher,
+            sessions = { documentHost.allSessions() },
+            activeTabId = { documentHost.activeTabId.value },
+            logger = logger,
+            onTrimmed = { trimmed ->
+                viewModelScope.launch {
+                    if (trimmed.contains(documentHost.activeTabId.value)) refreshEditHistory()
+                    documentHost.refresh()
+                }
+            },
+        )
+
+    /** 200 MiB / 180 MiB soft hint over all tabs (ADR-0005 §6). */
+    private val memoryPressure = MemoryPressureController({ documentHost.allSessions() })
+
+    /** Debounced low-frequency memory check while editing (ADR-0005 §6). */
+    private var memoryCheckJob: Job? = null
+
     init {
+        attachDraftAutosave(activeDocument)
         viewModelScope.launch { refresh() }
         refreshEditHistory()
+        documentHost.refresh()
+        memoryPressure.check()
         // V1/V5 (T-0023): once the core version is on its way, restore the newest draft
         // off the main thread; startup never waits for the draft I/O.
         draftStore?.let { store -> viewModelScope.launch { recoverLatestDraft(store) } }
+    }
+
+    /** Creates the per-tab autosave controller after the session was installed. */
+    private fun attachDraftAutosave(tab: DocumentSession) {
+        tab.draftAutosave =
+            draftStore?.let { store ->
+                DraftAutosaveController(
+                    store = store,
+                    session = tab.session,
+                    scope = viewModelScope,
+                    workDispatcher = workDispatcher,
+                    ioDispatcher = ioDispatcher,
+                    logger = logger,
+                )
+            }
+    }
+
+    /** Republishes the active tab's projection after a tab switch or identity change. */
+    private fun publishActive() {
+        val tab = activeDocument
+        _documentState.value = tab.documentState
+        _dirty.value = tab.dirty
+        refreshEditHistory()
+        documentHost.refresh()
+    }
+
+    /** Debounces a memory check to about once every two seconds while editing. */
+    private fun scheduleMemoryCheck() {
+        memoryCheckJob?.cancel()
+        memoryCheckJob =
+            viewModelScope.launch {
+                delay(MEMORY_CHECK_DELAY_MS)
+                memoryPressure.check()
+            }
     }
 
     /** Calls the Rust core off the main thread and publishes the result. */
@@ -219,6 +311,12 @@ class MainViewModel(
         if (openJob?.isActive == true) return
         if (_saveRequest.value != null || saveJob?.isActive == true) {
             logger("open: ignored while a save is pending (${key.uri})", null)
+            return
+        }
+        // ADR-0005 §2: a URI that is already open activates its tab; it is not read
+        // or opened a second time, so it cannot get two drafts or two writers.
+        documentHost.findByUri(key.uri)?.let { existing ->
+            activateSession(existing.tabId)
             return
         }
         val token = ++openToken
@@ -254,13 +352,18 @@ class MainViewModel(
      * so [runSave] recomputes it as well.
      */
     fun onDocumentVersionChanged(version: Long) {
-        val dirty = version != lastSavedVersion
+        val tab = activeDocument
+        tab.markEdited(System.currentTimeMillis())
+        val dirty = tab.dirty
         if (_dirty.value != dirty) _dirty.value = dirty
         refreshEditHistory()
+        documentHost.refresh()
         if (dirty) scheduleDraft(version)
         // T-0020: coalesces edits and parses on the background worker; scrolling and
         // caret moves never reach this method.
         syntaxHighlight.onVersionChanged(version)
+        historyBudget.scheduleCheck()
+        scheduleMemoryCheck()
     }
 
     /** Writes a pending draft immediately; `MainActivity.onStop` calls this (Q-T22-1). */
@@ -268,19 +371,25 @@ class MainViewModel(
         draftAutosave?.flushNow()
     }
 
-    private fun currentDraftKey(): DraftKey = currentKey?.let { DraftKey(it.uri) } ?: DraftKey.UNTITLED
+    private fun currentDraftKey(): DraftKey = activeDocument.draftKey
 
-    /** Hands the current version to the debounced autosave, off no thread (V7). */
+    /** Hands the active tab's version to its debounced autosave (V7). */
     private fun scheduleDraft(version: Long) {
-        val autosave = draftAutosave ?: return
-        val document = _documentState.value
+        val tab = activeDocument
+        val autosave = tab.draftAutosave ?: return
         val displayName =
-            when (document) {
-                DocumentUiState.Untitled -> DraftKey.UNTITLED_DISPLAY_NAME
-                is DocumentUiState.Opened -> document.fileName
+            if (tab.documentKey == null) {
+                DraftKey.UNTITLED_DISPLAY_NAME
+            } else {
+                tab.displayName
             }
-        val path = (document as? DocumentUiState.Opened)?.path
-        autosave.onVersionChanged(version, currentDraftKey(), currentFormat, path, displayName)
+        autosave.onVersionChanged(
+            version = version,
+            key = tab.draftKey,
+            format = tab.format,
+            path = tab.path.ifEmpty { null },
+            displayName = displayName,
+        )
     }
 
     // region bottom action bar (T-0028)
@@ -423,15 +532,14 @@ class MainViewModel(
         key: DocumentKey,
         token: Long,
     ) {
-        var discardedDraftKey: DraftKey? = null
+        val target = activeDocument
+        var created: EditorSessionApi? = null
         try {
-            if (editorSession.version() != lastSavedVersion) {
-                _openRequest.value = OpenRequest.ConfirmDiscard
-                if (!awaitConfirmation()) return
-                discardedDraftKey = currentDraftKey()
-            }
+            // ADR-0005 §2: opening never replaces the active tab unless it is still the
+            // pristine untitled one, so unsaved edits are not a reason to ask. The new
+            // file becomes its own tab and the edited tab stays open behind it.
             // V5: once the read starts, draft I/O must not overlap it.
-            draftAutosave?.pause()
+            target.draftAutosave?.pause()
             _openRequest.value = OpenRequest.Reading
 
             val readStarted = System.nanoTime()
@@ -453,10 +561,20 @@ class MainViewModel(
                 }
             }
 
+            // Decide whether the pristine untitled tab may be reused before the new
+            // session replaces it (ADR-0005 §2). The version check after `open` catches
+            // the user typing into the tab while the file was loading.
+            val reuse = target.isPristineUntitled && documentHost.activeSession === target
+            val targetVersion = target.session.version()
+
+            // A new session per tab (ADR-0005 §1); the document stays authoritative in
+            // Rust, Kotlin only chooses which tab receives it.
+            val session = sessionFactory.create()
+            created = session
             val openStarted = System.nanoTime()
             val opened =
                 try {
-                    withContext(workDispatcher) { editorSession.open(document.bytes) }
+                    withContext(workDispatcher) { session.open(document.bytes) }
                 } catch (e: DocumentOpenException) {
                     publishFailure(openFailure(e), e)
                     releaseQuietly(key)
@@ -464,41 +582,66 @@ class MainViewModel(
                 }
             val openNanos = System.nanoTime() - openStarted
 
-            val previousKey = currentKey
-            currentKey = key
-            currentDocument = document.savable
-            lastSavedVersion = opened.version
-            currentFormat = opened.format
-            _dirty.value = false
-            refreshEditHistory()
-            documentId += 1
-            _documentState.value =
-                DocumentUiState.Opened(document.displayName, document.path, document.canWrite, documentId)
-            // Q-T22-5: only after the new document really opened is the discarded
-            // text's draft removed; a failed open keeps the draft for recovery.
-            discardedDraftKey?.let { oldKey -> draftAutosave?.onDiscarded(oldKey) }
+            // A test factory may return the tab's own session; that is the same document
+            // and keeps the reuse decision valid.
+            val stillReusable =
+                reuse && (session === target.session || target.session.version() == targetVersion)
+            val tab =
+                if (stillReusable) {
+                    documentHost.replaceSession(
+                        tab = target,
+                        session = session,
+                        documentKey = key,
+                        displayName = document.displayName,
+                        path = document.path,
+                        canWrite = document.canWrite,
+                        document = document.savable,
+                        version = opened.version,
+                        format = opened.format,
+                    )
+                } else {
+                    documentHost.appendOpenedTab(
+                        session = session,
+                        documentKey = key,
+                        displayName = document.displayName,
+                        path = document.path,
+                        canWrite = document.canWrite,
+                        document = document.savable,
+                        version = opened.version,
+                        format = opened.format,
+                    )
+                }
+            // The session is owned by the tab now; every failure path below is past.
+            created = null
+            documentHost.retainDocument(key)
+            attachDraftAutosave(tab)
+            publishActive()
             // T-0020 Q-T20-2: the language follows the file name, never the path; the
             // first frame is already painted as plain text, spans arrive asynchronously.
-            syntaxHighlight.onDocumentOpened(document.displayName)
+            syntaxHighlight.onDocumentOpened(session, document.displayName, closePrevious = stillReusable)
+            historyBudget.checkSoon()
+            memoryPressure.check()
             logger(
                 "open: read=${readNanos / NANOS_PER_MILLI}ms" +
                     " decode=${openNanos / NANOS_PER_MILLI}ms" +
-                    " bytes=${document.bytes.size} format=${opened.format}",
+                    " bytes=${document.bytes.size} format=${opened.format}" +
+                    " tab=${tab.tabId} document=${tab.documentId} reuse=$stillReusable",
                 null,
             )
-            if (previousKey != null && previousKey != key) {
-                // Q-T12-5: drop the grant of the replaced document.
-                releaseQuietly(previousKey)
-            }
         } catch (e: CancellationException) {
+            created?.close()
             throw e
         } catch (e: Exception) {
             // Never swallow: the stack trace goes to logcat and the UI gets a generic
             // message; the current document stays untouched (architecture.md §3.5).
+            created?.close()
             logger("open: unexpected failure for ${key.uri}", e)
             publishFailure(OpenFailure.Internal, e)
         } finally {
-            draftAutosave?.resume()
+            target.draftAutosave?.resume()
+            // V5/T-0037: the tab that was just left writes its pending draft in the
+            // background; switching never waits for the disk.
+            target.draftAutosave?.flushNow()
             if (token == openToken) {
                 _openRequest.value = null
                 // Accept the next request as soon as the body is done, instead of
@@ -518,14 +661,94 @@ class MainViewModel(
         }
     }
 
+    /** Releases one grant taken for a failed open; never touches a live tab's grant. */
     private suspend fun releaseQuietly(key: DocumentKey) {
-        if (key == currentKey) return
         try {
             // A cancelled open must still drop the grant it took.
             withContext(NonCancellable + ioDispatcher) { documentIo.release(key) }
         } catch (e: Exception) {
             logger("open: releasing ${key.uri} failed", e)
         }
+    }
+
+    /**
+     * Drops one tab's reference to [key] and releases the grant when it was the last.
+     *
+     * ADR-0005 §2: the reference count is defensive (M2 opens a URI in at most one
+     * tab), but save-as and future workspace switching can share grants.
+     */
+    private suspend fun releaseTabDocument(key: DocumentKey) {
+        if (!documentHost.releaseDocument(key)) return
+        releaseQuietly(key)
+    }
+
+    /**
+     * Switches the editor to [tabId] (ADR-0005 §3), flushing the old tab's draft and
+     * rebinding highlighting. The full IME/scroll sequence belongs to T-0038.
+     */
+    fun activateSession(tabId: Long) {
+        val previous = activeDocument
+        if (previous.tabId == tabId) return
+        if (previous.isSaving) {
+            logger("activate: ignored while tab=${previous.tabId} is saving", null)
+            return
+        }
+        previous.draftAutosave?.flushNow()
+        val next = documentHost.activate(tabId) ?: return
+        attachDraftAutosaveIfMissing(next)
+        publishActive()
+        syntaxHighlight.onDocumentOpened(next.session, next.displayName.takeIf { next.documentKey != null })
+        historyBudget.checkSoon()
+        memoryPressure.check()
+    }
+
+    /**
+     * Closes [tabId] (T-0037 API; the tab strip and the dirty three-way dialog are
+     * T-0038). The session is released and closed on the highlight worker.
+     *
+     * A saving tab is never closed: its transaction may still write to the URI.
+     */
+    fun closeTab(tabId: Long) {
+        val tab = documentHost.find(tabId) ?: return
+        if (tab.isSaving) {
+            logger("close: ignored while tab=$tabId is saving", null)
+            return
+        }
+        // Cancel the highlight and let the worker release + close the session after
+        // the cancelled pass exits (ADR-0005 §4). The draft is deleted below, so the
+        // autosave timer is cancelled instead of being allowed to rewrite it.
+        tab.draftAutosave?.pause()
+        closingSessions += tab.session
+        syntaxHighlight.onDocumentClosed(tab.session)
+        val draftKey = tab.draftKey
+        val documentKey = tab.documentKey
+        val next = documentHost.close(tabId)
+        if (next != null && documentHost.activeSession === next) {
+            // The closed tab was active: rebind highlighting to the neighbour.
+            attachDraftAutosaveIfMissing(next)
+            syntaxHighlight.onDocumentOpened(
+                next.session,
+                next.displayName.takeIf { next.documentKey != null },
+            )
+        }
+        attachDraftAutosaveIfMissing(activeDocument)
+        publishActive()
+        viewModelScope.launch {
+            try {
+                withContext(ioDispatcher) { draftStore?.delete(draftKey) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("close: deleting the draft of $draftKey failed", e)
+            }
+            if (documentKey != null) releaseTabDocument(documentKey)
+        }
+        historyBudget.checkSoon()
+        memoryPressure.check()
+    }
+
+    private fun attachDraftAutosaveIfMissing(tab: DocumentSession) {
+        if (tab.draftAutosave == null) attachDraftAutosave(tab)
     }
 
     private fun publishFailure(
@@ -757,31 +980,44 @@ class MainViewModel(
         writable: WritableDocument?,
         opened: OpenedDocumentState,
     ) {
-        currentFormat = opened.format
-        documentId += 1
+        val tab = activeDocument
+        val highlightName: String?
         if (record.key == DraftKey.UNTITLED) {
-            currentKey = null
-            currentDocument = null
-            _documentState.value = DocumentUiState.Untitled
+            tab.documentKey = null
+            tab.document = null
+            tab.displayName = DraftKey.UNTITLED_DISPLAY_NAME
+            tab.path = ""
+            tab.canWrite = false
+            tab.draftKey = DraftKey.UNTITLED
+            tab.format = opened.format
+            tab.lastSavedVersion = opened.version - 1
+            highlightName = null
         } else {
-            currentKey = DocumentKey(record.key.value)
-            currentDocument = writable?.savable
-            _documentState.value =
-                DocumentUiState.Opened(
-                    fileName = writable?.displayName ?: record.displayName,
-                    path = writable?.path ?: record.path ?: record.key.value,
-                    canWrite = writable?.canWrite == true,
-                    documentId = documentId,
-                )
+            val key = DocumentKey(record.key.value)
+            val displayName = writable?.displayName ?: record.displayName
+            val path = writable?.path ?: record.path ?: record.key.value
+            // A restored file draft is a new document identity for the editor (M1
+            // reset the viewport on recovery); saving/save-as later keep it.
+            documentHost.replaceSession(
+                tab = tab,
+                session = tab.session,
+                documentKey = key,
+                displayName = displayName,
+                path = path,
+                canWrite = writable?.canWrite == true,
+                document = writable?.savable,
+                version = opened.version - 1,
+                format = opened.format,
+            )
+            documentHost.retainDocument(key)
+            highlightName = displayName
         }
-        lastSavedVersion = opened.version - 1
-        _dirty.value = true
+        publishActive()
+        _dirty.value = tab.dirty
         // `open` clears the Rust history, so Undo/Redo are disabled for the restored text.
         refreshEditHistory()
         // T-0020: highlight the restored file by its name; an untitled draft is plain text.
-        syntaxHighlight.onDocumentOpened(
-            if (record.key == DraftKey.UNTITLED) null else (writable?.displayName ?: record.displayName),
-        )
+        syntaxHighlight.onDocumentOpened(tab.session, highlightName)
     }
 
     /** Title of the restored document, used by the one-shot [RecoveryOutcome.Restored]. */
@@ -847,16 +1083,20 @@ class MainViewModel(
         key: DocumentKey?,
         token: Long,
     ) {
+        // The save belongs to the tab that was active when it started; a later tab
+        // switch must not redirect the write or the saved-version marker.
+        val tab = activeDocument
+        tab.isSaving = true
         // V5: draft I/O must not overlap a 10 MB save transaction.
-        draftAutosave?.pause()
-        val previousDraftKey = currentDraftKey()
+        tab.draftAutosave?.pause()
+        val previousDraftKey = tab.draftKey
         var needsDraftWrite = false
         try {
             val target =
                 if (key != null) {
                     adoptTarget(key) ?: return
                 } else {
-                    inPlaceTarget() ?: return publishInternal("save: no document to write")
+                    inPlaceTarget(tab) ?: return publishInternal("save: no document to write")
                 }
 
             // Encoding a 10 MB document allocates and runs the codec in Rust: never on
@@ -864,7 +1104,7 @@ class MainViewModel(
             val encodeStarted = System.nanoTime()
             val encoded =
                 try {
-                    withContext(workDispatcher) { editorSession.encode(editorSession.format()) }
+                    withContext(workDispatcher) { tab.session.encode(tab.session.format()) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -880,7 +1120,8 @@ class MainViewModel(
 
             when (result) {
                 SaveResult.Success ->
-                    needsDraftWrite = onSaved(target, encoded, encodeNanos, saveNanos, previousDraftKey)
+                    needsDraftWrite =
+                        onSaved(tab, target, encoded, encodeNanos, saveNanos, previousDraftKey)
                 is SaveResult.Failure ->
                     publishSaveFailure(result)
             }
@@ -892,14 +1133,17 @@ class MainViewModel(
             logger("save: unexpected failure for ${key?.uri}", e)
             _saveOutcome.value = SaveOutcome.Failed(SaveFailure.Internal)
         } finally {
+            tab.isSaving = false
             if (token == saveToken) {
                 _saveRequest.value = null
                 saveJob = null
             }
-            draftAutosave?.resume()
+            tab.draftAutosave?.resume()
             // Q-T13-5: edits made while the save ran still need a draft, now that the
-            // saved-version marker moved (V5).
-            if (needsDraftWrite && _dirty.value) scheduleDraft(editorSession.version())
+            // saved-version marker moved (V5). Only the active tab schedules writes.
+            if (needsDraftWrite && tab.dirty && documentHost.activeSession === tab) {
+                scheduleDraft(tab.session.version())
+            }
         }
     }
 
@@ -914,19 +1158,20 @@ class MainViewModel(
             null
         }
 
-    private fun inPlaceTarget(): SaveTarget? {
-        val savable = currentDocument ?: return null
-        val documentState = _documentState.value as? DocumentUiState.Opened ?: return null
+    private fun inPlaceTarget(tab: DocumentSession): SaveTarget? {
+        val savable = tab.document ?: return null
+        if (tab.documentKey == null) return null
         return SaveTarget(
-            displayName = documentState.fileName,
-            path = documentState.path,
-            canWrite = documentState.canWrite,
+            displayName = tab.displayName,
+            path = tab.path,
+            canWrite = tab.canWrite,
             savable = savable,
             adopted = null,
         )
     }
 
     private suspend fun onSaved(
+        tab: DocumentSession,
         target: SaveTarget,
         encoded: EncodedDocument,
         encodeNanos: Long,
@@ -937,18 +1182,21 @@ class MainViewModel(
         if (adopted != null) {
             // Q-T13-3/7: the text did not change, so the editor keeps its viewport and
             // the old grant is dropped only after the new document is the current one.
-            switchTo(adopted)
+            switchTo(tab, adopted)
         }
-        lastSavedVersion = encoded.version
-        refreshDirty()
-        refreshEditHistory()
-        // T-0020: "save as" may give the document its first (or a new) extension.
-        syntaxHighlight.onFileNameChanged(target.displayName)
-        val stillDirty = _dirty.value
-        draftAutosave?.let { autosave ->
+        tab.lastSavedVersion = encoded.version
+        if (documentHost.activeSession === tab) {
+            refreshDirty()
+            refreshEditHistory()
+            // T-0020: "save as" may give the document its first (or a new) extension.
+            syntaxHighlight.onFileNameChanged(target.displayName)
+        }
+        documentHost.refresh()
+        val stillDirty = tab.dirty
+        tab.draftAutosave?.let { autosave ->
             // Q-T22-5: the bytes on disk are current, so the draft is redundant. A
             // save-as also discards the old document's draft.
-            val savedKey = currentDraftKey()
+            val savedKey = tab.draftKey
             autosave.onSaved(savedKey, encoded.version)
             if (savedKey != previousDraftKey) autosave.onSaved(previousDraftKey, encoded.version)
         }
@@ -962,16 +1210,25 @@ class MainViewModel(
         return stillDirty
     }
 
-    private suspend fun switchTo(adopted: WritableDocument) {
-        val previousKey = currentKey
-        currentKey = adopted.key
-        currentDocument = adopted.savable
+    private suspend fun switchTo(
+        tab: DocumentSession,
+        adopted: WritableDocument,
+    ) {
+        val previousKey = tab.documentKey
+        tab.documentKey = adopted.key
+        tab.document = adopted.savable
+        tab.displayName = adopted.displayName
+        tab.path = adopted.path
+        tab.canWrite = adopted.canWrite
+        tab.draftKey = DraftKey(adopted.key.uri)
+        documentHost.retainDocument(adopted.key)
         // Same `documentId`: the text is unchanged, so the editor must not reset its
         // viewport, caret or scroll position on a save-as.
-        _documentState.value =
-            DocumentUiState.Opened(adopted.displayName, adopted.path, adopted.canWrite, documentId)
+        if (documentHost.activeSession === tab) {
+            _documentState.value = tab.documentState
+        }
         if (previousKey != null && previousKey != adopted.key) {
-            releaseQuietly(previousKey)
+            releaseTabDocument(previousKey)
         }
     }
 
@@ -1028,8 +1285,16 @@ class MainViewModel(
     // endregion
 
     override fun onCleared() {
+        // Stop any running parse before closing sessions; closing while a refresh is
+        // in flight would race the worker (ADR-0005 §4).
+        documentHost.allSessions().forEach { it.session.cancelHighlight() }
         syntaxHighlight.cancel()
-        editorSession.close()
+        historyBudget.cancel()
+        memoryCheckJob?.cancel()
+        // Sessions queued with a pending worker close are left to the worker; the
+        // others are closed here so a finished Activity does not keep native state.
+        documentHost.closeAll(except = closingSessions.toSet())
+        closingSessions.clear()
     }
 
     companion object {
@@ -1040,5 +1305,8 @@ class MainViewModel(
 
         /** Q-T34-6: wait this long before retrying a rebuild whose version moved on. */
         private const val WRAP_RETRY_DELAY_MS = 500L
+
+        /** ADR-0005 §6: low-frequency memory check while editing. */
+        private const val MEMORY_CHECK_DELAY_MS = 2_000L
     }
 }

@@ -380,7 +380,9 @@ fun MainScreen(viewModel: MainViewModel) {
                 ).also { editorHolder.view = it }
             },
             update = { view ->
-                view.showDocument(documentId)
+                // T-0037: a tab switch swaps the session; the id resets the viewport and
+                // the line layout cache. Idempotent while the same tab stays active.
+                view.rebindSession(viewModel.editorSession, documentId)
                 // T-0020: rebuild the row runs without re-laying out the text; a no-op
                 // until the worker reports a completed pass for the loaded version.
                 view.applyHighlightedVersion(highlightVersion)

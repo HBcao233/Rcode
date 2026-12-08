@@ -11,6 +11,7 @@ import com.hbcao.rcode.editor.EncodedDocument
 import com.hbcao.rcode.editor.HighlightKind
 import com.hbcao.rcode.editor.HighlightRefreshResult
 import com.hbcao.rcode.editor.HighlightSpanState
+import com.hbcao.rcode.editor.HistoryTrimResult
 import com.hbcao.rcode.editor.LineEdge
 import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.editor.OpenedDocumentState
@@ -162,6 +163,24 @@ class UniffiEditorSession(
     override fun setLanguageHint(fileName: String?): SyntaxLanguage? = native.setLanguageHint(fileName)?.toState()
 
     override fun refreshHighlight(): HighlightRefreshResult = native.refreshHighlight().toState()
+
+    override fun historyBytes(): Long = native.historyBytes().toLong()
+
+    override fun trimHistoryTo(maxBytes: Long): HistoryTrimResult {
+        val trim = native.trimHistoryTo(maxBytes.coerceAtLeast(0L).toULong())
+        return HistoryTrimResult(
+            remainingBytes = trim.remainingBytes.toLong(),
+            groupsRemoved = trim.groupsRemoved.toInt(),
+        )
+    }
+
+    override fun cancelHighlight() {
+        native.cancelHighlight()
+    }
+
+    override fun releaseHighlight(keepSpanCache: Boolean) {
+        native.releaseHighlight(keepSpanCache)
+    }
 
     override fun close() {
         native.close()

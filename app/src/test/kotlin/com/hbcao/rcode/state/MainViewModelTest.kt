@@ -62,7 +62,7 @@ class MainViewModelTest {
             val viewModel =
                 MainViewModel(
                     FakeBridge { "rcode-core 0.1.0" },
-                    FakeEditorSession(),
+                    testSessionFactory(FakeEditorSession()),
                     FakeDocumentIo(),
                     FakeDocumentSaver(),
                     StandardTestDispatcher(testScheduler),
@@ -78,7 +78,7 @@ class MainViewModelTest {
             val viewModel =
                 MainViewModel(
                     FakeBridge { throw IllegalStateException("boom") },
-                    FakeEditorSession(),
+                    testSessionFactory(FakeEditorSession()),
                     FakeDocumentIo(),
                     FakeDocumentSaver(),
                     StandardTestDispatcher(testScheduler),
@@ -94,7 +94,7 @@ class MainViewModelTest {
         val viewModel =
             MainViewModel(
                 FakeBridge { "rcode-core 0.1.0" },
-                session,
+                testSessionFactory(session),
                 FakeDocumentIo(),
                 FakeDocumentSaver(),
                 StandardTestDispatcher(),
@@ -297,7 +297,7 @@ class MainViewModelTest {
         }
 
     @Test
-    fun `edits make the document dirty and opening another file asks first`() =
+    fun `edits in one tab are kept when another file opens in a new tab`() =
         runTest {
             val first = DocumentKey("content://test/a.txt")
             val second = DocumentKey("content://test/b.txt")
@@ -311,7 +311,6 @@ class MainViewModelTest {
 
             viewModel.openDocument(first)
             advanceUntilIdle()
-            val opened = viewModel.documentState.value
 
             session.insertText("!")
             viewModel.onDocumentVersionChanged(session.version())
@@ -319,32 +318,24 @@ class MainViewModelTest {
 
             viewModel.openDocument(second)
             advanceUntilIdle()
-            assertEquals(OpenRequest.ConfirmDiscard, viewModel.openRequest.value)
-            assertEquals(1, io.openCount)
 
-            viewModel.cancelOpen()
-            advanceUntilIdle()
-            assertEquals(opened, viewModel.documentState.value)
-            assertEquals("!alpha", session.text())
-            assertTrue(viewModel.dirty.value)
+            // ADR-0005 §2: no discard prompt, the file gets its own tab and the edited
+            // tab stays open behind it.
             assertNull(viewModel.openRequest.value)
-
-            viewModel.openDocument(second)
-            advanceUntilIdle()
-            viewModel.confirmOpen()
-            advanceUntilIdle()
-
             assertEquals(
                 DocumentUiState.Opened("b.txt", path = "content://test/b.txt", canWrite = true, documentId = 2),
                 viewModel.documentState.value,
             )
-            assertEquals("beta", session.text())
+            assertEquals(viewModel.tabs.value.toString(), 2, viewModel.tabs.value.size)
+            assertEquals("a.txt", viewModel.tabs.value[0].displayName)
+            assertEquals(1L, viewModel.tabs.value[0].documentId)
             assertFalse(viewModel.dirty.value)
-            assertEquals(listOf(first), io.released)
+            // The first tab is still open, so its persisted grant is still needed.
+            assertTrue(io.released.isEmpty())
         }
 
     @Test
-    fun `untitled edits ask before being discarded`() =
+    fun `opening from a dirty untitled tab appends a tab and keeps the edit`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "alpha") }
@@ -357,9 +348,12 @@ class MainViewModelTest {
             viewModel.openDocument(key)
             advanceUntilIdle()
 
-            assertEquals(OpenRequest.ConfirmDiscard, viewModel.openRequest.value)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
-            assertEquals(0, io.openCount)
+            assertNull(viewModel.openRequest.value)
+            assertEquals(
+                DocumentUiState.Opened("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
+                viewModel.documentState.value,
+            )
+            assertEquals(2, viewModel.tabs.value.size)
         }
 
     @Test
@@ -432,7 +426,7 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                DocumentUiState.Opened("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 2),
+                DocumentUiState.Opened("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
                 viewModel.documentState.value,
             )
             assertTrue(io.released.isEmpty())
@@ -577,11 +571,11 @@ class MainViewModelTest {
 
             viewModel.openDocument(key)
             advanceUntilIdle()
-            // The untitled draft is dirty, so the open asks to discard it first.
-            assertEquals(OpenRequest.ConfirmDiscard, viewModel.openRequest.value)
-            viewModel.confirmOpen()
-            advanceUntilIdle()
 
+            // ADR-0005 §2: the dirty untitled tab stays open and the file gets a new
+            // tab; the new tab starts with no undo history.
+            assertNull(viewModel.openRequest.value)
+            assertEquals(2, viewModel.tabs.value.size)
             assertFalse(viewModel.editHistoryState.value.canUndo)
             assertFalse(viewModel.editHistoryState.value.canRedo)
         }
@@ -642,7 +636,7 @@ class MainViewModelTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         return MainViewModel(
             bridge = FakeBridge { "rcode-core 0.1.0" },
-            editorSession = session,
+            sessionFactory = testSessionFactory(session),
             documentIo = io,
             documentSaver = saver,
             workDispatcher = dispatcher,

@@ -157,7 +157,7 @@ class MainViewModelDraftTest {
         }
 
     @Test
-    fun `confirming discard and opening another file deletes the old draft`() =
+    fun `opening another file keeps the background tab's draft`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "alpha") }
@@ -172,21 +172,25 @@ class MainViewModelDraftTest {
 
             viewModel.openDocument(key)
             advanceUntilIdle()
-            assertEquals(OpenRequest.ConfirmDiscard, viewModel.openRequest.value)
-            assertFalse("nothing is deleted before the user confirms", store.deleted.contains(DraftKey.UNTITLED))
 
-            viewModel.confirmOpen()
-            advanceUntilIdle()
-
-            assertTrue(store.deleted.contains(DraftKey.UNTITLED))
-            assertEquals("alpha", session.text())
+            // ADR-0005 §2: the dirty untitled tab stays open, so its draft must stay
+            // too; nothing is "discarded" by opening a file.
+            assertNull(viewModel.openRequest.value)
+            assertFalse(store.deleted.contains(DraftKey.UNTITLED))
+            assertEquals(2, viewModel.tabs.value.size)
+            assertEquals("alpha", viewModel.editorSession.text())
         }
 
     @Test
-    fun `cancelling the discard prompt keeps the draft`() =
+    fun `cancelling a read keeps the dirty tab's draft`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
-            val io = FakeDocumentIo().apply { add(key, "alpha") }
+            val gate = CompletableDeferred<Unit>()
+            val io =
+                FakeDocumentIo().apply {
+                    add(key, "alpha")
+                    this.gate = gate
+                }
             val session = FakeEditorSession()
             val store = RecordingDraftStore()
             val viewModel = newViewModel(io, session, store)
@@ -197,11 +201,14 @@ class MainViewModelDraftTest {
 
             viewModel.openDocument(key)
             advanceUntilIdle()
+            assertEquals(OpenRequest.Reading, viewModel.openRequest.value)
+
             viewModel.cancelOpen()
             advanceUntilIdle()
 
             assertFalse(store.deleted.contains(DraftKey.UNTITLED))
             assertEquals(1, store.records.size)
+            assertEquals(1, viewModel.tabs.value.size)
         }
 
     private fun RecordingDraftStore.singlePayload(): String =
@@ -219,7 +226,7 @@ class MainViewModelDraftTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         return MainViewModel(
             bridge = FakeBridge(),
-            editorSession = session,
+            sessionFactory = testSessionFactory(session),
             documentIo = io,
             documentSaver = saver,
             workDispatcher = dispatcher,

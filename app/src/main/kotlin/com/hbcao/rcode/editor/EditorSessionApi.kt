@@ -215,6 +215,14 @@ data class EditorViewportSnapshot(
     val highlightTruncated: Boolean = false,
 )
 
+/** Result of [EditorSessionApi.trimHistoryTo] (ADR-0005 §5). */
+data class HistoryTrimResult(
+    /** Text bytes still held by the history after the trim. */
+    val remainingBytes: Long,
+    /** Number of closed undo/redo groups that were dropped (oldest first). */
+    val groupsRemoved: Int,
+)
+
 /**
  * Thin, testable facade over the Rust editing session (`EditorSession` via UniFFI).
  *
@@ -470,6 +478,48 @@ interface EditorSessionApi : AutoCloseable {
 
     /** Total visual rows in the document; at least 1. */
     fun visualRowCount(): Int
+
+    /**
+     * Text bytes currently held by the undo/redo history (ADR-0005 §5).
+     *
+     * Same count as the Rust `History::byte_len`: removed plus inserted text of
+     * every undo group, redo group and the open group. Read-only; it never changes
+     * the text, version, caret, selection or format. The global undo budget sums
+     * this value over all open tabs off the UI thread. The default returns `0` so a
+     * fake session needs no history support.
+     */
+    fun historyBytes(): Long = 0L
+
+    /**
+     * Drops the oldest closed undo/redo groups until at most [maxBytes] text bytes
+     * remain (ADR-0005 §5).
+     *
+     * The newest group and an open IME composition group are always kept, so the
+     * result may still exceed [maxBytes]. Only the history changes: text, version,
+     * caret, selection, `dirty` and format stay untouched. Call off the UI thread
+     * and never concurrently with `open`/`encode`/save of the same session.
+     */
+    fun trimHistoryTo(maxBytes: Long): HistoryTrimResult = HistoryTrimResult(historyBytes(), 0)
+
+    /**
+     * Asks an in-flight [refreshHighlight] to stop without blocking (ADR-0005 §4).
+     *
+     * Only the pass that had already started is affected; the next call refreshes
+     * normally. Safe to call from any thread. The default is a no-op.
+     */
+    fun cancelHighlight() = Unit
+
+    /**
+     * Drops the incremental syntax tree and optionally the span cache.
+     *
+     * With [keepSpanCache] `true` the cached spans survive and keep their
+     * generation (small documents keep their colours across a tab switch); with
+     * `false` the cache is invalidated and the next frame is plain text. Text,
+     * version, caret, selection, history and format are untouched. Call from the
+     * highlight worker after the cancelled pass returned, never while a refresh is
+     * still running. The default is a no-op.
+     */
+    fun releaseHighlight(keepSpanCache: Boolean) = Unit
 
     /**
      * Selects the highlighting language from a file name (T-0020 Q-T20-2).

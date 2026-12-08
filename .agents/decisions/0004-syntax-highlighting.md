@@ -127,6 +127,8 @@ pub struct Span { pub start_byte: u32, pub end_byte: u32, pub category: Category
   ```
 
   调用顺序固定：`buffer 应用编辑 → session.edit → session.highlight(新文本)`。偏移是 UTF-8 字节，位置是 `tree_sitter::Point`（行 + 行内字节列）；`rcode-syntax` 公开重导出 `Point`（D4 已批准）。`edit` 不做解析；多次 `edit` 可合并 dirty。会话内部持 `Arc<SyntaxEngine>`，FFI 对象不必再维护 engine 生命周期（Q-T19-2 选推荐项）。
+
+  **实现补充（T-0037，ADR-0005 §4，不改变本节决策）**：`SyntaxEngine` 由 `rcode_syntax::shared_engine()` 在进程内惰性构建并由所有文档共享（构造失败结果也缓存）；每个 `SyntaxSession` 只是持有一个 `Arc`，增量树仍按文档独立。`SyntaxEngine::highlight_cancellable` 与 `SyntaxSession::highlight_cancellable` 在 tree-sitter 的 parse/query progress callback 中检查取消，取消返回 `SyntaxError::Cancelled` 且不安装部分结果。
 - `SyntaxSession` **`Send + !Sync`**（`tree_sitter::Tree` 非 `Sync`）：一个文档一个 session，由调用方在 `Dispatchers.Default` 上按文档串行使用；不加内部锁（Q-T19-7）。`SyntaxEngine` 必须 `Send + Sync`，内无跨调用可变状态。
 - 编辑校验：越界/`start > old_end`/`new_end > text.len()` 返回 `SyntaxError::InvalidEdit`；`highlight` 的文本长度与编辑累计长度不符返回 `SyntaxError::LengthMismatch`；不得 panic。
 - 错误枚举：tsh 退出运行时后删除 `SyntaxError::Highlight`（其 `source` 是 `tree_sitter_highlight::Error`），新增 `InvalidEdit`/`LengthMismatch`；`with_engine` 与 `Point` 重导出同一批次冻结（D4 已批准）。

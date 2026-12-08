@@ -8,6 +8,7 @@ import com.hbcao.rcode.bridge.CoreBridge
 import com.hbcao.rcode.bridge.UniffiEditorSession
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.LineEnding
+import com.hbcao.rcode.instrumentedSessionFactory
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.SaveFailure
@@ -118,7 +119,7 @@ class DocumentSaveInstrumentedTest {
                 val viewModel =
                     MainViewModel(
                         bridge = FakeBridge(),
-                        editorSession = session,
+                        sessionFactory = instrumentedSessionFactory(session),
                         // `file://` has no persisted grant; this fake reports the document
                         // as writable so the view model saves in place instead of asking
                         // for a location.

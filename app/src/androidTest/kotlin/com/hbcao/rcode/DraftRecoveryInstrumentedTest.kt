@@ -63,7 +63,7 @@ class DraftRecoveryInstrumentedTest {
                 val viewModel =
                     MainViewModel(
                         bridge = UniffiCoreBridge(),
-                        editorSession = session,
+                        sessionFactory = instrumentedSessionFactory(session),
                         documentIo = UnusedDocumentIo,
                         documentSaver = UnusedDocumentSaver,
                         draftStore = store,

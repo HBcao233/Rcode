@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
  */
 class EditorView(
     context: Context,
-    private val session: EditorSessionApi,
+    session: EditorSessionApi,
     private val colors: EditorColors,
     /** Receives the new document version after every edit, open or undo/redo. */
     private val onVersionChanged: (Long) -> Unit = {},
@@ -93,7 +93,9 @@ class EditorView(
      */
     private val onWrapColumnsRequested: (Int) -> Unit = {},
 ) : View(context) {
-    private val inputHandler = EditorInputHandler(session)
+    /** Editing session of the active tab; replaced by [rebindSession] on a tab switch. */
+    private var session: EditorSessionApi = session
+    private var inputHandler = EditorInputHandler(session)
 
     /** Session font size in sp; mirrored from [EditorViewSettings] (T-0021, Q-T21-1). */
     private var textSizeSp: Int = EditorViewSettings.DEFAULT_TEXT_SIZE_SP
@@ -2975,6 +2977,7 @@ class EditorView(
         inputHandler.finishComposingText()
         dismissSelectionMenu()
         stopEdgeAutoScroll()
+        scroller.forceFinished(true)
         selectionDrag = DRAG_NONE
         selection = EditorSelectionState.collapsed(0)
         selectionRows = emptyList()
@@ -3017,6 +3020,36 @@ class EditorView(
      */
     fun showDocument(documentId: Long) {
         if (this.documentId == documentId) return
+        this.documentId = documentId
+        onDocumentOpened()
+    }
+
+    /**
+     * Rebinds this view to [newSession] and document [documentId] (T-0037, ADR-0005 §3).
+     *
+     * Minimal hand-over only: finishes the old composition, drops the selection,
+     * handles, menu, fling and layout cache, swaps the session and creates a fresh input
+     * handler, then asks the IME to query the new session. The full switch sequence
+     * (committing composition text, saving and restoring `scrollX`/`scrollY`, clamping
+     * and `restartInput` ordering) belongs to T-0038.
+     *
+     * The old `InputConnection` keeps referring to this view, so it can only write to
+     * the **new** session; it can never keep editing the old one.
+     */
+    fun rebindSession(
+        newSession: EditorSessionApi,
+        documentId: Long,
+    ) {
+        if (session === newSession) {
+            showDocument(documentId)
+            return
+        }
+        // Commit or drop the composition on the old session before it is unbound.
+        if (inputHandler.isComposing) inputHandler.finishComposingText()
+        session = newSession
+        inputHandler = EditorInputHandler(newSession)
+        // Resets the menu, handles, drag, fling, shift anchor, viewport, layout cache
+        // and asks the IME to query the new session.
         this.documentId = documentId
         onDocumentOpened()
     }

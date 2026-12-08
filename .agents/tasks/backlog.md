@@ -64,8 +64,8 @@ M1 欠账（并行，先跑基线）
   - 验收：ADR 记录取舍与代价（内存/FFI 调用量/`SyntaxSession` 生命周期）、被否决方案与理由；人类批准为 Accepted。
   - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui
 
-- [ ] **T-0037 会话层多文档支持**（依赖 T-0036）
-  - 任务单 `T-0037-document-sessions.md` - Ready（2026-12-08 起草；实现分支待领取）
+- [x] **T-0037 会话层多文档支持**（依赖 T-0036）
+  - 任务单 `T-0037-document-sessions.md` - Review（2026-12-08 实现完成，DoD 通过，待审查；设备用例待补测）
   - 范围（按 ADR-0005 方案 A）：Kotlin 侧 `DocumentSession` 持有者（`EditorSession` 集合、每文档 `SyntaxHighlightController`、按文档串行化、标签关闭时释放）；`rcode-ffi` 增加 `history_bytes`/`trim_history_to`/`cancel_highlight`/`release_highlight` 四个附加方法与共享 `SyntaxEngine`，现有编辑接口**不加**文档 id。
   - 包含：200 MiB 软提示的总量计量（提示 UI 归 T-0038）；后台标签不解析高亮（只保留当前标签的 worker）。
   - 注：原文“标签数量上限的强制”写于 Q17 确认前，已被 Q17/ADR-0005 取代（不设硬上限，仅软提示）。

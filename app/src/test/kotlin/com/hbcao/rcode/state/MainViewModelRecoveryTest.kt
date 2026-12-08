@@ -331,7 +331,7 @@ class MainViewModelRecoveryTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         return MainViewModel(
             bridge = FakeBridge(),
-            editorSession = session,
+            sessionFactory = testSessionFactory(session),
             documentIo = io,
             documentSaver = saver,
             workDispatcher = dispatcher,

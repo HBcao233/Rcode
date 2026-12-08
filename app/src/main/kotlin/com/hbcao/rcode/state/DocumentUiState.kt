@@ -20,8 +20,9 @@ sealed interface DocumentUiState {
      * @property path best-effort readable location, shown as the header subtitle; the UI
      *   front-ellipsizes long values.
      * @property canWrite `false` when only a read grant was obtained (read-only file).
-     * @property documentId increments on every successful open, so the editor view can
-     * reset its viewport even when the same file is opened twice.
+     * @property documentId identity of the bound `EditorSession`, assigned when a new
+     * session is installed, so the editor view resets its viewport and line layout cache.
+     * Saving, save-as and reloading the same file keep it (T-0037, ADR-0005 §1).
      */
     data class Opened(
         val fileName: String,

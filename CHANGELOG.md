@@ -4,6 +4,27 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### T-0037 (multi-document session layer)
+- Opening a file while another document is active no longer replaces the current
+  text: the new file gets its own tab (the original blank tab is still reused) and
+  the previous document stays open behind it. The tab strip and the close-tab
+  dialog arrive in T-0038, so until then the background tab is not reachable from
+  the UI and **no edits are discarded** by opening another file.
+- Each tab keeps its own Rust session, undo history, caret, selection and draft;
+  switching tabs is a view rebind, not a re-read/re-decode of the text. Only the
+  active tab is highlighted; switching cancels the old parse and releases its
+  incremental tree (span cache kept for documents up to 1 MiB).
+- Undo history now has a global 128 MiB budget shared by all tabs. When it is
+  exceeded, the least recently edited background tabs are trimmed first; tabs that
+  are composing IME text or saving are never trimmed. The per-document 64 MiB limit
+  still applies.
+- The total decoded size of all tabs is monitored with a 200 MiB soft hint that
+  resets below 180 MiB; it never blocks opening a file. The user-facing prompt is
+  part of T-0038.
+- `EditorSession` gains additive `history_bytes`, `trim_history_to`,
+  `cancel_highlight` and `release_highlight` bindings, and the syntax engine is now
+  built once per process and shared by every tab.
+
 ### Added
 - Android app skeleton (Kotlin + Jetpack Compose, minSdk 24, arm64-v8a only).
 - Rust core workspace under `core/` with `rcode-ffi` UniFFI export crate.

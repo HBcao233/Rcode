@@ -42,6 +42,23 @@ class FakeEditorSession(
     /** Overrides what `refreshHighlight` reports; `null` means "an empty complete pass". */
     var highlightResult: HighlightRefreshResult? = null
 
+    // Test hooks (T-0037): history budget and highlight lifecycle without Rust.
+
+    /** Text bytes reported by [historyBytes]. */
+    var historyBytesValue: Long = 0L
+
+    /** Bytes of the newest group that [trimHistoryTo] always keeps (like Rust). */
+    var newestHistoryGroupBytes: Long = 0L
+
+    /** Calls to [cancelHighlight]; a tab switch must cancel the old session. */
+    var cancelHighlightCalls: Int = 0
+
+    /** Arguments of every [releaseHighlight] call, in order. */
+    val releaseHighlightCalls: MutableList<Boolean> = mutableListOf()
+
+    /** Calls to [close]; a closed session must never be called again. */
+    var closeCalls: Int = 0
+
     /** Language selected by the last [setLanguageHint]. */
     var languageHint: SyntaxLanguage? = null
 
@@ -490,6 +507,28 @@ class FakeEditorSession(
             fallbackFull = false,
             elapsedMillis = 0,
         )
+    }
+
+    override fun historyBytes(): Long = historyBytesValue
+
+    override fun trimHistoryTo(maxBytes: Long): HistoryTrimResult {
+        val before = historyBytesValue
+        val remaining = minOf(before, maxBytes).coerceAtLeast(minOf(before, newestHistoryGroupBytes))
+        historyBytesValue = remaining
+        val groupsRemoved = if (remaining < before) 1 else 0
+        return HistoryTrimResult(remainingBytes = remaining, groupsRemoved = groupsRemoved)
+    }
+
+    override fun cancelHighlight() {
+        cancelHighlightCalls += 1
+    }
+
+    override fun releaseHighlight(keepSpanCache: Boolean) {
+        releaseHighlightCalls += keepSpanCache
+    }
+
+    override fun close() {
+        closeCalls += 1
     }
 
     /** Extension mapping mirroring `Language::from_path` for the JVM tests only. */

@@ -3,7 +3,7 @@
 - **ID**：T-0037
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：In Progress（2026-12-08 领取）
+- **状态**：Review（2026-12-08 11:16 实现完成，DoD 自检通过，待独立审查）
 - **负责人**：实现 agent `deepseek-v4p1-flash-1017 <high>`
 - **分支**：`feat/m2-t37-document-sessions`（从 `main` 创建；本草稿提交在 `docs/m2-t37-draft-session-task`）
 - **依赖**：T-0036 / ADR-0005（Accepted）；M1 的 T-0011（编辑会话）、T-0012（SAF 打开）、T-0013（保存事务）、T-0020（语法高亮）、T-0022/T-0023（草稿）；backlog Q16–Q18、Q32
@@ -163,16 +163,25 @@ ADR-0005 已选择**方案 A**：Kotlin 每个标签持有一个 `EditorSession`
 
 ## 验收标准
 
-- [ ] **V1 会话隔离**：两个标签交替切换后，各自的文本、版本、光标、选区、undo/redo 互不影响；在 A 标签撤销不会改变 B 标签，切回 B 仍可继续 B 的撤销栈。
-- [ ] **V2 身份语义**：`tabId` 在标签生命周期内不变；`documentId` 只在创建新 `EditorSession` 时递增；保存/另存为/同一文件重载不改变 `documentId`；复用原始空白标签加载文件时分配新 `documentId`。
-- [ ] **V3 生命周期**：打开同一 URI 激活已有标签而非新建；原始空白未命名标签被复用且失败可回滚；关闭非脏标签激活右邻/左邻；关闭最后一个标签后自动创建空未命名标签；`DocumentIo.release` 引用计数到最后一次引用才释放。
-- [ ] **V4 前台高亮**：切走标签后不再有该标签的 `refreshHighlight` 调用；切换时先取消、worker 退出后再释放；取消延迟实测 < 100 ms，或记录未达标原因与后续方案。
-- [ ] **V5 释放语义**：切走 ≤ 1 MiB 文档时保留 span 缓存且 generation 不变，切回先显示旧颜色；> 1 MiB 或关闭标签时增量树与 span 缓存均释放；释放不改变文本/版本/光标/选区/历史/格式。
-- [ ] **V6 撤销预算**：全局 128 MiB、单文档 64 MiB 生效；超预算先裁最旧的后台标签，裁剪不改变文本/版本/`dirty`，`canUndo/canRedo` 正确刷新；组合输入与保存事务中的会话不被裁。
-- [ ] **V7 内存软提示**：总字节数达到 200 MiB 发布一次事件，降到 180 MiB 以下重置；检查节流，不在每次按键遍历全部会话；事件不阻断打开。
+- [x] **V1 会话隔离**：两个标签交替切换后，各自的文本、版本、光标、选区、undo/redo 互不影响；在 A 标签撤销不会改变 B 标签，切回 B 仍可继续 B 的撤销栈。
+  - JVM：`MainViewModelTabsTest.tabs keep isolated text and undo history` 用两个独立假 session 验证文本、版本与 undo 不串；仪器用例 `DocumentSessionsInstrumentedTest.rebindingKeepsTwoDocumentsIsolated` 已编译（无设备未执行）。
+- [x] **V2 身份语义**：`tabId` 在标签生命周期内不变；`documentId` 只在创建新 `EditorSession` 时递增；保存/另存为/同一文件重载不改变 `documentId`；复用原始空白标签加载文件时分配新 `documentId`。
+  - `DocumentSessionHostTest` 与 `MainViewModelTabsTest` 覆盖；另存为身份不变沿用 `MainViewModelSaveTest`。
+- [x] **V3 生命周期**：打开同一 URI 激活已有标签而非新建；原始空白未命名标签被复用且失败可回滚；关闭非脏标签激活右邻/左邻；关闭最后一个标签后自动创建空未命名标签；`DocumentIo.release` 引用计数到最后一次引用才释放。
+  - `DocumentSessionHostTest` + `MainViewModelTabsTest`；打开失败回滚由 M1 测试继续覆盖（失败时不 `replaceSession`/`appendOpenedTab`）。
+- [x] **V4 前台高亮**：切走标签后不再有该标签的 `refreshHighlight` 调用；切换时先取消、worker 退出后再释放；取消延迟实测 < 100 ms，或记录未达标原因与后续方案。
+  - Rust：`cancel_highlight_stops_a_running_pass...` 在 1 MB Rust 文档上实测 **5.11 ms**（warm engine）；冷启动 554 ms 是进程级引擎首次编译，不属于取消延迟。仪器用例也已编译。
+- [x] **V5 释放语义**：切走 ≤ 1 MiB 文档时保留 span 缓存且 generation 不变，切回先显示旧颜色；> 1 MiB 或关闭标签时增量树与 span 缓存均释放；释放不改变文本/版本/光标/选区/历史/格式。
+  - Rust `release_highlight_keeps_or_drops_the_span_cache` 与 JVM `SyntaxHighlightControllerTest` 的 1 MiB 边界用例。
+- [x] **V6 撤销预算**：全局 128 MiB、单文档 64 MiB 生效；超预算先裁最旧的后台标签，裁剪不改变文本/版本/`dirty`，`canUndo/canRedo` 正确刷新；组合输入与保存事务中的会话不被裁。
+  - `HistoryBudgetControllerTest` 用可配置预算覆盖顺序、忙标签跳过、active 最后；Rust `trim_history_to_*` 验证不改变文本/版本/光标/选区/格式。
+- [x] **V7 内存软提示**：总字节数达到 200 MiB 发布一次事件，降到 180 MiB 以下重置；检查节流，不在每次按键遍历全部会话；事件不阻断打开。
+  - `MemoryPressureControllerTest` 覆盖 199/200/181/180/179 MiB 边界与迟滞；`MainViewModel` 编辑后 2 s 防抖、打开/关闭/切换立即检查。
 - [ ] **V8 最小重绑**：切换后 `EditorView` 行布局缓存按新 `documentId` 失效、视口重置；Shift 锚点/手柄/浮动菜单重置；旧 `InputConnection` 不再写入旧会话；`selection` 从新 session 读取。完整的滚动恢复与 IME 组合提交时序由 **T-0038** 验收，不计入本任务。
+  - 实现与仪器用例已编译（`rebindingKeepsTwoDocumentsIsolated`、`rebindingToAnotherDocumentIdInvalidatesTheLayoutCache`），**无设备未执行**；JVM 无法验证 Canvas 布局缓存，因此不勾选。
 - [ ] **V9 无回归**：单标签下的打开、编辑、保存、另存为、草稿自动保存/恢复、语法高亮、IME、软换行、行号、硬件键盘行为与 M1 一致；相关 JVM 与仪器测试全绿（无设备时仪器测试仅编译）。
-- [ ] **V10 完成定义**：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；`compileDebugAndroidTestKotlin` 通过；`architecture.md` 与 ADR-0004 实现说明已更新；任务单附实际命令与结果摘要。
+  - JVM 362 个既有测试 + 新增用例全绿；仪器仅编译。M1 的“打开另一个文件替换当前文档”按 ADR-0005 改成新标签，已写入 `CHANGELOG.md`；真机手选用例因无设备未执行，不勾选。
+- [x] **V10 完成定义**：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug` 通过；`compileDebugAndroidTestKotlin` 通过；`architecture.md` 与 ADR-0004 实现说明已更新；任务单附实际命令与结果摘要。
 
 ## 计划
 
@@ -186,18 +195,36 @@ ADR-0005 已选择**方案 A**：Kotlin 每个标签持有一个 `EditorSession`
 
 ## 阻塞
 
-- 实现未开始，无技术阻塞。
-- 环境限制：无真机/模拟器（Q32）。不影响 Rust/JVM 实现与仪器测试编译，但 V1/V4/V8 的仪器断言和真机手选用例需设备后补测；不得把未执行项写成“通过”。
+- 环境限制：无真机/模拟器（Q32）。`connectedDebugAndroidTest` 与真机手选用例未执行；仪器用例只做到编译通过，V8/V9 中依赖设备的断言不勾选。
+- 需设备后补测：`DocumentSessionsInstrumentedTest`（两会话隔离、布局缓存按 `documentId` 失效、取消延迟）、M1 单标签回归手选用例、切换标签的滚动/IME 时序（后者属 T-0038）。
+- 未发现技术阻塞；Rust/JVM 实现与检查全部通过。
 
 ## 验证记录
 
-（实现 agent 填写：环境、命令、结果摘要、未执行项与原因。）
+环境：Termux（Android aarch64），cargo 1.99.1，JDK 21，Android SDK/NDK 已配置；`adb devices` 为空（Q32）。由于设备内存有限，Rust 测试用 `ulimit -v` 限制虚拟内存，避免测试进程拖垮系统；这也会在取消测试中阻止意外大分配。
+
+实际运行的命令与结果：
+
+| 命令 | 结果 |
+|---|---|
+| `cd core && cargo fmt --all -- --check` | 通过（无输出） |
+| `cd core && cargo clippy --workspace --all-targets -- -D warnings` | 通过（`Finished dev profile`） |
+| `cd core && cargo test --workspace` | 通过：rcode-buffer 76、rcode-ffi 90、rcode-fs 23+3、rcode-syntax 46 + 集成/快照/属性测试共 26、doc-tests 2；0 failed |
+| `cargo test -p rcode-ffi --lib cancel_highlight -- --nocapture` | 通过；warm engine 取消延迟 **5.11 ms**（目标 < 100 ms）；冷启动首次引擎编译 554 ms 不计入取消延迟 |
+| `./gradlew :app:ktlintCheck` | 通过 |
+| `./gradlew :app:testDebugUnitTest` | 通过：391 个 JVM 测试（362 既有 + 新增 host/budget/memory/tabs/highlight 用例） |
+| `./gradlew :app:assembleDebug` | 通过（APK 产出） |
+| `./gradlew :app:compileDebugAndroidTestKotlin` | 通过；未执行 `connectedDebugAndroidTest`（无设备） |
+
+未执行项：`./gradlew :app:connectedDebugAndroidTest`、真机手动回归、真机滚动/IME 切换时序（T-0038）、正式多标签切换基准（T-0025/T-0038）。
+
+新增/更新的测试文件：`core/crates/rcode-buffer/src/history.rs`（trim）、`core/crates/rcode-ffi/src/editor.rs`（history/cancel/release/shared engine）、`core/crates/rcode-syntax/src/{engine,session}/tests.rs`（取消、共享引擎）、`app/src/test/.../session/DocumentSessionHostTest.kt`、`HistoryBudgetControllerTest.kt`、`MemoryPressureControllerTest.kt`、`MainViewModelTabsTest.kt`、`SyntaxHighlightControllerTest.kt`、`app/src/androidTest/.../DocumentSessionsInstrumentedTest.kt`。
 
 ## 交接记录
 
-- 日期：2026-12-08 09:52
-- 分支与提交：本草稿在 `docs/m2-t37-draft-session-task`；实现分支 `feat/m2-t37-document-sessions` 待领取时创建。
-- 已完成：起草任务单，确认与 ADR-0005/Q16–Q18 的对应关系，标注 backlog 两处过时表述；未改代码。
-- 未完成：实现与验证均未开始。
-- 测试结果：未运行（纯文档变更）。
-- 下一步建议：实现 agent 领取后先读 ADR-0005 全文与本文“现状与约束”，按建议顺序先落 Rust 原语与 JVM 会话层测试，再改 `MainViewModel`/`EditorView`；有设备后补仪器与手动用例。
+- 日期：2026-12-08
+- 分支与提交：`feat/m2-t37-document-sessions`（从 `main` 创建）；最后一个提交见 `git log -1`。
+- 已完成：Rust 历史计量/裁剪、进程级共享 `SyntaxEngine`、可取消/可释放高亮；Kotlin `state/session/`（工厂、`DocumentSession`、`DocumentSessionHost`、`HistoryBudgetController`、`MemoryPressureController`）；`MainViewModel` 单文档字段迁入标签、`EditorView` 最小重绑与 `MainScreen` 接入；JVM/Rust 测试与文档更新。
+- 未完成：设备上的仪器断言与手动回归（Q32）；T-0038 的标签栏、完整切换时序、关闭脏标签三选与软提示 UI 不在本任务范围。
+- 测试结果：见上表；仪器测试仅编译。
+- 下一步建议：审查 `MainViewModel` 的打开/保存/关闭状态机与高亮 worker 的关闭时序。有设备后先跑 `connectedDebugAndroidTest`，再补 T-0038 的标签栏并复测切换。

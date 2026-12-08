@@ -62,7 +62,7 @@ class BottomActionBarInstrumentedTest {
         io = InMemoryDocumentIo()
         saver = InMemorySaver()
         session = CountingSession(UniffiEditorSession())
-        viewModel = MainViewModel(UniffiCoreBridge(), session, io, saver)
+        viewModel = MainViewModel(UniffiCoreBridge(), instrumentedSessionFactory(session), io, saver)
     }
 
     @After
