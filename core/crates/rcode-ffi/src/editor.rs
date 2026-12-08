@@ -431,6 +431,18 @@ pub struct EncodedDocument {
     pub bytes: Vec<u8>,
 }
 
+/// Result of [`EditorSession::trim_history_to`].
+///
+/// Only the undo/redo history changed: the text, version, caret, selection, format
+/// and all view state stay exactly as they were.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryTrim {
+    /// Text bytes still held by the history after the trim.
+    pub remaining_bytes: u64,
+    /// Number of closed undo/redo groups that were dropped (oldest first).
+    pub groups_removed: u32,
+}
+
 /// One editing session for a single document. Thread-safe; created from Kotlin as
 /// `EditorSession()`, which starts with an empty `untitled.txt`.
 #[derive(uniffi::Object)]
@@ -1201,6 +1213,40 @@ impl EditorSession {
     /// opening a file must not be an undoable step.
     pub fn clear_history(&self) {
         self.lock().history.clear();
+    }
+
+    /// Text bytes currently held by the undo/redo history of this document.
+    ///
+    /// The count is the same as `rcode-buffer`'s `History::byte_len`: removed plus
+    /// inserted text of every undo group, every redo group and the open group.
+    /// String headers are not counted. Read-only: it never changes the text, the
+    /// version, the caret, the selection, the format or the history itself.
+    ///
+    /// The app sums this value over all open documents for its global undo budget
+    /// (ADR-0005 §5); it is cheap and may be called off the UI thread.
+    pub fn history_bytes(&self) -> u64 {
+        self.lock().history.byte_len() as u64
+    }
+
+    /// Drops the oldest closed undo/redo groups until the history holds at most
+    /// `max_bytes` text bytes.
+    ///
+    /// This is the Rust half of the app's global 128 MiB undo budget (ADR-0005 §5):
+    /// groups are removed oldest first and the newest group and the open IME group
+    /// are always kept, so the result may still exceed `max_bytes`. Only the
+    /// history changes: the text, version, caret, selection, `dirty` and format are
+    /// untouched, which is why trimming never invalidates the render cache or the
+    /// saved-version marker.
+    ///
+    /// Callers must serialise this with `open`, `save` and `encode` of the same
+    /// session; it does not run on the UI thread for large histories.
+    pub fn trim_history_to(&self, max_bytes: u64) -> HistoryTrim {
+        let limit = max_bytes.min(usize::MAX as u64) as usize;
+        let trim = self.lock().history.trim_to(limit);
+        HistoryTrim {
+            remaining_bytes: trim.remaining_bytes as u64,
+            groups_removed: trim.groups_removed,
+        }
     }
 
     /// Marks the following edits as one IME composition.
@@ -3412,6 +3458,123 @@ mod tests {
             (6, 9),
             "the span is clipped to the window start"
         );
+    }
+
+    #[test]
+    fn history_bytes_does_not_change_the_document() {
+        let session = EditorSession::new();
+        assert_eq!(session.history_bytes(), 0);
+        session.insert_text("abc".into());
+        session.end_composition();
+        let version = session.version();
+        let cursor = session.cursor();
+        let selection = session.selection();
+        let format = session.format();
+        assert_eq!(session.history_bytes(), 3);
+        assert_eq!(session.version(), version);
+        assert_eq!(session.cursor(), cursor);
+        assert_eq!(session.selection(), selection);
+        assert_eq!(session.format(), format);
+        assert_eq!(session.text(), "abc");
+    }
+
+    #[test]
+    fn trim_history_to_above_the_current_size_is_a_noop() {
+        let session = EditorSession::new();
+        session.insert_text("abc".into());
+        session.end_composition();
+        session.insert_text("de".into());
+        session.end_composition();
+        let before = session.history_bytes();
+        let trim = session.trim_history_to(before);
+        assert_eq!(
+            trim,
+            HistoryTrim {
+                remaining_bytes: before,
+                groups_removed: 0,
+            }
+        );
+        assert_eq!(session.history_bytes(), before);
+    }
+
+    #[test]
+    fn trim_history_to_zero_drops_the_oldest_groups_only() {
+        let session = EditorSession::new();
+        session.insert_text("abc".into());
+        session.end_composition();
+        session.insert_text("de".into());
+        session.end_composition();
+        let version = session.version();
+        let format = session.format();
+        session.set_selection(1, 4);
+        let cursor = session.cursor();
+        let selection = session.selection();
+
+        let trim = session.trim_history_to(0);
+        assert_eq!(trim.groups_removed, 1);
+        assert_eq!(trim.remaining_bytes, 2);
+        assert_eq!(session.history_bytes(), 2);
+        // Only the history changed.
+        assert_eq!(session.text(), "abcde");
+        assert_eq!(session.version(), version);
+        assert_eq!(session.cursor(), cursor);
+        assert_eq!(session.selection(), selection);
+        assert_eq!(session.format(), format);
+        // The newest group is still undoable; the dropped one is gone.
+        assert!(session.can_undo());
+        assert_eq!(session.undo(), Some(version + 1));
+        assert_eq!(session.text(), "abc");
+        assert!(!session.can_undo());
+    }
+
+    #[test]
+    fn trim_history_to_zero_keeps_the_newest_single_group() {
+        let session = EditorSession::new();
+        session.insert_text("abc".into());
+        session.end_composition();
+        let trim = session.trim_history_to(0);
+        assert_eq!(trim.groups_removed, 0);
+        assert_eq!(trim.remaining_bytes, 3);
+        assert!(session.can_undo());
+    }
+
+    #[test]
+    fn trim_history_counts_redo_groups_and_keeps_the_newest() {
+        let session = EditorSession::new();
+        session.insert_text("abc".into());
+        session.end_composition();
+        session.insert_text("de".into());
+        session.end_composition();
+        let after_two = session.version();
+        assert_eq!(session.undo(), Some(after_two + 1));
+        assert_eq!(session.text(), "abc");
+        assert!(session.can_redo());
+        assert!(session.can_undo());
+
+        let trim = session.trim_history_to(0);
+        assert_eq!(trim.groups_removed, 1);
+        assert_eq!(trim.remaining_bytes, 2);
+        assert!(!session.can_undo());
+        assert!(session.can_redo());
+        assert_eq!(session.redo(), Some(after_two + 2));
+        assert_eq!(session.text(), "abcde");
+    }
+
+    #[test]
+    fn trim_history_keeps_the_open_composition_group() {
+        let session = EditorSession::new();
+        session.begin_composition();
+        session.insert_text("ab".into());
+        // Still composing: the group is open and must not be dropped.
+        let trim = session.trim_history_to(0);
+        assert_eq!(trim.groups_removed, 0);
+        assert_eq!(trim.remaining_bytes, 2);
+        session.insert_text("c".into());
+        session.end_composition();
+        assert!(session.can_undo());
+        let version = session.version();
+        assert_eq!(session.undo(), Some(version + 1));
+        assert_eq!(session.text(), "");
     }
 
     #[track_caller]

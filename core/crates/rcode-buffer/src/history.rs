@@ -134,6 +134,15 @@ pub struct History {
     composing: bool,
 }
 
+/// Result of [`History::trim_to`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryTrim {
+    /// Text bytes still held after the trim (equal to [`History::byte_len`]).
+    pub remaining_bytes: usize,
+    /// Number of closed undo/redo groups that were dropped.
+    pub groups_removed: u32,
+}
+
 impl History {
     /// Creates an empty history that keeps at most `byte_limit` text bytes.
     ///
@@ -193,6 +202,44 @@ impl History {
     /// headers are not counted).
     pub fn byte_len(&self) -> usize {
         self.byte_len
+    }
+
+    /// Drops the oldest **closed** undo/redo groups until the history holds at
+    /// most `max_bytes` text bytes.
+    ///
+    /// Groups are removed oldest first: the front of the undo stack (the oldest
+    /// edit) and then the back of the redo stack (the oldest undone group). The
+    /// open group is never dropped and can therefore keep the history above
+    /// `max_bytes`; the newest closed group is likewise always kept. This is the
+    /// global-budget primitive used by the app; the per-document [`UNDO_BYTE_LIMIT`]
+    /// remains enforced by [`Self::truncate`] as usual.
+    ///
+    /// Only the history is modified: the caller's text, version, caret, selection
+    /// and format are untouched. Undo groups that are removed can no longer be
+    /// replayed, so [`Self::can_undo`] / [`Self::can_redo`] may turn `false`.
+    ///
+    /// Returns the remaining text bytes and how many groups were dropped.
+    pub fn trim_to(&mut self, max_bytes: usize) -> HistoryTrim {
+        let mut groups_removed = 0u32;
+        while self.byte_len > max_bytes {
+            let groups = self.undo.len() + self.redo.len() + usize::from(self.pending.is_some());
+            if groups <= 1 {
+                break;
+            }
+            let group = if let Some(group) = self.undo.pop_front() {
+                group
+            } else if let Some(group) = self.redo.pop_back() {
+                group
+            } else {
+                break;
+            };
+            self.byte_len = self.byte_len.saturating_sub(group.bytes);
+            groups_removed = groups_removed.saturating_add(1);
+        }
+        HistoryTrim {
+            remaining_bytes: self.byte_len,
+            groups_removed,
+        }
     }
 
     /// Records the successful edit described by `edit`.
@@ -950,6 +997,152 @@ mod tests {
         assert_eq!(history.byte_len(), 0);
         assert_eq!(history.undo_len(), 0);
         assert_eq!(history.redo_len(), 0);
+    }
+
+    #[test]
+    fn trim_on_empty_history_is_a_noop() {
+        let mut history = History::new(UNDO_BYTE_LIMIT);
+        let trim = history.trim_to(0);
+        assert_eq!(
+            trim,
+            HistoryTrim {
+                remaining_bytes: 0,
+                groups_removed: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn trim_above_current_size_is_a_noop() {
+        let (mut buffer, mut history, now) = setup("");
+        apply(&mut history, &mut buffer, 0..0, "abcd", 0, now);
+        let before = history.byte_len();
+        let trim = history.trim_to(before + 100);
+        assert_eq!(trim.remaining_bytes, before);
+        assert_eq!(trim.groups_removed, 0);
+        assert_eq!(history.byte_len(), before);
+    }
+
+    #[test]
+    fn trim_keeps_the_newest_group() {
+        let (mut buffer, mut history, now) = setup("");
+        apply(&mut history, &mut buffer, 0..0, "abc", 0, now);
+        history.end_composition();
+        let trim = history.trim_to(0);
+        assert!(trim.remaining_bytes > 0);
+        assert_eq!(trim.groups_removed, 0);
+        assert!(history.can_undo());
+        assert_eq!(history.byte_len(), trim.remaining_bytes);
+    }
+
+    #[test]
+    fn trim_drops_the_oldest_closed_groups_first() {
+        let (mut buffer, mut history, now) = setup("");
+        apply(&mut history, &mut buffer, 0..0, "old", 0, now);
+        history.end_composition();
+        apply(
+            &mut history,
+            &mut buffer,
+            3..3,
+            "middle",
+            3,
+            now + MERGE_WINDOW * 2,
+        );
+        history.end_composition();
+        apply(
+            &mut history,
+            &mut buffer,
+            9..9,
+            "new",
+            9,
+            now + MERGE_WINDOW * 4,
+        );
+        history.end_composition();
+        assert_eq!(history.undo_len(), 3);
+
+        let trim = history.trim_to("new".len());
+        assert_eq!(trim.groups_removed, 2);
+        assert_eq!(trim.remaining_bytes, "new".len());
+        assert_eq!(history.undo_len(), 1);
+        assert_eq!(history.byte_len(), trim.remaining_bytes);
+
+        // The surviving group is the newest edit.
+        assert_eq!(undo_one(&mut history, &mut buffer), Some(9));
+        assert_eq!(buffer.to_string(), "oldmiddle");
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn trim_counts_redo_groups_after_the_undo_stack_is_empty() {
+        let (mut buffer, mut history, now) = setup("");
+        apply(&mut history, &mut buffer, 0..0, "one", 0, now);
+        history.end_composition();
+        apply(
+            &mut history,
+            &mut buffer,
+            3..3,
+            "two",
+            3,
+            now + MERGE_WINDOW * 2,
+        );
+        history.end_composition();
+        // Undo the newest group: undo = ["one"], redo = ["two"].
+        assert!(undo_one(&mut history, &mut buffer).is_some());
+        assert_eq!(history.undo_len(), 1);
+        assert_eq!(history.redo_len(), 1);
+
+        let trim = history.trim_to(0);
+        assert_eq!(trim.groups_removed, 1);
+        // The newest group overall (the redo one) is kept.
+        assert_eq!(trim.remaining_bytes, "two".len());
+        assert!(history.can_redo());
+        assert!(!history.can_undo());
+        assert_eq!(redo_one(&mut history, &mut buffer), Some(6));
+        assert_eq!(buffer.to_string(), "onetwo");
+    }
+
+    #[test]
+    fn trim_keeps_the_open_group_and_does_not_close_it() {
+        let (mut buffer, mut history, now) = setup("");
+        apply(&mut history, &mut buffer, 0..0, "ab", 0, now);
+        // The group is still open and may merge with the next edit.
+        let trim = history.trim_to(0);
+        assert_eq!(trim.groups_removed, 0);
+        assert_eq!(trim.remaining_bytes, 2);
+        apply(
+            &mut history,
+            &mut buffer,
+            2..2,
+            "c",
+            2,
+            now + Duration::from_millis(1),
+        );
+        assert!(undo_one(&mut history, &mut buffer).is_some());
+        assert_eq!(buffer.to_string(), "");
+    }
+
+    #[test]
+    fn trim_result_matches_byte_len_afterwards() {
+        let (mut buffer, mut history, now) = setup("");
+        for (index, text) in ["aa", "bbbb", "cccccc"].into_iter().enumerate() {
+            let at = buffer.len_bytes();
+            apply(
+                &mut history,
+                &mut buffer,
+                at..at,
+                text,
+                at,
+                now + MERGE_WINDOW * (index as u32 * 2 + 1),
+            );
+            history.end_composition();
+        }
+        for budget in [0, 2, 4, 7, 11, 100] {
+            let trim = history.trim_to(budget);
+            assert_eq!(history.byte_len(), trim.remaining_bytes);
+            let trim_again = history.trim_to(budget);
+            assert_eq!(trim_again.groups_removed, 0);
+            assert_eq!(trim_again.remaining_bytes, trim.remaining_bytes);
+        }
     }
 
     #[test]
