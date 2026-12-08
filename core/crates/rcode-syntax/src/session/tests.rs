@@ -14,7 +14,7 @@ use proptest::test_runner::{Config, FileFailurePersistence};
 
 use super::{SyntaxSession, TextEdit};
 use crate::test_text::{PIECES, apply, char_boundaries, piece_text};
-use crate::{Language, Span, SyntaxEngine};
+use crate::{Language, Span, SyntaxEngine, SyntaxError};
 
 fn engine() -> Arc<SyntaxEngine> {
     static ENGINE: OnceLock<Arc<SyntaxEngine>> = OnceLock::new();
@@ -116,6 +116,7 @@ fn check_sequence(
             &text,
             language,
             None,
+            None,
         )
         .map_err(|error| TestCaseError::fail(format!("fresh parse: {error}")))?;
         prop_assert_eq!(
@@ -149,9 +150,14 @@ fn check_sequence(
         .tree
         .as_ref()
         .ok_or_else(|| TestCaseError::fail("incremental tree is missing"))?;
-    let fresh =
-        crate::engine::parse_document(&engine.compiled(language).grammar, &text, language, None)
-            .map_err(|error| TestCaseError::fail(format!("fresh parse: {error}")))?;
+    let fresh = crate::engine::parse_document(
+        &engine.compiled(language).grammar,
+        &text,
+        language,
+        None,
+        None,
+    )
+    .map_err(|error| TestCaseError::fail(format!("fresh parse: {error}")))?;
     prop_assert_eq!(
         tree.root_node().to_sexp(),
         fresh.root_node().to_sexp(),
@@ -189,6 +195,37 @@ fn sequence() -> impl Strategy<Value = (String, Steps)> {
             1..=8,
         ),
     )
+}
+
+#[test]
+fn cancelled_highlight_drops_state_and_the_next_pass_recovers() {
+    let engine = engine();
+    let mut session = SyntaxSession::with_engine(engine, Language::Rust);
+    let text = "fn main() { let x = 1; }\n".to_string();
+    let cancelled = || true;
+    assert!(matches!(
+        session.highlight_cancellable(&text, Some(&cancelled)),
+        Err(SyntaxError::Cancelled)
+    ));
+    assert!(session.spans().is_empty());
+    let spans = session.highlight(&text).unwrap().to_vec();
+    assert!(!spans.is_empty());
+}
+
+#[test]
+fn cancelling_after_a_full_pass_leaves_the_previous_spans_usable() {
+    let engine = engine();
+    let mut session = SyntaxSession::with_engine(engine, Language::Rust);
+    let text = "fn main() { let x = 1; }\n".to_string();
+    let first = session.highlight(&text).unwrap().to_vec();
+    assert!(!first.is_empty());
+    // No edit happened, so the cancelled pass returns the cached spans without
+    // touching the tree: cancellation checks only run on real work.
+    let cancelled = || true;
+    let cached = session
+        .highlight_cancellable(&text, Some(&cancelled))
+        .unwrap();
+    assert_eq!(cached, first.as_slice());
 }
 
 proptest! {

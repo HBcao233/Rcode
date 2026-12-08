@@ -14,11 +14,14 @@
 
 use core::ops::Range;
 
+use core::ops::ControlFlow;
+
 use tree_sitter::{
-    Language as Grammar, Parser, Query, QueryCursor, StreamingIterator, Tree, TreeCursor,
+    Language as Grammar, ParseOptions, ParseState, Parser, Query, QueryCursor, QueryCursorOptions,
+    QueryCursorState, StreamingIterator, Tree, TreeCursor,
 };
 
-use crate::{Category, Language, Span, SyntaxError, capture::category_for};
+use crate::{CancelCheck, Category, Language, Span, SyntaxError, capture::category_for};
 
 /// Vendored highlight queries (ADR-0004 §2). The query text is pinned with the
 /// grammar version, so it is a compile-time constant, not a runtime asset.
@@ -138,6 +141,25 @@ impl SyntaxEngine {
     /// Callers should degrade to "no highlighting for this pass" instead of
     /// blocking editing (ADR-0004 §7).
     pub fn highlight(&self, language: Language, text: &str) -> Result<Vec<Span>, SyntaxError> {
+        self.highlight_cancellable(language, text, None)
+    }
+
+    /// Same as [`Self::highlight`], but stops early when `cancel` returns `true`.
+    ///
+    /// The check runs in tree-sitter's parse **and** query progress callbacks, so
+    /// both phases of a large file are interruptible. A cancelled pass returns
+    /// [`SyntaxError::Cancelled`] instead of partial spans; the caller keeps its
+    /// previous state and may retry later.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::highlight`], plus [`SyntaxError::Cancelled`].
+    pub fn highlight_cancellable(
+        &self,
+        language: Language,
+        text: &str,
+        cancel: Option<CancelCheck<'_>>,
+    ) -> Result<Vec<Span>, SyntaxError> {
         let len = text.len();
         if len > u32::MAX as usize {
             return Err(SyntaxError::TextTooLarge { len });
@@ -146,11 +168,11 @@ impl SyntaxEngine {
             return Ok(Vec::new());
         }
         if language == Language::Markdown {
-            return self.highlight_markdown(text);
+            return self.highlight_markdown(text, cancel);
         }
         let compiled = self.compiled(language);
-        let tree = parse_document(&compiled.grammar, text, language, None)?;
-        let captures = collect_captures(compiled, &tree, text, None)?;
+        let tree = parse_document(&compiled.grammar, text, language, None, cancel)?;
+        let captures = collect_captures(compiled, &tree, text, None, cancel)?;
         Ok(spans_from_captures(&captures))
     }
 
@@ -172,14 +194,24 @@ impl SyntaxEngine {
     /// Inline content is parsed per `inline` / `pipe_table_cell` node, not over
     /// the whole document, so fenced code blocks keep their raw content
     /// (`@none`, Q-T17-3) instead of being re-read as Markdown.
-    fn highlight_markdown(&self, text: &str) -> Result<Vec<Span>, SyntaxError> {
-        let tree = parse_document(&self.markdown.grammar, text, Language::Markdown, None)?;
-        let blocks = collect_captures(&self.markdown, &tree, text, None)?;
+    fn highlight_markdown(
+        &self,
+        text: &str,
+        cancel: Option<CancelCheck<'_>>,
+    ) -> Result<Vec<Span>, SyntaxError> {
+        let tree = parse_document(
+            &self.markdown.grammar,
+            text,
+            Language::Markdown,
+            None,
+            cancel,
+        )?;
+        let blocks = collect_captures(&self.markdown, &tree, text, None, cancel)?;
         let block_spans = spans_from_captures(&blocks);
         let mut inline = Vec::new();
         for range in inline_ranges(&tree, text) {
             if let Some(source) = text.get(range.clone()) {
-                let spans = inline_spans(&self.markdown_inline, source)?;
+                let spans = inline_spans(&self.markdown_inline, source, cancel)?;
                 let base = to_u32(range.start)?;
                 inline.extend(spans.into_iter().map(|span| Span {
                     start_byte: span.start_byte + base,
@@ -216,19 +248,39 @@ fn compile(
 }
 
 /// Parse `text`, optionally reusing a tree that already has the edits applied.
+///
+/// `cancel` is checked in tree-sitter's parse progress callback; when it trips,
+/// the pass returns [`SyntaxError::Cancelled`] instead of a tree.
 pub(crate) fn parse_document(
     grammar: &Grammar,
     text: &str,
     language: Language,
     old_tree: Option<&Tree>,
+    cancel: Option<CancelCheck<'_>>,
 ) -> Result<Tree, SyntaxError> {
     let mut parser = Parser::new();
     parser
         .set_language(grammar)
         .map_err(|source| SyntaxError::Language { language, source })?;
-    parser
-        .parse(text, old_tree)
-        .ok_or(SyntaxError::ParseFailed { language })
+    let mut progress = |_: &ParseState| {
+        if cancel.is_some_and(|cancelled| cancelled()) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let options = ParseOptions::new().progress_callback(&mut progress);
+    // The read callback must return the text **starting at the requested byte
+    // offset**: tree-sitter asks for chunks while parsing, and returning the whole
+    // text every time makes the parser read the same bytes forever.
+    let bytes = text.as_bytes();
+    let mut read = |offset: usize, _point: tree_sitter::Point| &bytes[offset.min(bytes.len())..];
+    let parsed = parser.parse_with_options(&mut read, old_tree, Some(options));
+    match parsed {
+        Some(tree) => Ok(tree),
+        None if cancel.is_some_and(|cancelled| cancelled()) => Err(SyntaxError::Cancelled),
+        None => Err(SyntaxError::ParseFailed { language }),
+    }
 }
 
 /// Walk the highlight query and return one [`Capture`] per painted node.
@@ -242,6 +294,7 @@ pub(crate) fn collect_captures(
     tree: &Tree,
     text: &str,
     range: Option<Range<u32>>,
+    cancel: Option<CancelCheck<'_>>,
 ) -> Result<Vec<Capture>, SyntaxError> {
     let mut cursor = QueryCursor::new();
     if let Some(range) = range {
@@ -250,7 +303,16 @@ pub(crate) fn collect_captures(
         }
         cursor.set_byte_range(range.start as usize..range.end as usize);
     }
-    let mut captures = cursor.captures(&compiled.query, tree.root_node(), text.as_bytes());
+    let mut progress = |_: &QueryCursorState| {
+        if cancel.is_some_and(|cancelled| cancelled()) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let options = QueryCursorOptions::new().progress_callback(&mut progress);
+    let mut captures =
+        cursor.captures_with_options(&compiled.query, tree.root_node(), text.as_bytes(), options);
     let mut out = Vec::new();
     captures.advance();
     while let Some((matched, index)) = captures.get() {
@@ -278,13 +340,20 @@ pub(crate) fn collect_captures(
             });
         }
     }
+    if cancel.is_some_and(|cancelled| cancelled()) {
+        return Err(SyntaxError::Cancelled);
+    }
     Ok(out)
 }
 
 /// Highlight one Markdown inline block (a slice, not the whole document).
-pub(crate) fn inline_spans(inline: &Compiled, source: &str) -> Result<Vec<Span>, SyntaxError> {
-    let tree = parse_document(&inline.grammar, source, inline.language, None)?;
-    let captures = collect_captures(inline, &tree, source, None)?;
+pub(crate) fn inline_spans(
+    inline: &Compiled,
+    source: &str,
+    cancel: Option<CancelCheck<'_>>,
+) -> Result<Vec<Span>, SyntaxError> {
+    let tree = parse_document(&inline.grammar, source, inline.language, None, cancel)?;
+    let captures = collect_captures(inline, &tree, source, None, cancel)?;
     Ok(spans_from_captures(&captures))
 }
 

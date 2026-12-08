@@ -276,7 +276,14 @@ fn oracle_spans(language: Language, text: &str) -> Vec<Span> {
     }
     let engine = engine();
     let block = oracle_run(&oracle.markdown, text, 0);
-    let tree = parse_document(&engine.markdown.grammar, text, Language::Markdown, None).unwrap();
+    let tree = parse_document(
+        &engine.markdown.grammar,
+        text,
+        Language::Markdown,
+        None,
+        None,
+    )
+    .unwrap();
     let mut inline = Vec::new();
     for range in inline_ranges(&tree, text) {
         let source = &text[range.clone()];
@@ -354,10 +361,10 @@ fn range_query_returns_the_captures_that_intersect_the_range() {
     let engine = engine();
     let text = "val fn =>\r\\nfun 0aaa//#//fun fun aaa\r//&amp;a//fun \u{6587}\u{5b57}a$aaaa";
     let compiled = engine.compiled(Language::Kotlin);
-    let tree = parse_document(&compiled.grammar, text, Language::Kotlin, None).unwrap();
-    let full = collect_captures(compiled, &tree, text, None).unwrap();
+    let tree = parse_document(&compiled.grammar, text, Language::Kotlin, None, None).unwrap();
+    let full = collect_captures(compiled, &tree, text, None, None).unwrap();
     for range in [0u32..text.len() as u32, 0..20, 3..30, 0..7] {
-        let ranged = collect_captures(compiled, &tree, text, Some(range.clone())).unwrap();
+        let ranged = collect_captures(compiled, &tree, text, Some(range.clone()), None).unwrap();
         let expected: Vec<Capture> = full
             .iter()
             .filter(|capture| capture.start_byte < range.end && range.start < capture.end_byte)
@@ -367,10 +374,51 @@ fn range_query_returns_the_captures_that_intersect_the_range() {
     }
 }
 
+#[test]
+fn shared_engine_is_the_same_instance_for_every_caller() {
+    let first = crate::shared_engine().unwrap();
+    let second = crate::shared_engine().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+}
+
+#[test]
+fn highlight_cancellable_stops_in_the_parse_phase() {
+    let engine = engine();
+    let text = "fn main() { let x = 1; }\n".repeat(2_000);
+    let cancelled = || true;
+    let result = engine.highlight_cancellable(Language::Rust, &text, Some(&cancelled));
+    assert!(matches!(result, Err(SyntaxError::Cancelled)));
+    // The engine is immutable: a later uncancelled pass still works.
+    assert!(!engine.highlight(Language::Rust, &text).unwrap().is_empty());
+}
+
+#[test]
+fn collect_captures_stops_in_the_query_phase() {
+    let engine = engine();
+    let text = "fn main() { let x = 1; }\n".repeat(2_000);
+    let tree = parse_document(
+        &engine.compiled(Language::Rust).grammar,
+        &text,
+        Language::Rust,
+        None,
+        None,
+    )
+    .unwrap();
+    let cancelled = || true;
+    let result = collect_captures(
+        engine.compiled(Language::Rust),
+        &tree,
+        &text,
+        None,
+        Some(&cancelled),
+    );
+    assert!(matches!(result, Err(SyntaxError::Cancelled)));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(300))]
 
-    /// Byte-identical spans between the `QueryCursor` walk and
+/// Byte-identical spans between the `QueryCursor` walk and
     /// `tree-sitter-highlight`, for every language (T-0019 V3).
     #[test]
     fn oracle_matches_engine_on_generated_text(text in crate::test_text::piece_text()) {

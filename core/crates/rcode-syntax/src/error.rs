@@ -41,6 +41,13 @@ pub enum SyntaxError {
         language: Language,
     },
 
+    /// The caller cancelled the pass through [`CancelCheck`](crate::CancelCheck).
+    ///
+    /// No result was installed: the document keeps whatever state it had before
+    /// the pass, and the tree may have to be rebuilt by the next call.
+    #[error("the highlight pass was cancelled")]
+    Cancelled,
+
     /// An edit handed to [`SyntaxSession::edit`](crate::SyntaxSession::edit)
     /// is not a valid edit of the text the session knows about.
     ///

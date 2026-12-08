@@ -27,7 +27,7 @@ use crate::engine::{
     Capture, collect_captures, inline_ranges, inline_spans, merge, parse_document,
     spans_from_captures,
 };
-use crate::{Language, Span, SyntaxEngine, SyntaxError};
+use crate::{CancelCheck, Language, Span, SyntaxEngine, SyntaxError};
 
 /// One edit that the caller has **already applied** to the document text.
 ///
@@ -266,6 +266,26 @@ impl SyntaxSession {
     /// incremental state is dropped and the next `highlight` is a full pass, so
     /// the caller can degrade to "no highlighting for this pass" and retry.
     pub fn highlight(&mut self, text: &str) -> Result<&[Span], SyntaxError> {
+        self.highlight_cancellable(text, None)
+    }
+
+    /// Same as [`Self::highlight`], but stops early when `cancel` returns `true`.
+    ///
+    /// The check runs in tree-sitter's parse and query progress callbacks, so a
+    /// cancelled pass returns [`SyntaxError::Cancelled`] quickly instead of
+    /// finishing a multi-second parse. A cancelled pass never installs its
+    /// partial tree or spans: the session drops its incremental state and the
+    /// next call is a correct full pass, which is what the app relies on when a
+    /// tab is switched away (ADR-0005 §4).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::highlight`], plus [`SyntaxError::Cancelled`].
+    pub fn highlight_cancellable(
+        &mut self,
+        text: &str,
+        cancel: Option<CancelCheck<'_>>,
+    ) -> Result<&[Span], SyntaxError> {
         let len = text.len();
         if len > u32::MAX as usize {
             return Err(SyntaxError::TextTooLarge { len });
@@ -286,9 +306,9 @@ impl SyntaxSession {
             return Ok(&self.spans);
         }
         if self.tree.is_none() {
-            self.full_highlight(text)?;
+            self.full_highlight(text, cancel)?;
         } else {
-            self.incremental_highlight(text)?;
+            self.incremental_highlight(text, cancel)?;
         }
         Ok(&self.spans)
     }
@@ -356,10 +376,14 @@ impl SyntaxSession {
         Ok(())
     }
 
-    fn full_highlight(&mut self, text: &str) -> Result<(), SyntaxError> {
+    fn full_highlight(
+        &mut self,
+        text: &str,
+        cancel: Option<CancelCheck<'_>>,
+    ) -> Result<(), SyntaxError> {
         let len = text.len();
-        let tree = parse_document(self.grammar(), text, self.language, None)?;
-        let captures = collect_captures(self.compiled(), &tree, text, None)?;
+        let tree = parse_document(self.grammar(), text, self.language, None, cancel)?;
+        let captures = collect_captures(self.compiled(), &tree, text, None, cancel)?;
         let mut queried_bytes = len as u64;
         let mut ranges = 1;
         let mut blocks = Vec::new();
@@ -369,7 +393,7 @@ impl SyntaxSession {
                 if let Some(source) = text.get(range.clone()) {
                     queried_bytes += source.len() as u64;
                     ranges += 1;
-                    let spans = inline_spans(self.inline_compiled(), source)?;
+                    let spans = inline_spans(self.inline_compiled(), source, cancel)?;
                     let base = range.start as u32;
                     blocks.push(InlineBlock {
                         start_byte: base,
@@ -397,14 +421,18 @@ impl SyntaxSession {
         Ok(())
     }
 
-    fn incremental_highlight(&mut self, text: &str) -> Result<(), SyntaxError> {
+    fn incremental_highlight(
+        &mut self,
+        text: &str,
+        cancel: Option<CancelCheck<'_>>,
+    ) -> Result<(), SyntaxError> {
         let Some(old_tree) = self.tree.take() else {
             // `incremental_highlight` is only called when a tree is present.
             return Err(SyntaxError::ParseFailed {
                 language: self.language,
             });
         };
-        match self.incremental_with_tree(text, old_tree) {
+        match self.incremental_with_tree(text, old_tree, cancel) {
             Ok(()) => Ok(()),
             Err(error) => {
                 // The caches are moved out of `self` while the new state is
@@ -422,14 +450,20 @@ impl SyntaxSession {
         }
     }
 
-    fn incremental_with_tree(&mut self, text: &str, old_tree: Tree) -> Result<(), SyntaxError> {
-        let new_tree = parse_document(self.grammar(), text, self.language, Some(&old_tree))?;
+    fn incremental_with_tree(
+        &mut self,
+        text: &str,
+        old_tree: Tree,
+        cancel: Option<CancelCheck<'_>>,
+    ) -> Result<(), SyntaxError> {
+        let new_tree =
+            parse_document(self.grammar(), text, self.language, Some(&old_tree), cancel)?;
         if new_tree.root_node().has_error() {
             // Tree-sitter's error recovery is not guaranteed to build the same
             // tree as a full parse (reused subtrees change which recovery path
             // runs), so the "incremental == full" contract would break on any
             // broken document. Consistency wins: highlight the whole text.
-            return self.full_highlight(text);
+            return self.full_highlight(text, cancel);
         }
         // The Rust binding forwards `(self, other)` straight to C's
         // `ts_tree_get_changed_ranges(old_tree, new_tree)`, so the method must
@@ -463,6 +497,7 @@ impl SyntaxSession {
                     &new_tree,
                     text,
                     Some(range.clone()),
+                    cancel,
                 )?);
             }
             let mut expanded = dirty.clone();
@@ -532,7 +567,10 @@ impl SyntaxSession {
                 blocks.push(InlineBlock {
                     start_byte,
                     end_byte,
-                    spans: shift(&inline_spans(self.inline_compiled(), source)?, start_byte),
+                    spans: shift(
+                        &inline_spans(self.inline_compiled(), source, cancel)?,
+                        start_byte,
+                    ),
                 });
             }
             blocks.sort_by_key(|block| block.start_byte);

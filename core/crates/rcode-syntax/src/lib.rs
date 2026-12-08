@@ -46,3 +46,35 @@ pub use language::Language;
 pub use session::{HighlightStats, SyntaxSession, TextEdit};
 pub use span::Span;
 pub use tree_sitter::Point;
+
+/// Cooperative cancellation check for one highlight pass.
+///
+/// Implementations return `true` once the caller wants the pass to stop. The
+/// engine checks it in tree-sitter's parse and query progress callbacks, so a
+/// cancelled pass returns [`SyntaxError::Cancelled`] quickly and never installs
+/// partial results. `None` runs the pass without cancellation checks.
+pub type CancelCheck<'a> = &'a dyn Fn() -> bool;
+
+use std::sync::{Arc, OnceLock};
+
+/// Process-wide compiled engine, built on first use.
+///
+/// Building the engine compiles every grammar query, so sharing one instance
+/// keeps the cost and the memory constant in the number of open documents
+/// (ADR-0005 §4). The result, including a construction failure, is cached: a
+/// broken engine is reported by every caller instead of being retried per
+/// document, and callers degrade to no highlighting (ADR-0004 §7).
+///
+/// # Errors
+///
+/// The engine's error message when the grammars or queries failed to compile.
+pub fn shared_engine() -> Result<Arc<SyntaxEngine>, String> {
+    static SHARED: OnceLock<Result<Arc<SyntaxEngine>, String>> = OnceLock::new();
+    SHARED
+        .get_or_init(|| {
+            SyntaxEngine::new()
+                .map(Arc::new)
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+}

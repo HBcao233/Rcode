@@ -41,12 +41,13 @@
 //! (T-0014) widens the requested range instead of making additional calls.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use rcode_buffer::{BufferError, History, TextBuffer, VisualIndex};
 use rcode_fs::codec;
-use rcode_syntax::{SyntaxEngine, SyntaxSession, TextEdit as SyntaxTextEdit};
+use rcode_syntax::{SyntaxEngine, SyntaxError, SyntaxSession, TextEdit as SyntaxTextEdit};
 
 use crate::syntax::{HighlightRefresh, HighlightSpan, MAX_WINDOW_SPANS, SyntaxLanguage};
 
@@ -454,6 +455,12 @@ pub struct EditorSession {
     /// `inner`, and `viewport` takes only `inner`. A long parse therefore never
     /// blocks typing or opening a document.
     syntax: Mutex<SyntaxState>,
+    /// Cancellation epoch for [`Self::refresh_highlight`].
+    ///
+    /// [`Self::cancel_highlight`] increments it without blocking; a running pass
+    /// captured the value it started with and stops as soon as it changes, which
+    /// limits cancellation to passes that had already started (ADR-0005 §4).
+    highlight_epoch: AtomicU64,
 }
 
 /// Highlight state owned by [`EditorSession`] between refreshes.
@@ -481,6 +488,12 @@ struct SyntaxState {
 impl SyntaxState {
     /// The shared engine, building it on first use.
     ///
+    /// The engine is process-wide (ADR-0005 §4): compiling every grammar query
+    /// once instead of per open document keeps memory flat in the tab count. A
+    /// construction failure is cached by [`rcode_syntax::shared_engine`] too, so
+    /// every session degrades to no highlighting after the first attempt
+    /// (ADR-0004 §7).
+    ///
     /// # Errors
     ///
     /// The engine's error message, once: callers set [`Self::engine_failed`].
@@ -488,7 +501,7 @@ impl SyntaxState {
         if let Some(engine) = &self.engine {
             return Ok(Arc::clone(engine));
         }
-        let engine = Arc::new(SyntaxEngine::new().map_err(|error| error.to_string())?);
+        let engine = rcode_syntax::shared_engine()?;
         self.engine = Some(Arc::clone(&engine));
         Ok(engine)
     }
@@ -803,6 +816,7 @@ impl EditorSession {
         Arc::new(Self {
             inner: Mutex::new(Doc::new()),
             syntax: Mutex::new(SyntaxState::default()),
+            highlight_epoch: AtomicU64::new(0),
         })
     }
 
@@ -1409,6 +1423,11 @@ impl EditorSession {
     /// an error, so callers must treat `Ok` with `complete == false` as "retry".
     #[allow(clippy::unnecessary_wraps)]
     pub fn refresh_highlight(&self) -> Result<HighlightRefresh, EditorError> {
+        // The epoch is read before the syntax lock is taken: a cancellation that
+        // arrives from now on applies to this pass, one that happened earlier only
+        // affected the pass it was aimed at (ADR-0005 §4).
+        let epoch = self.highlight_epoch.load(Ordering::Acquire);
+        let cancelled = || self.highlight_epoch.load(Ordering::Relaxed) != epoch;
         let mut syntax = self.syntax_lock();
 
         // Snapshot under the document lock: language, generation, queued edits, text
@@ -1479,7 +1498,7 @@ impl EditorSession {
         };
         let started = Instant::now();
         let parsed = session
-            .highlight(&text)
+            .highlight_cancellable(&text, Some(&cancelled))
             .map(|spans| spans.iter().map(HighlightSpan::from).collect::<Vec<_>>());
         let stats = session.stats();
         let elapsed_millis = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
@@ -1507,6 +1526,19 @@ impl EditorSession {
                     elapsed_millis,
                 })
             }
+            Err(SyntaxError::Cancelled) => {
+                // Nothing of the cancelled pass may survive: the incremental tree
+                // is rebuilt (full parse) by the next refresh, and the span cache
+                // is left exactly as the previous pass installed it.
+                syntax.session = None;
+                Ok(HighlightRefresh {
+                    version,
+                    span_count: 0,
+                    complete: false,
+                    fallback_full: false,
+                    elapsed_millis,
+                })
+            }
             Err(error) => {
                 tracing::error!(
                     error = %error,
@@ -1525,6 +1557,47 @@ impl EditorSession {
                     elapsed_millis,
                 })
             }
+        }
+    }
+
+    /// Requests that an in-flight [`Self::refresh_highlight`] stop as soon as
+    /// possible, without blocking the caller.
+    ///
+    /// The call only bumps an epoch counter; the running pass checks it in
+    /// tree-sitter's parse and query progress callbacks and returns
+    /// `complete == false` without installing anything into the highlight cache
+    /// (ADR-0005 §4). A pass that starts after this call is **not** cancelled, so
+    /// a tab switch can cancel the old background parse and immediately schedule
+    /// the new one. Safe to call from any thread, including the UI thread.
+    pub fn cancel_highlight(&self) {
+        self.highlight_epoch.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Drops the syntax state of this document after its highlight worker stops.
+    ///
+    /// The incremental tree (`SyntaxSession`) is always discarded; the next
+    /// [`Self::refresh_highlight`] rebuilds it from a full parse. The span cache is:
+    ///
+    /// - **kept** when `keep_span_cache` is `true` (documents up to about 1 MiB on
+    ///   tab switch, Q17): `viewport` keeps serving the old colours until the next
+    ///   pass, and `Doc::syntax_generation` / `HighlightCache::generation` are
+    ///   **not** touched, so the cache is not considered stale;
+    /// - **dropped** when `false` (larger documents, closing a tab): the cache and
+    ///   the generation are invalidated and the first frame after the release is
+    ///   plain text.
+    ///
+    /// Call this from the highlight worker's exit path, never while a
+    /// `refresh_highlight` for this session may still be running. Text, version,
+    /// caret, selection, history and format are never modified.
+    pub fn release_highlight(&self, keep_span_cache: bool) {
+        {
+            let mut syntax = self.syntax_lock();
+            syntax.session = None;
+        }
+        if !keep_span_cache {
+            let mut doc = self.lock();
+            doc.highlight = None;
+            doc.syntax_generation = doc.syntax_generation.wrapping_add(1);
         }
     }
 
@@ -3575,6 +3648,110 @@ mod tests {
         let version = session.version();
         assert_eq!(session.undo(), Some(version + 1));
         assert_eq!(session.text(), "");
+    }
+
+    #[test]
+    #[allow(clippy::panic)]
+    fn sessions_share_one_process_wide_engine() {
+        let first = EditorSession::new();
+        let second = EditorSession::new();
+        let engine_a = match first.syntax_lock().engine() {
+            Ok(engine) => engine,
+            Err(error) => panic!("engine unavailable: {error}"),
+        };
+        let engine_b = match second.syntax_lock().engine() {
+            Ok(engine) => engine,
+            Err(error) => panic!("engine unavailable: {error}"),
+        };
+        assert!(Arc::ptr_eq(&engine_a, &engine_b));
+    }
+
+    #[test]
+    fn release_highlight_keeps_or_drops_the_span_cache() {
+        let session = EditorSession::new();
+        open_ok(&session, b"fn main() { let x = 1; }\n");
+        session.set_language_hint(Some("main.rs".to_string()));
+        let refresh = refresh_now(&session);
+        assert!(refresh.complete);
+        let version = session.version();
+        let generation = session.lock().syntax_generation;
+        let spans_before = session.viewport(0, 1).spans.len();
+        assert!(spans_before > 0, "the fixture must produce spans");
+        let text = session.text();
+
+        // keep_span_cache = true: the tree is gone, the old colours survive and
+        // the generation is untouched (Q17).
+        session.release_highlight(true);
+        assert!(session.syntax_lock().session.is_none());
+        assert_eq!(session.lock().syntax_generation, generation);
+        assert!(session.lock().highlight.is_some());
+        let kept = session.viewport(0, 1);
+        assert_eq!(kept.highlighted_version, version);
+        assert_eq!(kept.spans.len(), spans_before);
+        assert_eq!(session.text(), text);
+        assert_eq!(session.version(), version);
+
+        // The next refresh rebuilds the incremental tree from a full parse.
+        let again = refresh_now(&session);
+        assert!(again.complete);
+
+        // keep_span_cache = false: the cache and its generation are invalidated.
+        session.release_highlight(false);
+        assert!(session.syntax_lock().session.is_none());
+        assert!(session.lock().highlight.is_none());
+        assert_ne!(session.lock().syntax_generation, generation);
+        assert_eq!(session.viewport(0, 1).highlighted_version, 0);
+        assert_eq!(session.text(), text);
+        assert_eq!(session.version(), version);
+    }
+
+    #[test]
+    fn cancel_highlight_does_not_cancel_a_later_pass() {
+        let session = EditorSession::new();
+        open_ok(&session, b"fn main() {}\n");
+        session.set_language_hint(Some("main.rs".to_string()));
+        session.cancel_highlight();
+        let refresh = refresh_now(&session);
+        assert!(refresh.complete);
+        assert!(refresh.span_count > 0);
+    }
+
+    #[test]
+    #[allow(clippy::panic)]
+    fn cancel_highlight_stops_a_running_pass_and_the_next_one_completes() {
+        let session = EditorSession::new();
+        let text = "fn main() { let x = 1; }\n".repeat(40_000);
+        open_ok(&session, text.as_bytes());
+        session.set_language_hint(Some("main.rs".to_string()));
+        let version = session.version();
+
+        let worker = Arc::clone(&session);
+        let handle = std::thread::spawn(move || worker.refresh_highlight());
+        // Long enough that the worker has taken the epoch and started parsing; a
+        // 1 MB debug parse cannot finish this quickly.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let cancel_started = Instant::now();
+        session.cancel_highlight();
+        let result = match handle.join() {
+            Ok(Ok(refresh)) => refresh,
+            Ok(Err(error)) => panic!("refresh_highlight failed: {error}"),
+            Err(_) => panic!("the highlight worker panicked"),
+        };
+        let latency = cancel_started.elapsed();
+        eprintln!("cancel latency: {latency:?}");
+
+        assert!(!result.complete, "the cancelled pass must not complete");
+        assert_eq!(result.span_count, 0);
+        assert_eq!(session.version(), version);
+        assert!(
+            latency < std::time::Duration::from_millis(1_000),
+            "cancellation took {latency:?}"
+        );
+
+        // The cancelled tree was dropped; the next pass is a complete full parse.
+        let next = refresh_now(&session);
+        assert!(next.complete);
+        assert!(next.span_count > 0);
     }
 
     #[track_caller]
