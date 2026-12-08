@@ -4,7 +4,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +24,7 @@ import com.hbcao.rcode.platform.draft.FileDraftStore
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.RecoveryOutcome
+import com.hbcao.rcode.ui.DOCUMENT_TITLE_TAG
 import com.hbcao.rcode.ui.TITLE_DIRTY_DOT_TAG
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -94,7 +94,8 @@ class DraftRecoveryInstrumentedTest {
                     composeRule.onAllNodesWithTag(TITLE_DIRTY_DOT_TAG).fetchSemanticsNodes().isNotEmpty()
                 }
                 composeRule.onNodeWithTag(TITLE_DIRTY_DOT_TAG).assertIsDisplayed()
-                composeRule.onNodeWithText("untitled.txt").assertIsDisplayed()
+                // The tab strip repeats the name, so the title is addressed by tag.
+                composeRule.onNodeWithTag(DOCUMENT_TITLE_TAG).assertIsDisplayed()
             }
         } finally {
             // Leave no draft behind: another test would otherwise restore it.
