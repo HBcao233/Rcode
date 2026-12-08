@@ -65,8 +65,10 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui
 
 - [ ] **T-0037 会话层多文档支持**（依赖 T-0036）
-  - 范围（按 ADR 结论）：若选 A，只做 Kotlin 侧 `DocumentSession` 持有者（`EditorSession` 集合、每文档 `SyntaxHighlightController`、按文档串行化、标签关闭时释放）；若选 B，`rcode-ffi` 增加 `open_document`/`close_document`/`list_documents` 与全部编辑接口的文档 id 参数（破坏性变更，需同步改 `bridge/`、`editor/`、`state/`）。
-  - 包含：标签数量上限的强制（超出时拒绝并提示）；后台标签不解析高亮（只保留当前标签的 worker）。
+  - 任务单 `T-0037-document-sessions.md` - Ready（2026-12-08 起草；实现分支待领取）
+  - 范围（按 ADR-0005 方案 A）：Kotlin 侧 `DocumentSession` 持有者（`EditorSession` 集合、每文档 `SyntaxHighlightController`、按文档串行化、标签关闭时释放）；`rcode-ffi` 增加 `history_bytes`/`trim_history_to`/`cancel_highlight`/`release_highlight` 四个附加方法与共享 `SyntaxEngine`，现有编辑接口**不加**文档 id。
+  - 包含：200 MiB 软提示的总量计量（提示 UI 归 T-0038）；后台标签不解析高亮（只保留当前标签的 worker）。
+  - 注：原文“标签数量上限的强制”写于 Q17 确认前，已被 Q17/ADR-0005 取代（不设硬上限，仅软提示）。
   - 不包含：标签栏 UI（T-0038）、草稿（T-0039）。
   - 验收：当前标签切换后 `viewport`/编辑/撤销互不串扰；关闭标签后其 `SyntaxSession` 与缓存被释放；`EditorView` 布局缓存在切换时按 `document_id` 正确失效。
   - 相关 skill：uniffi-bridge、rust-core、editor-rendering、testing-qa
