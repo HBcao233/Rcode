@@ -4,6 +4,23 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### T-0038 (tab strip UI)
+- The editor now shows a tab strip under the app bar: every open document is a tab
+  with its name, a dirty dot while it has unsaved edits and an always-visible close
+  button. Tabs scroll sideways when they do not fit (names are elided, never hidden
+  behind an overflow menu), the active tab is tinted and marked with an indicator,
+  and a trailing `+` opens a new empty `untitled.txt` tab.
+- Switching tabs commits the IME composition of the tab being left, keeps the text
+  and undo history of both documents, and restores each tab's scroll position
+  (clamped to the new content). The keyboard is not popped up by a switch.
+- Closing a tab with unsaved changes asks Save / Discard / Cancel: Save writes the
+  file (or asks for a location when the tab is untitled or read-only) and closes the
+  tab only after a successful write, Discard deletes the draft and the edits, Cancel
+  keeps everything. Closing the last tab leaves a fresh empty one.
+- When the open documents total more than 200 MiB a one-time hint appears with
+  "Continue" and "Manage tabs"; the sheet lists every tab with its size and lets you
+  switch to or close it. The hint resets below 180 MiB and never blocks editing.
+
 ### T-0037 (multi-document session layer)
 - Opening a file while another document is active no longer replaces the current
   text: the new file gets its own tab (the original blank tab is still reused) and

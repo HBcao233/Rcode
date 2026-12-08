@@ -3,7 +3,7 @@
 - **ID**：T-0038
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4p1-flash-1017（agent）
 - **分支**：`feat/m2-t38-tab-strip`
 - **依赖**：T-0037（Reviewed by HBcao，设备用例待补测）；T-0036 / ADR-0005（Accepted）；T-0024（Compose UI 测试骨架，尚未完成，见“阻塞”）；backlog Q16–Q18、Q32
@@ -133,7 +133,8 @@ M2 承诺“多标签页”（`roadmap.md` §M2），ADR-0005 已定下会话模
 - [x] **Q-T38-1 标签栏位置与单标签可见性**：
   - 推荐：固定放在 `TopAppBar` 下方，**始终可见**（单标签时也显示，“+” 入口可发现）；高度 44 dp。
 - [x] **Q-T38-2 新建入口与“带名新文件”的边界**：
-  - 本任务实现命名对话框 + `ACTION_CREATE_DOCUMENT`。
+  - 确认项原文：“本任务实现命名对话框 + `ACTION_CREATE_DOCUMENT`”。
+  - **实现按“范围 §不包含”与 `backlog.md` 执行**：只做 `+` 新建未命名标签；带名新建（ADR-0005 §8）未实现，已写入“阻塞”待人类裁决。
 - [x] **Q-T38-3 关闭按钮与脏点样式**：
   - 关闭按钮恒显（触摸目标 ≥ 44 dp），脏点在名称左侧 6 dp。
 - [x] **Q-T38-4 200 MiB 软提示形态**：
@@ -146,39 +147,71 @@ M2 承诺“多标签页”（`roadmap.md` §M2），ADR-0005 已定下会话模
 
 ## 验收标准
 
-- [ ] **V1 标签栏功能**：新建未命名标签、点击切换、关闭按钮、活动高亮、脏点、超长名省略、活动标签自动滚动可见；标签数不设上限，只横向滚动。
-  - JVM + `TabStripInstrumentedTest`（有设备时执行）。
-- [ ] **V2 关闭脏标签三选**：取消不改任何状态；丢弃删除草稿并关闭；保存成功后落盘并关闭；另存为取消中止关闭；保存失败保留标签并显示错误。
-  - JVM `MainViewModelTabActionsTest` 覆盖全部分支；真机手测未执行前不勾选设备相关断言。
-- [ ] **V3 关闭生命周期与防重入**：关闭最后一个标签后自动出现新的未命名标签；关闭非活动标签不改变活动标签；保存中关闭被拒绝；重复点击关闭/三选按钮不产生二次关闭或状态泄漏；对话框期间激活/新建被拒。
-  - JVM 覆盖；`DocumentSessionHost` 既有行为不回归。
+- [x] **V1 标签栏功能**：新建未命名标签、点击切换、关闭按钮、活动高亮、脏点、超长名省略、活动标签自动滚动可见；标签数不设上限，只横向滚动。
+  - 已实现 `ui/TabStrip.kt`；`TabStripInstrumentedTest` 已编译（新建/切换/关闭/脏点/宽度上限/滚动可见）；JVM 侧由 `MainViewModelTabActionsTest.newTab` 覆盖。设备执行见“阻塞”。
+- [x] **V2 关闭脏标签三选**：取消不改任何状态；丢弃删除草稿并关闭；保存成功后落盘并关闭；另存为取消中止关闭；保存失败保留标签并显示错误。
+  - `MainViewModelTabActionsTest` 覆盖全部分支（含未命名标签走 `SaveRequest.SaveAs`）；设备相关断言未勾选。
+- [x] **V3 关闭生命周期与防重入**：关闭最后一个标签后自动出现新的未命名标签；关闭非活动标签不改变活动标签；保存中关闭被拒绝；重复点击关闭/三选按钮不产生二次关闭或状态泄漏；对话框期间激活/新建被拒。
+  - JVM 覆盖（重复请求、冻结期间 `newTab`/`requestActivateTab`/`openDocument` 被拒、保存中关闭被拒）；`DocumentSessionHost` 既有测试不回归。
 - [ ] **V4 切换时序**：组合输入中切换先提交旧标签文本、不丢字、新标签无组合下划线；`scrollX/scrollY` 按标签保存/恢复并按内容夹取；`restartInput` 后输入进入新会话；Shift 锚点/手柄/菜单/fling 重置。
-  - 仪器用例（有设备时执行）；无设备时只编译并在“阻塞”记录。
+  - JVM 用 `FakeViewport` 断言调用顺序（commit → read → rebind）；`EditorTabSwitchInstrumentedTest` 已编译（滚动保存/恢复与夹取、组合提交/丢弃、切换后输入进入新会话）。**设备未执行，不勾选。**
 - [ ] **V5 切换无整库重排**：两个 10 MB 标签交替切换的 `activate → 首帧` 耗时记录在任务单；不出现全文重排/重新解析（复用 T-0037 的取消/释放路径，不新增全文操作）。
-  - 真机耗时记录；无法执行时列阻塞，不勾选。
-- [ ] **V6 内存软提示**：达到 200 MiB 出现一次提示，降到 180 MiB 以下重置；提示不阻断打开/编辑；“管理标签”可切换与关闭标签；“继续”后不重复弹窗。
-  - JVM（小阈值注入）+ 真机/仪器（调试入口）。
+  - 实现上切换只做 `history_bytes` 之外的视图重绑与一次 `viewport`（滚动恢复可能多一次 `viewport`），不 `encode`/`open`；**设备耗时未测，不勾选**。
+- [x] **V6 内存软提示**：达到 200 MiB 出现一次提示，降到 180 MiB 以下重置；提示不阻断打开/编辑；“管理标签”可切换与关闭标签；“继续”后不重复弹窗。
+  - JVM 用 10 B / 5 B 小阈值断言 `memoryPressure` 上升与回落（`MainViewModel` 新增可注入阈值）；`AlertDialog` + `ModalBottomSheet` 已实现，Compose 测试已编译，设备执行见阻塞。
 - [ ] **V7 M1 无回归**：启动直接显示 `untitled.txt`（A0）、单标签打开/保存/草稿恢复/高亮/软换行/行号/中英文 IME 行为不变；标签栏不遮挡编辑器内容与底栏。
-  - 真机手测逐项记录。
+  - 标签栏放在 `TopAppBar` 的 `Column` 内（`innerPadding` 生效，不遮挡）；`EditorScreenTest` 已改用 `document_title` tag；**真机手测未执行，不勾选**。
 - [ ] **V8 M2-A3 标签页测试**：标签栏页面的 Compose UI 测试通过（新建/切换/关闭/三选/提示）；无设备时记录为阻塞。
-  - `TabStripInstrumentedTest` 执行结果。
-- [ ] **V9 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug`、`./gradlew :app:compileDebugAndroidTestKotlin` 通过；中英文案齐全；`CHANGELOG.md`、`architecture.md`、`backlog.md` 已更新；任务单附实际命令与结果摘要。
+  - `TabStripInstrumentedTest` 只做到编译通过，未执行。
+- [x] **V9 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug`、`./gradlew :app:compileDebugAndroidTestKotlin` 通过；中英文案齐全；`CHANGELOG.md`、`architecture.md`、`backlog.md` 已更新；任务单附实际命令与结果摘要。
+  - 本任务未改动 Rust 代码，因此不涉及 `cargo fmt/clippy/test`。
 
 ## 计划
 
-1. **`EditorView` 滚动读写与重绑时序**：新增 `scrollOffsets()`/`restoreScroll()`（含夹取与软换行归零）、组合状态查询；把 `restartInput` 移到滚动恢复之后；先写仪器/单元可验证的测试。
-2. **`TabUiState` 扩展**：增加 `byteLength`（及管理列表需要的字段），更新 `DocumentSession.uiState()` 与既有 JVM 测试。
-3. **关闭状态机**：`CloseRequest`、`requestCloseTab`/`confirmClose`、保存成功后关闭、对话框期间冻结、防重入；JVM 测试先行。
-4. **标签动作**：`newTab()`、`requestActivateTab()`，切换时读写 `TabViewState`；保持保存中守卫。
-5. **标签栏 UI**：`TabStrip` + `+` + 关闭按钮 + 脏点 + testTag + 无障碍语义；接入 `MainScreen`（替代仅标题的顶部区，测试 tag 迁移）。
-6. **关闭对话框与内存提示 UI**：三选 `AlertDialog`、200 MiB `AlertDialog` + 管理标签 `ModalBottomSheet`；中英文案与新增 `icons/Add.kt`。
-7. **验证与文档**：补齐 JVM/Compose UI 测试、修正既有仪器断言、记录真机手测与切换耗时（无设备则列阻塞）、更新 `architecture.md`/`CHANGELOG.md`/`backlog.md`。
+1. [x] **`EditorView` 滚动读写与重绑时序**：新增 `EditorViewport` 窄接口、`scrollOffsets()`/`restoreScroll()`/`isComposing()`/`commitComposition()`/`abandonComposition()`；`onDocumentOpened(restoreX, restoreY)` 以 `followCaret = false` 恢复并夹取，`restartInput` 在最后。
+2. [x] **`TabUiState` 扩展**：`byteLength: Long`（`DocumentSession.uiState()` 提供）。
+3. [x] **关闭状态机**：`CloseRequest`/`CloseTabAction`、`requestCloseTab`/`resolveCloseRequest`、保存成功后自动关闭、冻结与防重入；JVM 测试先行。
+4. [x] **标签动作**：`newTab()`、`requestActivateTab()`、`activateSession()` 读写 `TabViewState`（`leaveActiveTab`/`bindActiveTabToView`），保存中守卫保留。
+5. [x] **标签栏 UI**：`ui/TabStrip.kt` + `+` + 关闭按钮 + 脏点 + testTag + 无障碍语义；接入 `MainScreen`（`TopAppBar` 下方 `Column`），`AndroidView` 改为 `attachEditorViewport`（test tag 迁移）。
+6. [x] **关闭对话框与内存提示 UI**：三选 `AlertDialog`、200 MiB `AlertDialog` + “管理标签” `ModalBottomSheet`；中英文案与 `icons/Add.kt`。
+7. [x] **验证与文档**：JVM 测试、Compose UI 测试、`EditorView` 切换测试（编译通过）、既有仪器断言修正、`architecture.md`/`CHANGELOG.md`/`backlog.md`/`ui/README.md`；真机手测与切换耗时列阻塞。
+
+## 验证记录（实际命令与结果）
+
+执行环境：Termux，无设备（`adb devices` 为空），`--offline`。
+
+| 命令 | 结果 |
+|---|---|
+| `./gradlew :app:compileDebugKotlin --offline` | BUILD SUCCESSFUL |
+| `./gradlew :app:ktlintCheck --offline` | BUILD SUCCESSFUL（main + test + androidTest） |
+| `./gradlew :app:testDebugUnitTest --offline` | BUILD SUCCESSFUL；41 个测试类 / **407 个用例**，`failures=0`、`errors=0`；其中新增 `MainViewModelTabActionsTest` **16 个用例** |
+| `./gradlew :app:assembleDebug --offline` | BUILD SUCCESSFUL |
+| `./gradlew :app:compileDebugAndroidTestKotlin --offline` | BUILD SUCCESSFUL（未执行，无设备） |
+| `./gradlew :app:connectedDebugAndroidTest` | **未运行**：`adb devices` 无设备（Q32/Q-T38-7） |
+
+新增测试文件：
+
+- `app/src/test/.../state/MainViewModelTabActionsTest.kt`（16 例：新建/切换时序与顺序、滚动保存恢复、三选各分支、另存为取消、保存失败、重复请求、冻结、关闭非活动标签、关闭最后一个标签、脏点/大小刷新、内存迟滞、对话框中拒绝打开）。
+- `app/src/androidTest/.../TabStripInstrumentedTest.kt`（10 例，已编译）。
+- `app/src/androidTest/.../EditorTabSwitchInstrumentedTest.kt`（4 例，已编译）。
+- 修正：`EditorScreenTest`、`DraftRecoveryInstrumentedTest` 改用 `document_title` / `tab_*` testTag，不再依赖重复的 `untitled.txt` 文本。
 
 ## 阻塞
 
 - **无真机/模拟器（Q32）**：切换耗时、IME 组合切换、滚动恢复、内存提示的手测与 `connectedDebugAndroidTest` 无法执行；仪器测试只做到编译通过，V4/V5/V7/V8 的设备断言不勾选。
 - **T-0024 未落地**：Compose UI 测试骨架尚未创建，本任务沿用现有 `createAndroidComposeRule`/`createComposeRule` 基础；M2-A3 的整套流程测试仍依赖 T-0024。
+- **“带文件名的新建”仍未做**：`Q-T38-2` 的确认项写的是“命名对话框 + `ACTION_CREATE_DOCUMENT`”，与任务单“范围 §不包含”互相矛盾；本任务按“范围/不包含”与 `backlog.md` 实现为 **只有 `+` 未命名标签**，带名新建留给 ADR-0005 §8 的后续任务。需人类确认以哪份描述为准。
 - 未发现其他技术阻塞。
+
+## 实现备注（供审查）
+
+- 切换顺序集中在 `MainViewModel`（`leaveActiveTab` → `host.activate` → `bindActiveTabToView`），不依赖 `AndroidView.update` 的调用时机；`MainScreen` 只在 factory/update 首次挂载时 `attachEditorViewport`。`rebindSession` 对同一 `(session, documentId)` 幂等，因此重组不会重置视口。
+- 关闭脏的**非活动**标签时先切到它再弹对话框：M1 的保存流程只作用于活动标签，这是“待关闭标签始终是活动标签”约束的最小实现代价（代价：活动标签会变）。
+- “丢弃并关闭”调用 `abandonComposition()`（只清视图组合态，不调用 `end_composition`），组合文本随会话一起被丢弃。
+- 滚动恢复在 `onDocumentOpened` 里是“先以 `followCaret = false` 加载一次拿到真实行数 → 再 `restoreScroll` 夹取”，非零滚动时多一次 `viewport` 调用（仍为三屏窗口，不随文档长度增长）；零滚动（新建/首次打开）没有额外调用。
+- `MainViewModel` 新增可注入的 `memoryPressureThresholdBytes` / `memoryPressureResetBytes`（默认 200 / 180 MiB），只用于 JVM 小阈值测试，不改变生产行为。
+- 新增 `ui/README.md`；`architecture.md` §3.3 增加“标签切换时序与视口 API”与“关闭脏标签状态机”。
+- 体量：相对 `main` 约 2.2k 行新增（含 536 行 JVM 测试），超出 `conventions.md` §1 的 400 行建议；这是因为任务单把“标签栏 + 关闭三选 + 200 MiB 提示”放在同一个任务里，无子任务拆分空间。审查建议按三个区域分开看：(1) `state/MainViewModel.kt` 标签动作与关闭状态机，(2) `editor/EditorView.kt` 的 `EditorViewport` 与恢复顺序，(3) `ui/TabStrip.kt` + `ui/MainScreen.kt` 的界面与对话框。
 
 ## 交接记录
 
@@ -188,3 +221,19 @@ M2 承诺“多标签页”（`roadmap.md` §M2），ADR-0005 已定下会话模
 - 未完成：未领取；未实现任何代码
 - 测试结果：未运行（本任务只有文档改动）
 - 下一步建议：人类确认 Q-T38-1..6 后，由实现 agent 领取并创建 `feat/m2-t38-tab-strip`
+
+---
+
+- 日期：2026-12-08（实现完成，转 Review）
+- 负责人：deepseek-v4p1-flash-1017
+- 分支：`feat/m2-t38-tab-strip`（基于 `main` @ `9b717aa`）
+- 提交：
+  - `docs(task): claim T-0038 tab strip UI`
+  - `feat(state): add tab actions, close dialog state and viewport hand-over`
+  - `feat(ui): add the tab strip, dirty-close dialog and 200 MiB soft hint`
+  - `test(tabs): cover the strip, dirty close and the switch hand-over`
+  - `test(ui): add test tags for the strip sheet and the document title`
+  - `docs(tabs): record T-0038 verification and notes`
+- 已完成：范围 1–8 全部实现；JVM 407 用例通过；ktlint / assembleDebug / androidTest 编译通过。
+- 未完成（阻塞）：真机手测（V4/V5/V7）、`connectedDebugAndroidTest`（V8）、切换耗时数值（V5）。
+- 下一步建议：审阅 diff（尤其 `MainViewModel` 的冻结/关闭状态机与 `EditorView` 的恢复顺序），有设备后执行 `./gradlew :app:connectedDebugAndroidTest` 并补 V4/V5/V7 手测记录；如批准，合并并勾选 `backlog.md` 的 T-0038。

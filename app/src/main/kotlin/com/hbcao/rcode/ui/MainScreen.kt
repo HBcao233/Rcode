@@ -336,7 +336,7 @@ fun MainScreen(viewModel: MainViewModel) {
                             saveEnabled = !isSaving,
                             onSave = viewModel::saveDocument,
                             onSaveAs = viewModel::saveAsNewDocument,
-                            openEnabled = openRequest == null && saveRequest == null,
+                            openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
                             onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
                         )
                         /*Text(

@@ -350,6 +350,12 @@ class MainViewModel(
             logger("open: ignored while a save is pending (${key.uri})", null)
             return
         }
+        // T-0038: the close dialog (or the save that answers it) owns the tabs; opening
+        // a file would switch tabs behind it and break the "close the active tab" rule.
+        if (_closeRequest.value != null || pendingCloseTabId != null) {
+            logger("open: ignored while a close is pending (${key.uri})", null)
+            return
+        }
         // ADR-0005 §2: a URI that is already open activates its tab; it is not read
         // or opened a second time, so it cannot get two drafts or two writers.
         documentHost.findByUri(key.uri)?.let { existing ->
@@ -1271,6 +1277,7 @@ class MainViewModel(
         if (openJob?.isActive == true ||
             saveJob?.isActive == true ||
             _saveRequest.value != null ||
+            _closeRequest.value != null ||
             pendingCloseTabId != null
         ) {
             logger("save: ignored, another document operation is running", null)

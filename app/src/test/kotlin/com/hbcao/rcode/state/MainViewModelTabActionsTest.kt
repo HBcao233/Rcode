@@ -442,6 +442,31 @@ class MainViewModelTabActionsTest {
         }
 
     @Test
+    fun `opening a file is ignored while a close dialog is open`() =
+        runTest {
+            val first = DocumentKey("content://test/a.txt")
+            val second = DocumentKey("content://test/b.txt")
+            val io =
+                FakeDocumentIo().with(
+                    Triple(first, "alpha", "a.txt"),
+                    Triple(second, "beta", "b.txt"),
+                )
+            val (viewModel, factory, _) = newViewModel(io)
+            viewModel.openDocument(first)
+            advanceUntilIdle()
+            viewModel.makeDirty(factory.created.last())
+            viewModel.requestCloseTab(viewModel.activeTabId.value)
+            advanceUntilIdle()
+
+            viewModel.openDocument(second)
+            advanceUntilIdle()
+
+            assertEquals(1, viewModel.tabs.value.size)
+            assertEquals(1, io.openCount)
+            assertNotNull(viewModel.closeRequest.value)
+        }
+
+    @Test
     fun `closing a background tab keeps the active tab`() =
         runTest {
             val first = DocumentKey("content://test/a.txt")
