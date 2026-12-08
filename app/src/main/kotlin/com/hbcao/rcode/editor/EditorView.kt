@@ -92,7 +92,8 @@ class EditorView(
      * value back through [applySettings]. `0` turns wrapping off.
      */
     private val onWrapColumnsRequested: (Int) -> Unit = {},
-) : View(context) {
+) : View(context),
+    EditorViewport {
     /** Editing session of the active tab; replaced by [rebindSession] on a tab switch. */
     private var session: EditorSessionApi = session
     private var inputHandler = EditorInputHandler(session)
@@ -2971,8 +2972,16 @@ class EditorView(
      *
      * The composing range, the surrounding-text context and the selection all become
      * stale when `open` swaps the text, hence `restartInput` (Q-T12-6).
+     *
+     * [restoreScrollX] / [restoreScrollY] are the pixel offsets of the document being
+     * shown (T-0038, ADR-0005 §3): the viewport is loaded around them, clamped to the
+     * new content, and the caret is deliberately **not** revealed, so the restored
+     * position wins over "scroll to the caret".
      */
-    fun onDocumentOpened() {
+    fun onDocumentOpened(
+        restoreScrollX: Float = 0f,
+        restoreScrollY: Float = 0f,
+    ) {
         firstViewportStartedNanos = System.nanoTime()
         inputHandler.finishComposingText()
         dismissSelectionMenu()
@@ -3007,7 +3016,11 @@ class EditorView(
         // The old anchor points into the previous document; a new one starts at 0
         // (`open` puts the caret at offset 0, so no extra FFI call is needed).
         shiftAnchorByte = 0
-        refreshViewport()
+        // `followCaret = false`: a tab's session already has its caret where the user
+        // left it, and the restore below must win over "scroll to the caret". The first
+        // load seeds the real line count, so the restore can clamp against it.
+        refreshViewport(followCaret = false)
+        if (restoreScrollX != 0f || restoreScrollY != 0f) restoreScroll(restoreScrollX, restoreScrollY)
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
     }
 
@@ -3027,32 +3040,96 @@ class EditorView(
     /**
      * Rebinds this view to [newSession] and document [documentId] (T-0037, ADR-0005 §3).
      *
-     * Minimal hand-over only: finishes the old composition, drops the selection,
+     * Full hand-over (T-0038): finishes the old composition, drops the selection,
      * handles, menu, fling and layout cache, swaps the session and creates a fresh input
-     * handler, then asks the IME to query the new session. The full switch sequence
-     * (committing composition text, saving and restoring `scrollX`/`scrollY`, clamping
-     * and `restartInput` ordering) belongs to T-0038.
+     * handler, restores the [scrollX] / [scrollY] saved for the target tab clamped to
+     * its content, and asks the IME to query the new session **after** the restore.
+     * `MainViewModel` calls this as step 3–5 of the switch; a second call with the same
+     * session and document is a no-op, so `AndroidView.update` may repeat it.
      *
      * The old `InputConnection` keeps referring to this view, so it can only write to
      * the **new** session; it can never keep editing the old one.
      */
-    fun rebindSession(
+    override fun rebindSession(
         newSession: EditorSessionApi,
         documentId: Long,
+        scrollX: Float,
+        scrollY: Float,
     ) {
         if (session === newSession) {
-            showDocument(documentId)
+            if (this.documentId == documentId) return
+            this.documentId = documentId
+            onDocumentOpened(scrollX, scrollY)
             return
         }
-        // Commit or drop the composition on the old session before it is unbound.
+        // Commit the composition on the old session before it is unbound.
         if (inputHandler.isComposing) inputHandler.finishComposingText()
         session = newSession
         inputHandler = EditorInputHandler(newSession)
-        // Resets the menu, handles, drag, fling, shift anchor, viewport, layout cache
-        // and asks the IME to query the new session.
         this.documentId = documentId
-        onDocumentOpened()
+        onDocumentOpened(scrollX, scrollY)
     }
+
+    // region tab hand-over (T-0038)
+
+    /** `true` while the IME holds a composition on the bound session. */
+    override fun isComposing(): Boolean = inputHandler.isComposing
+
+    /**
+     * Commits the pending composition on the bound session (ADR-0005 §3 step 1).
+     *
+     * The composition text is already in the buffer; this only closes the undo group
+     * so the switch does not leave the old session with an open group.
+     */
+    override fun commitComposition() {
+        if (!inputHandler.isComposing) return
+        inputHandler.finishComposingText()
+        composingUnderlines = emptyList()
+        refreshViewport()
+    }
+
+    /**
+     * Drops the pending composition without committing anything (closing a dirty tab).
+     *
+     * The text belonged to the discarded document; only the view's composing state and
+     * its underline need to go, so nothing is written to another session.
+     */
+    override fun abandonComposition() {
+        if (!inputHandler.isComposing) return
+        inputHandler.abandonComposition()
+        composingUnderlines = emptyList()
+        invalidate()
+    }
+
+    /** Current pixel scroll offsets, `x to y` (ADR-0005 §3 step 2). */
+    override fun scrollOffsets(): Pair<Float, Float> = scrollX to scrollY
+
+    /**
+     * Applies ([x], [y]) to the current document, clamped to its content (step 4).
+     *
+     * Soft wrap keeps [scrollX] at zero, like every other scroll path (Q-T34-4). No
+     * fling or scroller is started, and the caret is not revealed, so a restored
+     * viewport is exactly what the user last saw.
+     */
+    fun restoreScroll(
+        x: Float,
+        y: Float,
+    ) {
+        if (width <= 0 || height <= 0) {
+            scrollX = if (softWrapEnabled) 0f else x.coerceAtLeast(0f)
+            scrollY = y.coerceAtLeast(0f)
+            return
+        }
+        scrollX = if (softWrapEnabled) 0f else x.coerceAtLeast(0f)
+        scrollY = y.coerceAtLeast(0f)
+        loadViewport(updateVisibleRows(), firstVisibleRow())
+        clampScrollOffsets()
+        ensureVisibleLinesLaidOut()
+        refreshLineLabels()
+        invalidate()
+    }
+
+    // endregion
 
     /**
      * Applies the session view settings (T-0021): body font size and line numbers.

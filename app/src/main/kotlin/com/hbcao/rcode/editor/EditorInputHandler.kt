@@ -71,6 +71,17 @@ class EditorInputHandler(
         clearComposing()
     }
 
+    /**
+     * Forgets the composing span without closing the session's composition group.
+     *
+     * Only used when the whole document is discarded (closing a dirty tab, T-0038):
+     * the text dies with the session, so there is nothing to commit and the open
+     * group never survives long enough to be undone.
+     */
+    fun abandonComposition() {
+        clearComposing()
+    }
+
     /** Deletes the character before the caret, or the whole selection (T-0016). */
     fun deleteBackward(): Long {
         val version = session.deleteBackward()

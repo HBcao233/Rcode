@@ -6,6 +6,7 @@ import com.hbcao.rcode.bridge.CoreBridge
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.DocumentOpenException
 import com.hbcao.rcode.editor.EditorSessionApi
+import com.hbcao.rcode.editor.EditorViewport
 import com.hbcao.rcode.editor.EncodedDocument
 import com.hbcao.rcode.editor.OpenedDocumentState
 import com.hbcao.rcode.platform.document.DocumentIo
@@ -24,6 +25,7 @@ import com.hbcao.rcode.state.session.DocumentSessionHost
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.state.session.HistoryBudgetController
 import com.hbcao.rcode.state.session.MemoryPressureController
+import com.hbcao.rcode.state.session.TabViewState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -57,6 +59,10 @@ class MainViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** Files larger than this ask for confirmation before opening (Q6). */
     private val largeFileThresholdBytes: Long = LARGE_FILE_THRESHOLD_BYTES,
+    /** ADR-0005 §6 soft hint threshold over all tabs; overridable for JVM tests. */
+    private val memoryPressureThresholdBytes: Long = MemoryPressureController.DEFAULT_THRESHOLD_BYTES,
+    /** ADR-0005 §6 hysteresis reset; overridable for JVM tests. */
+    private val memoryPressureResetBytes: Long = MemoryPressureController.DEFAULT_RESET_BYTES,
     /** Receives open timings and failures for logcat; never shown to the user. */
     private val logger: (String, Throwable?) -> Unit = { _, _ -> },
     /**
@@ -237,7 +243,38 @@ class MainViewModel(
         )
 
     /** 200 MiB / 180 MiB soft hint over all tabs (ADR-0005 §6). */
-    private val memoryPressure = MemoryPressureController({ documentHost.allSessions() })
+    private val memoryPressureController =
+        MemoryPressureController(
+            sessions = { documentHost.allSessions() },
+            thresholdBytes = memoryPressureThresholdBytes,
+            resetBytes = memoryPressureResetBytes,
+        )
+
+    /**
+     * `true` while the total decoded size of all tabs is at or above 200 MiB
+     * (ADR-0005 §6). The UI offers the soft hint once per crossing and never blocks
+     * opening or editing; dropping below 180 MiB resets it (hysteresis).
+     */
+    val memoryPressure: StateFlow<Boolean> = memoryPressureController.pressure
+
+    /** One-shot request to close a dirty tab with Save / Discard / Cancel (T-0038). */
+    private val _closeRequest = MutableStateFlow<CloseRequest?>(null)
+    val closeRequest: StateFlow<CloseRequest?> = _closeRequest.asStateFlow()
+
+    /** Distinguishes repeated close requests for the UI's one-shot dialog. */
+    private var closeToken = 0L
+
+    /**
+     * Tab whose close is waiting for its save transaction to finish (Q-T38-6).
+     * Non-null while the tab strip is frozen for that close.
+     */
+    private var pendingCloseTabId: Long? = null
+
+    /**
+     * The editor view that receives the tab hand-over (ADR-0005 §3), attached by
+     * `MainScreen` and detached when the `AndroidView` leaves the composition.
+     */
+    private var viewport: EditorViewport? = null
 
     /** Debounced low-frequency memory check while editing (ADR-0005 §6). */
     private var memoryCheckJob: Job? = null
@@ -247,7 +284,7 @@ class MainViewModel(
         viewModelScope.launch { refresh() }
         refreshEditHistory()
         documentHost.refresh()
-        memoryPressure.check()
+        memoryPressureController.check()
         // V1/V5 (T-0023): once the core version is on its way, restore the newest draft
         // off the main thread; startup never waits for the draft I/O.
         draftStore?.let { store -> viewModelScope.launch { recoverLatestDraft(store) } }
@@ -283,7 +320,7 @@ class MainViewModel(
         memoryCheckJob =
             viewModelScope.launch {
                 delay(MEMORY_CHECK_DELAY_MS)
-                memoryPressure.check()
+                memoryPressureController.check()
             }
     }
 
@@ -586,6 +623,9 @@ class MainViewModel(
             // and keeps the reuse decision valid.
             val stillReusable =
                 reuse && (session === target.session || target.session.version() == targetVersion)
+            // The file becomes a tab of its own (or replaces the pristine one): save the
+            // viewport of the tab that is left behind before the editor is rebound.
+            leaveActiveTab()
             val tab =
                 if (stillReusable) {
                     documentHost.replaceSession(
@@ -615,12 +655,13 @@ class MainViewModel(
             created = null
             documentHost.retainDocument(key)
             attachDraftAutosave(tab)
+            bindActiveTabToView()
             publishActive()
             // T-0020 Q-T20-2: the language follows the file name, never the path; the
             // first frame is already painted as plain text, spans arrive asynchronously.
             syntaxHighlight.onDocumentOpened(session, document.displayName, closePrevious = stillReusable)
             historyBudget.checkSoon()
-            memoryPressure.check()
+            memoryPressureController.check()
             logger(
                 "open: read=${readNanos / NANOS_PER_MILLI}ms" +
                     " decode=${openNanos / NANOS_PER_MILLI}ms" +
@@ -682,37 +723,181 @@ class MainViewModel(
         releaseQuietly(key)
     }
 
+    // region tab actions (T-0038, ADR-0005 §2–§3)
+
     /**
-     * Switches the editor to [tabId] (ADR-0005 §3), flushing the old tab's draft and
-     * rebinding highlighting. The full IME/scroll sequence belongs to T-0038.
+     * `true` while the tab strip must not act on a tab.
+     *
+     * A pending close dialog, a close that is waiting for its save, and any save in
+     * flight all freeze activation, closing and "new tab", so the tab being closed
+     * stays the active tab (the save flow only writes the active tab) and a second
+     * tap cannot start a second close.
      */
-    fun activateSession(tabId: Long) {
-        val previous = activeDocument
-        if (previous.tabId == tabId) return
-        if (previous.isSaving) {
-            logger("activate: ignored while tab=${previous.tabId} is saving", null)
+    val isTabStripFrozen: Boolean
+        get() = _closeRequest.value != null || pendingCloseTabId != null || _saveRequest.value != null
+
+    /** Sum of the decoded sizes of all tabs, for the 200 MiB hint (ADR-0005 §6). */
+    fun totalTabBytes(): Long = documentHost.allSessions().sumOf { it.byteLength.toLong() }
+
+    /**
+     * Appends an empty `untitled.txt` tab and activates it (ADR-0005 §2).
+     *
+     * The editor is handed over to the new session with the ADR-0005 §3 order, so the
+     * old tab's composition is committed and its viewport saved first. Focus stays on
+     * the editor; the soft keyboard is not opened on purpose (the user may be reading).
+     */
+    fun newTab() {
+        if (isTabStripFrozen) {
+            logger("new tab: ignored while the tab strip is frozen", null)
             return
         }
-        previous.draftAutosave?.flushNow()
-        val next = documentHost.activate(tabId) ?: return
-        attachDraftAutosaveIfMissing(next)
+        leaveActiveTab()
+        val tab = documentHost.appendUntitledTab()
+        attachDraftAutosaveIfMissing(tab)
+        bindActiveTabToView()
         publishActive()
-        syntaxHighlight.onDocumentOpened(next.session, next.displayName.takeIf { next.documentKey != null })
+        // An untitled document is plain text: no language is bound to the new session.
+        syntaxHighlight.onDocumentOpened(tab.session, null)
         historyBudget.checkSoon()
-        memoryPressure.check()
+        memoryPressureController.check()
+    }
+
+    /** Tab-strip click: activates [tabId] unless the strip is frozen (T-0038). */
+    fun requestActivateTab(tabId: Long) {
+        if (isTabStripFrozen) {
+            logger("activate: ignored while the tab strip is frozen", null)
+            return
+        }
+        activateSession(tabId)
     }
 
     /**
-     * Closes [tabId] (T-0037 API; the tab strip and the dirty three-way dialog are
-     * T-0038). The session is released and closed on the highlight worker.
+     * Tab-strip close: closes [tabId] immediately when it has no unsaved edits, and
+     * publishes a [CloseRequest] for the Save / Discard / Cancel dialog otherwise
+     * (ADR-0005 §2).
      *
-     * A saving tab is never closed: its transaction may still write to the URI.
+     * A dirty tab is activated before the dialog opens: the save branch of the dialog
+     * reuses the M1 save flow, which only ever writes the active tab. Repeated
+     * requests while a dialog or a close-save is pending are ignored (防重入).
+     */
+    fun requestCloseTab(tabId: Long) {
+        if (isTabStripFrozen) {
+            logger("close: ignored while the tab strip is frozen", null)
+            return
+        }
+        val tab = documentHost.find(tabId) ?: return
+        if (tab.isSaving) {
+            logger("close: ignored while tab=$tabId is saving", null)
+            return
+        }
+        if (!tab.dirty) {
+            closeTab(tabId)
+            return
+        }
+        if (documentHost.activeSession !== tab && activateSession(tabId) == null) return
+        _closeRequest.value = CloseRequest(id = ++closeToken, tabId = tabId, displayName = tab.displayName)
+    }
+
+    /** Applies the user's choice from [closeRequest] (T-0038, ADR-0005 §2). */
+    fun resolveCloseRequest(action: CloseTabAction) {
+        val request = _closeRequest.value ?: return
+        _closeRequest.value = null
+        val tab = documentHost.find(request.tabId) ?: return
+        when (action) {
+            CloseTabAction.Cancel -> Unit
+            CloseTabAction.Discard -> closeTab(tab.tabId)
+            CloseTabAction.Save -> saveBeforeClose(tab)
+        }
+    }
+
+    /**
+     * Steps 1–2 of the tab hand-over (ADR-0005 §3): commit the IME composition of the
+     * active tab and record its pixel viewport, **before** the host switches.
+     *
+     * Reading the offsets after the commit matters: committing can change the text
+     * length and therefore the scroll range.
+     */
+    private fun leaveActiveTab() {
+        val tab = activeDocument
+        val view = viewport ?: return
+        if (view.isComposing()) view.commitComposition()
+        val (x, y) = view.scrollOffsets()
+        tab.viewState = TabViewState(scrollX = x, scrollY = y)
+    }
+
+    /** Steps 3–5: rebind the editor to the active tab, restore its viewport, restart IME. */
+    private fun bindActiveTabToView() {
+        val view = viewport ?: return
+        val tab = activeDocument
+        view.rebindSession(tab.session, tab.documentId, tab.viewState.scrollX, tab.viewState.scrollY)
+    }
+
+    /**
+     * Binds the editor view that receives the tab hand-over (T-0038).
+     *
+     * `MainScreen` calls this from the `AndroidView` factory, so a re-created view (after
+     * a configuration change, or when the composition re-creates the `AndroidView`) is
+     * immediately bound to the active session with its saved viewport instead of
+     * starting at the top of the document.
+     */
+    fun attachEditorViewport(viewport: EditorViewport) {
+        this.viewport = viewport
+        val tab = activeDocument
+        viewport.rebindSession(tab.session, tab.documentId, tab.viewState.scrollX, tab.viewState.scrollY)
+    }
+
+    /** Drops the handle when the `AndroidView` leaves the composition; never a new view. */
+    fun detachEditorViewport(viewport: EditorViewport) {
+        if (this.viewport === viewport) this.viewport = null
+    }
+
+    /**
+     * Switches the editor to [tabId] with the full ADR-0005 §3 sequence: commit the IME
+     * composition, save the old `scrollX`/`scrollY`, flush the old draft, rebind to the
+     * new session, restore and clamp its viewport, then `restartInput`.
+     *
+     * @return the new active tab, or `null` when the switch was refused (unknown tab,
+     *   or the previous tab is still saving).
+     */
+    fun activateSession(tabId: Long): DocumentSession? {
+        val previous = activeDocument
+        if (previous.tabId == tabId) return previous
+        if (previous.isSaving) {
+            logger("activate: ignored while tab=${previous.tabId} is saving", null)
+            return null
+        }
+        if (documentHost.find(tabId) == null) return null
+        leaveActiveTab()
+        previous.draftAutosave?.flushNow()
+        val next = documentHost.activate(tabId) ?: return null
+        attachDraftAutosaveIfMissing(next)
+        bindActiveTabToView()
+        publishActive()
+        syntaxHighlight.onDocumentOpened(next.session, next.displayName.takeIf { next.documentKey != null })
+        historyBudget.checkSoon()
+        memoryPressureController.check()
+        return next
+    }
+
+    /**
+     * Closes [tabId] for real: the discarded content, its draft and its URI grant go
+     * away (ADR-0005 §2, §4). The tab strip reaches this through [requestCloseTab];
+     * tests and the confirmed branches call it directly.
+     *
+     * A composing IME is **abandoned**, not committed: the composing text belongs to
+     * the document that is being thrown away. A saving tab is never closed: its
+     * transaction may still write to the URI.
      */
     fun closeTab(tabId: Long) {
         val tab = documentHost.find(tabId) ?: return
         if (tab.isSaving) {
             logger("close: ignored while tab=$tabId is saving", null)
             return
+        }
+        val wasActive = documentHost.activeTabId.value == tabId
+        if (wasActive) {
+            // The composing span dies with this tab; nothing is written anywhere else.
+            viewport?.takeIf { it.isComposing() }?.abandonComposition()
         }
         // Cancel the highlight and let the worker release + close the session after
         // the cancelled pass exits (ADR-0005 §4). The draft is deleted below, so the
@@ -732,6 +917,7 @@ class MainViewModel(
             )
         }
         attachDraftAutosaveIfMissing(activeDocument)
+        if (wasActive) bindActiveTabToView()
         publishActive()
         viewModelScope.launch {
             try {
@@ -744,8 +930,42 @@ class MainViewModel(
             if (documentKey != null) releaseTabDocument(documentKey)
         }
         historyBudget.checkSoon()
-        memoryPressure.check()
+        memoryPressureController.check()
     }
+
+    /**
+     * Save branch of the close dialog (Q-T38-6): in-place when the tab has a writable
+     * document, `ACTION_CREATE_DOCUMENT` otherwise. [runSave] closes the tab once the
+     * file is written; a cancelled picker or a failed save keeps it open.
+     */
+    private fun saveBeforeClose(tab: DocumentSession) {
+        if (openJob?.isActive == true || saveJob?.isActive == true || _saveRequest.value != null) {
+            logger("close: save ignored, another document operation is running", null)
+            return
+        }
+        pendingCloseTabId = tab.tabId
+        when (val reason = saveAsReasonFor(tab)) {
+            null -> startSave(key = null)
+            else -> _saveRequest.value = SaveRequest.SaveAs(reason, ++saveAsToken)
+        }
+    }
+
+    /**
+     * Ends a pending "save then close" once the save transaction is done.
+     *
+     * Called from [runSave]'s `finally` after `isSaving` is cleared, so closing does
+     * not hit its own guard. A failed or still-dirty save keeps the tab open.
+     */
+    private fun finishPendingClose(
+        tab: DocumentSession,
+        saved: Boolean,
+    ) {
+        if (pendingCloseTabId != tab.tabId) return
+        pendingCloseTabId = null
+        if (saved) closeTab(tab.tabId)
+    }
+
+    // endregion
 
     private fun attachDraftAutosaveIfMissing(tab: DocumentSession) {
         if (tab.draftAutosave == null) attachDraftAutosave(tab)
@@ -815,6 +1035,8 @@ class MainViewModel(
     /** Drops a pending [SaveRequest.SaveAs] (picker cancelled); a running save is never cancelled. */
     fun cancelSave() {
         if (isSaving) return
+        // Q-T38-6: a cancelled "save before close" aborts the close; the tab stays open.
+        if (_saveRequest.value is SaveRequest.SaveAs) pendingCloseTabId = null
         _saveRequest.value = null
     }
 
@@ -1012,6 +1234,7 @@ class MainViewModel(
             documentHost.retainDocument(key)
             highlightName = displayName
         }
+        if (record.key != DraftKey.UNTITLED) bindActiveTabToView()
         publishActive()
         _dirty.value = tab.dirty
         // `open` clears the Rust history, so Undo/Redo are disabled for the restored text.
@@ -1045,7 +1268,11 @@ class MainViewModel(
 
     /** `true` when this save trigger may start: nothing else is opening, saving or picking. */
     private fun beginSave(): Boolean {
-        if (openJob?.isActive == true || saveJob?.isActive == true || _saveRequest.value != null) {
+        if (openJob?.isActive == true ||
+            saveJob?.isActive == true ||
+            _saveRequest.value != null ||
+            pendingCloseTabId != null
+        ) {
             logger("save: ignored, another document operation is running", null)
             return false
         }
@@ -1053,15 +1280,19 @@ class MainViewModel(
     }
 
     /** Save target when no new location is needed; `null` means the save must ask for one. */
-    private fun saveAsReason(): SaveAsReason? =
-        when (val documentState = _documentState.value) {
-            DocumentUiState.Untitled -> SaveAsReason.Untitled
-            is DocumentUiState.Opened ->
-                if (documentState.canWrite && currentDocument != null) {
-                    null
-                } else {
-                    SaveAsReason.ReadOnly
-                }
+    private fun saveAsReason(): SaveAsReason? = saveAsReasonFor(activeDocument)
+
+    /**
+     * Save-as reason of [tab]: `null` when it can be written in place.
+     *
+     * An untitled tab, and a tab whose file is read-only or lost its handle, must ask
+     * for a location (`ACTION_CREATE_DOCUMENT`, Q-T38-6).
+     */
+    private fun saveAsReasonFor(tab: DocumentSession): SaveAsReason? =
+        when {
+            tab.documentKey == null -> SaveAsReason.Untitled
+            tab.canWrite && tab.document != null -> null
+            else -> SaveAsReason.ReadOnly
         }
 
     private fun requestSaveAs(reason: SaveAsReason) {
@@ -1091,6 +1322,8 @@ class MainViewModel(
         tab.draftAutosave?.pause()
         val previousDraftKey = tab.draftKey
         var needsDraftWrite = false
+        // Q-T38-6: only a successful write closes the tab that asked to be closed.
+        var saved = false
         try {
             val target =
                 if (key != null) {
@@ -1119,9 +1352,12 @@ class MainViewModel(
             val saveNanos = System.nanoTime() - saveStarted
 
             when (result) {
-                SaveResult.Success ->
+                SaveResult.Success -> {
                     needsDraftWrite =
                         onSaved(tab, target, encoded, encodeNanos, saveNanos, previousDraftKey)
+                    saved = true
+                }
+
                 is SaveResult.Failure ->
                     publishSaveFailure(result)
             }
@@ -1144,6 +1380,9 @@ class MainViewModel(
             if (needsDraftWrite && tab.dirty && documentHost.activeSession === tab) {
                 scheduleDraft(tab.session.version())
             }
+            // Q-T38-6: a successful "save before close" closes the tab now that the
+            // transaction is over (and `isSaving` is false again); a failure keeps it.
+            finishPendingClose(tab, saved)
         }
     }
 

@@ -29,6 +29,8 @@ data class TabViewState(
  * @property displayName file name or `untitled.txt`.
  * @property dirty `session.version() != lastSavedVersion`.
  * @property documentKey backing URI, or `null` for an untitled tab.
+ * @property byteLength decoded UTF-8 size in bytes; summed for the 200 MiB soft hint
+ *   and shown per tab in the "manage tabs" list (ADR-0005 §6).
  */
 data class TabUiState(
     val tabId: Long,
@@ -36,6 +38,7 @@ data class TabUiState(
     val displayName: String,
     val dirty: Boolean,
     val documentKey: DocumentKey?,
+    val byteLength: Long = 0L,
 )
 
 /**
@@ -129,6 +132,7 @@ class DocumentSession(
             displayName = displayName,
             dirty = dirty,
             documentKey = documentKey,
+            byteLength = byteLength.toLong(),
         )
 
     /** Records a user edit for the "oldest background tab first" trimming order. */
