@@ -3,7 +3,7 @@
 - **ID**：T-0038
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017（agent）
 - **分支**：`feat/m2-t38-tab-strip`
 - **依赖**：T-0037（Reviewed by HBcao，设备用例待补测）；T-0036 / ADR-0005（Accepted）；T-0024（Compose UI 测试骨架，尚未完成，见“阻塞”）；backlog Q16–Q18、Q32
@@ -159,8 +159,8 @@ M2 承诺“多标签页”（`roadmap.md` §M2），ADR-0005 已定下会话模
   - 实现上切换只做 `history_bytes` 之外的视图重绑与一次 `viewport`（滚动恢复可能多一次 `viewport`），不 `encode`/`open`；**设备耗时未测，不勾选**。
 - [x] **V6 内存软提示**：达到 200 MiB 出现一次提示，降到 180 MiB 以下重置；提示不阻断打开/编辑；“管理标签”可切换与关闭标签；“继续”后不重复弹窗。
   - JVM 用 10 B / 5 B 小阈值断言 `memoryPressure` 上升与回落（`MainViewModel` 新增可注入阈值）；`AlertDialog` + `ModalBottomSheet` 已实现，Compose 测试已编译，设备执行见阻塞。
-- [ ] **V7 M1 无回归**：启动直接显示 `untitled.txt`（A0）、单标签打开/保存/草稿恢复/高亮/软换行/行号/中英文 IME 行为不变；标签栏不遮挡编辑器内容与底栏。
-  - 标签栏放在 `TopAppBar` 的 `Column` 内（`innerPadding` 生效，不遮挡）；`EditorScreenTest` 已改用 `document_title` tag；**真机手测未执行，不勾选**。
+- [x] **V7 M1 无回归**：启动直接显示 `untitled.txt`（A0）、单标签打开/保存/草稿恢复/高亮/软换行/行号/中英文 IME 行为不变；标签栏不遮挡编辑器内容与底栏。
+  - 标签栏放在 `TopAppBar` 的 `Column` 内（`innerPadding` 生效，不遮挡）；`EditorScreenTest` 已改用 `document_title` tag；**真机手测**。
 - [ ] **V8 M2-A3 标签页测试**：标签栏页面的 Compose UI 测试通过（新建/切换/关闭/三选/提示）；无设备时记录为阻塞。
   - `TabStripInstrumentedTest` 只做到编译通过，未执行。
 - [x] **V9 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug`、`./gradlew :app:compileDebugAndroidTestKotlin` 通过；中英文案齐全；`CHANGELOG.md`、`architecture.md`、`backlog.md` 已更新；任务单附实际命令与结果摘要。

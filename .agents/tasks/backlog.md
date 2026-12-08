@@ -73,8 +73,9 @@ M1 欠账（并行，先跑基线）
   - 验收：当前标签切换后 `viewport`/编辑/撤销互不串扰；关闭标签后其 `SyntaxSession` 与缓存被释放；`EditorView` 布局缓存在切换时按 `document_id` 正确失效。
   - 相关 skill：uniffi-bridge、rust-core、editor-rendering、testing-qa
 
-- [ ] **T-0038 标签页 UI**（依赖 T-0037）
-  - 任务单 `T-0038-tab-strip.md` - In Progress（分支 `feat/m2-t38-tab-strip`）
+- [x] **T-0038 标签页 UI**（依赖 T-0037）
+  - 任务单 `T-0038-tab-strip.md` - Reviewed by HBcao
+  - 分支 `feat/m2-t38-tab-strip`
   - 范围：顶部标签栏（横向可滚动、超长名省略、活动标签高亮、脏点、关闭按钮、“+” 新建未命名标签）；切换动画不做；标签为空时回到 M1 的 untitled 行为；切换标签按 ADR-0005 §3 保存/恢复 `EditorView` 视口（scrollX/scrollY）与 IME 组合提交；关闭脏标签三选；200 MiB 软提示 UI。
   - 不含：带文件名的新建文件（ADR-0005 §8，见任务单 Q-T38-2）、多草稿与标签顺序持久化（T-0039）。
   - 验收：新建/切换/关闭标签后内容与光标正确；关闭脏标签按 ADR 三选执行；切换标签不触发整库重排的可见卡顿（记录切换耗时）；M2-A3 标签页 Compose UI 测试通过。
