@@ -653,6 +653,7 @@ private fun documentTitle(
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag(DOCUMENT_TITLE_TAG),
         )
     }
 }
@@ -1599,6 +1600,14 @@ private const val MENU_ROW_MIN_HEIGHT_DP = 48
 private const val MENU_ROW_PADDING_DP = 4
 private const val MENU_VALUE_PADDING_DP = 8
 
+/** Test tags for the T-0038 dirty-close dialog and the memory hint (Compose UI tests). */
+internal const val DOCUMENT_TITLE_TAG = "document_title"
+internal const val TABS_CLOSE_SAVE_TAG = "tabs_close_save"
+internal const val TABS_CLOSE_DISCARD_TAG = "tabs_close_discard"
+internal const val TABS_CLOSE_CANCEL_TAG = "tabs_close_cancel"
+internal const val TABS_MEMORY_CONTINUE_TAG = "tabs_memory_continue"
+internal const val TABS_MEMORY_MANAGE_TAG = "tabs_memory_manage"
+
 /**
  * Save / Discard / Cancel dialog for a dirty tab (T-0038, ADR-0005 §2, Q-T38-6).
  *
@@ -1617,7 +1626,10 @@ private fun CloseDirtyTabDialog(
         text = { Text(stringResource(R.string.tabs_close_dirty_message, request.displayName)) },
         confirmButton = {
             if (CloseTabAction.Save in request.actions) {
-                TextButton(onClick = { viewModel.resolveCloseRequest(CloseTabAction.Save) }) {
+                TextButton(
+                    onClick = { viewModel.resolveCloseRequest(CloseTabAction.Save) },
+                    modifier = Modifier.testTag(TABS_CLOSE_SAVE_TAG),
+                ) {
                     Text(stringResource(R.string.tabs_close_save))
                 }
             }
@@ -1625,11 +1637,17 @@ private fun CloseDirtyTabDialog(
         dismissButton = {
             Row {
                 if (CloseTabAction.Discard in request.actions) {
-                    TextButton(onClick = { viewModel.resolveCloseRequest(CloseTabAction.Discard) }) {
+                    TextButton(
+                        onClick = { viewModel.resolveCloseRequest(CloseTabAction.Discard) },
+                        modifier = Modifier.testTag(TABS_CLOSE_DISCARD_TAG),
+                    ) {
                         Text(stringResource(R.string.tabs_close_discard))
                     }
                 }
-                TextButton(onClick = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) }) {
+                TextButton(
+                    onClick = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) },
+                    modifier = Modifier.testTag(TABS_CLOSE_CANCEL_TAG),
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -1675,7 +1693,10 @@ private fun MemoryPressureDialogs(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { dismissed = true }) {
+                TextButton(
+                    onClick = { dismissed = true },
+                    modifier = Modifier.testTag(TABS_MEMORY_CONTINUE_TAG),
+                ) {
                     Text(stringResource(R.string.tabs_memory_continue))
                 }
             },
@@ -1685,6 +1706,7 @@ private fun MemoryPressureDialogs(
                         dismissed = true
                         managing = true
                     },
+                    modifier = Modifier.testTag(TABS_MEMORY_MANAGE_TAG),
                 ) {
                     Text(stringResource(R.string.tabs_memory_manage))
                 }
@@ -1774,7 +1796,10 @@ private fun ManageTabsSheet(
                             modifier = Modifier.padding(end = 4.dp),
                         )
                     }
-                    IconButton(onClick = { onClose(tab.tabId) }) {
+                    IconButton(
+                        onClick = { onClose(tab.tabId) },
+                        modifier = Modifier.testTag(manageCloseTag(tab.tabId)),
+                    ) {
                         Icon(
                             imageVector = Close,
                             contentDescription = stringResource(R.string.tabs_close, tab.displayName),

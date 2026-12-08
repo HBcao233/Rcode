@@ -67,6 +67,9 @@ const val TABS_MANAGE_LIST_TAG: String = "tabs_manage_list"
 /** testTag of one row of the "manage tabs" list: `manage_tab_<tabId>`. */
 fun manageTabTag(tabId: Long): String = "manage_tab_$tabId"
 
+/** testTag of a row's close button in the "manage tabs" list: `manage_close_<tabId>`. */
+fun manageCloseTag(tabId: Long): String = "manage_close_$tabId"
+
 /**
  * Horizontal tab bar below the `TopAppBar` (T-0038, ADR-0005 §2).
  *

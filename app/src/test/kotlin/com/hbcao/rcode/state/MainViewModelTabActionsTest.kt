@@ -157,9 +157,10 @@ class MainViewModelTabActionsTest {
             viewModel.newTab()
 
             assertEquals(2, viewModel.tabs.value.size)
-            assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, viewModel.tabs.value.last().displayName)
-            assertNull(viewModel.tabs.value.last().documentKey)
-            assertEquals(viewModel.tabs.value.last().tabId, viewModel.activeTabId.value)
+            val newTab = viewModel.tabs.value.last()
+            assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, newTab.displayName)
+            assertNull(newTab.documentKey)
+            assertEquals(newTab.tabId, viewModel.activeTabId.value)
             assertTrue(viewModel.activeTabId.value != firstTab)
             assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
             // The new session is the one the host created for the second tab.
@@ -197,8 +198,9 @@ class MainViewModelTabActionsTest {
             viewModel.openDocument(second)
             advanceUntilIdle()
             viewModel.attachEditorViewport(viewport)
-            val firstTabId = viewModel.tabs.value.first().tabId
-            val secondTabId = viewModel.tabs.value.last().tabId
+            val tabs = viewModel.tabs.value
+            val firstTabId = tabs.first().tabId
+            val secondTabId = tabs.last().tabId
 
             // Scroll tab B, then switch to A in the middle of a composition.
             viewport.scrollX = 11f
@@ -243,7 +245,7 @@ class MainViewModelTabActionsTest {
 
             assertNull(viewModel.closeRequest.value)
             assertEquals(1, viewModel.tabs.value.size)
-            assertEquals("a.txt", viewModel.tabs.value.single().displayName)
+            assertEquals("a.txt", viewModel.tabs.value[0].displayName)
         }
 
     @Test
@@ -429,7 +431,7 @@ class MainViewModelTabActionsTest {
             advanceUntilIdle()
             assertTrue(viewModel.isTabStripFrozen)
 
-            viewModel.requestActivateTab(viewModel.tabs.value.single().tabId)
+            viewModel.requestActivateTab(viewModel.activeTabId.value)
             viewModel.newTab()
             assertEquals(1, viewModel.tabs.value.size)
 
@@ -461,7 +463,7 @@ class MainViewModelTabActionsTest {
             advanceUntilIdle()
 
             assertEquals(active, viewModel.activeTabId.value)
-            assertEquals("b.txt", viewModel.tabs.value.single().displayName)
+            assertEquals("b.txt", viewModel.tabs.value[0].displayName)
             assertEquals("beta", viewModel.editorSession.text())
         }
 
@@ -489,11 +491,12 @@ class MainViewModelTabActionsTest {
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().with(Triple(key, "0123456789", "a.txt"))
-            val (viewModel, _, _) = newViewModel(
-                io,
-                memoryThresholdBytes = 10L,
-                memoryResetBytes = 5L,
-            )
+            val (viewModel, _, _) =
+                newViewModel(
+                    io,
+                    memoryThresholdBytes = 10L,
+                    memoryResetBytes = 5L,
+                )
             assertFalse(viewModel.memoryPressure.value)
 
             viewModel.openDocument(key)

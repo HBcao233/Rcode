@@ -2783,7 +2783,7 @@ class EditorView(
         get() = scrollY
 
     /** Test hook (T-0030): current `(scrollX, scrollY)` of the wheel and drag tests. */
-    internal fun scrollOffsetsForTest(): Pair<Float, Float> = scrollX to scrollY
+    internal fun scrollOffsetsForTest(): Pair<Float, Float> = scrollOffsets()
 
     /** Test hook (T-0030): how often the view asked the IME to open (U5). */
     internal fun keyboardShowCountForTest(): Int = keyboardShowCount
