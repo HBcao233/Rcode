@@ -3,7 +3,7 @@
 - **ID**：T-0048
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m2-t48-settings-storage`（领取于 `4a9f9f2`；任务单原在 `docs/m2-t48-settings-storage-task`）
 - **依赖**：`backlog.md` Q26（DataStore Preferences，键清单在任务单定）、Q23（依赖审批已通过）、Q7/Q8/Q27/Q28（默认值来源）

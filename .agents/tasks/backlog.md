@@ -159,8 +159,9 @@ M1 欠账（并行，先跑基线）
 
 ### 4.5 设置与主题（roadmap §M2 “设置页”“主题”）
 
-- [ ] **T-0048 设置存储（DataStore）**（依赖 Q26；键清单已在任务单确定）
-  - 任务单 `T-0048-settings-storage.md` - Review（负责人 deepseek-v4p1-flash-1017 <high>，分支 `feat/m2-t48-settings-storage`；JVM 存储层测试通过，待审）
+- [x] **T-0048 设置存储（DataStore）**（依赖 Q26；键清单已在任务单确定）
+  - 任务单 `T-0048-settings-storage.md` - Reviewed by HBcao
+  - 分支 `feat/m2-t48-settings-storage`
   - 范围：`platform/settings` + `state/SettingsRepository`：字号（8–32 sp，默认 14，沿用 Q8）、字体、行号、软换行（默认关，Q7）、Tab 宽度与软/硬 Tab（仅存键，行为见 T-0064）、主题模式；一次性迁移：首启读取默认值，不写“迁移标记”以外的冗余键。
   - 注：Tab 宽度与软/硬 Tab 只有键、行为由 **T-0064** 实现（行布局固定 4 空格展开、Tab 键插入固定 4 空格均为现状，见 Q-T14-3），M2-A2 的 Tab 项由 T-0064 闭环。
   - 包含：JVM 单测（默认值、越界夹取、损坏值回退到默认）；Kotlin `Flow` 暴露给 ViewModel。
