@@ -54,7 +54,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface {
-                    MainScreen(viewModel = viewModel)
+                    // T-0062: the menu's "Exit" is the same exit as the double-Back
+                    // path (Q-T62-5); `onStop` still flushes the snapshot and draft.
+                    MainScreen(viewModel = viewModel, onExit = { finish() })
                 }
             }
         }

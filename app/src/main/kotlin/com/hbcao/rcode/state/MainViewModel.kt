@@ -781,24 +781,31 @@ class MainViewModel(
     fun totalTabBytes(): Long = documentHost.allSessions().sumOf { it.byteLength.toLong() }
 
     /**
-     * Appends an empty `untitled.txt` tab and activates it (ADR-0005 §2).
+     * Appends an empty tab with [displayName] and activates it (ADR-0005 §2, §8).
+     *
+     * The default is the unnamed `untitled.txt` of the strip's `+`. A user-given name
+     * (T-0062) only changes what the tab is called: `documentKey` stays `null`, no SAF
+     * file is created and saving still goes through the M1 save-as flow. The name is
+     * trimmed and clamped to the snapshot/draft limits ([normalizeBlankTabName]).
      *
      * The editor is handed over to the new session with the ADR-0005 §3 order, so the
      * old tab's composition is committed and its viewport saved first. Focus stays on
      * the editor; the soft keyboard is not opened on purpose (the user may be reading).
      */
-    fun newTab() {
+    fun newTab(displayName: String = DocumentSession.UNTITLED_DISPLAY_NAME) {
         if (isTabStripFrozen) {
             logger("new tab: ignored while the tab strip is frozen", null)
             return
         }
+        val name = normalizeBlankTabName(displayName)
         leaveActiveTab()
-        val tab = documentHost.appendBlankTab()
+        val tab = documentHost.appendBlankTab(name)
         attachDraftAutosaveIfMissing(tab)
         bindActiveTabToView()
         publishActive()
-        // An untitled document is plain text: no language is bound to the new session.
-        syntaxHighlight.onDocumentOpened(tab.session, null)
+        // Q-T62-3: an extension on the name binds the language immediately, exactly
+        // like opening a file; the parser only sees an empty buffer.
+        syntaxHighlight.onDocumentOpened(tab.session, name)
         historyBudget.checkSoon()
         memoryPressureController.check()
         scheduleSnapshot()
@@ -934,7 +941,9 @@ class MainViewModel(
         }
         bindActiveTabToView()
         publishActive()
-        syntaxHighlight.onDocumentOpened(next.session, next.displayName.takeIf { next.documentKey != null })
+        // T-0062: the name decides the language, not the presence of a URI; a named
+        // blank tab must keep its highlight when it is switched back to.
+        syntaxHighlight.onDocumentOpened(next.session, next.displayName)
         historyBudget.checkSoon()
         memoryPressureController.check()
         scheduleSnapshot()
@@ -956,7 +965,7 @@ class MainViewModel(
                     if (documentHost.activeSession === tab) {
                         bindActiveTabToView()
                         publishActive()
-                        syntaxHighlight.onDocumentOpened(tab.session, tab.displayName.takeIf { tab.documentKey != null })
+                        syntaxHighlight.onDocumentOpened(tab.session, tab.displayName)
                         historyBudget.checkSoon()
                         memoryPressureController.check()
                     }
@@ -1006,7 +1015,7 @@ class MainViewModel(
             attachDraftAutosaveIfMissing(next)
             syntaxHighlight.onDocumentOpened(
                 next.session,
-                next.displayName.takeIf { next.documentKey != null },
+                next.displayName,
             )
         }
         attachDraftAutosaveIfMissing(activeDocument)
@@ -1239,7 +1248,7 @@ class MainViewModel(
             bindActiveTabToView()
             // The startup session was replaced by the restored tabs; `closePrevious` lets
             // the worker release and close it once any cancelled pass exits (ADR-0005 §4).
-            syntaxHighlight.onDocumentOpened(active.session, active.displayName.takeIf { active.documentKey != null }, closePrevious = true)
+            syntaxHighlight.onDocumentOpened(active.session, active.displayName, closePrevious = true)
             logger("session: restored ${snapshot.tabs.size} tabs, active=${active.tabId}", null)
         }
     }
@@ -1937,3 +1946,59 @@ class MainViewModel(
         private const val MEMORY_CHECK_DELAY_MS = 2_000L
     }
 }
+
+/** Q-T62-2: the longest user-given tab name, in code points. */
+internal const val BLANK_TAB_NAME_MAX_CHARS: Int = 255
+
+/**
+ * Q-T62-2: `SessionSnapshotStore.MAX_NAME_BYTES` and `FileDraftStore.MAX_NAME_BYTES`.
+ *
+ * Both stores **throw** on a longer name instead of truncating, so a name that breaks
+ * this limit would lose the whole tab snapshot or draft; the UI clamps to it.
+ */
+internal const val BLANK_TAB_NAME_MAX_BYTES: Int = 4 * 1024
+
+/**
+ * Q-T62-2: normalises a user-given tab name (`MainViewModel.newTab`).
+ *
+ * A blank name falls back to [DocumentSession.UNTITLED_DISPLAY_NAME]. The name is
+ * trimmed and clamped to [BLANK_TAB_NAME_MAX_CHARS] code points and
+ * [BLANK_TAB_NAME_MAX_BYTES] UTF-8 bytes. The clamp walks whole code points, never
+ * UTF-16 units, so a surrogate pair at the limit is kept intact.
+ */
+internal fun normalizeBlankTabName(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return DocumentSession.UNTITLED_DISPLAY_NAME
+    val clamped = StringBuilder(trimmed.length)
+    var bytes = 0
+    var codePoints = 0
+    var index = 0
+    while (index < trimmed.length && codePoints < BLANK_TAB_NAME_MAX_CHARS) {
+        val codePoint = trimmed.codePointAt(index)
+        val width = Character.charCount(codePoint)
+        val encoded = utf8Length(codePoint)
+        if (bytes + encoded > BLANK_TAB_NAME_MAX_BYTES) break
+        clamped.append(trimmed, index, index + width)
+        bytes += encoded
+        codePoints += 1
+        index += width
+    }
+    return if (clamped.isEmpty()) DocumentSession.UNTITLED_DISPLAY_NAME else clamped.toString()
+}
+
+/**
+ * Q-T62-2: rejects the path separators Android cannot use in a file name.
+ *
+ * The name is only a label until the tab is saved, but a name such as `a/b.txt` would
+ * suggest a folder that the save-as picker never honours.
+ */
+internal fun isBlankTabNameValid(name: String): Boolean = name.none { it == '/' || it == '\\' || it == ':' }
+
+/** UTF-8 byte length of one code point (RFC 3629). */
+private fun utf8Length(codePoint: Int): Int =
+    when {
+        codePoint < 0x80 -> 1
+        codePoint < 0x800 -> 2
+        codePoint < 0x10000 -> 3
+        else -> 4
+    }

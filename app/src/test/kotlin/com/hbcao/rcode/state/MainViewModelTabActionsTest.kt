@@ -4,6 +4,7 @@ import com.hbcao.rcode.bridge.CoreBridge
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EditorViewport
 import com.hbcao.rcode.editor.FakeEditorSession
+import com.hbcao.rcode.editor.SyntaxLanguage
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.SaveStage
@@ -544,4 +545,103 @@ class MainViewModelTabActionsTest {
             advanceUntilIdle()
             assertFalse("dropping below the reset threshold clears the hint", viewModel.memoryPressure.value)
         }
+
+    // region named new tab (T-0062)
+
+    @Test
+    fun `new tab with a display name keeps the name without a document key`() =
+        runTest {
+            val (viewModel, factory, viewport) = newViewModel()
+            viewModel.attachEditorViewport(viewport)
+
+            viewModel.newTab("  a.kt  ")
+
+            val tab = viewModel.tabs.value.last()
+            assertEquals("a.kt", tab.displayName)
+            assertNull("a name is not a URI", tab.documentKey)
+            assertEquals(tab.tabId, viewModel.activeTabId.value)
+            assertSame(factory.created.last(), viewport.bound)
+            assertEquals("a.kt", viewModel.documentState.value.fileName)
+            assertNull(viewModel.documentState.value.path)
+            assertFalse(viewModel.dirty.value)
+            assertEquals(
+                "Q-T62-3: the extension binds the language immediately",
+                SyntaxLanguage.Kotlin,
+                factory.created.last().languageHint,
+            )
+
+            // Q-T62-3: the name, not the missing URI, decides the language again when
+            // the tab is switched back to; clear the fake as a fresh session would be.
+            val named = factory.created.last()
+            named.setLanguageHint(null)
+            viewModel.newTab()
+            viewModel.requestActivateTab(tab.tabId)
+            assertEquals(SyntaxLanguage.Kotlin, named.languageHint)
+        }
+
+    @Test
+    fun `a blank display name falls back to untitled`() =
+        runTest {
+            val (viewModel, _, _) = newViewModel()
+
+            viewModel.newTab("   ")
+
+            val tab = viewModel.tabs.value.last()
+            assertEquals("untitled.txt", tab.displayName)
+        }
+
+    @Test
+    fun `a display name is clamped before it reaches the stores`() {
+        assertEquals("a.txt", normalizeBlankTabName("  a.txt  "))
+        assertEquals(255, normalizeBlankTabName("x".repeat(300)).length)
+
+        // Q-T62-2: clamping counts code points, so a surrogate pair is never split.
+        val emoji = "\uD83D\uDE00"
+        val clamped = normalizeBlankTabName(emoji.repeat(300))
+        assertEquals(255, clamped.codePointCount(0, clamped.length))
+        assertEquals(510, clamped.length)
+        assertTrue(
+            "4 KiB is the hard limit of SessionSnapshotStore/FileDraftStore",
+            clamped.toByteArray(Charsets.UTF_8).size <= BLANK_TAB_NAME_MAX_BYTES,
+        )
+    }
+
+    @Test
+    fun `a named blank tab is not reused when a file is opened`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().with(Triple(key, "alpha", "a.txt"))
+            val (viewModel, _, _) = newViewModel(io)
+            viewModel.newTab("notes.md")
+            advanceUntilIdle()
+
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+
+            assertEquals(3, viewModel.tabs.value.size)
+            assertEquals("notes.md", viewModel.tabs.value[1].displayName)
+            val opened = viewModel.tabs.value.last()
+            assertEquals("a.txt", opened.displayName)
+            assertNull(viewModel.openRequest.value)
+        }
+
+    @Test
+    fun `editing a named blank tab writes a draft that keeps the name`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val (viewModel, factory, _) = newViewModel(store = store)
+            viewModel.newTab("a.txt")
+            val session = factory.created.last()
+
+            session.insertText("body")
+            viewModel.onDocumentVersionChanged(session.version())
+            advanceUntilIdle()
+
+            val record = store.records.single()
+            assertEquals("the draft is keyed by tabId", 2L, record.tabId)
+            assertEquals("a.txt", record.displayName)
+            assertEquals("body", record.payload.toString(Charsets.UTF_8))
+        }
+
+    // endregion
 }

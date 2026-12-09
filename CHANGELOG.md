@@ -4,6 +4,20 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### T-0062 (More options menu)
+- The "More options" menu is now fully translated (English and Simplified Chinese)
+  instead of hard-coded Chinese text, and every item has a test tag so UI tests do
+  not depend on the device language.
+- "New file" opens a name dialog and creates an empty tab with that name. No file is
+  created on disk: the tab is saved later through the usual save-as flow. The name is
+  trimmed, cannot be blank or contain a path separator, and is clamped to the limits
+  of the draft/snapshot stores.
+- "Close file" closes the active tab through the same Save / Discard / Cancel dialog
+  as the tab strip's close button, and is disabled while a dialog or a save is in
+  flight.
+- "Exit" leaves the app the same way the double-Back shortcut does, after the tab set
+  and the current draft are flushed.
+
 ### T-0039 (multi-draft recovery and session restore)
 - The app now reopens the tabs you left open, in the same order and with the same
   active tab, after Android kills the process. The active tab's content and caret are

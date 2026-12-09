@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -88,6 +89,7 @@ import com.hbcao.rcode.state.RecoveryOutcome
 import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
+import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.ui.theme.EditorColors
 import com.hbcao.rcode.ui.theme.SyntaxColors
@@ -109,10 +111,16 @@ const val IME_HIDE_POLL_MILLIS = 16L
  * [EditorView] only owns rendering state and is re-created from the Rust session. The
  * SAF picker entry point, the document title and the open-flow prompts live here
  * (T-0012).
+ *
+ * @param onExit closes the screen; T-0062 wires the "Exit" menu item to
+ *   `MainActivity.finish()`. The default keeps the existing Compose tests unchanged.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: MainViewModel) {
+fun MainScreen(
+    viewModel: MainViewModel,
+    onExit: () -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val documentState by viewModel.documentState.collectAsStateWithLifecycle()
     val openRequest by viewModel.openRequest.collectAsStateWithLifecycle()
@@ -238,6 +246,11 @@ fun MainScreen(viewModel: MainViewModel) {
     val undo: () -> Unit = { editorHolder.view?.undoBarAction() }
     val redo: () -> Unit = { editorHolder.view?.redoBarAction() }
 
+    // T-0062: the named new-file dialog keeps its text across a rotation; an empty
+    // name is never confirmed, so the field cannot create a blank-named tab.
+    var showNewFileDialog by rememberSaveable { mutableStateOf(false) }
+    var newFileName by rememberSaveable { mutableStateOf("") }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -273,11 +286,19 @@ fun MainScreen(viewModel: MainViewModel) {
                         MoreMenuButton(
                             coreStatus = coreStatus,
                             saveEnabled = !isSaving,
-                            onNewTab = viewModel::newTab,
+                            onNewTab = {
+                                newFileName = ""
+                                showNewFileDialog = true
+                            },
                             onSave = viewModel::saveDocument,
                             onSaveAs = viewModel::saveAsNewDocument,
                             openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
                             onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
+                            // Q-T62-4: the same freeze as the strip; closing the active
+                            // tab goes through the T-0038 state machine unchanged.
+                            closeEnabled = tabStripEnabled,
+                            onCloseFile = { viewModel.requestCloseTab(activeTabId) },
+                            onExit = onExit,
                         )
                     },
                     expandedHeight = 48.dp,
@@ -373,6 +394,21 @@ fun MainScreen(viewModel: MainViewModel) {
     OpenRequestDialogs(openRequest = openRequest, viewModel = viewModel, context = context)
 
     CloseDirtyTabDialog(closeRequest = closeRequest, viewModel = viewModel)
+
+    NewFileDialog(
+        open = showNewFileDialog,
+        name = newFileName,
+        onNameChange = { newFileName = it },
+        onDismiss = {
+            showNewFileDialog = false
+            newFileName = ""
+        },
+        onConfirm = {
+            showNewFileDialog = false
+            viewModel.newTab(newFileName)
+            newFileName = ""
+        },
+    )
 
     MemoryPressureDialogs(
         visible = memoryPressure,
@@ -725,6 +761,10 @@ val DIRTY_DOT_SIZE_DP = 6.dp
 
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
+
+/** Gap between the name field and its error text (T-0062). */
+private val NEW_FILE_ERROR_GAP_DP = 4.dp
+
 private const val TAB_INSERT_TEXT = "    "
 
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
@@ -793,6 +833,74 @@ private fun CloseDirtyTabDialog(
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
+            }
+        },
+    )
+}
+
+/**
+ * T-0062: name dialog of the menu's "New file" (ADR-0005 §8, Q-T62-2).
+ *
+ * Creating a tab here only gives it a name; no SAF document is created and the tab
+ * keeps `documentKey == null` until it is saved. The confirm button stays disabled
+ * while the name is blank and while it contains a path separator, so a tab can never
+ * be named `/`, `\` or `:` in a way that suggests a location it does not have.
+ */
+@Composable
+private fun NewFileDialog(
+    open: Boolean,
+    name: String,
+    onNameChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (!open) return
+    val trimmed = name.trim()
+    val invalid = trimmed.isNotEmpty() && !isBlankTabNameValid(trimmed)
+    val canConfirm = trimmed.isNotEmpty() && !invalid
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(MORE_MENU_NEW_FILE_DIALOG_TAG),
+        title = { Text(stringResource(R.string.menu_new_file_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = onNameChange,
+                    label = { Text(stringResource(R.string.menu_new_file_label)) },
+                    singleLine = true,
+                    isError = invalid,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag(MORE_MENU_NEW_FILE_INPUT_TAG),
+                )
+                if (invalid) {
+                    Text(
+                        text = stringResource(R.string.menu_new_file_invalid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = NEW_FILE_ERROR_GAP_DP),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = canConfirm,
+                modifier = Modifier.testTag(MORE_MENU_NEW_FILE_CONFIRM_TAG),
+            ) {
+                Text(stringResource(R.string.menu_new_file_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(MORE_MENU_NEW_FILE_CANCEL_TAG),
+            ) {
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )

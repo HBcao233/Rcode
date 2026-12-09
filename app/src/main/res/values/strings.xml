@@ -91,4 +91,22 @@
     <string name="tabs_memory_manage">Manage tabs</string>
     <string name="tabs_manage_title">Tabs</string>
     <string name="tabs_manage_size">%1$s</string>
+    <string name="menu_button">More options</string>
+    <string name="menu_new_file">New file</string>
+    <string name="menu_save">Save</string>
+    <string name="menu_save_as">Save as\u2026</string>
+    <string name="menu_open">Open file</string>
+    <string name="menu_close">Close file</string>
+    <string name="menu_recent">Recent files</string>
+    <string name="menu_find_file">Find file</string>
+    <string name="menu_console">Console</string>
+    <string name="menu_terminal">Terminal</string>
+    <string name="menu_processes">Running processes</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_help">Help</string>
+    <string name="menu_exit">Exit</string>
+    <string name="menu_new_file_title">New file</string>
+    <string name="menu_new_file_label">File name</string>
+    <string name="menu_new_file_confirm">OK</string>
+    <string name="menu_new_file_invalid">A file name cannot contain \u201c/\u201d, \u201c\\\u201d or \u201c:\u201d.</string>
 </resources>

@@ -91,4 +91,22 @@
     <string name="tabs_memory_manage">管理标签页</string>
     <string name="tabs_manage_title">标签页</string>
     <string name="tabs_manage_size">%1$s</string>
+    <string name="menu_button">更多选项</string>
+    <string name="menu_new_file">创建新文件</string>
+    <string name="menu_save">保存</string>
+    <string name="menu_save_as">另存为</string>
+    <string name="menu_open">打开文件</string>
+    <string name="menu_close">关闭文件</string>
+    <string name="menu_recent">最近打开</string>
+    <string name="menu_find_file">查找文件</string>
+    <string name="menu_console">控制台</string>
+    <string name="menu_terminal">终端</string>
+    <string name="menu_processes">正在运行中的进程</string>
+    <string name="menu_settings">设置</string>
+    <string name="menu_help">帮助</string>
+    <string name="menu_exit">退出</string>
+    <string name="menu_new_file_title">新建文件</string>
+    <string name="menu_new_file_label">请输入文件名</string>
+    <string name="menu_new_file_confirm">确定</string>
+    <string name="menu_new_file_invalid">文件名不能包含“/”、“\\”或“:”。</string>
 </resources>

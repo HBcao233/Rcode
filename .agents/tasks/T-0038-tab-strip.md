@@ -135,6 +135,7 @@ M2 承诺“多标签页”（`roadmap.md` §M2），ADR-0005 已定下会话模
 - [x] **Q-T38-2 新建入口与“带名新文件”的边界**：
   - 确认项原文：“本任务实现命名对话框 + `ACTION_CREATE_DOCUMENT`”。
   - **实现按“范围 §不包含”与 `backlog.md` 执行**：只做 `+` 新建未命名标签；带名新建（ADR-0005 §8）未实现，已写入“阻塞”待人类裁决。
+  - **由 T-0062 关闭**：命名对话框 + 带名空白标签已落地于 `ui/MoreMenu.kt`（`menu_new_file_*`）、`MainScreen.NewFileDialog`、`MainViewModel.newTab(displayName)`；按 ADR-0005 §8 只建标签，`ACTION_CREATE_DOCUMENT` 仍在保存时由 M1 流程触发。
 - [x] **Q-T38-3 关闭按钮与脏点样式**：
   - 关闭按钮恒显（触摸目标 ≥ 44 dp），脏点在名称左侧 6 dp。
 - [x] **Q-T38-4 200 MiB 软提示形态**：
@@ -200,7 +201,7 @@ M2 承诺“多标签页”（`roadmap.md` §M2），ADR-0005 已定下会话模
 
 - **无真机/模拟器（Q32）**：切换耗时、IME 组合切换、滚动恢复、内存提示的手测与 `connectedDebugAndroidTest` 无法执行；仪器测试只做到编译通过，V4/V5/V7/V8 的设备断言不勾选。
 - **T-0024 未落地**：Compose UI 测试骨架尚未创建，本任务沿用现有 `createAndroidComposeRule`/`createComposeRule` 基础；M2-A3 的整套流程测试仍依赖 T-0024。
-- **“带文件名的新建”仍未做**：`Q-T38-2` 的确认项写的是“命名对话框 + `ACTION_CREATE_DOCUMENT`”，与任务单“范围 §不包含”互相矛盾；本任务按“范围/不包含”与 `backlog.md` 实现为 **只有 `+` 未命名标签**，带名新建留给 ADR-0005 §8 的后续任务。需人类确认以哪份描述为准。
+- ~~**“带文件名的新建”仍未做**~~ **已解决（T-0062）**：`Q-T38-2` 的确认项与“范围 §不包含”互相矛盾，当时按“范围/不包含”实现为只有 `+`；T-0062 的命名对话框 + `MainViewModel.newTab(displayName)` 已补齐带名空白标签（`documentKey == null`，保存时才走另存为），见 `.agents/tasks/T-0062-more-menu-actions.md`。
 - 未发现其他技术阻塞。
 
 ## 实现备注（供审查）

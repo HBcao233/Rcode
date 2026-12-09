@@ -25,9 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.hbcao.rcode.R
 import com.hbcao.rcode.editor.ImeVisibility
 import com.hbcao.rcode.icons.Apps
 import com.hbcao.rcode.icons.Close
@@ -55,6 +56,9 @@ fun MoreMenuButton(
     onSaveAs: () -> Unit,
     openEnabled: Boolean,
     onOpenFile: () -> Unit,
+    closeEnabled: Boolean,
+    onCloseFile: () -> Unit,
+    onExit: () -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var menuPending by remember { mutableStateOf(false) }
@@ -79,15 +83,18 @@ fun MoreMenuButton(
         showMenu = true
     }
 
-    IconButton(onClick = {
-        focusManager.clearFocus()
-        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
-            ?.hideSoftInputFromWindow(view.windowToken, 0)
-        menuPending = true
-    }) {
+    IconButton(
+        onClick = {
+            focusManager.clearFocus()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(view.windowToken, 0)
+            menuPending = true
+        },
+        modifier = Modifier.testTag(MORE_MENU_BUTTON_TAG),
+    ) {
         Icon(
             imageVector = MoreVert,
-            contentDescription = "更多选项",
+            contentDescription = stringResource(R.string.menu_button),
         )
     }
 
@@ -97,90 +104,110 @@ fun MoreMenuButton(
         modifier = Modifier.width(IntrinsicSize.Max), // 菜单宽度适配内容
     ) {
         DropdownMenuItem(
-            text = { Text("创建新文件") },
+            text = { Text(stringResource(R.string.menu_new_file)) },
             onClick = {
                 showMenu = false
                 onNewTab()
             },
             trailingIcon = { Icon(File, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_NEW_FILE_TAG),
         )
         DropdownMenuItem(
-            text = { Text("保存") },
+            text = { Text(stringResource(R.string.menu_save)) },
             enabled = saveEnabled,
             onClick = {
                 showMenu = false
                 onSave()
             },
             trailingIcon = { Icon(Save, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_SAVE_TAG),
         )
         DropdownMenuItem(
-            text = { Text("另存为") },
+            text = { Text(stringResource(R.string.menu_save_as)) },
             enabled = saveEnabled,
             onClick = {
                 showMenu = false
                 onSaveAs()
             },
             trailingIcon = { Icon(FileDownload, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_SAVE_AS_TAG),
         )
         DropdownMenuItem(
-            text = { Text("打开文件") },
+            text = { Text(stringResource(R.string.menu_open)) },
             enabled = openEnabled,
             onClick = {
                 showMenu = false
                 onOpenFile()
             },
             trailingIcon = { Icon(FolderOpen, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_OPEN_TAG),
         )
         DropdownMenuItem(
-            text = { Text("关闭文件") },
-            onClick = { showMenu = false },
+            text = { Text(stringResource(R.string.menu_close)) },
+            enabled = closeEnabled,
+            onClick = {
+                showMenu = false
+                onCloseFile()
+            },
             trailingIcon = { Icon(Close, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_CLOSE_TAG),
         )
         DropdownMenuItem(
-            text = { Text("最近打开") },
+            text = { Text(stringResource(R.string.menu_recent)) },
             onClick = { showMenu = false },
             trailingIcon = { Icon(History, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_RECENT_TAG),
         )
         DropdownMenuItem(
-            text = { Text("查找文件") },
+            text = { Text(stringResource(R.string.menu_find_file)) },
             onClick = { showMenu = false },
             trailingIcon = { Icon(Search, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_FIND_FILE_TAG),
         )
         DropdownMenuItem(
-            text = { Text("控制台") },
+            text = { Text(stringResource(R.string.menu_console)) },
             onClick = { showMenu = false },
             trailingIcon = { Icon(Code, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_CONSOLE_TAG),
         )
         DropdownMenuItem(
-            text = { Text("终端") },
+            text = { Text(stringResource(R.string.menu_terminal)) },
             onClick = { showMenu = false },
             trailingIcon = { Icon(Terminal2, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_TERMINAL_TAG),
         )
         DropdownMenuItem(
-            text = { Text("正在运行中的进程") },
+            text = { Text(stringResource(R.string.menu_processes)) },
             onClick = { showMenu = false },
             trailingIcon = { Icon(Apps, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_PROCESSES_TAG),
         )
 
         HorizontalDivider()
 
         DropdownMenuItem(
-            text = { Text("设置") },
+            text = { Text(stringResource(R.string.menu_settings)) },
             onClick = { showMenu = false },
             trailingIcon = { Icon(Settings, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_SETTINGS_TAG),
         )
         DropdownMenuItem(
-            text = { Text("帮助") },
+            text = { Text(stringResource(R.string.menu_help)) },
             onClick = { showMenu = false },
             trailingIcon = { Icon(Help, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_HELP_TAG),
         )
 
         HorizontalDivider()
 
         DropdownMenuItem(
-            text = { Text("退出") },
-            onClick = { showMenu = false },
+            text = { Text(stringResource(R.string.menu_exit)) },
+            onClick = {
+                showMenu = false
+                onExit()
+            },
             trailingIcon = { Icon(ExitToApp, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_EXIT_TAG),
         )
 
         DropdownMenuItem(
@@ -193,6 +220,7 @@ fun MoreMenuButton(
                 )
             },
             onClick = {},
+            modifier = Modifier.testTag(MORE_MENU_CORE_STATUS_TAG),
         )
     }
 }
@@ -208,3 +236,24 @@ private fun isImeVisible(view: View): Boolean {
     view.getWindowVisibleDisplayFrame(frame)
     return ImeVisibility.isVisible(view.resources.displayMetrics.heightPixels, frame.bottom)
 }
+
+/** testTags for the T-0062 menu (Compose UI tests; independent of the device language). */
+const val MORE_MENU_BUTTON_TAG: String = "more_menu_button"
+const val MORE_MENU_NEW_FILE_TAG: String = "more_menu_new_file"
+const val MORE_MENU_SAVE_TAG: String = "more_menu_save"
+const val MORE_MENU_SAVE_AS_TAG: String = "more_menu_save_as"
+const val MORE_MENU_OPEN_TAG: String = "more_menu_open"
+const val MORE_MENU_CLOSE_TAG: String = "more_menu_close"
+const val MORE_MENU_RECENT_TAG: String = "more_menu_recent"
+const val MORE_MENU_FIND_FILE_TAG: String = "more_menu_find_file"
+const val MORE_MENU_CONSOLE_TAG: String = "more_menu_console"
+const val MORE_MENU_TERMINAL_TAG: String = "more_menu_terminal"
+const val MORE_MENU_PROCESSES_TAG: String = "more_menu_processes"
+const val MORE_MENU_SETTINGS_TAG: String = "more_menu_settings"
+const val MORE_MENU_HELP_TAG: String = "more_menu_help"
+const val MORE_MENU_EXIT_TAG: String = "more_menu_exit"
+const val MORE_MENU_CORE_STATUS_TAG: String = "more_menu_core_status"
+const val MORE_MENU_NEW_FILE_DIALOG_TAG: String = "more_menu_new_file_dialog"
+const val MORE_MENU_NEW_FILE_INPUT_TAG: String = "more_menu_new_file_input"
+const val MORE_MENU_NEW_FILE_CONFIRM_TAG: String = "more_menu_new_file_confirm"
+const val MORE_MENU_NEW_FILE_CANCEL_TAG: String = "more_menu_new_file_cancel"
