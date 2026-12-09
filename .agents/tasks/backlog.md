@@ -81,8 +81,8 @@ M1 欠账（并行，先跑基线）
   - 验收：新建/切换/关闭标签后内容与光标正确；关闭脏标签按 ADR 三选执行；切换标签不触发整库重排的可见卡顿（记录切换耗时）；M2-A3 标签页 Compose UI 测试通过。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
-- [ ] **T-0039 多草稿保存与恢复**（依赖 T-0037、T-0038、Q18）——**实现完成，待审查与设备验证**
-  - 任务单 `T-0039-multi-draft-recovery.md`
+- [x] **T-0039 多草稿保存与恢复**（依赖 T-0037、T-0038、Q18）——**实现完成，待审查与设备验证**
+  - 任务单 `T-0039-multi-draft-recovery.md` - Reviewed
   - 分支 `feat/m2-t39-multi-draft-recovery`
   - 范围（已确认并实现）：草稿身份改为持久化 `tabId`（删除 `DraftKey`，草稿格式 v2）；新增 `SessionSnapshotStore` 持久化标签顺序/活动标签/`nextTabId`/光标/滚动；启动按快照恢复多标签并只装载活动标签，其余懒加载；单份草稿损坏只影响该标签；无快照时保留 M1 恢复。
   - 不包含：原文件变化检测（T-0051）。
@@ -90,6 +90,9 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：kotlin-compose-ui、testing-qa
 
 - [ ] **T-0062 “创建新文件”菜单**（依赖T-0039）
+  - 任务单 `` - Not Draft
+  - 范围：MoreMenu “创建新文件”项 + 命名对话框（标题 `新建 - 请输入文件名` / 文本框 / 取消 / 确认） + `appendBlankTab(displayName)`；把 T-0038 的 `Q-T38-2` 正式关闭
+  - 随便把 MoreMenu 中所有 Text 添加中英双语 strings
 
 ### 4.2 工作区与文件树（roadmap §M2 “文件树”）
 

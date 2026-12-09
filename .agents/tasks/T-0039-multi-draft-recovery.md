@@ -3,7 +3,7 @@
 - **ID**：T-0039
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Review（代码与文档完成；设备用例阻塞，待审查）
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017（实现 agent）
 - **分支**：`feat/m2-t39-multi-draft-recovery`
 - **依赖**：T-0037（Reviewed）、T-0038（Reviewed，设备用例待补测）、T-0036 / ADR-0005（Accepted，已由本任务修订）、M1 的 T-0022 / T-0023；backlog Q18、Q23、Q32
@@ -176,7 +176,7 @@ T-0037 把草稿控制器改成**每标签一个**（`DocumentSession.draftAutos
 - [x] **Q-T39-6 恢复成功后是否提示**：
   - 不提示（沿用 Q-T23-1 的“不弹对话框”），只在失败时沿用既有一次性失败提示；恢复 N 个标签的事实写入日志。
 - [x] **Q-T39-7 “命名新建”的 UI 入口是否并入本任务**：
-  - 不在本任务做。新任务 T-0062: MoreMenu “创建新文件”项 + 命名对话框 + `appendBlankTab(displayName)`；需要把 T-0038 的 `Q-T38-2` 正式关闭。
+  - 不在本任务做，留到 T-0062。
 
 ## 验收标准
 
