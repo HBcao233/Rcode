@@ -3,7 +3,7 @@
 - **ID**：T-0062
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Ready（2026-12-09 起草，Q-T62-2 / Q-T62-5 待人类确认）
+- **状态**：Ready
 - **负责人**：（未领取）
 - **分支**：`feat/m2-t62-more-menu-actions`（本任务单在 `docs/m2-t62-more-menu-task`）
 - **依赖**：T-0038（Reviewed by HBcao，`CloseRequest` 三选状态机已实现）、T-0039（Reviewed，草稿以 `tabId` 为主键、快照持久化 `displayName`）、ADR-0005 §2/§8（Accepted）；`backlog.md` §4.1 的 T-0062 条目
@@ -99,21 +99,18 @@ ADR-0005 §8 已确认：“菜单‘创建新文件’可以创建带文件名�
 
 - [x] **Q-T62-0 任务边界**：确认项来自 `backlog.md` §4.1 T-0062 标题与范围（“MoreMenu 创建新文件/关闭文件/退出 + 全部 Text 双语 + 关闭 `Q-T38-2`”），不加范围。
 - [x] **Q-T62-1 “创建新文件”是否需要 SAF**：ADR-0005 §8 已确认——只创建带文件名的**空白标签**，`documentKey == null`，保存时才走另存为。本任务不新增 host/FFI 状态。
-- [ ] **Q-T62-2 对话框文案与名称规则**：
-  - [ ] 推荐：标题就用 `backlog.md` 的原文 `新建 - 请输入文件名`（英文 `New - enter a file name`），输入框占位 `文件名`，按钮“取消 / 确认”；trim 后为空 → 确认禁用；长度上限 **255 个字符且 ≤ 4 KiB UTF-8**（快照/草稿字段硬上限）；重名允许。
-  - [ ] 备选：标题拆成 `新建文件` + 输入框标签 `请输入文件名`（i18n 更干净，但与 backlog 原文不同）；重名自动追加 ` (2)`；额外拒绝 `/` 与 `:` 等路径分隔符。
-- [ ] **Q-T62-3 命名后是否立即启用语法高亮**：
-  - [ ] 推荐：是。`newTab(displayName)` 把 `displayName` 传给 `syntaxHighlight.onDocumentOpened`，与打开文件一致（空缓冲区解析成本可忽略），`a.kt` 立刻高亮。
-  - [ ] 备选：保持现状 `null`（先按纯文本显示，保存成文件后再高亮），实现更小但用户会觉得“命名了却没高亮”。
-- [ ] **Q-T62-4 “关闭文件”的作用对象**：
-  - [ ] 推荐：关闭**活动标签**，复用 `requestCloseTab`（脏标签三选、冻结期禁用、最后一个标签自动新建 `untitled.txt`），与标签栏关闭按钮行为完全一致。
-  - [ ] 备选：无标签时禁用菜单项（当前 host 恒有至少一个标签，实际不会触发）；或“关闭全部标签”另立任务。
-- [ ] **Q-T62-5 “退出”语义**：
-  - [ ] 推荐：`finish()`，等价连按两次返回；依赖 `onStop` 的 `flushSessionSnapshot()` + `flushDraftNow()`，不弹脏标签对话框、不 `killProcess`。保存/打开进行中也直接退出（事务已提交到后台，进程回收前会完成或由草稿兜底）。
-  - [ ] 备选：有脏标签时先弹三选/汇总提示；或延迟到 `saveJob` 结束再 `finish()`；或 `finishAffinity()` 一并结束 `ACTION_CREATE_DOCUMENT` 等次级 Activity。
-- [ ] **Q-T62-6 菜单项 testTag**：
-  - [ ] 推荐：给按钮与全部条目加 `testTag`（`more_menu_button`、`more_menu_new_file`、`more_menu_save`、`more_menu_save_as`、`more_menu_open`、`more_menu_close`、`more_menu_exit` 等），Compose 测试不依赖语区与文案。
-  - [ ] 备选：不加 tag，测试用 `onNodeWithText` 断言英文文案（或 `values` 断言），代价是文案一改测试就红、且要覆盖中英两套。
+- [x] **Q-T62-2 对话框文案与名称规则**：
+  - 输入框占位 `文件名`，按钮“取消 / 确认”；trim 后为空 → 确认禁用；长度上限 **255 个字符且 ≤ 4 KiB UTF-8**（快照/草稿字段硬上限）；重名允许；
+  - 标题拆成 `新建文件` + 输入框标签 `请输入文件名`（i18n 更干净，但与 backlog 原文不同）；额外拒绝 `/` 与 `:` 等路径分隔符。
+- [x] **Q-T62-3 命名后是否立即启用语法高亮**：
+  - 是。`newTab(displayName)` 把 `displayName` 传给 `syntaxHighlight.onDocumentOpened`，与打开文件一致（空缓冲区解析成本可忽略），`a.kt` 立刻高亮。
+- [x] **Q-T62-4 “关闭文件”的作用对象**：
+  - 关闭**活动标签**，复用 `requestCloseTab`（脏标签三选、冻结期禁用、最后一个标签自动新建 `untitled.txt`），与标签栏关闭按钮行为完全一致。
+  - 无标签时禁用菜单项（当前 host 恒有至少一个标签，实际不会触发）。
+- [x] **Q-T62-5 “退出”语义**：
+  - `finish()`，等价连按两次返回；依赖 `onStop` 的 `flushSessionSnapshot()` + `flushDraftNow()`，不弹脏标签对话框、不 `killProcess`。保存/打开进行中也直接退出（事务已提交到后台，进程回收前会完成或由草稿兜底）。
+- [x] **Q-T62-6 菜单项 testTag**：
+  - 给按钮与全部条目加 `testTag`（`more_menu_button`、`more_menu_new_file`、`more_menu_save`、`more_menu_save_as`、`more_menu_open`、`more_menu_close`、`more_menu_exit` 等），Compose 测试不依赖语区与文案。
 
 ## 验收标准
 
@@ -150,4 +147,4 @@ ADR-0005 §8 已确认：“菜单‘创建新文件’可以创建带文件名�
 - 已完成：任务单起草；核对 `MoreMenu.kt`、`DocumentSessionHost.appendBlankTab`、`DocumentSession.isReusableBlank`、`MainViewModel.newTab/requestCloseTab`、`MainActivity` 返回键退出、`strings.xml` 现状、`SessionSnapshotStore`/`FileDraftStore` 的 4 KiB 名称上限
 - 未完成：未领取；未写任何代码
 - 测试结果：未运行（本任务只有文档改动）
-- 下一步建议：人类确认 Q-T62-2/Q-T62-5（其余推荐值若无异议可一并确认）后，由实现 agent 领取并创建 `feat/m2-t62-more-menu-actions`
+- 下一步建议：实现 agent 领取并创建 `feat/m2-t62-more-menu-actions`

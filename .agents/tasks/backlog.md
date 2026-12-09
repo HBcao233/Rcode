@@ -90,7 +90,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：kotlin-compose-ui、testing-qa
 
 - [ ] **T-0062 MoreMenu “创建新文件” “关闭文件” “退出”**（依赖 T-0039）
-  - 任务单 `T-0062-more-menu-actions.md` - Draft（2026-12-09，Q-T62-2 / Q-T62-5 待确认）
+  - 任务单 `T-0062-more-menu-actions.md` - Ready
   - 分支 `docs/m2-t62-more-menu-task`（任务单），实现用 `feat/m2-t62-more-menu-actions`
   - 范围：把 MoreMenu 中所有 Text 添加中英双语 strings；
     MoreMenu “关闭文件” “退出” “创建新文件”项 + 命名对话框（标题 `新建 - 请输入文件名` / 文本框 / 取消 / 确认） + `appendBlankTab(displayName)`；
