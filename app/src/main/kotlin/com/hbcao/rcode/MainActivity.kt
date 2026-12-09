@@ -61,10 +61,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // T-0039: persist the tab set (order, active tab, caret, scroll) as well. This
+        // first commits a composing IME and captures the live viewport.
+        viewModel.flushSessionSnapshot()
         // Q-T22-1: leaving the app is a pause, so the pending draft must reach disk.
         viewModel.flushDraftNow()
-        // T-0039: persist the tab set (order, active tab, caret, watermark) as well.
-        viewModel.flushSessionSnapshot()
         super.onStop()
     }
 

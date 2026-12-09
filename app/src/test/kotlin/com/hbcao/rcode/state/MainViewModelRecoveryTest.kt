@@ -466,6 +466,32 @@ class MainViewModelRecoveryTest {
         }
 
     @Test
+    fun `stopping captures the live viewport and caret into the snapshot`() =
+        runTest {
+            val session = FakeEditorSession()
+            session.insertText("hello")
+            val store = RecoveryDraftStore()
+            val snapshots = RecordingSnapshotStore()
+            val viewModel = newViewModel(session = session, store = store, snapshotStore = snapshots)
+            advanceUntilIdle()
+            val viewport = FixedViewport(scrollX = 10f, scrollY = 20f)
+            viewModel.attachEditorViewport(viewport)
+            session.setSelection(3, 3)
+
+            viewModel.flushSessionSnapshot()
+            advanceUntilIdle()
+
+            val tab =
+                snapshots.written
+                    .last()
+                    .tabs
+                    .single()
+            assertEquals(3, tab.caretByte)
+            assertEquals(10f, tab.scrollX)
+            assertEquals(20f, tab.scrollY)
+        }
+
+    @Test
     fun `an onStop snapshot cannot overwrite the saved tab set while recovery runs`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
@@ -675,6 +701,27 @@ private class RecordingFactory : EditorSessionFactory {
     val created = mutableListOf<FakeEditorSession>()
 
     override fun create(): EditorSessionApi = FakeEditorSession().also { created += it }
+}
+
+/** [EditorViewport] that reports fixed scroll offsets and accepts rebinds. */
+private class FixedViewport(
+    private val scrollX: Float,
+    private val scrollY: Float,
+) : com.hbcao.rcode.editor.EditorViewport {
+    override fun isComposing(): Boolean = false
+
+    override fun commitComposition() = Unit
+
+    override fun abandonComposition() = Unit
+
+    override fun scrollOffsets(): Pair<Float, Float> = scrollX to scrollY
+
+    override fun rebindSession(
+        newSession: EditorSessionApi,
+        documentId: Long,
+        scrollX: Float,
+        scrollY: Float,
+    ) = Unit
 }
 
 /** [SessionSnapshotStore] whose read waits for [gate], used to hold recovery in flight. */

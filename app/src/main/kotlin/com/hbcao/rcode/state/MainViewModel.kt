@@ -860,7 +860,11 @@ class MainViewModel(
      */
     private fun leaveActiveTab() {
         val tab = activeDocument
-        val view = viewport ?: return
+        val view = viewport
+        if (view == null) {
+            tab.viewState = tab.viewState.copy(caretByte = tab.session.cursor().byteOffset)
+            return
+        }
         if (view.isComposing()) view.commitComposition()
         val (x, y) = view.scrollOffsets()
         tab.viewState =
@@ -1223,12 +1227,15 @@ class MainViewModel(
         }
 
         val active = documentHost.activeSession
-        loadTabContent(active)
-        publishActive()
-        // The startup session was replaced by the restored tabs; `closePrevious` lets the
-        // worker release and close it once any cancelled pass exits (ADR-0005 §4).
-        syntaxHighlight.onDocumentOpened(active.session, active.displayName.takeIf { active.documentKey != null }, closePrevious = true)
-        logger("session: restored ${snapshot.tabs.size} tabs, active=${active.tabId}", null)
+        try {
+            loadTabContent(active)
+        } finally {
+            publishActive()
+            // The startup session was replaced by the restored tabs; `closePrevious` lets
+            // the worker release and close it once any cancelled pass exits (ADR-0005 §4).
+            syntaxHighlight.onDocumentOpened(active.session, active.displayName.takeIf { active.documentKey != null }, closePrevious = true)
+            logger("session: restored ${snapshot.tabs.size} tabs, active=${active.tabId}", null)
+        }
     }
 
     /**
@@ -1422,6 +1429,9 @@ class MainViewModel(
     fun flushSessionSnapshot() {
         if (!sessionRecoveryFinished) return
         val writer = snapshotWriter ?: return
+        // Capture the live caret and viewport first; they only reach `viewState` on a
+        // tab switch otherwise.
+        leaveActiveTab()
         val snapshot = currentSnapshot()
         viewModelScope.launch { writer.flushNow(snapshot) }
     }
