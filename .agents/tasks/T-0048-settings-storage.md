@@ -3,9 +3,9 @@
 - **ID**：T-0048
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4p1-flash-1017 <high>
-- **分支**：`feat/m2-t48-settings-storage`（本任务单在 `docs/m2-t48-settings-storage-task`，`59081e5`）
+- **分支**：`feat/m2-t48-settings-storage`（领取于 `4a9f9f2`；任务单原在 `docs/m2-t48-settings-storage-task`）
 - **依赖**：`backlog.md` Q26（DataStore Preferences，键清单在任务单定）、Q23（依赖审批已通过）、Q7/Q8/Q27/Q28（默认值来源）
 - **涉及模块**：`platform/settings`（新）、`state`（`SettingsRepository` + 持久化模型）、`gradle/libs.versions.toml`、`app/build.gradle.kts`、测试；**不改 UI、不改 Rust**
 - **相关 skill**：kotlin-compose-ui、testing-qa
@@ -140,14 +140,14 @@ Q26 已定用 `androidx.datastore:datastore-preferences`，但“键清单与默
 
 ## 验收标准
 
-- [ ] **V1 依赖接入**：`libs.versions.toml` 与 `app/build.gradle.kts` 只新增 `androidx.datastore:datastore-preferences`（无其它新依赖）；§6 五项清单已在任务单/PR 回答；`./gradlew :app:assembleDebug` 通过；版本号记录在交接记录。
-- [ ] **V2 键与默认值**：上表每个键的默认值、夹取范围、枚举回退都有单测覆盖；越界字号、`tab_width=0/9`、未知主题/字体、类型不匹配的存储值都回退默认且不崩溃。
-- [ ] **V3 跨进程持久化（存储层）**：写入一组非默认值 → 销毁仓库/重新创建（同一文件、新 scope）→ 读回完全一致；缺文件/缺键 → 默认值；损坏文件 → 默认值 + 一条日志，不抛异常（JVM 或仪器，按 Q-T48-5 结论）。
-- [ ] **V4 事务与线程**：每个 setter 独立 `edit` 事务，单键写入不影响其它键；无 `runBlocking`、无主线程读写；`settings` Flow 在损坏/IO 失败后仍可继续被收集。
-- [ ] **V5 单实例**：同一进程只创建一个 DataStore 实例（provider 单例）；重复初始化不抛 `IllegalStateException`（有单测或在代码上以属性委托保证）。
-- [ ] **V6 范围克制**：本任务没有改 `EditorViewSettings` 行为、`MainViewModel`、`EditorMenu`、`MainScreen`、`DraftAutosaveController`；`git diff --stat` 与“涉及文件”一致；既有测试全绿。
-- [ ] **V7 文档与检查**：`architecture.md` §3.6、`platform/settings/README.md`、`backlog.md` 已更新；`./gradlew :app:ktlintCheck`、`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过，命令与结果摘要贴进交接记录；`CHANGELOG.md` 未改动并注明理由。
-- [ ] **V8 完成定义**：按 `conventions.md` §7 逐项自检；无 UI 改动，不涉及模拟器手测；无 Rust 改动，不涉及 `cargo`。
+- [x] **V1 依赖接入**：`libs.versions.toml` 与 `app/build.gradle.kts` 只新增 `androidx.datastore:datastore-preferences`（无其它新依赖）；§6 五项清单已在任务单/PR 回答；`./gradlew :app:assembleDebug` 通过；版本号记录在交接记录。
+- [x] **V2 键与默认值**：上表每个键的默认值、夹取范围、枚举回退都有单测覆盖；越界字号、`tab_width=0/9`、未知主题/字体、类型不匹配的存储值都回退默认且不崩溃。
+- [x] **V3 跨进程持久化（存储层）**：写入一组非默认值 → 销毁仓库/重新创建（同一文件、新 scope）→ 读回完全一致；缺文件/缺键 → 默认值；损坏文件 → 默认值 + 一条日志，不抛异常（JVM 或仪器，按 Q-T48-5 结论）。
+- [x] **V4 事务与线程**：每个 setter 独立 `edit` 事务，单键写入不影响其它键；无 `runBlocking`、无主线程读写；`settings` Flow 在损坏/IO 失败后仍可继续被收集。
+- [x] **V5 单实例**：同一进程只创建一个 DataStore 实例（provider 单例）；重复初始化不抛 `IllegalStateException`（有单测或在代码上以属性委托保证）。
+- [x] **V6 范围克制**：本任务没有改 `EditorViewSettings` 行为、`MainViewModel`、`EditorMenu`、`MainScreen`、`DraftAutosaveController`；`git diff --stat` 与“涉及文件”一致；既有测试全绿。
+- [x] **V7 文档与检查**：`architecture.md` §3.6、`platform/settings/README.md`、`backlog.md` 已更新；`./gradlew :app:ktlintCheck`、`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过，命令与结果摘要贴进交接记录；`CHANGELOG.md` 未改动并注明理由。
+- [x] **V8 完成定义**：按 `conventions.md` §7 逐项自检；无 UI 改动，不涉及模拟器手测；无 Rust 改动，不涉及 `cargo`。
 
 ## 计划
 
@@ -163,8 +163,9 @@ Q26 已定用 `androidx.datastore:datastore-preferences`，但“键清单与默
 
 ## 阻塞
 
-- **无真机/模拟器（Q32）**：若 Q-T48-5 落到仪器测试，“跨进程读回”只能编译通过，设备执行记阻塞。
+- **无真机/模拟器（Q32）**：Q-T48-5 的结论是 **JVM 可以承载真实 DataStore**，跨实例持久化、损坏回退与类型回退全部在 JVM 验证通过；仅 `SettingsPersistenceInstrumentedTest`（真实 `Context` + provider 单例）只做到 `:app:compileDebugAndroidTestKotlin` 通过，设备执行记阻塞，不阻塞 M2-A2 的存储层结论。
 - 未发现其它技术阻塞（无权限、无 Rust、无 FFI；依赖已在 Q23 批准）。
+- 已解决的仓库级阻塞：main 上由 `3034895` 引入的 ktlint 违规（icons ×3 + `MoreMenu.kt`）已按人类批准在单独 chore 提交中修复（backlog T-0065），否则 V7 无法全绿。
 
 ## 交接记录
 
@@ -176,3 +177,33 @@ Q26 已定用 `androidx.datastore:datastore-preferences`，但“键清单与默
 - 下一步建议：
   1. 由实现 agent 领取并创建 `feat/m2-t48-settings-storage`；
   2. 实现顺序保持“依赖 → 纯模型 → 仓库 → 持久化测试 → 文档”，避免在无设备期间依赖仪器测试作为唯一证据。
+
+---
+
+### 2026-12-09 实现交接（deepseek-v4p1-flash-1017 <high>）
+
+- 分支：`feat/m2-t48-settings-storage`；领取提交 `4a9f9f2`（docs，任务单/backlog 领取）
+- 实现提交：`458864a feat(settings): persist editor settings with DataStore`；chore：`4c075ef chore(ktlint): format generated icons and fix import order`；本任务单随后提交
+- 依赖版本：`androidx.datastore:datastore-preferences:1.1.7`（stable；运行时拉起 `datastore-core`/`datastore-preferences-core` 1.1.7）
+- 实际文件：
+  - `app/src/main/kotlin/com/hbcao/rcode/platform/settings/{PreferenceKeys.kt, SettingsDataStore.kt, DataStoreSettingsRepository.kt, README.md}`
+  - `app/src/main/kotlin/com/hbcao/rcode/state/{PersistedSettings.kt, SettingsRepository.kt}`
+  - `app/src/test/kotlin/com/hbcao/rcode/{state/PersistedSettingsTest.kt, platform/settings/SettingsRepositoryTest.kt}`
+  - `app/src/androidTest/kotlin/com/hbcao/rcode/platform/settings/SettingsPersistenceInstrumentedTest.kt`
+  - `gradle/libs.versions.toml`、`app/build.gradle.kts`、`.agents/architecture.md`、`.agents/tasks/backlog.md`、本任务单
+  - 额外的 chore 提交（T-0065）：`icons/File.kt`、`icons/Folder.kt`、`icons/FolderFilled.kt`、`ui/MoreMenu.kt` 仅格式化，未改逻辑
+- §6 依赖五项清单：
+  1. 许可证：AndroidX，Apache-2.0，与项目兼容
+  2. 维护：AndroidX 官方组件，2025 年仍有发布（1.1.7），12 个月内有维护
+  3. 体积：APK 增加 DataStore AAR 的类 + 每 ABI 约 7.1 KiB 的 `libdatastore_shared_counter.so`（arm64 APK 实测 7 112 B）；不影响 Rust/`librcode_ffi.so`，ABI 过滤仍只有 `arm64-v8a`
+  4. 替代方案：SharedPreferences（同步、无 Flow、易损坏且无事务）、Room（为一个 8 键配置引入数据库与 KSP 过重）、手写文件（重复实现原子写与损坏恢复）；选 DataStore 因为 Q26 要求、官方推荐、原生 `Flow`
+  5. FFI/线程：无 FFI 边界；所有 I/O 在 DataStore 的 IO 协程上，`Flow`/`suspend` 暴露，无 `runBlocking`
+- Q-T48-5 结论：**JVM 可承载真实 `PreferenceDataStoreFactory`**（`datastore-preferences-core` 在 JVM 可用）；`SettingsRepositoryTest` 用 `TemporaryFolder` + 两个独立 scope 的 DataStore 实例完成“跨进程读回”；仪器测试只编译通过（无设备）
+- 测试结果（实际运行）：
+  - `./gradlew :app:ktlintCheck` → BUILD SUCCESSFUL（本任务文件 + T-0065 修复后）
+  - `./gradlew :app:testDebugUnitTest` → BUILD SUCCESSFUL；45 个测试类、**458 tests，0 failures，0 errors**；新增 `PersistedSettingsTest`（8）与 `SettingsRepositoryTest`（9）
+  - `./gradlew :app:assembleDebug` → BUILD SUCCESSFUL，`app/build/outputs/apk/debug/app-debug.apk`
+  - `./gradlew :app:compileDebugAndroidTestKotlin` → BUILD SUCCESSFUL（未执行 `connectedDebugAndroidTest`：`adb devices` 为空，记阻塞）
+  - `cargo` 未运行：本任务没有改 `core/`
+- 范围自检：`git diff --stat` 除本任务文件与 T-0065 的 4 个纯格式化文件外，无 `EditorViewSettings` 行为、`MainViewModel`、`EditorMenu`、`MainScreen`、`DraftAutosaveController` 改动；`CHANGELOG.md` 未改（无用户可见行为，设置尚未接线）
+- 遗留：无。T-0049 可直接用 `DataStoreSettingsRepository(SettingsDataStore.get(context, ::log), ::log)` 接线；工作区（T-0041）须使用独立文件，不得复用该 provider。
