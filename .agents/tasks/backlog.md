@@ -99,12 +99,11 @@ M1 欠账（并行，先跑基线）
 
 ### 4.2 工作区与文件树（roadmap §M2 “文件树”）
 
-- [ ] **T-0040 ADR-0006：工作区文件访问方式（SAF tree vs 全盘路径）**（依赖 Q19、Q20、Q21）
-  - 草稿 `decisions/0006-workspace-file-access.md` - **Proposed，待人类批准**（2026-12-09）
+- [x] **T-0040 ADR-0006：工作区文件访问方式（SAF tree vs 全盘路径）**（依赖 Q19、Q20、Q21）
+  - 草稿 `decisions/0006-workspace-file-access.md` - Accepted
   - 背景：`ignore` crate 需要真实路径；SAF tree 只能经 `DocumentsContract`/`ContentResolver` 逐目录查询，10 万文件枚举可能远慢于 M2-A1。备选：`MANAGE_EXTERNAL_STORAGE`（Play 需申报）、`ACTION_OPEN_DOCUMENT_TREE` 分目录惰性列举、或两者并存。
-  - 决定方向（待批准）：只用 SAF 目录树、不新增权限；Kotlin 持有 DFS + SAF I/O，Rust `rcode-workspace` 只做 `.gitignore` 匹配与排序；搜索为“Kotlin 分批读 + Rust 分批搜”；M2-A1 按 ADR §7 口径实测后判定。
+  - 决定方向：只用 SAF 目录树、不新增权限；Kotlin 持有 DFS + SAF I/O，Rust `rcode-workspace` 只做 `.gitignore` 匹配与排序；搜索为“Kotlin 分批读 + Rust 分批搜”；M2-A1 按 ADR §7 口径实测后判定。
   - 验收：ADR 给出 M2 的确定方案与 M2-A1 的可达性判断；明确 `.gitignore` 匹配在哪一侧（`ignore` crate 只用于匹配相对路径亦可）；人类批准为 Accepted。
-  - 待确认：ADR §10 的 10 条新增点、§7 的 M2-A1 测量口径、Q33（全局 gitignore 不可得）。
   - 相关 skill：rust-core、kotlin-compose-ui、android-build
 
 - [ ] **T-0041 工作区打开与持久化**（依赖 T-0040、Q19）

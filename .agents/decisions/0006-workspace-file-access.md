@@ -1,8 +1,8 @@
 # ADR-0006：工作区文件访问采用 SAF 目录树（惰性列举 + Rust 侧忽略匹配）
 
-- **状态**：Proposed（草稿，等待人类批准；批准后改为 Accepted）
+- **状态**：Accepted
 - **日期**：2026-12-09 16:10
-- **决策人**：HBcao（待确认）
+- **决策人**：HBcao
 - **相关任务**：T-0040（本 ADR）、T-0041（工作区打开与持久化）、T-0042（文件树枚举与 `.gitignore`）、T-0043（文件树 UI）、T-0046（全局搜索核心）、T-0047（全局搜索 UI）、T-0051（外部变化检测）、T-0063（文件树文件操作）；backlog Q19、Q20、Q21、Q22、Q23、Q25、Q31
 
 ## 背景
@@ -249,16 +249,16 @@ interface WorkspaceClassifier {
 
 以下不是 Q19–Q22 已经回答的内容，而是本 ADR 为落地必须补的决定；批准时请逐条确认或修改：
 
-- [ ] M2 **只**用 SAF 目录树，不声明 `MANAGE_EXTERNAL_STORAGE`（也就没有“全盘路径”模式）；方案 C 留待新 ADR。
-- [ ] DFS 状态机在 Kotlin，Rust 只做忽略匹配/排序/搜索；UniFFI 保持“只有 Kotlin→Rust 调用”，不引入 Rust→Kotlin 回调。
-- [ ] `ignore` crate 只使用 `gitignore` 匹配模块（逐目录 `push/pop` 作用域栈），不使用 `WalkBuilder`；用 `ignore::Walk` 作为测试 oracle 对拍。
-- [ ] Q22 的“全局 gitignore”在 Android + SAF 下不可得，M2 不支持；`.git` 目录不遍历，只读 `.git/info/exclude`。
-- [ ] 树内文档继承前缀授权：不逐个 `takePersistableUriPermission`，也不逐个 `releasePersistableUriPermission`；`DocumentIo` 增加授权来源参数。
-- [ ] 只支持一个当前工作区；切换时不立即释放旧树授权，由打开的标签引用计数决定释放时机（保留上限 4 条树授权）。
-- [ ] 列表上限：单目录 20 000 条、总条目 200 000、深度 32、忽略文件 512 KiB；排序为“目录优先 + 大小写不敏感名称 + 字节序兜底”。
-- [ ] 搜索为“Kotlin 分批读 + Rust 分批搜”，批大小 64 文件 / 8 MiB；`rayon` M2 不引入；取消粒度为批次。
-- [ ] `androidx.documentfile` 不引入，直接用 `DocumentsContract`。
-- [ ] M2-A1 按 §7 的口径实测，不达标时只校准指标或另立 ADR，不改判据。
+- [x] M2 **只**用 SAF 目录树，不声明 `MANAGE_EXTERNAL_STORAGE`（也就没有“全盘路径”模式）；方案 C 留待新 ADR。
+- [x] DFS 状态机在 Kotlin，Rust 只做忽略匹配/排序/搜索；UniFFI 保持“只有 Kotlin→Rust 调用”，不引入 Rust→Kotlin 回调。
+- [x] `ignore` crate 只使用 `gitignore` 匹配模块（逐目录 `push/pop` 作用域栈），不使用 `WalkBuilder`；用 `ignore::Walk` 作为测试 oracle 对拍。
+- [x] Q22 的“全局 gitignore”在 Android + SAF 下不可得，M2 不支持；`.git` 目录不遍历，只读 `.git/info/exclude`。
+- [x] 树内文档继承前缀授权：不逐个 `takePersistableUriPermission`，也不逐个 `releasePersistableUriPermission`；`DocumentIo` 增加授权来源参数。
+- [x] 只支持一个当前工作区；切换时不立即释放旧树授权，由打开的标签引用计数决定释放时机（保留上限 4 条树授权）。
+- [x] 列表上限：单目录 20 000 条、总条目 200 000、深度 32、忽略文件 512 KiB；排序为“目录优先 + 大小写不敏感名称 + 字节序兜底”。
+- [x] 搜索为“Kotlin 分批读 + Rust 分批搜”，批大小 64 文件 / 8 MiB；`rayon` M2 不引入；取消粒度为批次。
+- [x] `androidx.documentfile` 不引入，直接用 `DocumentsContract`。
+- [x] M2-A1 按 §7 的口径实测，不达标时只校准指标或另立 ADR，不改判据。
 
 ## 后果
 
