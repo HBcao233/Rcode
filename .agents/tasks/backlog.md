@@ -100,17 +100,21 @@ M1 欠账（并行，先跑基线）
 ### 4.2 工作区与文件树（roadmap §M2 “文件树”）
 
 - [ ] **T-0040 ADR-0006：工作区文件访问方式（SAF tree vs 全盘路径）**（依赖 Q19、Q20、Q21）
+  - 草稿 `decisions/0006-workspace-file-access.md` - **Proposed，待人类批准**（2026-12-09）
   - 背景：`ignore` crate 需要真实路径；SAF tree 只能经 `DocumentsContract`/`ContentResolver` 逐目录查询，10 万文件枚举可能远慢于 M2-A1。备选：`MANAGE_EXTERNAL_STORAGE`（Play 需申报）、`ACTION_OPEN_DOCUMENT_TREE` 分目录惰性列举、或两者并存。
+  - 决定方向（待批准）：只用 SAF 目录树、不新增权限；Kotlin 持有 DFS + SAF I/O，Rust `rcode-workspace` 只做 `.gitignore` 匹配与排序；搜索为“Kotlin 分批读 + Rust 分批搜”；M2-A1 按 ADR §7 口径实测后判定。
   - 验收：ADR 给出 M2 的确定方案与 M2-A1 的可达性判断；明确 `.gitignore` 匹配在哪一侧（`ignore` crate 只用于匹配相对路径亦可）；人类批准为 Accepted。
+  - 待确认：ADR §10 的 10 条新增点、§7 的 M2-A1 测量口径、Q33（全局 gitignore 不可得）。
   - 相关 skill：rust-core、kotlin-compose-ui、android-build
 
 - [ ] **T-0041 工作区打开与持久化**（依赖 T-0040、Q19）
-  - 范围：`ACTION_OPEN_DOCUMENT_TREE` 选择目录、`takePersistableUriPermission`、工作区状态（URI、显示名）持久化到 `DataStore`（T-0048）；与“打开单个文件”并存；切换工作区时释放旧权限；无持久权限时降级为“只读/不可用”提示。
+  - 范围：`ACTION_OPEN_DOCUMENT_TREE` 选择目录、`takePersistableUriPermission`、工作区状态（URI、显示名）持久化到 `DataStore`（T-0048）；与“打开单个文件”并存；切换工作区时按引用计数释放旧树授权（ADR-0006 §2，不立即释放仍被标签引用的树）；无持久权限时降级为“只读/不可用”提示。
   - 验收：重启后工作区自动恢复；权限失效有可见提示且不崩溃；释放权限不误伤仍打开的标签。
   - 相关 skill：kotlin-compose-ui、android-build
 
 - [ ] **T-0042 文件树枚举（Rust/Kotlin 分工 + .gitignore）**（依赖 T-0041、Q21、Q22）
   - 范围：`core/crates/rcode-workspace`（新 crate）或 `rcode-search` 的子模块：给定目录枚举（惰性、可取消、排序：目录优先 + 名称）、`.gitignore`/`.ignore`/全局 gitignore 匹配、文件数上限与截断标记。SAF 路径下由 Kotlin 提供“读目录”回调，Rust 只做匹配与排序；真实路径下用 `ignore::WalkBuilder`。
+  - 注：ADR-0006 草案提议 M2 不引入 Rust→Kotlin 回调（Kotlin 持有 DFS 并逐目录调用 `WorkspaceClassifier`），也不使用 `WalkBuilder`、不支持全局 gitignore；以批准的 ADR 为准。
   - 包含：Criterion 基准（10 万文件）；`ignore` 语义与 ripgrep 一致的回归用例。
   - 需审批依赖：`ignore`（Q23）。
   - 验收：10 万文件目录首屏目录树 < 300 ms（惰性，只列展开层）；被忽略项不出现；与 `git check-ignore` 对照的用例通过。
@@ -144,7 +148,7 @@ M1 欠账（并行，先跑基线）
 - [ ] **T-0046 全局搜索核心（`rcode-search`）**（依赖 T-0041、T-0042、Q25、Q23）
   - 范围：`core/crates/rcode-search`：并发文件遍历（`ignore`）+ 行内匹配（`grep-regex`/`grep-searcher`）、二进制与超大文件跳过、结果流式回传（UniFFI 回调或分页拉取）、可取消、结果总数上限与 `truncated` 标记、每文件结果上限与上下文行数。
   - 包含：Criterion 基准 + 10 万文件实测；线程池与取消语义（`rayon` 或 std 线程 + `AtomicBool`）。
-  - 需审批依赖：`ignore`、`grep-regex`、`grep-searcher`、`rayon`（Q23）。
+  - 需审批依赖：`ignore`、`grep-regex`、`grep-searcher`、`rayon`（Q23；ADR-0006 草案提议 M2 不引入 `rayon`，以批准的 ADR 为准）。
   - 验收：M2-A1（首条结果 < 1 s，10 万文件）在参考机型达成或给出 A1 校准数据；取消后线程在 200 ms 内退出；结果按文件分组到达且不丢行。
   - 相关 skill：rust-core、uniffi-bridge、perf-benchmark、testing-qa
 
@@ -252,6 +256,12 @@ M1 欠账（并行，先跑基线）
   - M2-A1 的 10 万文件目录构成（目录深度、平均文件大小、命中位置）与参考机型，与 M1 Q10 保持同一台机器。
 - [x] **Q32 M1 欠账处置**：
   - T-0024 / T-0025 缺少设备，暂时搁置（M1-A12 与 M1-A1–A3 尚无实测，且 M2-A1 需要同一套基准设施）。
+
+**ADR 待确认**
+
+- [ ] **Q33 全局 gitignore 与 M2-A1 校准**（ADR-0006 §4、§7、§10）：
+  - Q22 要求 `.gitignore` 语义与 ripgrep 一致，其中“全局 gitignore”（`core.excludesFile`、`$HOME/.config/git/ignore`）位于应用沙箱与 SAF 授权树之外，Android 上不可读。ADR-0006 提议 M2 明示不支持，请确认是否接受。
+  - ADR-0006 提议 M2-A1 的测量口径为“命中位于 BFS 序前 10% 的查询，首条结果 < 1 s”，并规定不达标时只校准指标或另立 ADR（不改判据、不改语料）。请确认该口径与处置规则。
 
 ## 7. 阻塞
 
