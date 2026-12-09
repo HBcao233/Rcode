@@ -82,6 +82,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
 - [ ] **T-0039 多草稿保存与恢复**（依赖 T-0037、T-0038、Q18）
+  - 任务单 `T-0039-multi-draft-recovery.md`
   - 范围：`DraftAutosaveController` 从“单文档”扩展为“每标签一份”（`DraftKey` 已有，无需改格式）；启动恢复从“只取最新一份”改为“恢复上次工作区/标签集合 + 各自草稿”，不弹对话框（沿用 M1 Q-T23-1）。`DraftRecord` 需增加标签顺序字段或由工作区文件记录顺序。
   - 不包含：原文件变化检测（T-0051）。
   - 验收：杀进程后重启，标签集合与顺序、每标签 dirty 内容与光标恢复（手动 + 仪器测试）；单份草稿损坏不影响其它标签；7 天清理仍生效。
