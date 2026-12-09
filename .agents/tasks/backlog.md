@@ -173,7 +173,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：kotlin-compose-ui、testing-qa
 
 - [ ] **T-0064 Tab 宽度与软/硬 Tab（编辑器列模型）**（依赖 T-0048、ADR-0007、ADR-0008；ADR-0003 不修改）
-  - 任务单 `T-0064-tab-width-soft-tabs.md` - Ready（2026-12-09 起草；ADR-0007 / ADR-0008 当前为 Proposed，待批准为 Accepted，见 Q-T64-1 / Q-T64-3）
+  - 任务单 `T-0064-tab-width-soft-tabs.md` - Ready
   - 背景：`tab = 4` 硬编码在多处且注释要求两侧一致——`core/crates/rcode-buffer/src/wrap.rs:25`（`TAB_COLUMNS`，视觉索引/折行）、`editor/SoftWrap.kt:212`（Kotlin 列模型镜像）、`editor/EditorLineLayout.kt:144/150`（`TAB_SIZE`/`TAB_SPACES`，绘制与 `xOffsets`，光标/选区/命中都依赖）、`editor/SyntaxHighlightRuns.kt:85`（span → 显示索引的 tab 展开）、`ui/MainScreen.kt:768` 与 `editor/EditorKeyCommands.kt:125`（插入语义）。ADR-0003 §1 已把“tab=4”记为决策，改成可配置属于架构级变更；已用 ADR-0007 记录新决策，ADR-0003 保持原样不修改。
   - 范围：
     - Rust：`wrap`/`VisualIndex` 的 tab 列宽改为参数（默认 4）；**只有 `\t` 使用该宽度，空格始终 1 列**；`rcode-ffi` 新增 `set_tab_width(width)`（类比 `set_wrap_columns`：后台重建视觉索引、返回实际安装值、0/超大值夹取），不改变现有编辑接口。
