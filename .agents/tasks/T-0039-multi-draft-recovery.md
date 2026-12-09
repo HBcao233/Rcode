@@ -217,10 +217,11 @@ T-0037 把草稿控制器改成**每标签一个**（`DocumentSession.draftAutos
   - `56f2068 refactor(draft): key drafts by persistent tab id`（计划第 1 步）
   - `b21db6f feat(session): persist the tab set in a binary snapshot`（第 2 步）
   - `7452339 feat(session): restore the tab set and load tabs lazily`（第 3–6 步）
+  - `d4715af` / `333af34` / `8684622`：快照写入时序、onStop 视口捕获、M1 回退草稿重键的修正与回归测试
 - 已完成：计划第 1–6 步代码与 JVM/仪器（编译）测试；architecture §3.4/§3.6、glossary、`state/session/README.md`、CHANGELOG 已同步。
 - 未完成：ADR-0005 修订（需要人类批准，见阻塞）；设备用例（杀进程重启、光标、授权丢失、7 天清理）无法执行；V11 的 ViewModel 层命名用例等 T-0062。
 - 测试结果（实际运行）：
-  - `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug :app:compileDebugAndroidTestKotlin --offline` → BUILD SUCCESSFUL；`testDebugUnitTest` 共 434 个测试全部通过（含新增 `SessionSnapshotStoreTest`、`SessionSnapshotWriterTest`、`DocumentSessionHostTest.restoreTabs`、`MainViewModelRecoveryTest` 多标签用例）。
+  - `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug :app:compileDebugAndroidTestKotlin --offline` → BUILD SUCCESSFUL；`testDebugUnitTest` 共 435 个测试全部通过（含新增 `SessionSnapshotStoreTest`、`SessionSnapshotWriterTest`、`DocumentSessionHostTest.restoreTabs`、`MainViewModelRecoveryTest` 多标签用例）。
   - `connectedDebugAndroidTest` 未执行（无设备）。
 - 下一步建议：人类批准 ADR-0005 修订后补文档并勾选 V10；有设备时跑 `connectedDebugAndroidTest` 与手测；T-0062 落地后补 V11 的 ViewModel 用例。
 
