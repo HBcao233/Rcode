@@ -4,6 +4,11 @@
 损坏或含非法值时退回默认值。本模块只提供存储层，不读取也不修改编辑器的运行时
 状态（接线见 T-0049，主题见 T-0050，Tab 行为见 T-0064）。
 
+本文件保存的是**全局层**。按 ADR-0008，设置优先级为“默认（代码）→ 全局（本模块）
+→ 工作区（M3 预留 `.rcode/settings.toml`）→ 会话（内存）”：`MoreMenu → Settings`
+设置页只读写全局层；`EditorMenu` 的修改是会话临时值，**不得**调用本模块的 setter
+或写入 DataStore。
+
 | 类型 | 职责 |
 |---|---|
 | `PreferenceKeys` | 唯一的键名与键类型常量；任何地方都不得再写字面量。 |
@@ -56,5 +61,6 @@ val repository: SettingsRepository =
     DataStoreSettingsRepository(SettingsDataStore.get(context, ::log), ::log)
 ```
 
-T-0049 在 `MainActivity` 构造 ViewModel 时注入这一实例；本任务（T-0048）尚未接线，
-因此设置改动仍只在会话内生效。
+T-0049 在 `MainActivity` 构造 ViewModel 时注入这一实例，并按 ADR-0008 实现
+“全局基线 + 会话覆盖”的合并；设置页写全局层，`EditorMenu` 只改内存。截至 T-0048
+尚未接线，因此设置改动仍只在会话内生效。

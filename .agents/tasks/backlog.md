@@ -10,7 +10,7 @@
 | 编号 | 验收项 | 判定方法 |
 |---|---|---|
 | M2-A1 | 在 10 万文件的目录中，全局搜索首条结果 < 1 s | Macrobenchmark 或 tracing 计时；目录构成与参考机型见 Q31 |
-| M2-A2 | 所有设置（字号、字体、行号、软换行、Tab、主题）重启后保留 | 仪器测试 + 手动用例（杀进程后重启） |
+| M2-A2 | 所有设置（字号、字体、行号、软换行、Tab、主题）重启后保留 | 仪器测试 + 手动用例（通过 `MoreMenu → Settings` 修改全局层 → 杀进程 → 重启；`EditorMenu` 的会话临时值按 ADR-0008 不持久化） |
 | M2-A3 | 主要页面通过 Compose UI 测试：标签页、文件树、查找/替换、全局搜索、设置 | Compose UI Test（仪器测试） |
 
 ## 2. 依赖图（实施顺序）
@@ -34,7 +34,8 @@ M1 欠账（并行，先跑基线）
   T-0046 ──► 100k 文件性能验收（M2-A1）
 
 设置/主题主线（可与上面并行，但尽早落地，其它任务要用它持久化）
-  T-0048 设置存储（DataStore）──► T-0049 设置页 UI ──► T-0050 主题（浅/深 + 跟随系统）
+  ADR-0008 设置分层（默认 → 全局 → 工作区(M3) → 会话）
+  T-0048 设置存储（DataStore，全局层）──► T-0049 设置页 UI ──► T-0050 主题（浅/深 + 跟随系统）
   T-0048 ──► T-0064 Tab 宽度与软/硬 Tab ──► T-0049 的 Tab 控件
   T-0049 ──► M2-A2 验收
 
@@ -164,13 +165,14 @@ M1 欠账（并行，先跑基线）
   - 分支 `feat/m2-t48-settings-storage`
   - 范围：`platform/settings` + `state/SettingsRepository`：字号（8–32 sp，默认 14，沿用 Q8）、字体、行号、软换行（默认关，Q7）、Tab 宽度与软/硬 Tab（仅存键，行为见 T-0064）、主题模式；一次性迁移：首启读取默认值，不写“迁移标记”以外的冗余键。
   - 注：Tab 宽度与软/硬 Tab 只有键、行为由 **T-0064** 实现（行布局固定 4 空格展开、Tab 键插入固定 4 空格均为现状，见 Q-T14-3），M2-A2 的 Tab 项由 T-0064 闭环。
+  - 注：本任务只交付**全局层**存储；`EditorMenu` 的会话临时设置不写入 DataStore（ADR-0008）。
   - 包含：JVM 单测（默认值、越界夹取、损坏值回退到默认）；Kotlin `Flow` 暴露给 ViewModel。
   - 需审批依赖：`androidx.datastore:datastore-preferences`（Q26）。
   - 验收：M2-A2 的重启保留由本任务提供存储层测试；非法值不导致崩溃。
   - 相关 skill：kotlin-compose-ui、testing-qa
 
-- [ ] **T-0064 Tab 宽度与软/硬 Tab（编辑器列模型）**（依赖 T-0048、ADR-0007；ADR-0003 不修改）
-  - 任务单 `T-0064-tab-width-soft-tabs.md` - Ready（2026-12-09 起草；ADR-0007 当前为 Proposed，待批准为 Accepted，见 Q-T64-1）
+- [ ] **T-0064 Tab 宽度与软/硬 Tab（编辑器列模型）**（依赖 T-0048、ADR-0007、ADR-0008；ADR-0003 不修改）
+  - 任务单 `T-0064-tab-width-soft-tabs.md` - Ready（2026-12-09 起草；ADR-0007 / ADR-0008 当前为 Proposed，待批准为 Accepted，见 Q-T64-1 / Q-T64-3）
   - 背景：`tab = 4` 硬编码在多处且注释要求两侧一致——`core/crates/rcode-buffer/src/wrap.rs:25`（`TAB_COLUMNS`，视觉索引/折行）、`editor/SoftWrap.kt:212`（Kotlin 列模型镜像）、`editor/EditorLineLayout.kt:144/150`（`TAB_SIZE`/`TAB_SPACES`，绘制与 `xOffsets`，光标/选区/命中都依赖）、`editor/SyntaxHighlightRuns.kt:85`（span → 显示索引的 tab 展开）、`ui/MainScreen.kt:768` 与 `editor/EditorKeyCommands.kt:125`（插入语义）。ADR-0003 §1 已把“tab=4”记为决策，改成可配置属于架构级变更；已用 ADR-0007 记录新决策，ADR-0003 保持原样不修改。
   - 范围：
     - Rust：`wrap`/`VisualIndex` 的 tab 列宽改为参数（默认 4）；`rcode-ffi` 新增 `set_tab_width(width)`（类比 `set_wrap_columns`：后台重建视觉索引、返回实际安装值、0/超大值夹取），不改变现有编辑接口。
@@ -183,11 +185,11 @@ M1 欠账（并行，先跑基线）
   - 验收：`tab_width`（1..8）与 `soft_tabs` 生效并在重启后保留（手测与 T-0049 衔接）；软换行开启时折行位置、光标、选区命中与 tab 宽度一致（Rust/Kotlin 对拍用例）；设为非 4 时不出现错位或缓存残留；ADR-0003 已更新；M2-A2 的 Tab 项可判定。
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
-- [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、Q26、Q27）
-  - 注：存储层已由 T-0048 提供（`platform/settings` + `state/SettingsRepository`，键与默认值已定），本任务只需把 M1 会话内设置改为读该存储并接线。
-  - 范围：设置页面（`Settings` 图标，当前 `icons/Settings.kt` 已有但无入口）：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）、换行符显示（LF/CRLF，T-0009 遗留）；把 M1 会话内设置 `EditorViewSettings` 改为读存储；`Edit` 菜单（T-0021）与新设置页保持单一真源。
+- [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
+  - 注：存储层已由 T-0048 提供（`platform/settings` + `state/SettingsRepository`，键与默认值已定）。按 ADR-0008，`MoreMenu → Settings` 设置页**只读写全局层**；`EditorMenu`（T-0021）保持会话层、只改内存、**不得写 DataStore**。旧表述“把 M1 会话内设置改为读存储”已被 ADR-0008 取代：应实现“默认 → 全局 → 会话”的合并与两个入口的分层写入。
+  - 范围：`MoreMenu → Settings` 设置页：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）、换行符显示（LF/CRLF，T-0009 遗留）；实现 ADR-0008 的合并（全局 `Flow` + 会话覆盖）、设置页写全局、`EditorMenu` 写会话；设置页显示全局值，并提示“本会话有临时修改”（具体 UI 自定）。
   - 包含：智能 HOME 开关（T-0029 Q-T29-3 遗留，若 Q 批准进 M2）。
-  - 验收：M2-A2 手动用例（逐项改值 → 杀进程 → 重开）与 M2-A3 设置页 UI 测试通过；改动即时生效且不重排整库（除字体/字号）。
+  - 验收：M2-A2 手动用例（**通过设置页改全局值** → 杀进程 → 重开）与 M2-A3 设置页 UI 测试通过；`EditorMenu` 修改重启后回到全局值且未写入 DataStore；改动即时生效且不重排整库（除字体/字号）。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
 - [ ] **T-0050 主题：浅色/深色 + 跟随系统**（依赖 T-0048、T-0049、Q28）
@@ -282,6 +284,13 @@ M1 欠账（并行，先跑基线）
 - [x] **Q32 M1 欠账处置**：
   - T-0024 / T-0025 缺少设备，暂时搁置（M1-A12 与 M1-A1–A3 尚无实测，且 M2-A1 需要同一套基准设施）。
 
+**设置分层（ADR-0008）**
+
+- [x] **Q33 设置分层与持久化边界**：
+  - 优先级从低到高：**默认（代码硬编码）→ 全局（DataStore）→ 工作区（M3 预留：当前文件夹 `.rcode/settings.toml`）→ 会话（内存）**。
+  - `EditorMenu`（Edit 菜单）修改的是**会话临时设置**，只改内存、不持久化；`MoreMenu → Settings` 设置页才写全局层。
+  - M2 只实现默认/全局/会话三层，不读不写 `.rcode/`；M3 工作区层需另立 ADR。详见 `decisions/0008-settings-layering.md`。
+
 ## 7. 阻塞
 
-- 未创建任何任务单；本文件为规划稿。
+- 各任务的任务单与阻塞项见对应条目；本文件仍是 M2 的规划与待确认问题入口。

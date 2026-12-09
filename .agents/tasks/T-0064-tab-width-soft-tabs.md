@@ -6,7 +6,7 @@
 - **状态**：Ready（2026-12-09 起草；ADR-0007 当前为 Proposed，待人类批准为 Accepted 后实现；ADR-0003 不修改）
 - **负责人**：未领取
 - **分支**：未创建；建议实现分支 `feat/m2-t64-tab-width-soft-tabs`（任务单分支 `docs/m2-t64-tab-width-soft-tabs-task`）
-- **依赖**：T-0048（`tab_width` / `soft_tabs` 键、默认值 4 / `true`、范围 1..8 已落地）；**ADR-0007**（新增，取代 ADR-0003 §1 的 `tab = 4` 条款，见 Q-T64-1）；T-0037 / T-0038（每标签一个 `EditorSession`、标签切换时序）；ADR-0005 §3（视图设置只立即应用活动标签，后台标签激活时安装）；反向被 T-0049 依赖
+- **依赖**：T-0048（`tab_width` / `soft_tabs` 键、默认值 4 / `true`、范围 1..8 已落地）；**ADR-0007**（新增，取代 ADR-0003 §1 的 `tab = 4` 条款，见 Q-T64-1）；**ADR-0008**（设置分层：默认 → 全局 → 工作区（M3 预留）→ 会话；本任务只消费全局基线）；T-0037 / T-0038（每标签一个 `EditorSession`、标签切换时序）；ADR-0005 §3（视图设置只立即应用活动标签，后台标签激活时安装）；反向被 T-0049 依赖
 - **涉及模块**：`core/crates/rcode-buffer`（`wrap`、`VisualIndex`）、`core/crates/rcode-ffi`（`EditorSession` 新方法）、`app/editor`、`app/state`、`app/ui/MainScreen`、`platform/settings`（只读消费，不改存储层）
 - **相关 skill**：rust-core、uniffi-bridge、editor-rendering、kotlin-compose-ui、testing-qa
 
@@ -41,11 +41,12 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 - `EditorView.onDocumentOpened()` 会把 `requestedWrapColumns` 重置为 `-1`，但不主动发起重建；`EditorView.applySettings()` 的 `setInstalledWrapColumns(settings.wrapColumns)` 在切换标签时通常因值相同而直接返回。
 - 结论：**软换行开启时，切换到一个尚未重建索引的标签，Rust 与 Kotlin 的列模型可能不一致**；默认 `tab=4` 下这个缺口被掩盖。T-0064 必须保证每个活动/新建/恢复的会话在激活时都按当前 tab 宽度重建，否则非 4 宽会把问题放大到可见错位。是否把“顺带修复默认宽度下的同一缺口”算在本任务内，见 Q-T64-4。
 
-### 3. 设置与接线的现状
+### 3. 设置分层与接线的现状
 
-- `EditorViewSettings` 仍是会话内状态（`textSizeSp` / `lineNumbers` / `softWrap` / `wrapColumns` / `wrapBuilding`），`MainViewModel` 构造时没有 `SettingsRepository`，`MainActivity` 也没有注入（T-0048 明确“UI 与运行时接线归 T-0049，Tab 行为归 T-0064”）。
+- 人类负责人已确认（2026-12-09，ADR-0008）：设置从低到高为 **默认（代码）→ 全局（DataStore）→ 工作区（M3 预留）→ 会话（内存）**；`EditorMenu` 的修改是**会话临时设置，不持久化**，`MoreMenu → Settings` 设置页才写全局层。M2 不实现工作区层。
+- `EditorViewSettings` 目前是会话内状态（`textSizeSp` / `lineNumbers` / `softWrap` / `wrapColumns` / `wrapBuilding`），`MainViewModel` 构造时没有 `SettingsRepository`，`MainActivity` 也没有注入（T-0048 明确“UI 与运行时接线归 T-0049，Tab 行为归 T-0064”）。
 - `PersistedSettings` 已经有 `DEFAULT_TAB_WIDTH = 4`、`MIN_TAB_WIDTH = 1`、`MAX_TAB_WIDTH = 8`、`normalizeTabWidth()`；`PersistedSettings.DEFAULT_TEXT_SIZE_SP` 已经复用 `EditorViewSettings` 的常量，Tab 常量建议同样收敛到 `EditorViewSettings`，避免两套边界。
-- 当前没有设置页 UI 可改 Tab 宽度（T-0049 才加控件）。因此本任务的“改动即时生效”只能由 JVM 测试 + 假仓库验证；真正的“改设置 → 杀进程 → 重开”手测归 T-0049，M2-A2 的 Tab 项也在 T-0049 判定。
+- 当前没有设置页 UI 可改 Tab 宽度（T-0049 才加控件），也没有 Tab 的 `EditorMenu` 项。因此本任务只把**全局层**的 `tab_width` / `soft_tabs` 作为有效值的基线读取到内存，**不写回 DataStore**；真正的“改设置 → 杀进程 → 重开”手测归 T-0049（M2-A2 只验收全局层），本任务的“全局值变化 → 有效值更新”由 JVM 测试 + 假仓库验证。
 
 ### 4. 其它约束
 
@@ -87,18 +88,19 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
    - 单一真源：底栏 Tab（`MainScreen`）、硬件 `KEYCODE_TAB`（`EditorKeyCommands`/`EditorView`）与底栏高亮映射（`barItemFor`）由同一个策略/函数给出插入文本，不再用两处字符串常量做相等判断。建议新增不依赖 Android 的纯函数（例如 `TabPolicy.text(softTabs, tabWidth)`）并让 `EditorKeyCommands` 用专门的 Tab 命令或显式传入当前插入文本，避免 `\t`/空格比较失配。
    - 有选区时替换选区、撤销分组行为保持现状；`Shift+Tab` 仍交给平台（不做反缩进）。
 
-6. **设置消费与接线（仅这两个键）**
+6. **设置消费与接线（仅这两个键，只读全局层）**
    - `EditorViewSettings` 增加 `tabWidth: Int = 4`（1..8 夹取）与 `softTabs: Boolean = true`，并提供不可变 `withTabWidth` / `withSoftTabs`；常量与夹取规则复用 `PersistedSettings`（或把常量上移到 `EditorViewSettings` 后由 `PersistedSettings` 引用，二选一但只保留一套）。
-   - `MainViewModel` 注入 `SettingsRepository?`（默认 `null` 关闭持久化，保持既有 JVM 测试不被迫构造），只收集 `tabWidth` / `softTabs` 两个键并写入 `_editorViewSettings`；`MainActivity` 传入 `DataStoreSettingsRepository(SettingsDataStore.get(...))`。
+   - `MainViewModel` 注入 `SettingsRepository?`（默认 `null` 关闭读取，保持既有 JVM 测试不被迫构造），只收集 `tabWidth` / `softTabs` 两个键作为**全局基线**写入有效设置；`MainActivity` 传入 `DataStoreSettingsRepository(SettingsDataStore.get(...))`。
+   - **只读**：T-0064 不调用 `SettingsRepository` 的任何 setter；`EditorMenu` 的修改（本任务不新增 Tab 控件）若将来存在，只更新内存、不写 DataStore。会话覆盖的通用合并入口由 T-0049 按 ADR-0008 实现，本任务只需保证基线可以后续被覆盖，不把基线值当作持久化命令。
    - `EditorView.applySettings` 应用这两个值：更新布局宽度、在软换行开启时请求 Rust 重建，并更新硬件 Tab 的插入文本。
-   - **不新增设置页控件、不加字符串资源、不改 `EditorMenu` 其它项**；T-0049 只需把现有会话内设置改为同一仓库并加 UI，不重复实现本任务的接线。
+   - **不新增设置页控件、不加字符串资源、不改 `EditorMenu` 其它项**；T-0049 负责设置页（写全局）与会话覆盖（只写内存），不重复实现本任务的 Tab 行为。
 
 7. **多标签一致性（按 Q-T64-4 的裁决执行）**
    - 新建/恢复/切换到某标签时，如果该会话的 `VisualIndex.installed_tab_width`（或等价状态）与当前设置不同，激活路径必须在后台按当前宽度重建；软换行关闭时只同步记录值。
    - 切标签期间不阻塞 UI；重建失败/`complete == false` 时沿用现有“空闲重试”语义，不得显示错位几何作为最终状态。
 
 8. **测试与文档**
-   - 按下一节新增/更新 Rust、Kotlin JVM、仪器编译测试与文档；更新 `architecture.md` §3.3（列模型）、§3.2（FFI 清单，如有）、`platform/settings/README.md` 的行为说明、`CHANGELOG.md`、`backlog.md` 链接。
+   - 按下一节新增/更新 Rust、Kotlin JVM、仪器编译测试与文档；更新 `architecture.md` §3.3（列模型）、§3.2（FFI 清单，如有）、§3.6（设置分层）、`platform/settings/README.md` 的行为说明、`CHANGELOG.md`、`backlog.md` 链接。
 
 ### 不包含
 
@@ -142,16 +144,16 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 `app/src/main/kotlin/com/hbcao/rcode/ui/MainScreen.kt`、`app/src/main/kotlin/com/hbcao/rcode/MainActivity.kt`、
 `app/src/main/kotlin/com/hbcao/rcode/editor/EditorSessionApi.kt`、`app/src/main/kotlin/com/hbcao/rcode/bridge/UniffiEditorSession.kt`、
 `app/src/test/kotlin/...`、`app/src/androidTest/kotlin/...`、
-`.agents/decisions/0007-configurable-tab-width.md`（ADR-0003 不修改）、`.agents/architecture.md`、`CHANGELOG.md`、`.agents/tasks/backlog.md`、本任务单。
+`.agents/decisions/0007-configurable-tab-width.md`（ADR-0003 不修改）、`.agents/decisions/0008-settings-layering.md`、`.agents/architecture.md`、`CHANGELOG.md`、`.agents/tasks/backlog.md`、本任务单。
 
 ## 待确认/已确认
 
 - [x] **Q-T64-0 依赖与键**：T-0048 已交付 `tab_width`（默认 4，1..8）与 `soft_tabs`（默认 `true`）的存储、夹取与测试；本任务只消费，不改存储层。
 - [x] **Q-T64-1 ADR 形式（人类已裁决，2026-12-09）**：**新增 `ADR-0007`「Tab 宽度可配置，软/硬 Tab 由全局设置决定」**，只取代 ADR-0003 §1 中“`tab` 展开为 4 列”这一条；**ADR-0003 原文不修改**（保持历史记录，状态仍为 Accepted）。任务单最初提议的“修订 ADR-0003 §1”已被否决。ADR-0007 当前状态 Proposed，需批准为 Accepted。
 - [x] **Q-T64-2 Tab 语义（已写入 ADR-0007，待随 ADR 批准）**：保持**固定列宽**——`\t` 恒占 `tab_width` 列，不是 tab stop，续行不缩进；备选 tab stop 被否决。
-- [ ] **Q-T64-3 接线归属（与 T-0049 的边界）**
-  - [ ] 推荐：T-0064 只把 `tab_width` / `soft_tabs` 两个键从 `SettingsRepository` 接到 `EditorViewSettings`（`MainViewModel` 可选注入仓库，默认 `null`），不做设置页；T-0049 把其余设置改成读同一仓库并加控件。这样 T-0049 不重复实现 Tab 行为，M2-A2 的完整手测仍在 T-0049。
-  - [ ] 备选：T-0064 完全不碰仓库，只把 `tabWidth` / `softTabs` 加进 `EditorViewSettings` 等 T-0049 接线。代价：本任务无法验证“值来自持久化层”，T-0049 的依赖方向变成双向。
+- [x] **Q-T64-3 接线归属与分层（与 T-0049 的边界；ADR-0008）**
+  - T-0064 只把 **全局层**的 `tab_width` / `soft_tabs` 作为基线读入 `EditorViewSettings`（`MainViewModel` 可选注入仓库，默认 `null`），不做设置页、不调用任何 setter；T-0049 实现“设置页写全局、`EditorMenu` 写会话（内存）不持久化”的通用合并与控件。
+  - 会话覆盖在 T-0064 中不新增 Tab 控件，但实现时不得把有效值或会话修改写回 DataStore；合并入口应能按 ADR-0008 在后续插入会话层。M2-A2 的完整手测仍在 T-0049，且只验收全局层。
 - [ ] **Q-T64-4 多标签视觉索引缺口**
   - **约束（已确认）**：ADR-0005 §3 已规定“软换行设置变化只立即应用到活动标签，后台标签在下次激活时应用并等待 `setWrapColumns` 安装完成”；tab 宽度是同一类全局视图设置，必须按同一规则处理。
   - [ ] 推荐：本任务按 ADR-0005 §3 实现“激活标签时安装 tab 宽度（软换行开启时后台重建）”，并顺带验证/修复现有 wrap 设置未在激活路径安装的同类缺口（同一条路径，默认宽度 4 也可验证）。
@@ -174,17 +176,18 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 - [ ] **V4 Kotlin 几何**：非 4 宽下 `displayText`、`xOffsets`、光标 x、命中、选区几何与 `textIndexForX` 正确；高亮 run 在 tab 前后不错位；布局缓存在宽度变化后不返回旧几何。
 - [ ] **V5 插入语义**：`soft_tabs=true` 插入 `tab_width` 个空格（不是固定 4），`false` 插入 `\t`；底栏 Tab、硬件 Tab、底栏高亮三处行为一致；有选区/撤销分组/`Shift+Tab` 行为不变。
 - [ ] **V6 多标签一致**：软换行开启时，新建、恢复、切换到任一标签后，Rust 视觉索引与 Kotlin 布局使用同一 tab 宽度；切换不阻塞 UI；默认宽度与 1..8 的非默认值都覆盖。
-- [ ] **V7 设置消费**：假仓库发 `tabWidth` / `softTabs` 后 `EditorViewSettings` 与编辑器行为立即更新，不需要重启；`MainViewModel` 未注入仓库时行为与当前一致；没有新增设置页/字符串资源。
-- [ ] **V8 文档**：ADR-0007 已批准为 Accepted 并记录取代范围；**ADR-0003 未被修改**；`architecture.md` 列模型/FFI 说明、`platform/settings/README.md` 的行为说明、`CHANGELOG.md`、`backlog.md` 链接已更新。
+- [ ] **V7 设置消费与分层**：假仓库发 `tabWidth` / `softTabs` 后有效设置与编辑器行为立即更新，不需要重启；`MainViewModel` 未注入仓库时行为与当前一致；编辑器侧任何修改都**不调用** `SettingsRepository` 的 setter（用假仓库断言零写入）；没有新增设置页/字符串资源；全局值与会话值（如已存在覆盖）的合并结果符合 ADR-0008。
+- [ ] **V8 文档**：ADR-0007 已批准为 Accepted 并记录取代范围；ADR-0008 已批准并说明分层；**ADR-0003 未被修改**；`architecture.md` 列模型/FFI/设置分层说明、`platform/settings/README.md` 的行为说明、`CHANGELOG.md`、`backlog.md` 链接已更新。
 - [ ] **V9 DoD**：`cargo fmt --check`、`cargo clippy`、`cargo test`、`./gradlew :app:ktlintCheck`、`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过，实际命令与结果摘要贴进交接记录；`git diff --stat` 与“涉及文件”一致；无设备时明确记录 `connectedDebugAndroidTest` 阻塞（Q32）。
 
 ## 计划
 
-（实现 agent 领取后填写，3–7 步；建议顺序：ADR 批准 → Rust 参数化 + 单测 → FFI + 单测 → Kotlin 布局/高亮 + JVM 测试 → 插入策略 + 测试 → 仓库接线 + 多标签重建 → 文档与 DoD。）
+（实现 agent 领取后填写，3–7 步；建议顺序：ADR-0007 / ADR-0008 批准 → Rust 参数化 + 单测 → FFI + 单测 → Kotlin 布局/高亮 + JVM 测试 → 插入策略 + 测试 → 全局基线只读接线 + 多标签重建 → 文档与 DoD。）
 
 ## 阻塞
 
-- **ADR-0007 批准（Q-T64-1）**：ADR-0007 当前为 Proposed，需人类批准为 Accepted（`workflow.md` §4）；批准前不得开始实现。ADR-0003 按人类决定保持原样，不修改、不改变其状态。
+- **ADR-0007 / ADR-0008 批准**：两者当前均为 Proposed，需人类分别批准为 Accepted（`workflow.md` §4）；批准前不得开始实现。ADR-0003 按人类决定保持原样，不修改、不改变其状态。
+- **设置分层口径**：M2-A2 只验收全局层（`MoreMenu → Settings`）；`EditorMenu` 的会话临时值重启后消失是预期行为。若 T-0049 未先落地合并入口，T-0064 仍必须保持只读全局基线、不写回存储。
 - **无设备（Q32）**：仪器测试只要求编译通过；非 4 宽的端到端视觉验证与“杀进程重启”手测记阻塞，M2-A2 Tab 项在 T-0049 判定。
 - **多标签缺口（Q-T64-4）**：若人类选择把修复拆出去，本任务需记录“非 4 宽 + 软换行 + 切标签”仍可能错位，并在验收中排除该路径。
 
@@ -210,3 +213,11 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 - 分支：`docs/m2-t64-tab-width-soft-tabs-task`；提交：ADR-0007 + 本任务单 + `backlog.md` 链接（哈希见汇报）。
 - 未运行构建/测试（文档与 ADR 改动）。
 - 下一步：人类批准 ADR-0007 为 Accepted；随后按 Q-T64-4 的推荐路径（激活标签时安装 tab 宽度）领取实现。
+
+### 2026-12-09 19:40 任务单修订：设置分层（deepseek-v4p1-flash-1017 <high>）
+
+- 依据人类负责人 2026-12-09 的决定：新增 `.agents/decisions/0008-settings-layering.md`（Proposed），记录 **默认（代码）→ 全局（DataStore）→ 工作区（M3 预留）→ 会话（内存）** 的优先级；`EditorMenu` 只写会话、不持久化，`MoreMenu → Settings` 写全局层。
+- T-0064 的接线改为**只读全局基线**：不调用 `SettingsRepository` setter、不新增 Tab 会话控件；会话覆盖的通用合并入口由 T-0049 落地。
+- 同步修正：M2-A2 只验收全局层；`EditorMenu` 临时值重启后消失是设计行为。
+- 未运行构建/测试（文档与 ADR 改动）；ADR-0003 仍未被修改。
+- 下一步：人类批准 ADR-0007 / ADR-0008；T-0049 按 ADR-0008 修正“把 M1 会话内设置改为读存储”的旧表述。
