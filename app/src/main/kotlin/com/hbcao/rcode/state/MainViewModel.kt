@@ -1232,6 +1232,11 @@ class MainViewModel(
             loadTabContent(active)
         } finally {
             publishActive()
+            // The editor view was created before the restore and still points at the
+            // startup session. Rebind it **before** the highlight worker is allowed to
+            // close that session, or a later layout would call a destroyed session
+            // (T-0039 crash on startup).
+            bindActiveTabToView()
             // The startup session was replaced by the restored tabs; `closePrevious` lets
             // the worker release and close it once any cancelled pass exits (ADR-0005 §4).
             syntaxHighlight.onDocumentOpened(active.session, active.displayName.takeIf { active.documentKey != null }, closePrevious = true)
@@ -1357,7 +1362,7 @@ class MainViewModel(
         return true
     }
 
-    /** Publishes an opened payload into [tab] without replacing its session or viewport. */
+    /** Publishes an opened payload into [tab] without replacing its session. */
     private fun applyLoadedContent(
         tab: DocumentSession,
         documentKey: DocumentKey?,
@@ -1369,25 +1374,22 @@ class MainViewModel(
         savedVersion: Long,
         caret: Int,
     ) {
-        tab.documentKey = documentKey
-        tab.displayName = displayName
-        tab.path = path
-        tab.canWrite = canWrite
-        tab.document = document
-        tab.lastSavedVersion = savedVersion
-        tab.format = opened.format
-        tab.unloaded = false
-        restoreCaret(tab, caret)
-        documentHost.refresh()
-    }
-
-    /** Restores the persisted caret after `open` succeeded; the offset is clamped. */
-    private fun restoreCaret(
-        tab: DocumentSession,
-        caret: Int,
-    ) {
+        // A fresh documentId makes the editor reset its layout even when the view was
+        // created while this tab was still loading (same session, new content).
+        val previousView = tab.viewState
+        documentHost.replaceSession(
+            tab = tab,
+            session = tab.session,
+            documentKey = documentKey,
+            displayName = displayName,
+            path = path,
+            canWrite = canWrite,
+            document = document,
+            version = savedVersion,
+            format = opened.format,
+        )
         val clamped = caret.coerceIn(0, tab.session.byteLength())
-        tab.viewState = tab.viewState.copy(caretByte = clamped)
+        tab.viewState = previousView.copy(caretByte = clamped)
         if (clamped > 0) tab.session.setSelection(clamped, clamped)
     }
 

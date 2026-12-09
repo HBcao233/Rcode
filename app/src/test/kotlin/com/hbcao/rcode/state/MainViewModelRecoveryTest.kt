@@ -483,6 +483,37 @@ class MainViewModelRecoveryTest {
         }
 
     @Test
+    fun `restoring rebinds the editor view off the startup session`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "disk alpha") }
+            val snapshots =
+                GatedRecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, key))),
+                )
+            val factory = RecordingFactory()
+            val viewModel = newViewModel(io = io, store = RecoveryDraftStore(), snapshotStore = snapshots, factory = factory)
+            advanceUntilIdle()
+
+            // The activity created the editor before the restore finished: it points at
+            // the startup session, which the restore is about to replace and close.
+            val viewport = FixedViewport(0f, 0f)
+            viewModel.attachEditorViewport(viewport)
+            val startup = factory.created.first()
+            assertSame(startup, viewport.bound)
+
+            snapshots.gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertSame(
+                "the view must be rebound before the startup session is closed",
+                viewModel.editorSession,
+                viewport.bound,
+            )
+            assertTrue(startup !== viewport.bound)
+        }
+
+    @Test
     fun `stopping captures the live viewport and caret into the snapshot`() =
         runTest {
             val session = FakeEditorSession()
@@ -720,11 +751,13 @@ private class RecordingFactory : EditorSessionFactory {
     override fun create(): EditorSessionApi = FakeEditorSession().also { created += it }
 }
 
-/** [EditorViewport] that reports fixed scroll offsets and accepts rebinds. */
+/** [EditorViewport] that reports fixed scroll offsets, records rebinds and accepts them. */
 private class FixedViewport(
     private val scrollX: Float,
     private val scrollY: Float,
 ) : com.hbcao.rcode.editor.EditorViewport {
+    var bound: EditorSessionApi? = null
+
     override fun isComposing(): Boolean = false
 
     override fun commitComposition() = Unit
@@ -738,7 +771,9 @@ private class FixedViewport(
         documentId: Long,
         scrollX: Float,
         scrollY: Float,
-    ) = Unit
+    ) {
+        bound = newSession
+    }
 }
 
 /** [SessionSnapshotStore] whose read waits for [gate], used to hold recovery in flight. */

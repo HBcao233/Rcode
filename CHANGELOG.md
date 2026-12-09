@@ -17,6 +17,8 @@ All notable changes are documented here. Format follows Keep a Changelog.
   unsaved text (read-only when there is no file) and the saved tabs around it are not
   affected. Corrupt drafts or a corrupt tab snapshot fall back to the previous
   single-document recovery instead of blocking startup.
+- Fixed a startup crash where the restored tab replaced the session while the editor
+  was already bound to the old one, so the next layout called a closed session.
 
 ### T-0038 (tab strip UI)
 - The editor now shows a tab strip under the app bar: every open document is a tab
