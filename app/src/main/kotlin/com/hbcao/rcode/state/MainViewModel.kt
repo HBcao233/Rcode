@@ -16,7 +16,6 @@ import com.hbcao.rcode.platform.document.DocumentSaver
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.WritableDocument
-import com.hbcao.rcode.platform.draft.DraftKey
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
@@ -25,6 +24,7 @@ import com.hbcao.rcode.state.session.DocumentSessionHost
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.state.session.HistoryBudgetController
 import com.hbcao.rcode.state.session.MemoryPressureController
+import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.state.session.TabViewState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -75,7 +75,7 @@ class MainViewModel(
     private val documentHost = DocumentSessionHost(sessionFactory, logger)
 
     /** Immutable tab snapshots for the (future) tab strip. */
-    val tabs: StateFlow<List<com.hbcao.rcode.state.session.TabUiState>> = documentHost.tabs
+    val tabs: StateFlow<List<TabUiState>> = documentHost.tabs
 
     /** Stable identity of the active tab. */
     val activeTabId: StateFlow<Long> = documentHost.activeTabId
@@ -414,8 +414,6 @@ class MainViewModel(
         draftAutosave?.flushNow()
     }
 
-    private fun currentDraftKey(): DraftKey = activeDocument.draftKey
-
     /** Hands the active tab's version to its debounced autosave (V7). */
     private fun scheduleDraft(version: Long) {
         val tab = activeDocument
@@ -423,7 +421,8 @@ class MainViewModel(
 
         autosave.onVersionChanged(
             version = version,
-            key = tab.draftKey,
+            tabId = tab.tabId,
+            documentKey = tab.documentKey,
             format = tab.format,
             path = tab.path.ifEmpty { null },
             displayName = tab.displayName,
@@ -602,7 +601,7 @@ class MainViewModel(
             // Decide whether the pristine untitled tab may be reused before the new
             // session replaces it (ADR-0005 §2). The version check after `open` catches
             // the user typing into the tab while the file was loading.
-            val reuse = target.isPristineUntitled && documentHost.activeSession === target
+            val reuse = target.isReusableBlank && documentHost.activeSession === target
             val targetVersion = target.session.version()
 
             // A new session per tab (ADR-0005 §1); the document stays authoritative in
@@ -632,7 +631,6 @@ class MainViewModel(
                     documentHost.replaceSession(
                         tab = target,
                         session = session,
-                        draftKey = DraftKey(key.uri),
                         documentKey = key,
                         displayName = document.displayName,
                         path = document.path,
@@ -754,7 +752,7 @@ class MainViewModel(
             return
         }
         leaveActiveTab()
-        val tab = documentHost.appendUntitledTab()
+        val tab = documentHost.appendBlankTab()
         attachDraftAutosaveIfMissing(tab)
         bindActiveTabToView()
         publishActive()
@@ -907,7 +905,7 @@ class MainViewModel(
         tab.draftAutosave?.pause()
         closingSessions += tab.session
         syntaxHighlight.onDocumentClosed(tab.session)
-        val draftKey = tab.draftKey
+        val draftTabId = tab.tabId
         val documentKey = tab.documentKey
         val next = documentHost.close(tabId)
         if (next != null && documentHost.activeSession === next) {
@@ -923,11 +921,11 @@ class MainViewModel(
         publishActive()
         viewModelScope.launch {
             try {
-                withContext(ioDispatcher) { draftStore?.delete(draftKey) }
+                withContext(ioDispatcher) { draftStore?.delete(draftTabId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger("close: deleting the draft of $draftKey failed", e)
+                logger("close: deleting the draft of $draftTabId failed", e)
             }
             if (documentKey != null) releaseTabDocument(documentKey)
         }
@@ -1009,12 +1007,13 @@ class MainViewModel(
      */
     fun saveDocument() {
         if (!beginSave()) return
+
         val reason = saveAsReason()
         if (reason != null) {
             requestSaveAs(reason)
-            return
+        } else {
+            startSave(key = null)
         }
-        startSave(key = null)
     }
 
     /** Menu "Save as": always asks for a new location, even for a writable document. */
@@ -1082,7 +1081,7 @@ class MainViewModel(
                     return
                 }
             // V5: no draft of any kind means the normal startup document stays; the older
-            // drafts of other keys are kept untouched for M2 (V6).
+            // drafts of other tabs are kept untouched for the multi-tab recovery of T-0039.
             val latest = drafts.maxByOrNull { it.savedAtMillis } ?: return
             restoreDraft(store, latest, startupVersion)
         } finally {
@@ -1096,25 +1095,25 @@ class MainViewModel(
         metadata: DraftMetadata,
         startupVersion: Long,
     ) {
-        _draftRecovery.value = DraftRecoveryState.Restoring(metadata.key)
+        _draftRecovery.value = DraftRecoveryState.Restoring(metadata.tabId)
         try {
-            val record = readDraftForRecovery(store, metadata.key) ?: return
-            val writable = adoptDraftDocument(record.key)
+            val record = readDraftForRecovery(store, metadata.tabId) ?: return
+            val writable = adoptDraftDocument(record.documentKey)
             // V8: the user typed or opened a file while the draft was being read; the
             // draft stays on disk and the user's text is untouched.
             if (!canApplyRecovery(startupVersion)) {
-                logger("draft: recovery of ${record.key.value} abandoned, the document changed meanwhile", null)
+                logger("draft: recovery of tab=${record.tabId} abandoned, the document changed meanwhile", null)
                 return
             }
             val opened = openDraftPayload(store, record) ?: return
             commitRestoredDraft(record, writable, opened)
             _recoveryOutcome.value = RecoveryOutcome.Restored(currentDisplayName(record.displayName))
-            logger("draft: restored ${record.key.value} version=${record.documentVersion} format=${opened.format}", null)
+            logger("draft: restored tab=${record.tabId} version=${record.documentVersion} format=${opened.format}", null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Never swallow: the stack trace goes to logcat and the UI stays usable.
-            logger("draft: restoring ${metadata.key.value} failed", e)
+            logger("draft: restoring tab=${metadata.tabId} failed", e)
             _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Internal)
         } finally {
             _draftRecovery.value = DraftRecoveryState.Idle
@@ -1122,26 +1121,26 @@ class MainViewModel(
     }
 
     /**
-     * The payload of [key], or `null` after publishing [DraftRecoveryFailure.Unreadable].
+     * The payload of [tabId], or `null` after publishing [DraftRecoveryFailure.Unreadable].
      * Q-T23-5: a draft that cannot be read is deleted so the next start does not fail again.
      */
     private suspend fun readDraftForRecovery(
         store: DraftStore,
-        key: DraftKey,
+        tabId: Long,
     ): DraftRecord? {
         val record =
             try {
-                withContext(ioDispatcher) { store.read(key) }
+                withContext(ioDispatcher) { store.read(tabId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger("draft: reading ${key.value} for recovery failed", e)
+                logger("draft: reading $tabId for recovery failed", e)
                 _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Internal)
                 return null
             }
         if (record != null) return record
-        logger("draft: ${key.value} is unreadable; deleting it", null)
-        deleteDraftQuietly(store, key)
+        logger("draft: $tabId is unreadable; deleting it", null)
+        deleteDraftQuietly(store, tabId)
         _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Unreadable)
         return null
     }
@@ -1149,17 +1148,17 @@ class MainViewModel(
     /**
      * Handle for an opened file's draft: adopted without reading the original bytes, so a
      * file changed while the process was dead is never mistaken for the user's text
-     * (Q-T23-3). `null` means read-only recovery (lost grant, or the `untitled` draft).
+     * (Q-T23-3). `null` means read-only recovery: no URI, or the grant was lost.
      */
-    private suspend fun adoptDraftDocument(key: DraftKey): WritableDocument? {
-        if (key.isUntitled()) return null
+    private suspend fun adoptDraftDocument(documentKey: DocumentKey?): WritableDocument? {
+        if (documentKey == null) return null
         return try {
-            withContext(ioDispatcher) { documentIo.adopt(DocumentKey(key.value)) }
+            withContext(ioDispatcher) { documentIo.adopt(documentKey) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // V4: losing the grant is not a failure of the recovery itself.
-            logger("draft: adopting $key failed; restoring read-only", e)
+            logger("draft: adopting ${documentKey.uri} failed; restoring read-only", e)
             null
         }
     }
@@ -1184,8 +1183,8 @@ class MainViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: DocumentOpenException) {
-            logger("draft: payload of ${record.key.value} cannot be opened; deleting it", e)
-            deleteDraftQuietly(store, record.key)
+            logger("draft: payload of tab=${record.tabId} cannot be opened; deleting it", e)
+            deleteDraftQuietly(store, record.tabId)
             _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.InvalidPayload)
             null
         }
@@ -1205,15 +1204,14 @@ class MainViewModel(
         opened: OpenedDocumentState,
     ) {
         val tab = activeDocument
-        val documentKey = if (record.key.isUntitled()) null else DocumentKey(record.key.value)
+        val documentKey = record.documentKey
         val displayName = writable?.displayName ?: record.displayName
-        val path = writable?.path ?: record.path ?: record.key.value
+        val path = writable?.path ?: record.path ?: documentKey?.uri.orEmpty()
         // A restored file draft is a new document identity for the editor (M1
         // reset the viewport on recovery); saving/save-as later keep it.
         documentHost.replaceSession(
             tab = tab,
             session = tab.session,
-            draftKey = record.key,
             documentKey = documentKey,
             displayName = displayName,
             path = path,
@@ -1232,23 +1230,19 @@ class MainViewModel(
     }
 
     /** Title of the restored document, used by the one-shot [RecoveryOutcome.Restored]. */
-    private fun currentDisplayName(fallback: String): String =
-        when (val document = _documentState.value) {
-            DocumentUiState.Untitled -> DraftKey.UNTITLED_DISPLAY_NAME
-            is DocumentUiState.Opened -> document.fileName
-        }.ifEmpty { fallback }
+    private fun currentDisplayName(fallback: String): String = _documentState.value.fileName.ifEmpty { fallback }
 
     /** Deletes a corrupt draft; a failure only logs, it must not fail the startup. */
     private suspend fun deleteDraftQuietly(
         store: DraftStore,
-        key: DraftKey,
+        tabId: Long,
     ) {
         try {
-            withContext(NonCancellable + ioDispatcher) { store.delete(key) }
+            withContext(NonCancellable + ioDispatcher) { store.delete(tabId) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger("draft: deleting ${key.value} failed", e)
+            logger("draft: deleting $tabId failed", e)
         }
     }
 
@@ -1279,7 +1273,7 @@ class MainViewModel(
      */
     private fun saveAsReasonFor(tab: DocumentSession): SaveAsReason? =
         when {
-            tab.documentKey == null -> SaveAsReason.Untitled
+            tab.documentKey == null -> SaveAsReason.Unbacked
             tab.canWrite && tab.document != null -> null
             else -> SaveAsReason.ReadOnly
         }
@@ -1309,7 +1303,6 @@ class MainViewModel(
         tab.isSaving = true
         // V5: draft I/O must not overlap a 10 MB save transaction.
         tab.draftAutosave?.pause()
-        val previousDraftKey = tab.draftKey
         var needsDraftWrite = false
         // Q-T38-6: only a successful write closes the tab that asked to be closed.
         var saved = false
@@ -1342,8 +1335,7 @@ class MainViewModel(
 
             when (result) {
                 SaveResult.Success -> {
-                    needsDraftWrite =
-                        onSaved(tab, target, encoded, encodeNanos, saveNanos, previousDraftKey)
+                    needsDraftWrite = onSaved(tab, target, encoded, encodeNanos, saveNanos)
                     saved = true
                 }
 
@@ -1404,7 +1396,6 @@ class MainViewModel(
         encoded: EncodedDocument,
         encodeNanos: Long,
         saveNanos: Long,
-        previousDraftKey: DraftKey,
     ): Boolean {
         val adopted = target.adopted
         if (adopted != null) {
@@ -1422,11 +1413,9 @@ class MainViewModel(
         documentHost.refresh()
         val stillDirty = tab.dirty
         tab.draftAutosave?.let { autosave ->
-            // Q-T22-5: the bytes on disk are current, so the draft is redundant. A
-            // save-as also discards the old document's draft.
-            val savedKey = tab.draftKey
-            autosave.onSaved(savedKey, encoded.version)
-            if (savedKey != previousDraftKey) autosave.onSaved(previousDraftKey, encoded.version)
+            // Q-T22-5: the bytes on disk are current, so the draft is redundant. The tab
+            // id never changes (a save-as keeps it), so there is exactly one draft slot.
+            autosave.onSaved(tab.tabId, encoded.version)
         }
         logger(
             "save: encode=${encodeNanos / NANOS_PER_MILLI}ms" +
@@ -1448,7 +1437,6 @@ class MainViewModel(
         tab.displayName = adopted.displayName
         tab.path = adopted.path
         tab.canWrite = adopted.canWrite
-        tab.draftKey = DraftKey(adopted.key.uri)
         documentHost.retainDocument(adopted.key)
         // Same `documentId`: the text is unchanged, so the editor must not reset its
         // viewport, caret or scroll position on a save-as.

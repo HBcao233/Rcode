@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.LineEnding
+import com.hbcao.rcode.platform.document.DocumentKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -26,11 +27,13 @@ class FileDraftStoreInstrumentedTest {
             val directory = File(context.filesDir, "drafts-test-${System.nanoTime()}")
             try {
                 val store = FileDraftStore(directory)
-                val key = DraftKey("content://test/a.txt")
+                val tabId = 1L
+                val key = DocumentKey("content://test/a.txt")
                 val format = DocumentFormat(bom = true, lineEnding = LineEnding.CRLF)
                 val first =
                     DraftRecord(
-                        key = key,
+                        tabId = tabId,
+                        documentKey = key,
                         path = "content://test/a.txt",
                         displayName = "a.txt",
                         documentVersion = 1,
@@ -40,18 +43,18 @@ class FileDraftStoreInstrumentedTest {
                     )
 
                 assertTrue(store.write(first) is DraftWriteResult.Written)
-                assertEquals(1L, store.read(key)?.documentVersion)
-                assertArrayEquals("first\r\n".toByteArray(), store.read(key)?.payload)
+                assertEquals(1L, store.read(tabId)?.documentVersion)
+                assertArrayEquals("first\r\n".toByteArray(), store.read(tabId)?.payload)
 
                 // A second write must replace the draft through the rename path.
                 val second = first.copyForTest(version = 2, payload = "second\r\n".toByteArray())
                 assertTrue(store.write(second) is DraftWriteResult.Written)
-                assertEquals(2L, store.read(key)?.documentVersion)
-                assertArrayEquals("second\r\n".toByteArray(), store.read(key)?.payload)
-                assertEquals(format, store.read(key)?.format)
+                assertEquals(2L, store.read(tabId)?.documentVersion)
+                assertArrayEquals("second\r\n".toByteArray(), store.read(tabId)?.payload)
+                assertEquals(format, store.read(tabId)?.format)
 
-                store.delete(key)
-                assertNull(store.read(key))
+                store.delete(tabId)
+                assertNull(store.read(tabId))
             } finally {
                 directory.deleteRecursively()
             }
@@ -62,7 +65,8 @@ class FileDraftStoreInstrumentedTest {
         payload: ByteArray,
     ): DraftRecord =
         DraftRecord(
-            key = key,
+            tabId = tabId,
+            documentKey = documentKey,
             path = path,
             displayName = displayName,
             documentVersion = version,

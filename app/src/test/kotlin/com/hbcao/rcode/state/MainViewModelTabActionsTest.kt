@@ -7,7 +7,6 @@ import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.SaveStage
-import com.hbcao.rcode.platform.draft.DraftKey
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -158,11 +157,14 @@ class MainViewModelTabActionsTest {
 
             assertEquals(2, viewModel.tabs.value.size)
             val newTab = viewModel.tabs.value.last()
-            assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, newTab.displayName)
+            assertEquals("untitled.txt", newTab.displayName)
             assertNull(newTab.documentKey)
             assertEquals(newTab.tabId, viewModel.activeTabId.value)
             assertTrue(viewModel.activeTabId.value != firstTab)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(fileName = "untitled.txt", path = null, canWrite = false, documentId = 1),
+                viewModel.documentState.value,
+            )
             // The new session is the one the host created for the second tab.
             assertSame(factory.created.last(), viewport.bound)
             assertFalse(viewModel.dirty.value)
@@ -315,9 +317,12 @@ class MainViewModelTabActionsTest {
             advanceUntilIdle()
 
             assertEquals(listOf("abandon"), viewport.events.take(1))
-            assertEquals(key.uri, store.deleted.single().value)
+            assertEquals(1L, store.deleted.single())
             assertEquals(1, viewModel.tabs.value.size)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(fileName = "untitled.txt", path = null, canWrite = false, documentId = 2),
+                viewModel.documentState.value,
+            )
             assertNull(viewModel.closeRequest.value)
         }
 
@@ -347,7 +352,10 @@ class MainViewModelTabActionsTest {
             assertNull(viewModel.saveRequest.value)
             // The last tab was closed, so the host created a fresh empty one.
             assertEquals(1, viewModel.tabs.value.size)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(fileName = "untitled.txt", path = null, canWrite = false, documentId = 1),
+                viewModel.documentState.value,
+            )
         }
 
     @Test
@@ -438,7 +446,10 @@ class MainViewModelTabActionsTest {
             gate.complete(Unit)
             advanceUntilIdle()
             assertEquals("the saved tab is closed after the write", 1, viewModel.tabs.value.size)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(fileName = "untitled.txt", path = null, canWrite = false, documentId = 2),
+                viewModel.documentState.value,
+            )
         }
 
     @Test

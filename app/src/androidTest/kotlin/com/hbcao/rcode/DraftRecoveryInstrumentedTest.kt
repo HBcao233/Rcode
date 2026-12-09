@@ -18,7 +18,6 @@ import com.hbcao.rcode.platform.document.ReadDocument
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.WritableDocument
-import com.hbcao.rcode.platform.draft.DraftKey
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.FileDraftStore
 import com.hbcao.rcode.state.DocumentUiState
@@ -71,12 +70,15 @@ class DraftRecoveryInstrumentedTest {
 
                 val outcome = awaitRecovery(viewModel)
 
-                assertEquals(RecoveryOutcome.Restored(DraftKey.UNTITLED_DISPLAY_NAME), outcome)
+                assertEquals(RecoveryOutcome.Restored("untitled.txt"), outcome)
                 // `open` normalizes CRLF to LF and drops the BOM; the text itself is kept.
                 assertEquals("恢复\n中文🙂\n", session.text())
                 assertTrue("the restored text is not on disk yet, so it must be dirty", viewModel.dirty.value)
-                assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
-                assertTrue("the draft still protects the restored text", store.read(DraftKey.UNTITLED) != null)
+                assertEquals(
+                    DocumentUiState(fileName = "untitled.txt", path = null, canWrite = false, documentId = 0),
+                    viewModel.documentState.value,
+                )
+                assertTrue("the draft still protects the restored text", store.read(TAB_ID) != null)
             } finally {
                 session.close()
                 directory.deleteRecursively()
@@ -99,7 +101,7 @@ class DraftRecoveryInstrumentedTest {
             }
         } finally {
             // Leave no draft behind: another test would otherwise restore it.
-            runBlocking { store.delete(DraftKey.UNTITLED) }
+            runBlocking { store.delete(TAB_ID) }
         }
     }
 
@@ -111,9 +113,10 @@ class DraftRecoveryInstrumentedTest {
 
     private fun untitledRecord(payload: ByteArray): DraftRecord =
         DraftRecord(
-            key = DraftKey.UNTITLED,
+            tabId = TAB_ID,
+            documentKey = null,
             path = null,
-            displayName = DraftKey.UNTITLED_DISPLAY_NAME,
+            displayName = "untitled.txt",
             documentVersion = 2,
             savedAtMillis = System.currentTimeMillis(),
             format = DocumentFormat(bom = false, lineEnding = LineEnding.LF),
@@ -138,6 +141,9 @@ class DraftRecoveryInstrumentedTest {
     }
 
     private companion object {
+        /** The first tab of a fresh process; the draft is keyed by tab id (T-0039). */
+        const val TAB_ID = 1L
+
         /** `MainActivity` writes drafts here (T-0022). */
         const val APP_DRAFT_DIRECTORY = "drafts"
 

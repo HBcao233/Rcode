@@ -120,7 +120,12 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                DocumentUiState.Opened("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
+                DocumentUiState(
+                    "a.txt",
+                    path = "content://test/a.txt",
+                    canWrite = true,
+                    documentId = 1,
+                ),
                 viewModel.documentState.value,
             )
             assertNull(viewModel.openRequest.value)
@@ -143,7 +148,7 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                DocumentUiState.Opened("ro.txt", path = "content://test/ro.txt", canWrite = false, documentId = 1),
+                DocumentUiState("ro.txt", path = "content://test/ro.txt", canWrite = false, documentId = 1),
                 viewModel.documentState.value,
             )
         }
@@ -160,14 +165,14 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertEquals(OpenRequest.ConfirmLargeFile("big.txt", 10), viewModel.openRequest.value)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(blankDocumentState(), viewModel.documentState.value)
             assertEquals("", session.text())
 
             viewModel.confirmOpen()
             advanceUntilIdle()
 
             assertEquals(
-                DocumentUiState.Opened("big.txt", path = "content://test/big.txt", canWrite = true, documentId = 1),
+                DocumentUiState("big.txt", path = "content://test/big.txt", canWrite = true, documentId = 1),
                 viewModel.documentState.value,
             )
             assertEquals("0123456789", session.text())
@@ -290,7 +295,7 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertEquals(OpenFailure.Internal, viewModel.openError.value)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(blankDocumentState(), viewModel.documentState.value)
             val failure = logged.lastOrNull { (_, error) -> error is IllegalStateException }
             assertNotNull(failure)
             assertEquals("boom", failure?.second?.message)
@@ -323,7 +328,7 @@ class MainViewModelTest {
             // tab stays open behind it.
             assertNull(viewModel.openRequest.value)
             assertEquals(
-                DocumentUiState.Opened("b.txt", path = "content://test/b.txt", canWrite = true, documentId = 2),
+                DocumentUiState("b.txt", path = "content://test/b.txt", canWrite = true, documentId = 2),
                 viewModel.documentState.value,
             )
             assertEquals(viewModel.tabs.value.toString(), 2, viewModel.tabs.value.size)
@@ -350,7 +355,7 @@ class MainViewModelTest {
 
             assertNull(viewModel.openRequest.value)
             assertEquals(
-                DocumentUiState.Opened("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
+                DocumentUiState("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
                 viewModel.documentState.value,
             )
             assertEquals(2, viewModel.tabs.value.size)
@@ -383,7 +388,7 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                DocumentUiState.Opened("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
+                DocumentUiState("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
                 viewModel.documentState.value,
             )
             assertEquals("alpha", viewModel.editorSession.text())
@@ -410,7 +415,7 @@ class MainViewModelTest {
 
             assertNull(viewModel.openError.value)
             assertNull(viewModel.openRequest.value)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(blankDocumentState(), viewModel.documentState.value)
         }
 
     @Test
@@ -426,7 +431,7 @@ class MainViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                DocumentUiState.Opened("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
+                DocumentUiState("a.txt", path = "content://test/a.txt", canWrite = true, documentId = 1),
                 viewModel.documentState.value,
             )
             assertTrue(io.released.isEmpty())
@@ -625,6 +630,14 @@ class MainViewModelTest {
         }
 
     // endregion
+
+    private fun blankDocumentState(): DocumentUiState =
+        DocumentUiState(
+            fileName = "untitled.txt",
+            path = null,
+            canWrite = false,
+            documentId = 0,
+        )
 
     private fun TestScope.newViewModel(
         io: DocumentIo,

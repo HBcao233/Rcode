@@ -21,7 +21,6 @@ import com.hbcao.rcode.platform.document.ReadDocument
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.WritableDocument
-import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.ui.DIRTY_DOT_TAG
 import com.hbcao.rcode.ui.MainScreen
@@ -126,7 +125,7 @@ class BottomActionBarInstrumentedTest {
 
         composeRule.runOnIdle { viewModel.openDocument(key) }
         composeRule.waitUntil(OPEN_TIMEOUT_MILLIS) {
-            viewModel.documentState.value is DocumentUiState.Opened
+            viewModel.documentState.value.path != null
         }
         composeRule.onNodeWithTag(DIRTY_DOT_TAG, useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag(SAVE).assertIsEnabled()
@@ -151,7 +150,7 @@ class BottomActionBarInstrumentedTest {
 
         composeRule.runOnIdle { viewModel.openDocument(key) }
         composeRule.waitUntil(OPEN_TIMEOUT_MILLIS) {
-            viewModel.documentState.value is DocumentUiState.Opened
+            viewModel.documentState.value.path != null
         }
 
         composeRule.onNodeWithTag(SAVE).assertIsNotEnabled()

@@ -206,7 +206,7 @@ class MainViewModelSaveTest {
             advanceUntilIdle()
 
             assertEquals(
-                SaveRequest.SaveAs(SaveAsReason.Untitled, 1),
+                SaveRequest.SaveAs(SaveAsReason.Unbacked, 1),
                 viewModel.saveRequest.value,
             )
             assertEquals(0, saver.saveCount)
@@ -218,7 +218,12 @@ class MainViewModelSaveTest {
 
             assertEquals(listOf(created), io.adopted)
             assertEquals(
-                DocumentUiState.Opened("new.txt", path = created.uri, canWrite = true, documentId = 0),
+                DocumentUiState(
+                    fileName = "new.txt",
+                    path = created.uri,
+                    canWrite = true,
+                    documentId = 0,
+                ),
                 viewModel.documentState.value,
             )
             assertSame(io.savables.getValue(created), viewModel.currentDocument)
@@ -253,7 +258,7 @@ class MainViewModelSaveTest {
             advanceUntilIdle()
 
             assertEquals(
-                DocumentUiState.Opened("copy.txt", path = created.uri, canWrite = true, documentId = 1),
+                DocumentUiState("copy.txt", path = created.uri, canWrite = true, documentId = 1),
                 viewModel.documentState.value,
             )
             // The text did not change: the editor must not reset its viewport.
@@ -336,7 +341,10 @@ class MainViewModelSaveTest {
 
             gate.complete(Unit)
             advanceUntilIdle()
-            assertEquals(DocumentUiState.Opened("a.txt", path = key.uri, canWrite = true, documentId = 1), viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState("a.txt", path = key.uri, canWrite = true, documentId = 1),
+                viewModel.documentState.value,
+            )
         }
 
     @Test
@@ -354,7 +362,7 @@ class MainViewModelSaveTest {
 
             assertNull(viewModel.saveRequest.value)
             assertEquals(0, saver.saveCount)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(blankDocumentState(), viewModel.documentState.value)
             assertNull(viewModel.saveOutcome.value)
         }
 
@@ -373,7 +381,7 @@ class MainViewModelSaveTest {
 
             assertEquals(SaveOutcome.Failed(SaveFailure.Internal), viewModel.saveOutcome.value)
             assertEquals(0, saver.saveCount)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(blankDocumentState(), viewModel.documentState.value)
             assertTrue(logged.any { (_, error) -> error is IllegalStateException })
         }
 
@@ -393,6 +401,14 @@ class MainViewModelSaveTest {
 
             assertNull(viewModel.saveOutcome.value)
         }
+
+    private fun blankDocumentState(): DocumentUiState =
+        DocumentUiState(
+            fileName = "untitled.txt",
+            path = null,
+            canWrite = false,
+            documentId = 0,
+        )
 
     private fun TestScope.newViewModel(
         io: DocumentIo,

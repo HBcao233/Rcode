@@ -5,7 +5,6 @@ import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.platform.document.DocumentIo
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.DocumentSaver
-import com.hbcao.rcode.platform.draft.DraftKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,8 +54,9 @@ class MainViewModelDraftTest {
             advanceUntilIdle()
 
             assertEquals(1, store.records.size)
-            assertEquals(DraftKey("untitled:1"), store.records.single().key)
-            assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, store.records.single().displayName)
+            assertEquals(1L, store.records.single().tabId)
+            assertNull("an unsaved tab has no URI", store.records.single().documentKey)
+            assertEquals("untitled.txt", store.records.single().displayName)
             assertNull(store.records.single().path)
             assertEquals("draft", store.singlePayload())
         }
@@ -79,7 +79,8 @@ class MainViewModelDraftTest {
             advanceUntilIdle()
 
             assertEquals(1, store.records.size)
-            assertEquals(DraftKey(key.uri), store.records.single().key)
+            assertEquals(1L, store.records.single().tabId)
+            assertEquals(key, store.records.single().documentKey)
             assertEquals("a.txt", store.records.single().displayName)
             assertEquals(key.uri, store.records.single().path)
         }
@@ -119,8 +120,8 @@ class MainViewModelDraftTest {
             viewModel.saveDocument()
             advanceUntilIdle()
 
-            assertTrue(store.deleted.contains(DraftKey(key.uri)))
-            assertTrue(store.records.none { it.key == DraftKey(key.uri) })
+            assertTrue(store.deleted.contains(1L))
+            assertTrue(store.records.none { it.tabId == 1L })
         }
 
     @Test
@@ -150,8 +151,8 @@ class MainViewModelDraftTest {
             gate.complete(Unit)
             advanceUntilIdle()
 
-            assertTrue(store.deleted.contains(DraftKey(key.uri)))
-            val latest = store.records.lastOrNull { it.key == DraftKey(key.uri) }
+            assertTrue(store.deleted.contains(1L))
+            val latest = store.records.lastOrNull { it.tabId == 1L }
             assertEquals("the post-save draft must hold the newer text", session.version(), latest?.documentVersion)
             assertTrue(viewModel.dirty.value)
         }
@@ -168,7 +169,7 @@ class MainViewModelDraftTest {
             session.insertText("unsaved")
             viewModel.onDocumentVersionChanged(session.version())
             advanceUntilIdle()
-            assertEquals(DraftKey("untitled:1"), store.records.single().key)
+            assertEquals(1L, store.records.single().tabId)
 
             viewModel.openDocument(key)
             advanceUntilIdle()
@@ -176,7 +177,7 @@ class MainViewModelDraftTest {
             // ADR-0005 §2: the dirty untitled tab stays open, so its draft must stay
             // too; nothing is "discarded" by opening a file.
             assertNull(viewModel.openRequest.value)
-            assertFalse(store.deleted.contains(DraftKey("untitled:1")))
+            assertFalse(store.deleted.contains(1L))
             assertEquals(2, viewModel.tabs.value.size)
             assertEquals("alpha", viewModel.editorSession.text())
         }
@@ -206,7 +207,7 @@ class MainViewModelDraftTest {
             viewModel.cancelOpen()
             advanceUntilIdle()
 
-            assertFalse(store.deleted.contains(DraftKey.untitled(1)))
+            assertFalse(store.deleted.contains(1L))
             assertEquals(1, store.records.size)
             assertEquals(1, viewModel.tabs.value.size)
         }

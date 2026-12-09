@@ -4,8 +4,8 @@ import com.hbcao.rcode.platform.document.SaveStage
 
 /** Why a save needs a new location before it can write anything (Q-T13-2/3). */
 enum class SaveAsReason {
-    /** The document has no file yet (`untitled.txt`). */
-    Untitled,
+    /** The document has no persisted URI yet (default name or a user-given name). */
+    Unbacked,
 
     /** The opened file granted read access only. */
     ReadOnly,

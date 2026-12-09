@@ -172,7 +172,7 @@ class MainViewModelTabsTest {
             assertSame(tabA, viewModel.editorSession)
             assertEquals("alpha", viewModel.editorSession.text())
             assertEquals("!beta", tabB.text())
-            assertEquals("a.txt", (viewModel.documentState.value as DocumentUiState.Opened).fileName)
+            assertEquals("a.txt", viewModel.documentState.value.fileName)
 
             // Undo in A only replays A's history; B keeps its version and text.
             val bVersion = tabB.version()
@@ -263,7 +263,10 @@ class MainViewModelTabsTest {
             advanceUntilIdle()
 
             assertEquals(1, viewModel.tabs.value.size)
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(fileName = "untitled.txt", path = null, canWrite = false, documentId = 2),
+                viewModel.documentState.value,
+            )
             assertEquals("", viewModel.editorSession.text())
             assertNull(
                 viewModel.tabs.value

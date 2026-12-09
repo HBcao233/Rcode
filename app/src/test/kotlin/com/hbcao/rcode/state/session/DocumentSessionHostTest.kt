@@ -4,7 +4,6 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.platform.document.DocumentKey
-import com.hbcao.rcode.platform.draft.DraftKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,17 +25,27 @@ class DocumentSessionHostTest {
     private fun openedSession(text: String = "alpha"): FakeEditorSession = FakeEditorSession(text)
 
     @Test
-    fun `first tab is an untitled document with the M1 sentinel draft key`() {
+    fun `first tab is a blank untitled document`() {
         val host = DocumentSessionHost(Factory())
         val tab = host.activeSession
 
         assertEquals(1L, tab.tabId)
         assertEquals(0L, tab.documentId)
-        assertEquals(DraftKey("untitled:1"), tab.draftKey)
-        assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, tab.displayName)
+        assertEquals("untitled.txt", tab.displayName)
         assertNull(tab.documentKey)
-        assertTrue(tab.isPristineUntitled)
+        assertTrue(tab.isReusableBlank)
         assertEquals(listOf(tab.tabId), host.tabs.value.map { it.tabId })
+    }
+
+    @Test
+    fun `a tab named by the user is not reusable even without a URI`() {
+        val host = DocumentSessionHost(Factory())
+        val named = host.appendBlankTab(displayName = "a.txt")
+
+        assertEquals("a.txt", named.displayName)
+        assertNull(named.documentKey)
+        assertFalse("a user-given name is visible state and must survive an open", named.isReusableBlank)
+        assertNull(host.activeSession.documentKey)
     }
 
     @Test
@@ -59,7 +68,7 @@ class DocumentSessionHostTest {
         assertEquals(1L, second.documentId)
         assertEquals(2, host.tabs.value.size)
         assertSame(second, host.activeSession)
-        assertEquals(DraftKey("content://a"), second.draftKey)
+        assertEquals(DocumentKey("content://a"), second.documentKey)
     }
 
     @Test
@@ -72,7 +81,6 @@ class DocumentSessionHostTest {
         host.replaceSession(
             tab = tab,
             session = replacement,
-            draftKey = DraftKey("content://a"),
             documentKey = DocumentKey("content://a"),
             displayName = "a.txt",
             path = "content://a",
@@ -84,7 +92,6 @@ class DocumentSessionHostTest {
 
         assertEquals(1L, tab.tabId)
         assertEquals(1L, tab.documentId)
-        assertEquals(DraftKey("content://a"), tab.draftKey)
         assertEquals(DocumentKey("content://a"), tab.documentKey)
         assertSame(replacement, tab.session)
 
@@ -112,7 +119,6 @@ class DocumentSessionHostTest {
         host.replaceSession(
             tab = tab,
             session = openedSession("alpha"),
-            draftKey = DraftKey("content://a"),
             documentKey = DocumentKey("content://a"),
             displayName = "a.txt",
             path = "content://a",
@@ -126,11 +132,10 @@ class DocumentSessionHostTest {
         // A save-as changes the file handle, never the session or its documentId.
         tab.documentKey = DocumentKey("content://copy")
         tab.displayName = "copy.txt"
-        tab.draftKey = DraftKey("content://copy")
         host.refresh()
 
         assertEquals(identity, tab.documentId)
-        assertEquals(identity, host.activeDocumentState().let { (it as com.hbcao.rcode.state.DocumentUiState.Opened).documentId })
+        assertEquals(identity, host.activeDocumentState().let { it.documentId })
     }
 
     @Test
@@ -247,10 +252,11 @@ class DocumentSessionHostTest {
         assertTrue(next != null && next !== first)
         assertEquals(1, host.tabs.value.size)
         assertNull(next?.documentKey)
-        // The new tab keeps the M1 sentinel key and gets a fresh documentId, so the
-        // editor resets its viewport after the old tab's document is gone.
-        assertEquals(DraftKey("untitled:${next!!.tabId}"), next?.draftKey)
+        // The new tab is a fresh blank tab with a new documentId, so the editor
+        // resets its viewport after the old tab's document is gone.
+        assertEquals("untitled.txt", next?.displayName)
         assertEquals(1L, next?.documentId)
+        assertEquals("tab ids are never reused", 2L, next?.tabId)
     }
 
     @Test

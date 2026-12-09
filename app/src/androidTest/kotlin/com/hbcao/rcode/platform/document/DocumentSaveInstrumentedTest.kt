@@ -9,7 +9,6 @@ import com.hbcao.rcode.bridge.UniffiEditorSession
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.instrumentedSessionFactory
-import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
@@ -129,7 +128,7 @@ class DocumentSaveInstrumentedTest {
                 try {
                     viewModel.openDocument(key)
                     withTimeout(TIMEOUT_MS) {
-                        viewModel.documentState.filter { it is DocumentUiState.Opened }.first()
+                        viewModel.documentState.filter { it.path != null }.first()
                     }
                     val opened = viewModel.documentState.value
                     val version = session.version()

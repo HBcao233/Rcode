@@ -41,7 +41,7 @@
 Rust 持有文本缓冲区与版本号；Kotlin 持有“视图状态”（滚动位置、可见范围、是否聚焦）。
 Kotlin 不得缓存完整文本副本作为权威数据。
 
-**多标签（T-0037，ADR-0005 §1）**：每个标签一个 `state/session/DocumentSession`，各自持有一个独立的 Rust `EditorSession`（文本、版本、撤销历史、光标、选区、格式都在其中）。Kotlin 只保存标签身份 `tabId`、会话身份 `documentId`、文件句柄/`DraftKey`、已保存版本标记与 `TabViewState`；`MainViewModel` 只暴露活动标签的投影（`documentState`、`dirty`、`editHistoryState`、`editorSession`）并协调标签集合与预算。打开/保存/草稿恢复只作用于活动标签，不允许把文本搬到 Kotlin 再搬回 Rust。
+**多标签（T-0037，ADR-0005 §1）**：每个标签一个 `state/session/DocumentSession`，各自持有一个独立的 Rust `EditorSession`（文本、版本、撤销历史、光标、选区、格式都在其中）。Kotlin 只保存标签身份 `tabId`、会话身份 `documentId`、文件句柄（`DocumentKey` 可空）、已保存版本标记与 `TabViewState`；草稿身份就是持久化的 `tabId`。`MainViewModel` 只暴露活动标签的投影（`documentState`、`dirty`、`editHistoryState`、`editorSession`）并协调标签集合与预算。打开/保存/草稿恢复只作用于活动标签，不允许把文本搬到 Kotlin 再搬回 Rust。
 
 底栏的 Ctrl / Shift 修饰键状态由 `MainViewModel.actionBarState` 持有（T-0028）：打开/取消规则在纯类 `ActionBarState` 中，可 JVM 单测；编辑器视图只负责按 Shift 锚点扩展选区。`editHistoryState`（`canUndo` / `canRedo`）同样由 ViewModel 根据 Rust 会话与版本号派生，视图不缓存历史状态。Shift 锚点（UTF-8 字节偏移）属于视图状态，在 `EditorView` 内，切换文档时重置为 0。
 
@@ -114,9 +114,9 @@ Kotlin 不得缓存完整文本副本作为权威数据。
 
 ### 3.6 持久化
 - 草稿：每 N 秒或每次编辑停顿后写入应用私有目录，格式为“原文件路径 + 版本 + 内容”。
-- **草稿自动保存（T-0022）**：Kotlin `platform/draft` 负责私有文件持久化，Rust 只提供 `encode`/`format`。草稿目录为 `filesDir/drafts/`，文件名是 `sha256(DraftKey).rcdraft`；`DraftKey` 是 SAF URI 字符串，未命名文档用哨兵 `"untitled"`。文件内容是二进制记录：magic `RCDRAFT1`、格式版本、BOM/换行、文档版本、写入时间、key/path/显示名、payload（`EditorSession.encode(format())` 的输出）、payload 的 CRC32；读取时校验 magic/版本/长度上限/校验和，任何一项不符都返回 `null` 而不是抛异常。写入先写同目录 `.tmp`，`flush` 后尽力 `fd.sync()`，关闭后再 `renameTo` 目标文件；失败时删除 `.tmp`，上一份草稿逐字节不变（A9）。
+- **草稿自动保存（T-0022，T-0039）**：Kotlin `platform/draft` 负责私有文件持久化，Rust 只提供 `encode`/`format`。草稿目录为 `filesDir/drafts/`，文件名是 `<tabId>.rcdraft`（`tabId` 跨进程稳定，由工作区快照持久化）；`DraftRecord` 同时记录可空的 `documentKey`（SAF URI，`null` = 尚未落盘）。文件内容是二进制记录：magic `RCDRAFT1`、格式版本 2、BOM/换行、文档版本、写入时间、`tabId`、documentKey/path/显示名、payload（`EditorSession.encode(format())` 的输出）、payload 的 CRC32；读取时校验 magic/版本/长度上限/校验和以及文件头与请求的 `tabId` 一致，任何一项不符都返回 `null` 而不是抛异常。v1 草稿（`sha256(key)` 文件名、无 `tabId`）未发布，按版本号跳过而不迁移。写入先写同目录 `.tmp`，`flush` 后尽力 `fd.sync()`，关闭后再 `renameTo` 目标文件；失败时删除 `.tmp`，上一份草稿逐字节不变（A9）。
 - **草稿触发与清理（T-0022 / T-0037）**：`state/DraftAutosaveController` 在编辑停顿 1 500 ms 后写一次，连续输入时每 15 s 至少落盘一次；`Activity.onStop` 调 `flushNow()` 立即写。编码在 `Dispatchers.Default`、写盘在 `Dispatchers.IO`，整个写入在 `NonCancellable` 中执行；写入失败只记 logcat（`rcode-open`），不改变 `dirty`、不阻塞编辑。打开/保存事务进行中暂停草稿 I/O；保存成功、用户确认放弃并打开其它文件后删除对应草稿。启动时在 `viewModelScope` 的 IO 上异步删除 7 天前的草稿与 1 小时前的遗留 `.tmp`（Q5，失败只记日志）。rename 只保证进程被杀/写入失败不破坏上一份草稿，不承诺掉电后的目录项持久性（Q-T10-1）。
-- **每标签草稿（T-0037）**：每个 `DocumentSession` 有自己的 `DraftAutosaveController`，只有活动标签持有 pending/定时器；切走时 `flushNow()`（写盘在后台完成，不阻塞切换），后台标签不再产生新的写入；关闭/丢弃删除对应草稿，保存成功后删除旧 key 的草稿。文件标签用 SAF URI 作为 `DraftKey`；首个未命名标签继续用 M1 哨兵 `"untitled"`，其余未命名标签用 `untitled:<tabId>`。`DraftRecord` 格式不变；启动时多标签/工作区恢复归 T-0039。
+- **每标签草稿（T-0037，T-0039）**：每个 `DocumentSession` 有自己的 `DraftAutosaveController`，只有活动标签持有 pending/定时器；切走时 `flushNow()`（写盘在后台完成，不阻塞切换），后台标签不再产生新的写入；关闭/丢弃删除该 `tabId` 的草稿，保存成功后也删除该 `tabId` 的草稿（另存为不改变 `tabId`，天然只占一个槽位）。`DraftKey` 已移除：草稿主键就是 `tabId`。
 - **启动草稿恢复（T-0023）**：`MainViewModel` 在 `init` 里启动一次性恢复，不弹对话框（Q-T23-1）：`DraftAutosaveController.pause()` → 在 IO 上先 `deleteExpired(now)` 再 `list()`（严格顺序，避免把刚过期的草稿当候选）→ 按 `savedAtMillis` 取**最新**一份，其余草稿原样留在磁盘（多草稿/多标签页留到 M2，Q-T23-2）。只对选中的 key 调 `read`：`null` 视为损坏。文件草稿只 `documentIo.adopt` 取得 `WritableDocument`，**不读原文件内容**；授权丢失时改为只读恢复，保存走另存为（Q-T23-3）。提交前校验 `session.version() == 启动版本 && currentKey == null && !dirty`，用户已输入/打开文件则放弃恢复、草稿保留（V8）。成功后 `EditorSession.open(payload)`（重新检测 BOM/换行、清空撤销历史、光标归零），`lastSavedVersion = opened.version - 1` 使 `dirty = true`：恢复不等于保存，草稿保留到保存成功或用户丢弃（Q-T23-6）。`read` 失败或 `open` 失败时显示一次性失败提示并**删除该草稿**（Q-T23-5），当前文档保持启动时的 `untitled`。恢复全程在 `finally` 中 `resume()`，冷启动不被草稿 I/O 阻塞。原文件在进程死亡期间的变化检测留到 M2。
 - 设置：DataStore。
 - 不使用数据库，除非 M2 之后出现明确需求。

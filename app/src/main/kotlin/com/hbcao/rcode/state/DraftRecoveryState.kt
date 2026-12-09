@@ -1,7 +1,5 @@
 package com.hbcao.rcode.state
 
-import com.hbcao.rcode.platform.draft.DraftKey
-
 /**
  * State of the automatic draft recovery that runs at startup (T-0023, A8).
  *
@@ -14,11 +12,11 @@ sealed interface DraftRecoveryState {
     data object Idle : DraftRecoveryState
 
     /**
-     * [key] is being read and handed to the Rust session. The editor keeps drawing;
+     * [tabId] is being read and handed to the Rust session. The editor keeps drawing;
      * the header shows "restoring draft" until this becomes [Idle] again.
      */
     data class Restoring(
-        val key: DraftKey,
+        val tabId: Long,
     ) : DraftRecoveryState
 }
 

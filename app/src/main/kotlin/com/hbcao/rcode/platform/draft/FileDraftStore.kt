@@ -2,6 +2,7 @@ package com.hbcao.rcode.platform.draft
 
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.LineEnding
+import com.hbcao.rcode.platform.document.DocumentKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,38 +16,41 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.MessageDigest
 import java.util.zip.CRC32
 
 /**
- * [DraftStore] backed by one file per document in a private directory (T-0022).
+ * [DraftStore] backed by one file per tab in a private directory (T-0022, T-0039).
  *
  * # Layout
  *
  * Files live in `filesDir/drafts/`, created lazily on the first write. The name is
- * `sha256(key).rcdraft`, so URIs and non-ASCII names never reach the filesystem; the
- * key itself is stored in the header.
+ * `<tabId>.rcdraft` (the tab id is a `Long`, so no URI or file name reaches the
+ * filesystem); the id is also stored in the header and [read] requires both to match.
  *
  * Each file is a hand-written big-endian record (`DataOutputStream`), no serialization
  * dependency:
  *
  * ```
  * magic           8 bytes  "RCDRAFT1"
- * formatVersion   u16      = 1
+ * formatVersion   u16      = 2
  * bom             u8       0/1
  * lineEnding      u8       0 = LF, 1 = CRLF
  * documentVersion u64
  * savedAtMillis   u64
- * keyLen u32 + key UTF-8
+ * tabId           i64
+ * keyLen u32 + documentKey UTF-8         (0 = no URI)
  * pathLen u32 + path UTF-8                (0 = no path)
  * nameLen u32 + displayName UTF-8
  * payloadLen u32 + payload
  * crc32 u32                               (over the payload)
  * ```
  *
- * Reads validate the magic, the format version, every length (key ≤ 8 KiB, path ≤
- * 32 KiB, name ≤ 4 KiB, payload ≤ 32 MiB) and the checksum; anything that does not
- * match makes [read] return `null` instead of throwing.
+ * Version 1 used a `sha256(key)` file name and a non-null key; the app has never been
+ * released, so v1 records are skipped instead of being migrated (T-0039).
+ *
+ * Reads validate the magic, the format version, every length (document key ≤ 8 KiB,
+ * path ≤ 32 KiB, name ≤ 4 KiB, payload ≤ 32 MiB) and the checksum; anything that does
+ * not match makes [read] return `null` instead of throwing.
  *
  * # Write protocol (A9)
  *
@@ -74,12 +78,12 @@ class FileDraftStore(
 ) : DraftStore {
     private val mutex = Mutex()
 
-    /** Highest version written per key in this process, so stale queue entries are skipped. */
-    private val writtenVersions = mutableMapOf<DraftKey, Long>()
+    /** Highest version written per tabId in this process, so stale queue entries are skipped. */
+    private val writtenVersions = mutableMapOf<Long, Long>()
 
     override suspend fun write(record: DraftRecord): DraftWriteResult =
         mutex.withLock {
-            val last = writtenVersions[record.key]
+            val last = writtenVersions[record.tabId]
             if (last != null && record.documentVersion <= last) {
                 return@withLock DraftWriteResult.Skipped(record.documentVersion)
             }
@@ -87,7 +91,7 @@ class FileDraftStore(
             var temporary: File? = null
             try {
                 ensureDirectory()
-                val target = fileFor(record.key)
+                val target = fileFor(record.tabId)
                 temporary = File(directory, target.name + TEMP_SUFFIX)
                 if (temporary.exists() && !temporary.delete()) {
                     throw IOException("cannot remove stale ${temporary.path}")
@@ -97,25 +101,25 @@ class FileDraftStore(
                 if (!rename(temporary, target)) {
                     throw IOException("cannot rename ${temporary.path} to ${target.path}")
                 }
-                writtenVersions[record.key] = record.documentVersion
+                writtenVersions[record.tabId] = record.documentVersion
                 DraftWriteResult.Written(record.documentVersion)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 temporary?.delete()
-                logger("draft: writing ${record.key.value} failed", e)
+                logger("draft: writing ${record.tabId} failed", e)
                 DraftWriteResult.Failure(e)
             }
         }
 
-    override suspend fun read(key: DraftKey): DraftRecord? =
+    override suspend fun read(tabId: Long): DraftRecord? =
         mutex.withLock {
-            val file = fileFor(key)
+            val file = fileFor(tabId)
             if (!file.isFile) return@withLock null
             try {
                 DataInputStream(BufferedInputStream(FileInputStream(file), BUFFER_SIZE)).use { input ->
                     val header = readHeader(input) ?: return@withLock null
-                    if (header.key != key.value) return@withLock null
+                    if (header.tabId != tabId) return@withLock null
                     val payload = readPayload(input, header.payloadLength) ?: return@withLock null
                     if (!checksumMatches(input, payload)) return@withLock null
                     header.toRecord(payload)
@@ -123,7 +127,7 @@ class FileDraftStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logger("draft: reading ${key.value} failed", e)
+                logger("draft: reading $tabId failed", e)
                 null
             }
         }
@@ -135,10 +139,10 @@ class FileDraftStore(
             files.mapNotNull { file -> readMetadata(file) }
         }
 
-    override suspend fun delete(key: DraftKey) {
+    override suspend fun delete(tabId: Long) {
         mutex.withLock {
-            writtenVersions.remove(key)
-            val file = fileFor(key)
+            writtenVersions.remove(tabId)
+            val file = fileFor(tabId)
             if (file.exists() && !file.delete()) {
                 logger("draft: deleting ${file.path} failed", null)
             }
@@ -205,7 +209,8 @@ class FileDraftStore(
         )
         output.writeLong(record.documentVersion)
         output.writeLong(if (record.savedAtMillis > 0) record.savedAtMillis else clock())
-        writeBytes(output, record.key.value, MAX_KEY_BYTES)
+        output.writeLong(record.tabId)
+        writeBytes(output, record.documentKey?.uri.orEmpty(), MAX_DOCUMENT_KEY_BYTES)
         writeBytes(output, record.path.orEmpty(), MAX_PATH_BYTES)
         writeBytes(output, record.displayName, MAX_NAME_BYTES)
     }
@@ -239,12 +244,14 @@ class FileDraftStore(
             }
         val documentVersion = input.readLong()
         val savedAtMillis = input.readLong()
-        val key = readString(input, MAX_KEY_BYTES, allowEmpty = false) ?: return null
+        val tabId = input.readLong()
+        val documentKey = readString(input, MAX_DOCUMENT_KEY_BYTES, allowEmpty = true) ?: return null
         val path = readString(input, MAX_PATH_BYTES, allowEmpty = true) ?: return null
         val displayName = readString(input, MAX_NAME_BYTES, allowEmpty = true) ?: return null
         val payloadLength = readLength(input, MAX_PAYLOAD_BYTES) ?: return null
         return Header(
-            key = key,
+            tabId = tabId,
+            documentKey = documentKey,
             path = path,
             displayName = displayName,
             documentVersion = documentVersion,
@@ -300,7 +307,8 @@ class FileDraftStore(
                 val header = readHeader(input) ?: return null
                 if (!skipFully(input, header.payloadLength.toLong())) return null
                 DraftMetadata(
-                    key = DraftKey(header.key),
+                    tabId = header.tabId,
+                    documentKey = header.documentKey.ifEmpty { null }?.let(::DocumentKey),
                     path = header.path.ifEmpty { null },
                     displayName = header.displayName,
                     documentVersion = header.documentVersion,
@@ -331,14 +339,9 @@ class FileDraftStore(
         return true
     }
 
-    private fun fileFor(key: DraftKey): File = File(directory, fileName(key))
+    private fun fileFor(tabId: Long): File = File(directory, fileName(tabId))
 
-    private fun fileName(key: DraftKey): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(key.value.toByteArray(Charsets.UTF_8))
-        return digest.joinToString(separator = "") { byte ->
-            (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
-        } + EXTENSION
-    }
+    private fun fileName(tabId: Long): String = tabId.toString() + EXTENSION
 
     /** Best-effort `fsync`: a stream from a test double may not support it. */
     private fun syncIfPossible(stream: OutputStream) {
@@ -352,7 +355,8 @@ class FileDraftStore(
     }
 
     private class Header(
-        val key: String,
+        val tabId: Long,
+        val documentKey: String,
         val path: String,
         val displayName: String,
         val documentVersion: Long,
@@ -362,7 +366,8 @@ class FileDraftStore(
     ) {
         fun toRecord(payload: ByteArray): DraftRecord =
             DraftRecord(
-                key = DraftKey(key),
+                tabId = tabId,
+                documentKey = documentKey.ifEmpty { null }?.let(::DocumentKey),
                 path = path.ifEmpty { null },
                 displayName = displayName,
                 documentVersion = documentVersion,
@@ -376,7 +381,7 @@ class FileDraftStore(
         /** File magic; also the version tag of the container format. */
         internal val MAGIC = "RCDRAFT1".toByteArray(Charsets.US_ASCII)
 
-        internal const val FORMAT_VERSION = 1
+        internal const val FORMAT_VERSION = 2
 
         internal const val EXTENSION = ".rcdraft"
         internal const val TEMP_SUFFIX = ".tmp"
@@ -384,7 +389,7 @@ class FileDraftStore(
         internal const val LINE_ENDING_LF = 0
         internal const val LINE_ENDING_CRLF = 1
 
-        internal const val MAX_KEY_BYTES = 8 * 1024
+        internal const val MAX_DOCUMENT_KEY_BYTES = 8 * 1024
         internal const val MAX_PATH_BYTES = 32 * 1024
         internal const val MAX_NAME_BYTES = 4 * 1024
         internal const val MAX_PAYLOAD_BYTES = 32 * 1024 * 1024

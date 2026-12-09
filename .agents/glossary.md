@@ -46,8 +46,8 @@
 | Macrobenchmark | Jetpack 提供的启动与滚动性能测试库 |
 | 失败原子性（failure atomicity） | 一次操作要么完全成功，要么保持操作前的状态。Rcode 的保存只对可捕获的 I/O/校验失败保证它（A7）：失败后原文件字节不变；进程被杀死导致的磁盘不一致不在保证范围（Q-T10-2） |
 | 保存事务（save transaction） | `AtomicDocumentSaver` 的保存流程：写应用私有临时文件 → 备份原文件 → 截断覆盖 → 回读校验 → 失败时用备份回滚。用 `Mutex` 串行化，事务主体在 `NonCancellable` 中执行 |
-| 草稿（draft） | 应用私有目录中可恢复的未保存内容：`DraftKey`（SAF URI 或未命名哨兵）+ `DraftRecord`（路径、显示名、文档版本、写入时间、`DocumentFormat`、payload）。payload 是 `EditorSession.encode(format())` 的输出，恢复时直接 `open(payload)` |
-| DraftKey | 草稿标识：已打开文件用 SAF URI 字符串，`untitled.txt` 用 `"untitled"`。`FileDraftStore` 用它的 SHA-256 作文件名，key 本身存在文件头 |
+| 草稿（draft） | 应用私有目录中可恢复的未保存内容：以持久化 `tabId` 为主键的 `DraftRecord`（可空 `documentKey`、路径、显示名、文档版本、写入时间、`DocumentFormat`、payload）。payload 是 `EditorSession.encode(format())` 的输出，恢复时直接 `open(payload)` |
+| 草稿主键（draft id） | 草稿所属标签的持久化 `tabId`：跨进程稳定、永不复用，`FileDraftStore` 用它作文件名（`<tabId>.rcdraft`）并写入文件头，读取时两处必须一致。M1 的 `DraftKey`（SAF URI 或 `"untitled"` 哨兵）已于 T-0039 删除 |
 | 草稿写入协议（draft write protocol） | 写同目录 `.tmp` → flush → 尽力 `fd.sync()` → `renameTo` 目标；任一步失败都删除 `.tmp` 并保留上一份草稿（A9）。`write` 对 `documentVersion` 不递增的请求返回 `Skipped` |
 | 恢复（restore） | 启动时把 `savedAtMillis` 最新的一份草稿 `read` 出来，直接 `EditorSession.open(payload)` 替换启动文档。M1 不弹恢复对话框、只恢复一份；多草稿、多标签页、原文件变化检测留到 M2（T-0023） |
 | 恢复后脏状态（recovered dirty） | 恢复内容尚未写入原文件，所以用 `lastSavedVersion = opened.version - 1` 使 `dirty = true`；保存成功后 T-0022 的 `onSaved` 把 `lastSavedVersion` 更正为 `encoded.version` 并删除草稿 |

@@ -2,7 +2,7 @@ package com.hbcao.rcode.state
 
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
-import com.hbcao.rcode.platform.draft.DraftKey
+import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
 import com.hbcao.rcode.platform.draft.DraftWriteResult
@@ -49,7 +49,8 @@ class DraftAutosaveController(
     private val logger: (String, Throwable?) -> Unit = { _, _ -> },
 ) {
     private data class PendingWrite(
-        val key: DraftKey,
+        val tabId: Long,
+        val documentKey: DocumentKey?,
         val version: Long,
         val format: DocumentFormat,
         val path: String?,
@@ -73,8 +74,8 @@ class DraftAutosaveController(
 
     private val writeMutex = Mutex()
 
-    /** Highest version handed to the store per key, so unchanged text is not rewritten. */
-    private val writtenVersions = mutableMapOf<DraftKey, Long>()
+    /** Highest version handed to the store per tab, so unchanged text is not rewritten. */
+    private val writtenVersions = mutableMapOf<Long, Long>()
 
     private var pending: PendingWrite? = null
     private var burstStartMillis: Long? = null
@@ -82,35 +83,33 @@ class DraftAutosaveController(
     private var paused = false
 
     /**
-     * Reports a new document version.
+     * Reports a new document version of [tabId].
      *
      * @param version version from the editor callback (or `encode`).
-     * @param key draft key, or `null` for "no document": nothing is written.
+     * @param tabId identity of the tab, also the draft primary key (T-0039).
+     * @param documentKey SAF URI of the tab, `null` when it has no persisted document.
      * @param format BOM and line ending to encode with.
-     * @param path readable location stored for the recovery UI, `null` for untitled.
+     * @param path readable location stored for the recovery UI, `null` when none.
      * @param displayName file name stored for the recovery UI.
      */
     fun onVersionChanged(
         version: Long,
-        key: DraftKey?,
+        tabId: Long,
+        documentKey: DocumentKey?,
         format: DocumentFormat,
         path: String?,
         displayName: String,
     ) {
-        if (key == null) {
-            pending = null
-            cancelTimer()
-            return
-        }
         val current = pending
-        if (current != null && current.key == key && current.version == version) return
-        if (current == null && writtenVersions[key]?.let { version <= it } == true) return
+        if (current != null && current.tabId == tabId && current.version == version) return
+        if (current == null && writtenVersions[tabId]?.let { version <= it } == true) return
 
         val now = clock()
-        if (current == null || current.key != key) burstStartMillis = now
+        if (current == null || current.tabId != tabId) burstStartMillis = now
         pending =
             PendingWrite(
-                key = key,
+                tabId = tabId,
+                documentKey = documentKey,
                 version = version,
                 format = format,
                 path = path,
@@ -141,36 +140,36 @@ class DraftAutosaveController(
     }
 
     /**
-     * Discards the draft of [key] after a successful save: nothing pending for that
+     * Discards the draft of [tabId] after a successful save: nothing pending for that
      * version is written and a newer version starts a new burst (V5).
      *
      * @param version version that is now on disk.
      */
     suspend fun onSaved(
-        key: DraftKey,
+        tabId: Long,
         version: Long,
     ) {
         cancelTimer()
-        if (pending?.key == key) pending = null
-        writtenVersions[key] = version
-        deleteDraft(key)
+        if (pending?.tabId == tabId) pending = null
+        writtenVersions[tabId] = version
+        deleteDraft(tabId)
     }
 
-    /** Cancels pending writes and removes the draft of [key] after the user discarded it. */
-    suspend fun onDiscarded(key: DraftKey) {
+    /** Cancels pending writes and removes the draft of [tabId] after the user discarded it. */
+    suspend fun onDiscarded(tabId: Long) {
         cancelTimer()
-        if (pending?.key == key) pending = null
-        writtenVersions.remove(key)
-        deleteDraft(key)
+        if (pending?.tabId == tabId) pending = null
+        writtenVersions.remove(tabId)
+        deleteDraft(tabId)
     }
 
-    private suspend fun deleteDraft(key: DraftKey) {
+    private suspend fun deleteDraft(tabId: Long) {
         try {
-            withContext(NonCancellable + ioDispatcher) { store.delete(key) }
+            withContext(NonCancellable + ioDispatcher) { store.delete(tabId) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger("draft: deleting ${key.value} failed", e)
+            logger("draft: deleting $tabId failed", e)
         }
     }
 
@@ -207,19 +206,19 @@ class DraftAutosaveController(
             while (true) {
                 val target = pending ?: return
                 pending = null
-                if (writtenVersions[target.key]?.let { target.version <= it } == true) return
+                if (writtenVersions[target.tabId]?.let { target.version <= it } == true) return
 
                 when (val outcome = write(target)) {
                     is WriteOutcome.Written -> {
-                        writtenVersions[target.key] = outcome.version
+                        writtenVersions[target.tabId] = outcome.version
                         burstStartMillis = null
                     }
                     is WriteOutcome.Skipped -> {
-                        writtenVersions[target.key] = outcome.version
+                        writtenVersions[target.tabId] = outcome.version
                         burstStartMillis = null
                     }
                     is WriteOutcome.Failure -> {
-                        logger("draft: autosaving ${target.key.value} failed", outcome.cause)
+                        logger("draft: autosaving ${target.tabId} failed", outcome.cause)
                         if (target.attempt < MAX_RETRIES) {
                             pending = target.copy(attempt = target.attempt + 1)
                             burstStartMillis = clock()
@@ -247,7 +246,8 @@ class DraftAutosaveController(
                 }
             val record =
                 DraftRecord(
-                    key = target.key,
+                    tabId = target.tabId,
+                    documentKey = target.documentKey,
                     path = target.path,
                     displayName = target.displayName,
                     documentVersion = encoded.version,

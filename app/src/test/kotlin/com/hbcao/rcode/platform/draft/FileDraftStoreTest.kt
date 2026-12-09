@@ -2,6 +2,7 @@ package com.hbcao.rcode.platform.draft
 
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.LineEnding
+import com.hbcao.rcode.platform.document.DocumentKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -21,19 +22,20 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 
 /**
- * JVM tests for [FileDraftStore] (T-0022): round trip, the A9 failure protocol,
- * corruption handling, version skipping, multiple keys, concurrency and expiry.
+ * JVM tests for [FileDraftStore] (T-0022, T-0039): round trip, the A9 failure protocol,
+ * corruption handling, version skipping, multiple tabs, concurrency and expiry.
  */
 class FileDraftStoreTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val key = DraftKey("content://test/a.txt")
+    private val documentKey = DocumentKey("content://test/a.txt")
 
     private fun newStore(directory: File = folder.newFolder()): FileDraftStore = FileDraftStore(directory = directory, clock = { 1_000L })
 
     private fun record(
-        key: DraftKey = this.key,
+        tabId: Long = TAB_ID,
+        documentKey: DocumentKey? = this.documentKey,
         version: Long = 1,
         payload: ByteArray = "hello\n".toByteArray(),
         path: String? = "content://test/a.txt",
@@ -41,7 +43,8 @@ class FileDraftStoreTest {
         format: DocumentFormat = DocumentFormat(bom = false, lineEnding = LineEnding.LF),
         savedAtMillis: Long = 123_456L,
     ) = DraftRecord(
-        key = key,
+        tabId = tabId,
+        documentKey = documentKey,
         path = path,
         displayName = displayName,
         documentVersion = version,
@@ -73,8 +76,9 @@ class FileDraftStoreTest {
 
             assertTrue(store.write(record) is DraftWriteResult.Written)
 
-            val read = store.read(key)
-            assertEquals(key, read?.key)
+            val read = store.read(TAB_ID)
+            assertEquals(TAB_ID, read?.tabId)
+            assertEquals(documentKey, read?.documentKey)
             assertEquals("content://test/文件 ✨.txt", read?.path)
             assertEquals("文件 ✨.txt", read?.displayName)
             assertEquals(42L, read?.documentVersion)
@@ -84,25 +88,61 @@ class FileDraftStoreTest {
         }
 
     @Test
-    fun `empty payload and untitled key round-trip`() =
+    fun `empty payload and a draft without a URI round-trip`() =
         runBlocking {
             val store = newStore()
-            val untitled =
+            val blankTab = 7L
+            val blank =
                 record(
-                    key = DraftKey.untitled(1),
+                    tabId = blankTab,
+                    documentKey = null,
                     payload = ByteArray(0),
                     path = null,
-                    displayName = DraftKey.UNTITLED_DISPLAY_NAME,
+                    displayName = "untitled.txt",
                 )
 
-            assertTrue(store.write(untitled) is DraftWriteResult.Written)
+            assertTrue(store.write(blank) is DraftWriteResult.Written)
 
-            val read = store.read(DraftKey.untitled(1))
-            assertEquals(DraftKey.untitled(1), read?.key)
+            val read = store.read(blankTab)
+            assertEquals(blankTab, read?.tabId)
+            assertNull("a tab without a document has no URI, not an empty one", read?.documentKey)
             assertNull(read?.path)
-            assertEquals(DraftKey.UNTITLED_DISPLAY_NAME, read?.displayName)
+            assertEquals("untitled.txt", read?.displayName)
             assertEquals(0, read?.payload?.size)
-            assertNull(store.read(key))
+            assertNull(store.read(TAB_ID))
+        }
+
+    @Test
+    fun `the file name is the tab id and a mismatched header is corrupt`() =
+        runBlocking {
+            val directory = folder.newFolder()
+            val store = newStore(directory)
+            assertTrue(store.write(record(tabId = TAB_ID)) is DraftWriteResult.Written)
+            assertEquals(listOf("$TAB_ID${FileDraftStore.EXTENSION}"), draftFiles(directory).map { it.name })
+
+            // A malformed or copied file whose header names another tab is ignored.
+            File(directory, "$TAB_ID${FileDraftStore.EXTENSION}")
+                .copyTo(File(directory, "${TAB_ID + 1}${FileDraftStore.EXTENSION}"))
+            assertNull(store.read(TAB_ID + 1))
+            assertTrue("the header mismatch must not be listed as a draft", store.list().none { it.tabId == TAB_ID + 1 })
+            assertTrue(store.read(TAB_ID) != null)
+        }
+
+    @Test
+    fun `a version 1 draft is skipped instead of being misread`() =
+        runBlocking {
+            val directory = folder.newFolder()
+            val store = newStore(directory)
+            assertTrue(store.write(record()) is DraftWriteResult.Written)
+            val file = draftFiles(directory).single()
+
+            RandomAccessFile(file, "rw").use { access ->
+                access.seek(8)
+                access.writeShort(1)
+            }
+
+            assertNull(store.read(TAB_ID))
+            assertTrue(store.list().isEmpty())
         }
 
     @Test
@@ -111,7 +151,7 @@ class FileDraftStoreTest {
             val directory = folder.newFolder()
             val store = newStore(directory)
             assertTrue(store.write(record(version = 2, payload = "first draft\n".toByteArray())) is DraftWriteResult.Written)
-            val before = store.read(key)
+            val before = store.read(TAB_ID)
 
             // A9: the second store fails after 12 bytes, so the payload never lands.
             val failing =
@@ -149,7 +189,7 @@ class FileDraftStoreTest {
             val result = failing.write(record(version = 3, payload = "second draft\n".toByteArray()))
 
             assertTrue("unexpected result: $result", result is DraftWriteResult.Failure)
-            val after = store.read(key)
+            val after = store.read(TAB_ID)
             assertEquals(before?.documentVersion, after?.documentVersion)
             assertArrayEquals(before?.payload, after?.payload)
             assertTrue("a failed write must not leave a temporary file", temporaryFiles(directory).isEmpty())
@@ -166,7 +206,7 @@ class FileDraftStoreTest {
             val result = failing.write(record(version = 3, payload = "second".toByteArray()))
 
             assertTrue(result is DraftWriteResult.Failure)
-            assertArrayEquals("first".toByteArray(), store.read(key)?.payload)
+            assertArrayEquals("first".toByteArray(), store.read(TAB_ID)?.payload)
             assertTrue(temporaryFiles(directory).isEmpty())
         }
 
@@ -181,27 +221,27 @@ class FileDraftStoreTest {
             // Truncated payload and checksum.
             val truncated = file.readBytes()
             file.writeBytes(truncated.copyOf(truncated.size - 4))
-            assertNull(store.read(key))
+            assertNull(store.read(TAB_ID))
 
             // Bad magic.
             assertTrue(store.write(record(version = 2)) is DraftWriteResult.Written)
             file.writeBytes(file.readBytes().also { it[0] = 0 })
-            assertNull(store.read(key))
+            assertNull(store.read(TAB_ID))
 
             // Unsupported format version.
             assertTrue(store.write(record(version = 3)) is DraftWriteResult.Written)
             RandomAccessFile(file, "rw").use { access ->
                 access.seek(8)
-                access.writeShort(2)
+                access.writeShort(99)
             }
-            assertNull(store.read(key))
+            assertNull(store.read(TAB_ID))
 
             // Checksum mismatch.
             assertTrue(store.write(record(version = 4)) is DraftWriteResult.Written)
             val bytes = file.readBytes()
             bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 0xFF).toByte()
             file.writeBytes(bytes)
-            assertNull(store.read(key))
+            assertNull(store.read(TAB_ID))
         }
 
     @Test
@@ -213,31 +253,31 @@ class FileDraftStoreTest {
             val file = draftFiles(directory).single()
 
             RandomAccessFile(file, "rw").use { access ->
-                access.seek(KEY_LENGTH_OFFSET)
+                access.seek(DOCUMENT_KEY_LENGTH_OFFSET)
                 val keyLength = access.readInt()
                 // keyLen(u32) + key + pathLen(u32) + path: the name length follows.
-                access.seek(KEY_LENGTH_OFFSET + 4L + keyLength)
+                access.seek(DOCUMENT_KEY_LENGTH_OFFSET + 4L + keyLength)
                 val pathLength = access.readInt()
-                access.seek(KEY_LENGTH_OFFSET + 4L + keyLength + 4L + pathLength)
+                access.seek(DOCUMENT_KEY_LENGTH_OFFSET + 4L + keyLength + 4L + pathLength)
                 access.writeInt(FileDraftStore.MAX_NAME_BYTES + 1)
             }
 
-            assertNull(store.read(key))
+            assertNull(store.read(TAB_ID))
             assertTrue(store.list().isEmpty())
         }
 
     @Test
-    fun `delete removes the draft and missing keys are ignored`() =
+    fun `delete removes the draft and missing tabs are ignored`() =
         runBlocking {
             val store = newStore()
             assertTrue(store.write(record()) is DraftWriteResult.Written)
 
-            store.delete(key)
-            assertNull(store.read(key))
+            store.delete(TAB_ID)
+            assertNull(store.read(TAB_ID))
 
-            store.delete(key)
-            store.delete(DraftKey("content://test/missing.txt"))
-            assertNull(store.read(key))
+            store.delete(TAB_ID)
+            store.delete(TAB_ID + 100)
+            assertNull(store.read(TAB_ID))
             assertTrue(store.list().isEmpty())
         }
 
@@ -254,24 +294,23 @@ class FileDraftStoreTest {
 
             assertEquals(DraftWriteResult.Skipped(4), result)
             assertEquals(modified, file.lastModified())
-            assertArrayEquals("five".toByteArray(), store.read(key)?.payload)
+            assertArrayEquals("five".toByteArray(), store.read(TAB_ID)?.payload)
         }
 
     @Test
-    fun `different keys and equal display names do not collide`() =
+    fun `different tabs and equal display names do not collide`() =
         runBlocking {
             val store = newStore()
-            val secondKey = DraftKey("content://test/b.txt")
             assertTrue(store.write(record(version = 1, payload = "one".toByteArray())) is DraftWriteResult.Written)
             assertTrue(
                 store.write(
-                    record(key = secondKey, version = 1, payload = "two".toByteArray(), displayName = "a.txt"),
+                    record(tabId = TAB_ID + 1, version = 1, payload = "two".toByteArray(), displayName = "a.txt"),
                 ) is DraftWriteResult.Written,
             )
 
-            assertEquals("a.txt", store.read(key)?.displayName)
-            assertArrayEquals("one".toByteArray(), store.read(key)?.payload)
-            assertArrayEquals("two".toByteArray(), store.read(secondKey)?.payload)
+            assertEquals("a.txt", store.read(TAB_ID)?.displayName)
+            assertArrayEquals("one".toByteArray(), store.read(TAB_ID)?.payload)
+            assertArrayEquals("two".toByteArray(), store.read(TAB_ID + 1)?.payload)
             assertEquals(2, store.list().size)
         }
 
@@ -287,7 +326,7 @@ class FileDraftStoreTest {
                 async(Dispatchers.Default) { store.write(record(version = 200, payload = second)) },
             ).awaitAll()
 
-            val read = store.read(key)
+            val read = store.read(TAB_ID)
             val payload = read?.payload
             assertTrue(
                 "payload must be one of the two writes, not an interleaving",
@@ -302,21 +341,18 @@ class FileDraftStoreTest {
             val now = 1_700_000_000_000L
             val directory = folder.newFolder()
             val store = FileDraftStore(directory = directory, clock = { now })
-            val freshKey = DraftKey("content://test/fresh.txt")
-            val recentKey = DraftKey("content://test/recent.txt")
-            val oldKey = DraftKey("content://test/old.txt")
             val names = mutableSetOf<String>()
 
-            suspend fun writeAndFind(record: DraftRecord): File {
-                store.write(record)
+            suspend fun writeAndFind(tabId: Long): File {
+                store.write(record(tabId = tabId))
                 val file = draftFiles(directory).single { it.name !in names }
                 names += file.name
                 return file
             }
 
-            val fresh = writeAndFind(record(key = freshKey, payload = "fresh".toByteArray()))
-            val recent = writeAndFind(record(key = recentKey, payload = "recent".toByteArray()))
-            val old = writeAndFind(record(key = oldKey, payload = "old".toByteArray()))
+            val fresh = writeAndFind(TAB_ID)
+            val recent = writeAndFind(TAB_ID + 1)
+            val old = writeAndFind(TAB_ID + 2)
 
             fresh.setLastModified(now - 6L * DAY_MS)
             recent.setLastModified(now - 6L * DAY_MS)
@@ -327,9 +363,9 @@ class FileDraftStoreTest {
 
             store.deleteExpired(now)
 
-            assertTrue(store.read(freshKey) != null)
-            assertTrue(store.read(recentKey) != null)
-            assertNull("a draft older than seven days must be removed", store.read(oldKey))
+            assertTrue(store.read(TAB_ID) != null)
+            assertTrue(store.read(TAB_ID + 1) != null)
+            assertNull("a draft older than seven days must be removed", store.read(TAB_ID + 2))
             assertFalse(leftover.exists())
             assertEquals(2, draftFiles(directory).size)
         }
@@ -345,7 +381,8 @@ class FileDraftStoreTest {
             val entries = store.list()
 
             assertEquals(1, entries.size)
-            assertEquals(key, entries.single().key)
+            assertEquals(TAB_ID, entries.single().tabId)
+            assertEquals(documentKey, entries.single().documentKey)
             assertEquals("name.txt", entries.single().displayName)
             assertEquals(7L, entries.single().documentVersion)
         }
@@ -361,7 +398,7 @@ class FileDraftStoreTest {
             val writeMillis = (System.nanoTime() - writeStarted) / 1_000_000
 
             val readStarted = System.nanoTime()
-            val read = store.read(key)
+            val read = store.read(TAB_ID)
             val readMillis = (System.nanoTime() - readStarted) / 1_000_000
 
             assertArrayEquals(payload, read?.payload)
@@ -371,8 +408,13 @@ class FileDraftStoreTest {
         }
 
     private companion object {
+        const val TAB_ID = 1L
+
         const val FAIL_AFTER_BYTES = 12
-        const val KEY_LENGTH_OFFSET = 28L
+
+        /** magic(8) + version(2) + bom(1) + lineEnding(1) + version(8) + savedAt(8) + tabId(8). */
+        const val DOCUMENT_KEY_LENGTH_OFFSET = 36L
+
         const val DAY_MS = 24L * 60 * 60 * 1000
         const val HOUR_MS = 60L * 60 * 1000
     }

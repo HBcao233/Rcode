@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Rcode</string>
-    <string name="editor_title_untitled">untitled.txt</string>
     <string name="action_bar_ctrl_label">CTRL</string>
     <string name="action_bar_ctrl">Ctrl</string>
     <string name="action_bar_shift_label">SHFT</string>

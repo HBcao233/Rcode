@@ -4,7 +4,6 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SavableDocument
-import com.hbcao.rcode.platform.draft.DraftKey
 import com.hbcao.rcode.state.DocumentUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +21,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * ## Identity
  *
- * - `tabId` is assigned once and never changes; closing a tab frees it.
+ * - `tabId` is assigned once and never changes or gets reused; it is the draft primary
+ *   key and is persisted with the session snapshot (T-0039).
  * - `documentId` is assigned when an [EditorSessionApi] is installed. It changes only
  *   via [replaceSession] (blank tab reused for a file); saving, save-as and reloading
  *   the same file keep it so the editor does not reset its viewport.
@@ -56,14 +56,14 @@ class DocumentSessionHost(
     private val documentReferences = mutableMapOf<String, Int>()
 
     init {
-        appendUntitledTab()
+        appendBlankTab()
     }
 
     /** The tab the editor and the save/open flows operate on. */
     val activeSession: DocumentSession
         get() =
             sessions.firstOrNull { it.tabId == _activeTabId.value }
-                ?: appendUntitledTab()
+                ?: appendBlankTab()
 
     /** All tabs in order; callers must not mutate the returned list. */
     fun allSessions(): List<DocumentSession> = sessions.toList()
@@ -85,20 +85,21 @@ class DocumentSessionHost(
     }
 
     /**
-     * Creates a new untitled tab at the end and activates it.
+     * Creates a new blank tab at the end and activates it: empty content and no URI.
      *
-     * @param documentKey file backing the "new file with a name" case (ADR-0005 §8);
-     *   `null` for a plain untitled tab.
+     * @param displayName name shown in the tab strip; the default is
+     *   [DocumentSession.UNTITLED_DISPLAY_NAME], and a user-given name (T-0062) is the
+     *   only difference — a name is not a URI, so [DocumentSession.documentKey] stays
+     *   `null` until the tab is saved.
      */
-    fun appendUntitledTab(documentKey: DocumentKey? = null): DocumentSession {
+    fun appendBlankTab(displayName: String = DocumentSession.UNTITLED_DISPLAY_NAME): DocumentSession {
         val session = sessionFactory.create()
         val tabId = nextTabId++
         return appendTab(
             session = session,
             tabId = tabId,
-            documentKey = documentKey,
-            displayName = DraftKey.UNTITLED_DISPLAY_NAME,
-            draftKey = DraftKey.untitled(tabId),
+            documentKey = null,
+            displayName = displayName,
             path = "",
             canWrite = false,
             document = null,
@@ -128,7 +129,6 @@ class DocumentSessionHost(
             tabId = nextTabId++,
             documentKey = documentKey,
             displayName = displayName,
-            draftKey = DraftKey(documentKey.uri),
             path = path,
             canWrite = canWrite,
             document = document,
@@ -151,7 +151,6 @@ class DocumentSessionHost(
     fun replaceSession(
         tab: DocumentSession,
         session: EditorSessionApi,
-        draftKey: DraftKey,
         documentKey: DocumentKey?,
         displayName: String,
         path: String,
@@ -167,7 +166,6 @@ class DocumentSessionHost(
         tab.path = path
         tab.canWrite = canWrite
         tab.document = document
-        tab.draftKey = draftKey
         tab.lastSavedVersion = version
         tab.format = format
         tab.viewState = TabViewState()
@@ -198,7 +196,7 @@ class DocumentSessionHost(
         removed.draftAutosave = null
 
         if (sessions.isEmpty()) {
-            return appendUntitledTab()
+            return appendBlankTab()
         }
         val next = sessions[index.coerceAtMost(sessions.lastIndex)]
         if (wasActive) {
@@ -272,7 +270,6 @@ class DocumentSessionHost(
         tabId: Long,
         documentKey: DocumentKey?,
         displayName: String,
-        draftKey: DraftKey,
         path: String,
         canWrite: Boolean,
         document: SavableDocument?,
@@ -286,7 +283,6 @@ class DocumentSessionHost(
                 session = session,
                 documentKey = documentKey,
                 displayName = displayName,
-                draftKey = draftKey,
                 lastSavedVersion = version,
                 format = format,
                 path = path,

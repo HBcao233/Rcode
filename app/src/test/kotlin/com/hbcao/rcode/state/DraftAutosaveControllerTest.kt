@@ -5,7 +5,7 @@ import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EncodedDocument
 import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.editor.LineEnding
-import com.hbcao.rcode.platform.draft.DraftKey
+import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
@@ -28,7 +28,7 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DraftAutosaveControllerTest {
-    private val key = KEY
+    private val tabId = TAB_ID
 
     private fun controller(
         store: DraftStore,
@@ -50,14 +50,16 @@ class DraftAutosaveControllerTest {
 
     private fun DraftAutosaveController.report(
         version: Long,
-        key: DraftKey? = KEY,
+        tabId: Long = TAB_ID,
+        documentKey: DocumentKey? = KEY,
         path: String? = "content://test/a.txt",
         displayName: String = "a.txt",
         format: DocumentFormat = FORMAT,
     ) {
         onVersionChanged(
             version = version,
-            key = key,
+            tabId = tabId,
+            documentKey = documentKey,
             format = format,
             path = path,
             displayName = displayName,
@@ -151,10 +153,10 @@ class DraftAutosaveControllerTest {
             advanceUntilIdle()
             assertEquals(1, store.records.size)
 
-            controller.onSaved(key, session.version())
+            controller.onSaved(tabId, session.version())
             advanceUntilIdle()
 
-            assertTrue(store.deleted.contains(key))
+            assertTrue(store.deleted.contains(tabId))
 
             controller.report(session.version())
             advanceUntilIdle()
@@ -172,7 +174,7 @@ class DraftAutosaveControllerTest {
             val savedVersion = session.version()
             controller.report(savedVersion)
             advanceUntilIdle()
-            controller.onSaved(key, savedVersion)
+            controller.onSaved(tabId, savedVersion)
 
             session.insertText("more")
             controller.report(session.version())
@@ -191,12 +193,34 @@ class DraftAutosaveControllerTest {
 
             session.insertText("discard")
             controller.report(session.version())
-            controller.onDiscarded(key)
+            controller.onDiscarded(tabId)
             advanceUntilIdle()
 
             assertTrue(store.records.isEmpty())
-            assertTrue(store.deleted.contains(key))
-            assertNull(store.read(key))
+            assertTrue(store.deleted.contains(tabId))
+            assertNull(store.read(tabId))
+        }
+
+    @Test
+    fun `each tab writes its own draft file`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val first = FakeEditorSession()
+            val second = FakeEditorSession()
+            // Each tab owns its controller; a controller encodes its own session.
+            val firstController = controller(store, first, this)
+            val secondController = controller(store, second, this)
+
+            first.insertText("first")
+            firstController.report(first.version(), tabId = 1L)
+            advanceUntilIdle()
+            second.insertText("second")
+            secondController.report(second.version(), tabId = 2L)
+            advanceUntilIdle()
+
+            assertEquals(listOf(1L, 2L), store.records.map { it.tabId })
+            assertEquals("first", store.read(1L)?.payload?.toString(Charsets.UTF_8))
+            assertEquals("second", store.read(2L)?.payload?.toString(Charsets.UTF_8))
         }
 
     @Test
@@ -230,18 +254,6 @@ class DraftAutosaveControllerTest {
             session.insertText("paused")
             controller.report(session.version())
             controller.flushNow()
-            advanceUntilIdle()
-
-            assertTrue(store.records.isEmpty())
-        }
-
-    @Test
-    fun `a null key never writes`() =
-        runTest {
-            val store = RecordingDraftStore()
-            val controller = controller(store, FakeEditorSession(), this)
-
-            controller.report(1, key = null)
             advanceUntilIdle()
 
             assertTrue(store.records.isEmpty())
@@ -298,7 +310,8 @@ class DraftAutosaveControllerTest {
         }
 
     private companion object {
-        val KEY = DraftKey("content://test/a.txt")
+        const val TAB_ID = 1L
+        val KEY = DocumentKey("content://test/a.txt")
         val FORMAT = DocumentFormat(bom = false, lineEnding = LineEnding.LF)
     }
 }
@@ -306,7 +319,7 @@ class DraftAutosaveControllerTest {
 /** Records calls; never touches the filesystem. */
 internal class RecordingDraftStore : DraftStore {
     val records = mutableListOf<DraftRecord>()
-    val deleted = mutableListOf<DraftKey>()
+    val deleted = mutableListOf<Long>()
 
     /** Overrides the write outcome when set. */
     var nextResult: ((DraftRecord) -> DraftWriteResult)? = null
@@ -316,12 +329,13 @@ internal class RecordingDraftStore : DraftStore {
         return nextResult?.invoke(record) ?: DraftWriteResult.Written(record.documentVersion)
     }
 
-    override suspend fun read(key: DraftKey): DraftRecord? = records.lastOrNull { it.key == key }
+    override suspend fun read(tabId: Long): DraftRecord? = records.lastOrNull { it.tabId == tabId }
 
     override suspend fun list(): List<DraftMetadata> =
         records.map {
             DraftMetadata(
-                key = it.key,
+                tabId = it.tabId,
+                documentKey = it.documentKey,
                 path = it.path,
                 displayName = it.displayName,
                 documentVersion = it.documentVersion,
@@ -330,9 +344,9 @@ internal class RecordingDraftStore : DraftStore {
             )
         }
 
-    override suspend fun delete(key: DraftKey) {
-        deleted += key
-        records.removeAll { it.key == key }
+    override suspend fun delete(tabId: Long) {
+        deleted += tabId
+        records.removeAll { it.tabId == tabId }
     }
 
     override suspend fun deleteExpired(nowMillis: Long) = Unit

@@ -9,7 +9,6 @@ import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.platform.document.DocumentIo
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.DocumentSaver
-import com.hbcao.rcode.platform.draft.DraftKey
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
@@ -61,9 +60,9 @@ class MainViewModelRecoveryTest {
             val viewModel = newViewModel(session = session, store = store)
             advanceUntilIdle()
 
-            assertEquals(listOf("deleteExpired", "list", "read:untitled:1"), store.calls)
+            assertEquals(listOf("deleteExpired", "list", "read:1"), store.calls)
             assertEquals("restored text", session.text())
-            assertEquals(RecoveryOutcome.Restored(DraftKey.UNTITLED_DISPLAY_NAME), viewModel.recoveryOutcome.value)
+            assertEquals(RecoveryOutcome.Restored("untitled.txt"), viewModel.recoveryOutcome.value)
             assertEquals(DraftRecoveryState.Idle, viewModel.draftRecovery.value)
         }
 
@@ -79,25 +78,33 @@ class MainViewModelRecoveryTest {
             assertNull(viewModel.recoveryOutcome.value)
             assertEquals(DraftRecoveryState.Idle, viewModel.draftRecovery.value)
             assertEquals("", session.text())
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(
+                    fileName = "untitled.txt",
+                    path = null,
+                    canWrite = false,
+                    documentId = 0,
+                ),
+                viewModel.documentState.value,
+            )
             assertFalse(viewModel.dirty.value)
         }
 
     @Test
     fun `only the newest of several drafts is read, the older ones are kept`() =
         runTest {
-            val newer = draft("content://test/new.txt", "new", savedAt = 200)
-            val older = draft("content://test/old.txt", "old", savedAt = 100)
+            val newer = draft("content://test/new.txt", "new", tabId = 1L, savedAt = 200)
+            val older = draft("content://test/old.txt", "old", tabId = 2L, savedAt = 100)
             val io = FakeDocumentIo().apply { add(keyOf(newer), "ignored") }
             val store = RecoveryDraftStore(listOf(older, newer))
             val viewModel = newViewModel(io = io, store = store)
             advanceUntilIdle()
 
-            assertTrue(store.calls.contains("read:${newer.key.value}"))
-            assertFalse("the older draft must not be read", store.calls.contains("read:${older.key.value}"))
+            assertTrue(store.calls.contains("read:1"))
+            assertFalse("the older draft must not be read", store.calls.contains("read:2"))
             assertTrue(store.deleted.isEmpty())
-            assertEquals("both drafts stay on disk for M2", 2, store.drafts.size)
-            assertTrue(store.drafts.any { it.key == older.key })
+            assertEquals("both drafts stay on disk for multi-tab recovery", 2, store.drafts.size)
+            assertTrue(store.drafts.any { it.tabId == older.tabId })
             assertEquals("new", viewModel.editorSession.text())
         }
 
@@ -115,7 +122,7 @@ class MainViewModelRecoveryTest {
             assertEquals("recovered", session.text())
             assertTrue(viewModel.dirty.value)
             assertSame("the save target is the adopted document", io.savables.getValue(key), viewModel.currentDocument)
-            val document = viewModel.documentState.value as DocumentUiState.Opened
+            val document = viewModel.documentState.value
             assertEquals("a.txt", document.fileName)
             assertEquals(key.uri, document.path)
             assertTrue(document.canWrite)
@@ -132,14 +139,22 @@ class MainViewModelRecoveryTest {
             val viewModel = newViewModel(store = store)
             advanceUntilIdle()
 
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(
+                    fileName = "untitled.txt",
+                    path = null,
+                    canWrite = false,
+                    documentId = 1,
+                ),
+                viewModel.documentState.value,
+            )
             assertTrue(viewModel.dirty.value)
             assertNull(viewModel.currentDocument)
 
             viewModel.saveDocument()
 
             val request = viewModel.saveRequest.value as SaveRequest.SaveAs
-            assertEquals(SaveAsReason.Untitled, request.reason)
+            assertEquals(SaveAsReason.Unbacked, request.reason)
         }
 
     @Test
@@ -152,7 +167,7 @@ class MainViewModelRecoveryTest {
             advanceUntilIdle()
 
             assertEquals("recovered", viewModel.editorSession.text())
-            val document = viewModel.documentState.value as DocumentUiState.Opened
+            val document = viewModel.documentState.value
             assertFalse(document.canWrite)
             assertEquals("gone.txt", document.fileName)
             assertEquals(key.uri, document.path)
@@ -175,9 +190,17 @@ class MainViewModelRecoveryTest {
                 RecoveryOutcome.Failed(DraftRecoveryFailure.Unreadable),
                 viewModel.recoveryOutcome.value,
             )
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(
+                    fileName = "untitled.txt",
+                    path = null,
+                    canWrite = false,
+                    documentId = 0,
+                ),
+                viewModel.documentState.value,
+            )
             assertFalse(viewModel.dirty.value)
-            assertEquals(listOf(DraftKey.untitled(1)), store.deleted)
+            assertEquals(listOf(1L), store.deleted)
         }
 
     @Test
@@ -193,10 +216,18 @@ class MainViewModelRecoveryTest {
                 RecoveryOutcome.Failed(DraftRecoveryFailure.InvalidPayload),
                 viewModel.recoveryOutcome.value,
             )
-            assertEquals(DocumentUiState.Untitled, viewModel.documentState.value)
+            assertEquals(
+                DocumentUiState(
+                    fileName = "untitled.txt",
+                    path = null,
+                    canWrite = false,
+                    documentId = 0,
+                ),
+                viewModel.documentState.value,
+            )
             assertEquals("", session.text())
             assertFalse(viewModel.dirty.value)
-            assertEquals(listOf(DraftKey.untitled(1)), store.deleted)
+            assertEquals(listOf(1L), store.deleted)
         }
 
     @Test
@@ -209,7 +240,7 @@ class MainViewModelRecoveryTest {
             val viewModel = newViewModel(session = session, store = store)
             advanceUntilIdle()
             assertEquals(
-                DraftRecoveryState.Restoring(DraftKey.untitled(1)),
+                DraftRecoveryState.Restoring(1L),
                 viewModel.draftRecovery.value,
             )
 
@@ -266,7 +297,7 @@ class MainViewModelRecoveryTest {
             viewModel.saveDocument()
             advanceUntilIdle()
 
-            assertTrue(store.deleted.contains(DraftKey(key.uri)))
+            assertTrue(store.deleted.contains(1L))
             assertTrue(viewModel.saveOutcome.value is SaveOutcome.Saved)
             assertFalse(viewModel.dirty.value)
             assertEquals("recovered", session.text())
@@ -285,7 +316,7 @@ class MainViewModelRecoveryTest {
             viewModel.saveAs(created)
             advanceUntilIdle()
 
-            assertTrue(store.deleted.contains(DraftKey.untitled(1)))
+            assertTrue(store.deleted.contains(1L))
             assertTrue(viewModel.saveOutcome.value is SaveOutcome.Saved)
             assertFalse(viewModel.dirty.value)
         }
@@ -293,11 +324,13 @@ class MainViewModelRecoveryTest {
     private fun draft(
         key: String,
         text: String,
+        tabId: Long = 1L,
         displayName: String = key.substringAfterLast('/'),
         savedAt: Long = 0L,
     ): DraftRecord =
         DraftRecord(
-            key = DraftKey(key),
+            tabId = tabId,
+            documentKey = DocumentKey(key),
             path = key,
             displayName = displayName,
             documentVersion = 7,
@@ -311,16 +344,17 @@ class MainViewModelRecoveryTest {
         savedAt: Long,
     ): DraftRecord =
         DraftRecord(
-            key = DraftKey.untitled(1),
+            tabId = 1L,
+            documentKey = null,
             path = null,
-            displayName = DraftKey.UNTITLED_DISPLAY_NAME,
+            displayName = "untitled.txt",
             documentVersion = 3,
             savedAtMillis = savedAt,
             format = FORMAT,
             payload = text.toByteArray(),
         )
 
-    private fun keyOf(record: DraftRecord): DocumentKey = DocumentKey(record.key.value)
+    private fun keyOf(record: DraftRecord): DocumentKey = record.documentKey!!
 
     private fun TestScope.newViewModel(
         io: DocumentIo = FakeDocumentIo(),
@@ -351,34 +385,35 @@ private class RecoveryDraftStore(
 ) : DraftStore {
     val drafts = initial.toMutableList()
     val calls = mutableListOf<String>()
-    val deleted = mutableListOf<DraftKey>()
+    val deleted = mutableListOf<Long>()
     val writes = mutableListOf<DraftRecord>()
 
     /** When set, [read] suspends until it completes (race and pause tests). */
     var readGate: CompletableDeferred<Unit>? = null
 
     /** Overrides what [read] returns when set. */
-    var readResult: ((DraftKey) -> DraftRecord?)? = null
+    var readResult: ((Long) -> DraftRecord?)? = null
 
     override suspend fun write(record: DraftRecord): DraftWriteResult {
-        calls += "write:${record.key.value}"
+        calls += "write:${record.tabId}"
         writes += record
         drafts += record
         return DraftWriteResult.Written(record.documentVersion)
     }
 
-    override suspend fun read(key: DraftKey): DraftRecord? {
-        calls += "read:${key.value}"
+    override suspend fun read(tabId: Long): DraftRecord? {
+        calls += "read:$tabId"
         readGate?.await()
-        readResult?.let { return it(key) }
-        return drafts.lastOrNull { it.key == key }
+        readResult?.let { return it(tabId) }
+        return drafts.lastOrNull { it.tabId == tabId }
     }
 
     override suspend fun list(): List<DraftMetadata> {
         calls += "list"
         return drafts.map {
             DraftMetadata(
-                key = it.key,
+                tabId = it.tabId,
+                documentKey = it.documentKey,
                 path = it.path,
                 displayName = it.displayName,
                 documentVersion = it.documentVersion,
@@ -388,10 +423,10 @@ private class RecoveryDraftStore(
         }
     }
 
-    override suspend fun delete(key: DraftKey) {
-        calls += "delete:${key.value}"
-        deleted += key
-        drafts.removeAll { it.key == key }
+    override suspend fun delete(tabId: Long) {
+        calls += "delete:$tabId"
+        deleted += tabId
+        drafts.removeAll { it.tabId == tabId }
     }
 
     override suspend fun deleteExpired(nowMillis: Long) {

@@ -195,7 +195,6 @@ class TabStripInstrumentedTest {
                         enabled = true,
                         onSelect = {},
                         onClose = {},
-                        onNewTab = {},
                     )
                 }
             }

@@ -154,11 +154,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val failureMessage = openError?.let { openFailureText(it, context) }
     val saveMessage = saveOutcome?.let { saveOutcomeText(it) }
     val recoveryMessage = recoveryOutcome?.let { recoveryOutcomeText(it) }
-    val suggestedSaveName =
-        when (val current = documentState) {
-            DocumentUiState.Untitled -> stringResource(R.string.editor_title_untitled)
-            is DocumentUiState.Opened -> current.fileName
-        }
+    val suggestedSaveName = documentState.fileName
 
     // Crash reports are written by CrashLog when there is no adb; show the newest
     // unseen one with Copy / Save as (release builds included).
@@ -547,20 +543,13 @@ private fun OpenRequestDialogs(
 
 @Composable
 private fun documentTitle(documentState: DocumentUiState) {
-    val name =
-        when (documentState) {
-            DocumentUiState.Untitled -> stringResource(R.string.editor_title_untitled)
-            is DocumentUiState.Opened -> documentState.fileName
-        }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = name,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag(DOCUMENT_TITLE_TAG),
-        )
-    }
+    Text(
+        text = documentState.fileName,
+        style = MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag(DOCUMENT_TITLE_TAG),
+    )
 }
 
 @Composable
@@ -584,23 +573,22 @@ private fun documentSubtitle(
         saveRequest is SaveRequest.SaveAs ->
             Text(text = stringResource(R.string.editor_save_picking), style = style, maxLines = 1)
 
-        documentState is DocumentUiState.Opened && !documentState.canWrite ->
+        documentState.path != null ->
             Row {
                 // The marker keeps its own Text so the ellipsis can never eat it.
-                Text(
-                    text = stringResource(R.string.editor_read_only_prefix),
-                    style = style,
-                    maxLines = 1,
-                )
+                if (!documentState.canWrite) {
+                    Text(
+                        text = stringResource(R.string.editor_read_only_prefix),
+                        style = style,
+                        maxLines = 1,
+                    )
+                }
                 PathText(
-                    path = documentState.path,
+                    path = documentState.path ?: "",
                     style = style,
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
-
-        documentState is DocumentUiState.Opened ->
-            PathText(path = documentState.path, style = style)
     }
 }
 

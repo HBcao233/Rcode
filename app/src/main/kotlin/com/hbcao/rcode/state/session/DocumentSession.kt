@@ -4,7 +4,6 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SavableDocument
-import com.hbcao.rcode.platform.draft.DraftKey
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.DraftAutosaveController
 import kotlinx.coroutines.sync.Mutex
@@ -26,9 +25,10 @@ data class TabViewState(
  * @property tabId stable tab identity; never changes during the tab's life.
  * @property documentId identity of the bound `EditorSession`; changes only when a new
  *   session is installed, so `EditorView.showDocument` resets its layout cache.
- * @property displayName file name or `untitled.txt`.
+ * @property displayName file name or [UNTITLED_DISPLAY_NAME].
  * @property dirty `session.version() != lastSavedVersion`.
- * @property documentKey backing URI, or `null` for an untitled tab.
+ * @property documentKey backing SAF URI, or `null` when the tab has no persisted
+ *   document (a user-given name such as `a.txt` is [displayName], never a key).
  * @property byteLength decoded UTF-8 size in bytes; summed for the 200 MiB soft hint
  *   and shown per tab in the "manage tabs" list (ADR-0005 §6).
  */
@@ -46,10 +46,10 @@ data class TabUiState(
  * (ADR-0005 §1).
  *
  * The session is authoritative for text, version, undo/redo, caret, selection and
- * format. Kotlin keeps only the file handle, the draft identity, the saved-version
- * marker and pure view state. Mutable fields are written on the main thread;
- * [mutex] serialises the long operations (`open`, save-as, close, history trim) of
- * this tab so they never overlap.
+ * format. Kotlin keeps only the file handle, the draft identity (the `tabId`), the
+ * saved-version marker and pure view state. Mutable fields are written on the main
+ * thread; [mutex] serialises the long operations (`open`, save-as, close, history
+ * trim) of this tab so they never overlap.
  */
 class DocumentSession(
     /** Stable tab identity; persisted by T-0039. */
@@ -58,17 +58,15 @@ class DocumentSession(
     var documentId: Long,
     /** Authoritative Rust session; replaced when a blank tab is reused for a file. */
     var session: EditorSessionApi,
-    /** SAF URI of a file-backed tab; `null` for an untitled tab. */
+    /** SAF URI of a file-backed tab; `null` when the tab has no persisted document. */
     var documentKey: DocumentKey?,
     /** File name shown in the header and the tab strip. */
     var displayName: String,
-    /** Draft identity; unique among tabs (ADR-0005 §1). */
-    var draftKey: DraftKey,
     /** Version of the text that is on disk: `open` result or last successful save. */
     var lastSavedVersion: Long,
     /** Format detected by the last `open`; drafts and saves encode with it. */
     var format: DocumentFormat,
-    /** Readable location shown as the header subtitle; empty for untitled tabs. */
+    /** Readable location shown as the header subtitle; empty when there is none. */
     var path: String = "",
     /** `false` when only a read grant was obtained (read-only file). */
     var canWrite: Boolean = false,
@@ -103,11 +101,19 @@ class DocumentSession(
     val byteLength: Int get() = session.byteLength()
 
     /**
-     * `true` for a tab that can be reused when a file is opened: never saved, no URI,
-     * empty buffer and no unsaved edits ("原始空白未命名标签", ADR-0005 §2).
+     * `true` for a tab that can be reused when a file is opened: default name, no URI,
+     * empty buffer and no unsaved edits (ADR-0005 §2, §8).
+     *
+     * A tab the user named (for example `a.txt`) stays out even without a URI, because
+     * its name is visible state; `documentKey == null` alone cannot tell them apart.
      */
-    val isPristineUntitled: Boolean
-        get() = documentKey == null && document == null && !dirty && session.byteLength() == 0
+    val isReusableBlank: Boolean
+        get() =
+            displayName == UNTITLED_DISPLAY_NAME &&
+                documentKey == null &&
+                document == null &&
+                !dirty &&
+                session.byteLength() == 0
 
     /** History trimming must skip a tab that is composing or saving (ADR-0005 §5). */
     val isBusy: Boolean get() = isComposing || isSaving
@@ -115,14 +121,12 @@ class DocumentSession(
     /** Projection shown by the editor header for the active tab. */
     val documentState: DocumentUiState
         get() =
-            documentKey?.let { key ->
-                DocumentUiState.Opened(
-                    fileName = displayName,
-                    path = path.ifEmpty { key.uri },
-                    canWrite = canWrite,
-                    documentId = documentId,
-                )
-            } ?: DocumentUiState.Untitled
+            DocumentUiState(
+                fileName = displayName,
+                path = path.ifEmpty { null } ?: documentKey?.uri,
+                canWrite = canWrite,
+                documentId = documentId,
+            )
 
     /** Snapshot for the tab strip / `tabs` flow. */
     fun uiState(): TabUiState =
@@ -138,5 +142,10 @@ class DocumentSession(
     /** Records a user edit for the "oldest background tab first" trimming order. */
     fun markEdited(nowMillis: Long) {
         lastEditedAtMillis = nowMillis
+    }
+
+    companion object {
+        /** Display name of a tab that has no user-given name (ADR-0005 §8). */
+        const val UNTITLED_DISPLAY_NAME = "untitled.txt"
     }
 }
