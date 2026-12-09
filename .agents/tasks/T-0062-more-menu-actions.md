@@ -3,7 +3,7 @@
 - **ID**：T-0062
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed by HBcao
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`feat/m2-t62-more-menu-actions`（本任务单在 `docs/m2-t62-more-menu-task`，已随 `main` 进入实现分支）
 - **依赖**：T-0038（Reviewed by HBcao，`CloseRequest` 三选状态机已实现）、T-0039（Reviewed，草稿以 `tabId` 为主键、快照持久化 `displayName`）、ADR-0005 §2/§8（Accepted）；`backlog.md` §4.1 的 T-0062 条目

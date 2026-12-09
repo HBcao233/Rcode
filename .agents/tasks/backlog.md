@@ -89,8 +89,8 @@ M1 欠账（并行，先跑基线）
   - 验收：JVM 与仪器（编译）已通过；杀进程重启、光标、授权丢失、7 天清理的设备用例阻塞（Q32）。
   - 相关 skill：kotlin-compose-ui、testing-qa
 
-- [ ] **T-0062 MoreMenu “创建新文件” “关闭文件” “退出”**（依赖 T-0039）
-  - 任务单 `T-0062-more-menu-actions.md` - Review（deepseek-v4p1-flash-1017，待审查与设备验证）
+- [x] **T-0062 MoreMenu “创建新文件” “关闭文件” “退出”**（依赖 T-0039）
+  - 任务单 `T-0062-more-menu-actions.md` - Reviewed by HBcao
   - 分支 `docs/m2-t62-more-menu-task`（任务单），实现分支 `feat/m2-t62-more-menu-actions`（提交 `ac845e5`）
   - 范围：把 MoreMenu 中所有 Text 添加中英双语 strings；
     MoreMenu “关闭文件” “退出” “创建新文件”项 + 命名对话框（标题 `新建 - 请输入文件名` / 文本框 / 取消 / 确认） + `appendBlankTab(displayName)`；
