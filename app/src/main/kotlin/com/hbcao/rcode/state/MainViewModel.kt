@@ -19,6 +19,7 @@ import com.hbcao.rcode.platform.document.WritableDocument
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
+import com.hbcao.rcode.platform.draft.DraftWriteResult
 import com.hbcao.rcode.platform.draft.NoOpDraftStore
 import com.hbcao.rcode.platform.session.SessionSnapshot
 import com.hbcao.rcode.platform.session.SessionSnapshotStore
@@ -1474,6 +1475,7 @@ class MainViewModel(
             }
             val opened = openDraftPayload(store, record) ?: return
             commitRestoredDraft(record, writable, opened)
+            rekeyRestoredDraft(store, record)
             _recoveryOutcome.value = RecoveryOutcome.Restored(currentDisplayName(record.displayName))
             logger("draft: restored tab=${record.tabId} version=${record.documentVersion} format=${opened.format}", null)
         } catch (e: CancellationException) {
@@ -1594,6 +1596,44 @@ class MainViewModel(
 
         // T-0020: highlight the restored file by its name; an untitled draft is plain text.
         syntaxHighlight.onDocumentOpened(tab.session, displayName)
+    }
+
+    /**
+     * The M1 fallback restores the newest draft into the single startup tab, whose id may
+     * differ from the draft's. Rewrites the payload under the tab's id and only then drops
+     * the source draft, so the next snapshot and draft agree and a second crash cannot
+     * lose the recovered text (T-0039).
+     */
+    private suspend fun rekeyRestoredDraft(
+        store: DraftStore,
+        record: DraftRecord,
+    ) {
+        val tab = activeDocument
+        if (record.tabId == tab.tabId) return
+        val written =
+            try {
+                val encoded = withContext(workDispatcher) { tab.session.encode(tab.format) }
+                val copy =
+                    DraftRecord(
+                        tabId = tab.tabId,
+                        documentKey = record.documentKey,
+                        path = record.path,
+                        displayName = record.displayName,
+                        documentVersion = encoded.version,
+                        savedAtMillis = System.currentTimeMillis(),
+                        format = tab.format,
+                        payload = encoded.bytes,
+                    )
+                withContext(ioDispatcher) { store.write(copy) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("draft: rekeying tab=${record.tabId} failed", e)
+                return
+            }
+        if (written is DraftWriteResult.Written || written is DraftWriteResult.Skipped) {
+            deleteDraftQuietly(store, record.tabId)
+        }
     }
 
     /** Title of the restored document, used by the one-shot [RecoveryOutcome.Restored]. */

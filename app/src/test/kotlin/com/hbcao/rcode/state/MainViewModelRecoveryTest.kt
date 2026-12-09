@@ -326,6 +326,23 @@ class MainViewModelRecoveryTest {
         }
 
     @Test
+    fun `the M1 fallback rekeys the restored draft to the startup tab`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "on disk", displayName = "a.txt") }
+            val store = RecoveryDraftStore(listOf(draft(key.uri, "recovered", tabId = 5L)))
+            val snapshots = RecordingSnapshotStore(snapshot = null)
+            val viewModel = newViewModel(io = io, store = store, snapshotStore = snapshots)
+            advanceUntilIdle()
+
+            assertEquals("recovered", viewModel.editorSession.text())
+            val rekeyed = store.writes.last { it.tabId == 1L }
+            assertEquals("recovered", rekeyed.payload.toString(Charsets.UTF_8))
+            assertEquals(key, rekeyed.documentKey)
+            assertTrue("the source draft is removed only after the copy", store.deleted.contains(5L))
+        }
+
+    @Test
     fun `a snapshot restores the tab set and loads only the active tab`() =
         runTest {
             val keyA = DocumentKey("content://test/a.txt")
