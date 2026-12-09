@@ -41,6 +41,10 @@
 | `theme_mode` | String | `"system"` | `system` / `light` / `dark`，其它回退 `system` | T-0050 |
 | `settings_version` | Int | 1 | 保留给未来迁移 | — |
 
+`tab_width` 只影响已有 `\t` 的显示宽度和 `soft_tabs` 插入的空格数；一个空格始终
+占 1 列。`soft_tabs` 只影响未来的 Tab 键输入。两者都**不改写**已有 `\t` / 空格，
+不做缩进转换或重排（ADR-0007）。
+
 读取时逐键独立回退：缺键、类型不匹配（例如 Int 键里存了字符串）、未知枚举都不会
 抛异常，只让该键回到默认值；已存储的数字仍会再夹取一次。
 

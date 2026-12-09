@@ -52,20 +52,21 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 
 - 无新增依赖：本任务只用现有 Rust/Kotlin 依赖。
 - 不修改 `AndroidManifest.xml`、权限、签名、`minSdk` / ABI。
-- `tab` 是**固定列宽**，不是 tab stop（ADR-0003 §1）：`tabWidth=6` 时第 1 列和 100 列的 tab 都占 6 列，续行不缩进；软换行只在列模型上使用这个宽度。
-- 视图状态：tab 宽度不改变文本、`version`、光标、选区、撤销栈或 `dirty`，也不进入草稿/快照格式。
+- `tab` 是**固定列宽**，不是 tab stop：`tabWidth=6` 时第 1 列和 100 列的 `\t` 都占 6 列，续行不缩进。该宽度**只作用于 `\t` 字符**；空格始终 1 列，与 `tabWidth` 无关。
+- **设置不修改已有内容**：`tab_width` 只改变已有 `\t` 的显示宽度（并据此重算折行/几何）；`soft_tabs` 只改变未来 Tab 键插入什么。切换两者都不得把 `\t` 换成空格或反之、不得重新缩进、不得规范化任何行；`soft_tabs=true` 插入的普通空格在之后改 `tab_width` 时仍是原来的空格数，不会合并或重新解释。
+- 视图状态：tab 宽度与 `soft_tabs` 不改变文本、`version`、光标、选区、撤销栈或 `dirty`，不产生编辑/撤销组，也不进入草稿/快照格式。
 
 ## 范围
 
 ### 包含
 
 1. **ADR-0007（新增；ADR-0003 不修改）**
-   - 新增 `decisions/0007-configurable-tab-width.md`：把“tab 宽度可配置（默认 4，1..8，固定列宽而非 tab stop）”与“软/硬 Tab 插入语义”记为决策，并声明**只取代 ADR-0003 §1 的 `tab = 4` 条款**；记录对 ADR-0003 §2（折行）、§5（`set_wrap_columns`）、§7（缓存失效）、§10（一致性用例）的影响。
+   - 新增 `decisions/0007-configurable-tab-width.md`：把“`tab_width` 只控制已有 `\t` 的显示宽度（默认 4，1..8，固定列宽而非 tab stop）”与“`soft_tabs` 只控制未来 Tab 键插入 `\t` 还是 `tab_width` 个空格”记为决策，并明确**两者都不改写已有 `\t` / 空格、不做缩进转换或重排**；声明**只取代 ADR-0003 §1 的 `tab = 4` 条款**；记录对 ADR-0003 §2（折行）、§5（`set_wrap_columns`）、§7（缓存失效）、§10（一致性用例）的影响。
    - 按人类决定，**不修改 ADR-0003 的正文与状态**；T-0064 的代码注释与测试引用 ADR-0007。
    - ADR-0007 需人类批准为 Accepted 后才能合并实现；实现期间不得私自改 ADR 状态。
 
 2. **Rust 列模型参数化（`rcode-buffer`）**
-   - `char_columns` / `display_columns` / `wrap_line` / `wrap_line_metrics`（含 `cluster_columns`）接受 tab 宽度参数；默认 4，合法范围 1..8，越界在入口夹取。
+   - `char_columns` / `display_columns` / `wrap_line` / `wrap_line_metrics`（含 `cluster_columns`）接受 tab 宽度参数；默认 4，合法范围 1..8，越界在入口夹取。只有 `\t` 使用该宽度，空格仍按 1 列计；不得按宽度对连续空格分组或把空格当 tab。
    - `VisualIndex` 保存 tab 宽度（默认 4），新增 `tab_width()` 与 `set_tab_width(width, buffer)`（或等价入口）：变化时按现有分块重建，返回是否安装了新值；`rebuild` / `apply_edit` 都用当前宽度。
    - 软换行关闭（`columns_per_row == 0`）时 `set_tab_width` 只记录值、不扫描文本（O(1)），因为索引此时不产出列数；软换行开启时才重建。
    - 保持 `visual_row_of_line` / `line_at_visual_row` / checkpoint 语义不变；宽度变化后 `sum(rows) == total`、`line_at ∘ row_of` 等既有性质仍成立。
@@ -80,11 +81,12 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
    - `SoftWrap`：`columnsOf` / `clusterOf` / `clusters` / `wrap` / `segmentIndexFor` 接受 tab 宽度（默认 4，方便既有测试）；`EditorView` 的三个调用点传入当前值。
    - `LineLayoutBuilder` / `LaidOutLine`：tab 宽度成为每次布局的输入（建议 `layout(..., tabWidth)`，`LaidOutLine` 保存该值）；`displayText`、`xOffsets`、`xForTextIndex`、`textIndexForX`、`tabAdvances` 都用它。`TAB_SIZE` / `TAB_SPACES` 不再作为全局常量使用。
    - `SyntaxHighlightRuns.runsForRow` 增加 tab 宽度参数（或从 `LaidOutLine` 取），span 边界与 `displayText` 索引在非 4 宽下仍对齐。
-   - 布局缓存：tab 宽度变化时走与字体/字号相同的 `invalidateAll()` 重建路径（ADR-0003 §7）；缓存键无需新增字段，但若实现选择把宽度放进键，必须保证同一 `documentId` / `version` 下不同宽度不串用。
+   - 布局缓存：tab 宽度变化时走与字体/字号相同的 `invalidateAll()` 重建路径（ADR-0003 §7）；失效的只是显示几何，不修改文本。纯空格行的几何不因 `tab_width` 改变；缓存键无需新增字段，但若实现选择把宽度放进键，必须保证同一 `documentId` / `version` 下不同宽度不串用。
    - `EditorLineSlice.displayColumns` 的注释与 `viewport` 语义同步更新；软换行关闭时仍为 0。
 
 5. **插入语义（软/硬 Tab）**
-   - `soft_tabs == true`：插入 `tab_width` 个空格；`soft_tabs == false`：插入 `\t`。
+   - **只影响新输入**：`soft_tabs == true`：插入 `tab_width` 个空格；`soft_tabs == false`：插入 `\t`。切换设置不转换、不删除、不重排已有 `\t` / 空格，文档字节在设置变化前后完全一致。
+   - **插入时空格数取当时的 `tab_width`**：插入后的空格就是普通空格；之后修改 `tab_width`（例如 4 → 8）不会把这些空格合并、删除或按新宽度重新分组，也不会把它们变成 `\t`。
    - 单一真源：底栏 Tab（`MainScreen`）、硬件 `KEYCODE_TAB`（`EditorKeyCommands`/`EditorView`）与底栏高亮映射（`barItemFor`）由同一个策略/函数给出插入文本，不再用两处字符串常量做相等判断。建议新增不依赖 Android 的纯函数（例如 `TabPolicy.text(softTabs, tabWidth)`）并让 `EditorKeyCommands` 用专门的 Tab 命令或显式传入当前插入文本，避免 `\t`/空格比较失配。
    - 有选区时替换选区、撤销分组行为保持现状；`Shift+Tab` 仍交给平台（不做反缩进）。
 
@@ -107,6 +109,7 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 - 设置页 UI、设置项文案/滑杆/开关、`strings.xml`、`EditorMenu` 新入口（T-0049）。
 - 主题应用（T-0050）。
 - 自动缩进、`Enter` 后复制上一行缩进、`Shift+Tab` 反缩进、按语言/文件类型的 Tab 规则、`.editorconfig`。
+- 任何缩进转换/规范化：`\t` ↔ 空格互转、全局 reindent、保存时转换、按新 `tab_width` 重排已有空格；`soft_tabs` 只影响新按键输入，`tab_width` 只影响已有 `\t` 的显示。
 - Tab 可视化（箭头/点/下划线）、行尾空白显示。
 - 修改默认行为：默认仍是 `tab_width=4`、`soft_tabs=true`，不迁移任何已有设置（M1 没有持久化 Tab 设置）。
 - 改变 ADR-0003 §2 的断行规则、§1 的 EAW/组合字符规则；共享 fixture 体系（ADR-0003 §10 目前尚未实现）不在本任务补齐，只加本任务需要的对照用例。
@@ -125,6 +128,8 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
   - `SyntaxHighlightRuns`：跨 tab、tab 前后、CJK + tab 的 span → run 边界在 1..8 宽下与 `displayText` 对齐。
   - 布局缓存：tab 宽度变化经 `invalidateAll` 后不返回旧宽度的 `LaidOutLine`（或键包含宽度时不串用）。
   - `EditorKeyCommands`：`soft_tabs=true` 插入 `tabWidth` 个空格、`false` 插入 `\t`；底栏高亮映射对两种文本都点亮 Tab；`Shift+Tab` 仍不被消费；有选区时替换行为不变。
+  - **不改写已有内容**：对同时含 `\t` 与空格串的文档，切换 `soft_tabs` 与全部 1..8 的 `tab_width` 后，`encode()` 字节完全一致、`version` / 光标 / 选区 / 撤销栈 / `dirty` 不变、没有新增撤销组；`soft_tabs=true` 在宽度 2 下插入的 2 个空格，改为宽度 8 后仍是 2 列（不合并、不重新解释），而同一文档中已有的 `\t` 改为 8 列。
+  - `SoftWrap` / `LaidOutLine`：纯空格行的列数、段边界与几何在所有 `tab_width` 下保持不变；只有含 `\t` 的行按新宽度变化。
   - `MainViewModel`：假的 `SettingsRepository` 发 `tabWidth` / `softTabs` 后更新 `editorViewSettings`，并调用当前会话的 `setTabWidth`（假 `EditorSession` 记录调用）；切标签/新标签的激活路径按当前宽度同步。
   - 既有 458 个 JVM 用例不回归。
 - **跨语言对照**
@@ -149,8 +154,8 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 ## 待确认/已确认
 
 - [x] **Q-T64-0 依赖与键**：T-0048 已交付 `tab_width`（默认 4，1..8）与 `soft_tabs`（默认 `true`）的存储、夹取与测试；本任务只消费，不改存储层。
-- [x] **Q-T64-1 ADR 形式（人类已裁决，2026-12-09）**：**新增 `ADR-0007`「Tab 宽度可配置，软/硬 Tab 由全局设置决定」**，只取代 ADR-0003 §1 中“`tab` 展开为 4 列”这一条；**ADR-0003 原文不修改**（保持历史记录，状态仍为 Accepted）。任务单最初提议的“修订 ADR-0003 §1”已被否决。ADR-0007 当前状态 Proposed，需批准为 Accepted。
-- [x] **Q-T64-2 Tab 语义（已写入 ADR-0007，待随 ADR 批准）**：保持**固定列宽**——`\t` 恒占 `tab_width` 列，不是 tab stop，续行不缩进；备选 tab stop 被否决。
+- [x] **Q-T64-1 ADR 形式（人类已裁决，2026-12-09）**：**新增 `ADR-0007`「Tab 显示宽度可配置，软/硬 Tab 只影响新输入」**，只取代 ADR-0003 §1 中“`tab` 展开为 4 列”这一条；**ADR-0003 原文不修改**（保持历史记录，状态仍为 Accepted）。任务单最初提议的“修订 ADR-0003 §1”已被否决。ADR-0007 当前状态 Proposed，需批准为 Accepted。
+- [x] **Q-T64-2 Tab 语义（已写入 ADR-0007，待随 ADR 批准）**：`tab_width` 只作用于**已有 `\t` 的显示宽度**（固定列宽，不是 tab stop，续行不缩进；空格始终 1 列），`soft_tabs` 只作用于**未来 Tab 键的插入内容**；两者都**不改写已有 `\t` / 空格、不做缩进转换或重排**。备选 tab stop 被否决。
 - [x] **Q-T64-3 接线归属与分层（与 T-0049 的边界；ADR-0008）**
   - T-0064 只把 **全局层**的 `tab_width` / `soft_tabs` 作为基线读入 `EditorViewSettings`（`MainViewModel` 可选注入仓库，默认 `null`），不做设置页、不调用任何 setter；T-0049 实现“设置页写全局、`EditorMenu` 写会话（内存）不持久化”的通用合并与控件。
   - 会话覆盖在 T-0064 中不新增 Tab 控件，但实现时不得把有效值或会话修改写回 DataStore；合并入口应能按 ADR-0008 在后续插入会话层。M2-A2 的完整手测仍在 T-0049，且只验收全局层。
@@ -171,10 +176,10 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 ## 验收标准
 
 - [ ] **V1 单一真源**：Tab 宽度的默认值（4）、范围（1..8）与夹取规则在 Rust、Kotlin `EditorViewSettings` / `PersistedSettings`、插入策略中只有一套定义；`rg 'TAB_COLUMNS|TAB_SIZE|TAB_SPACES|TAB_TEXT|TAB_INSERT_TEXT'` 不再出现除默认值/测试/ADR 外的硬编码 4 列假设。
-- [ ] **V2 Rust 列模型**：tab 宽度 1..8 的 `display_columns`、`wrap_line`、`wrap_line_metrics` 与 `VisualIndex` 均有测试；混合 CJK/emoji/tab 行在两侧期望值一致；越界值夹取；编辑/undo 后增量索引与整篇重建一致。
+- [ ] **V2 Rust 列模型**：tab 宽度 1..8 的 `display_columns`、`wrap_line`、`wrap_line_metrics` 与 `VisualIndex` 均有测试；混合 CJK/emoji/tab 行在两侧期望值一致；越界值夹取；编辑/undo 后增量索引与整篇重建一致；**空格串在任何 `tab_width` 下都是每字符 1 列，不按宽度分组、不被当成 tab**。
 - [ ] **V3 FFI 契约**：`set_tab_width` 在后台重建、返回实际安装值、`version`/光标/选区/撤销/`dirty` 不变、幂等；文本漂移时 `complete == false` 并可按现有语义重试；软换行关闭时 O(1)；无新增依赖。
 - [ ] **V4 Kotlin 几何**：非 4 宽下 `displayText`、`xOffsets`、光标 x、命中、选区几何与 `textIndexForX` 正确；高亮 run 在 tab 前后不错位；布局缓存在宽度变化后不返回旧几何。
-- [ ] **V5 插入语义**：`soft_tabs=true` 插入 `tab_width` 个空格（不是固定 4），`false` 插入 `\t`；底栏 Tab、硬件 Tab、底栏高亮三处行为一致；有选区/撤销分组/`Shift+Tab` 行为不变。
+- [ ] **V5 插入语义**：`soft_tabs=true` 插入 `tab_width` 个空格（不是固定 4），`false` 插入 `\t`；底栏 Tab、硬件 Tab、底栏高亮三处行为一致；有选区/撤销分组/`Shift+Tab` 行为不变；切换 `soft_tabs` 或 `tab_width` **不改变已有文档字节**，插入后的空格不会随之后的 `tab_width` 变化而合并/重解释。
 - [ ] **V6 多标签一致**：软换行开启时，新建、恢复、切换到任一标签后，Rust 视觉索引与 Kotlin 布局使用同一 tab 宽度；切换不阻塞 UI；默认宽度与 1..8 的非默认值都覆盖。
 - [ ] **V7 设置消费与分层**：假仓库发 `tabWidth` / `softTabs` 后有效设置与编辑器行为立即更新，不需要重启；`MainViewModel` 未注入仓库时行为与当前一致；编辑器侧任何修改都**不调用** `SettingsRepository` 的 setter（用假仓库断言零写入）；没有新增设置页/字符串资源；全局值与会话值（如已存在覆盖）的合并结果符合 ADR-0008。
 - [ ] **V8 文档**：ADR-0007 已批准为 Accepted 并记录取代范围；ADR-0008 已批准并说明分层；**ADR-0003 未被修改**；`architecture.md` 列模型/FFI/设置分层说明、`platform/settings/README.md` 的行为说明、`CHANGELOG.md`、`backlog.md` 链接已更新。
@@ -221,3 +226,10 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 - 同步修正：M2-A2 只验收全局层；`EditorMenu` 临时值重启后消失是设计行为。
 - 未运行构建/测试（文档与 ADR 改动）；ADR-0003 仍未被修改。
 - 下一步：人类批准 ADR-0007 / ADR-0008；T-0049 按 ADR-0008 修正“把 M1 会话内设置改为读存储”的旧表述。
+
+### 2026-12-09 19:57 语义修正：只影响显示与新输入（deepseek-v4p1-flash-1017 <high>）
+
+- 依据人类负责人修正：`tab_width` **只影响已有 `\t` 的显示宽度**（以及 `soft_tabs=true` 时新插入几个空格），**不影响已有空格**；`soft_tabs` **只影响 Tab 键新输入**，不改变已有 `\t` / 空格；两者都不做缩进转换/重排。
+- 重写 ADR-0007 §1，明确“只影响显示与未来输入、不改写已有内容”；补充空格恒 1 列、插入时空格数固定、切换设置不产生编辑/撤销组、纯空格行几何不变等不变量；标题改为「Tab 显示宽度可配置，软/硬 Tab 只影响新输入」。
+- T-0064 的现状约束、范围 1/2/4/5、不包含、测试方案、Q-T64-2、V2/V5 与 backlog 条目同步修正；`platform/settings/README.md` 补充同样的说明。
+- 未运行构建/测试（文档改动）；ADR-0003 仍未被修改。

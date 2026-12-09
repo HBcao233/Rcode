@@ -175,14 +175,15 @@ M1 欠账（并行，先跑基线）
   - 任务单 `T-0064-tab-width-soft-tabs.md` - Ready（2026-12-09 起草；ADR-0007 / ADR-0008 当前为 Proposed，待批准为 Accepted，见 Q-T64-1 / Q-T64-3）
   - 背景：`tab = 4` 硬编码在多处且注释要求两侧一致——`core/crates/rcode-buffer/src/wrap.rs:25`（`TAB_COLUMNS`，视觉索引/折行）、`editor/SoftWrap.kt:212`（Kotlin 列模型镜像）、`editor/EditorLineLayout.kt:144/150`（`TAB_SIZE`/`TAB_SPACES`，绘制与 `xOffsets`，光标/选区/命中都依赖）、`editor/SyntaxHighlightRuns.kt:85`（span → 显示索引的 tab 展开）、`ui/MainScreen.kt:768` 与 `editor/EditorKeyCommands.kt:125`（插入语义）。ADR-0003 §1 已把“tab=4”记为决策，改成可配置属于架构级变更；已用 ADR-0007 记录新决策，ADR-0003 保持原样不修改。
   - 范围：
-    - Rust：`wrap`/`VisualIndex` 的 tab 列宽改为参数（默认 4）；`rcode-ffi` 新增 `set_tab_width(width)`（类比 `set_wrap_columns`：后台重建视觉索引、返回实际安装值、0/超大值夹取），不改变现有编辑接口。
-    - Kotlin 渲染：`SoftWrap` 列模型与 `LineLayoutBuilder`（`TAB_SIZE`/`TAB_SPACES`、`xOffsets`、命中测试）按设置参数化；**布局缓存键加入 tab 宽度**（现为 `(documentId, version, lineIndex, fontConfig)`），切换宽度时走字体/字号同一条失效重建路径；软换行开启时同步重建 Rust 视觉索引。
+    - Rust：`wrap`/`VisualIndex` 的 tab 列宽改为参数（默认 4）；**只有 `\t` 使用该宽度，空格始终 1 列**；`rcode-ffi` 新增 `set_tab_width(width)`（类比 `set_wrap_columns`：后台重建视觉索引、返回实际安装值、0/超大值夹取），不改变现有编辑接口。
+    - Kotlin 渲染：`SoftWrap` 列模型与 `LineLayoutBuilder`（`TAB_SIZE`/`TAB_SPACES`、`xOffsets`、命中测试）按设置参数化；切换宽度时走字体/字号同一条 `invalidateAll()` 失效重建路径（不强制把宽度加进缓存键）；软换行开启时同步重建 Rust 视觉索引。
     - 插入语义：`soft_tabs=true` 插入 `tab_width` 个空格，`false` 插入 `\t`；底栏 Tab、硬件 `KEYCODE_TAB`、`EditorKeyCommands` 三处共享单一真源（替换 `TAB_INSERT_TEXT`/`TAB_TEXT` 两个常量）；撤销分组行为不变。
-    - 接线：消费 T-0048 的 `tab_width`（默认 4，1..8，中文“制表符宽度”）与 `soft_tabs`（默认 `true`，中文“空格制表符”），改动即时生效；设置页控件仍属 T-0049。
-  - 包含：Rust 单测（1..8 各宽度的 `display_columns`/`pieces` 与视觉行）与 Kotlin JVM 测试（布局、`textIndexForX`、光标/选区几何）；Rust↔Kotlin 共享列模型 fixture 对拍；仪器测试编译通过；ADR-0003 §1 修订（或新 ADR）；`CHANGELOG.md`。
-  - 不包含：自动缩进、`Shift+Tab` 反缩进、按语言/文件类型的 Tab 规则、`.editorconfig` 支持、Tab 可视化（箭头/点）、设置页 UI（T-0049）。
+    - 不改写已有内容：`tab_width` 只改已有 `\t` 的显示宽度，`soft_tabs` 只改未来 Tab 输入；都不转换/重排已有 `\t`/空格（`soft_tabs=true` 插入的空格之后不会随宽度变化而合并）。
+    - 接线：只读 T-0048 的全局基线 `tab_width`（默认 4，1..8，中文“制表符宽度”）与 `soft_tabs`（默认 `true`，中文“空格制表符”），不写 DataStore；设置页控件与会话覆盖仍属 T-0049（ADR-0008）。
+  - 包含：Rust 单测（1..8 各宽度的 `display_columns`/`pieces` 与视觉行）与 Kotlin JVM 测试（布局、`textIndexForX`、光标/选区几何）；“切换设置后文档字节/`version`/撤销栈不变”的回归用例；Rust↔Kotlin 共享列模型 fixture 对拍；仪器测试编译通过；ADR-0007（新增，ADR-0003 不修改）；`CHANGELOG.md`。
+  - 不包含：自动缩进、`Shift+Tab` 反缩进、按语言/文件类型的 Tab 规则、`.editorconfig` 支持、Tab 可视化（箭头/点）、任何缩进转换/规范化、设置页 UI（T-0049）。
   - 需审批依赖：无新增；如需共享 fixture 生成工具按 `conventions.md` §6 另行审批。
-  - 验收：`tab_width`（1..8）与 `soft_tabs` 生效并在重启后保留（手测与 T-0049 衔接）；软换行开启时折行位置、光标、选区命中与 tab 宽度一致（Rust/Kotlin 对拍用例）；设为非 4 时不出现错位或缓存残留；ADR-0003 已更新；M2-A2 的 Tab 项可判定。
+  - 验收：`tab_width`（1..8）与 `soft_tabs` 生效并在重启后保留（全局层手测与 T-0049 衔接）；软换行开启时折行位置、光标、选区命中与 tab 宽度一致（Rust/Kotlin 对拍用例）；设为非 4 时不出现错位或缓存残留；**切换设置后已有 `\t`/空格字节不变、无新撤销组**，插入的空格不随之后的 `tab_width` 合并；ADR-0007 已批准且 ADR-0003 未被修改；M2-A2 的 Tab 项可判定。
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
 - [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
