@@ -160,7 +160,7 @@ M1 欠账（并行，先跑基线）
 ### 4.5 设置与主题（roadmap §M2 “设置页”“主题”）
 
 - [ ] **T-0048 设置存储（DataStore）**（依赖 Q26；键清单已在任务单确定）
-  - 任务单 `T-0048-settings-storage.md` - In Progress（负责人 deepseek-v4p1-flash-1017 <high>，分支 `feat/m2-t48-settings-storage`）
+  - 任务单 `T-0048-settings-storage.md` - Review（负责人 deepseek-v4p1-flash-1017 <high>，分支 `feat/m2-t48-settings-storage`；JVM 存储层测试通过，待审）
   - 范围：`platform/settings` + `state/SettingsRepository`：字号（8–32 sp，默认 14，沿用 Q8）、字体、行号、软换行（默认关，Q7）、Tab 宽度与软/硬 Tab（仅存键，行为见 T-0064）、主题模式；一次性迁移：首启读取默认值，不写“迁移标记”以外的冗余键。
   - 注：Tab 宽度与软/硬 Tab 只有键、行为由 **T-0064** 实现（行布局固定 4 空格展开、Tab 键插入固定 4 空格均为现状，见 Q-T14-3），M2-A2 的 Tab 项由 T-0064 闭环。
   - 包含：JVM 单测（默认值、越界夹取、损坏值回退到默认）；Kotlin `Flow` 暴露给 ViewModel。
@@ -205,6 +205,13 @@ M1 欠账（并行，先跑基线）
 - [ ] **T-0061 文件对比**
   - 范围：在文件变化冲突时提供“对比”选项，也可手动选择两文件进行对比；修改前、修改后上下分栏显示（如果是横屏则左右分栏），可选择接受修改前/修改后
     功能类似 diff、git diff，以红色显示删除，绿色显示新增，光标在红色/绿色区域时显示菜单可选择该区域接受修改前/修改后。
+
+### 4.7 维护（chore）
+
+- [x] **T-0065 修复 main 上已有的 ktlint 违规（icons/MoreMenu）**（人类已批准，2026-12-09；已在 `feat/m2-t48-settings-storage` 上完成）
+  - 背景：提交 `3034895` 引入的 `icons/File.kt`、`icons/Folder.kt`、`icons/FolderFilled.kt`（160 处缩进/链式调用）与 `ui/MoreMenu.kt`（import 顺序）使 `./gradlew :app:ktlintCheck` 在 main 上即为红色，阻塞 T-0048 的 V7。
+  - 范围：只做格式化，不改逻辑；用 `./gradlew :app:ktlintFormat` 后人工核对 diff 仅限这 4 个文件，单独 `chore(ktlint): ...` 提交。
+  - 验收：`:app:ktlintCheck` 全绿；diff 不改任何图标路径/菜单文案（已完成，见 T-0048 交接记录）。
 
 ## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）
 

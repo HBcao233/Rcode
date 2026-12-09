@@ -1,0 +1,60 @@
+# platform/settings — 持久化设置（T-0048）
+
+职责：用 `androidx.datastore:datastore-preferences` 保存用户设置，并在文件缺失、
+损坏或含非法值时退回默认值。本模块只提供存储层，不读取也不修改编辑器的运行时
+状态（接线见 T-0049，主题见 T-0050，Tab 行为见 T-0064）。
+
+| 类型 | 职责 |
+|---|---|
+| `PreferenceKeys` | 唯一的键名与键类型常量；任何地方都不得再写字面量。 |
+| `SettingsDataStore` | 进程内唯一的 `DataStore<Preferences>` provider，安装损坏处理器；`create(file, scope, logger)` 供 JVM 测试使用临时文件。 |
+| `DataStoreSettingsRepository` | `state.SettingsRepository` 的 DataStore 实现：逐键读取与回退、每个 setter 一个事务、读失败时 `catch` 并发射默认值。 |
+
+模型与接口在 `state/`：`PersistedSettings`（不可变默认值 + 夹取/枚举回退）、
+`ThemeMode`、`SettingsRepository`。
+
+## 文件位置与单实例
+
+- 文件名：`filesDir/datastore/rcode_settings.preferences_pb`（`PreferenceKeys.FILE_NAME`
+  不含扩展名，DataStore 自行追加）。
+- 一个 DataStore 文件在每个进程只能创建一次。生产代码必须通过
+  `SettingsDataStore.get(context, logger)` 获取实例；重复调用返回同一个对象，不会抛
+  `IllegalStateException`。
+- 工作区状态（T-0041）使用独立文件 `rcode_workspace.preferences_pb`，**不**共享本
+  文件，也不得在本模块添加工作区键。
+
+## 键与默认值
+
+| key | 类型 | 默认 | 合法值 / 夹取 | 消费任务 |
+|---|---|---|---|---|
+| `text_size_sp` | Int | 14 | 8..32，四舍五入（复用 `EditorViewSettings.normalizeTextSize`） | T-0049 |
+| `line_numbers` | Boolean | `true` | — | T-0049 |
+| `soft_wrap` | Boolean | `false` | — | T-0049 |
+| `font_family` | String | `"monospace"` | 仅 `monospace`，其它回退默认 | T-0049 |
+| `tab_width` | Int | 4 | 1..8 | T-0064 |
+| `soft_tabs` | Boolean | `true` | — | T-0064 |
+| `theme_mode` | String | `"system"` | `system` / `light` / `dark`，其它回退 `system` | T-0050 |
+| `settings_version` | Int | 1 | 保留给未来迁移 | — |
+
+读取时逐键独立回退：缺键、类型不匹配（例如 Int 键里存了字符串）、未知枚举都不会
+抛异常，只让该键回到默认值；已存储的数字仍会再夹取一次。
+
+## 损坏与线程
+
+- 文件损坏时 `SettingsDataStore` 安装的 `ReplaceFileCorruptionHandler` 记录一条
+  `rcode-settings` 日志、用空 Preferences 替换文件，读者随即看到默认值，后续写入
+  会重新生成合法文件。
+- 其它读失败由 `DataStoreSettingsRepository.settings` 的 `catch` 记录并以默认值
+  发射一次，不终止调用方的收集；重新收集或写入后恢复。
+- 所有 I/O 在 DataStore 的 IO 协程上执行；调用方只用 `Flow`/`suspend`。本模块没有
+  `runBlocking`，也不允许在主线程调用 `first()`。
+
+## 接入方式
+
+```kotlin
+val repository: SettingsRepository =
+    DataStoreSettingsRepository(SettingsDataStore.get(context, ::log), ::log)
+```
+
+T-0049 在 `MainActivity` 构造 ViewModel 时注入这一实例；本任务（T-0048）尚未接线，
+因此设置改动仍只在会话内生效。

@@ -111,6 +111,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    // T-0048: persisted settings (Q23 approved datastore-preferences).
+    implementation(libs.androidx.datastore.preferences)
     // Android build of JNA (aar), required by UniFFI Kotlin bindings.
     implementation("${libs.jna.get().module}:${libs.versions.jna.get()}@aar")
 
