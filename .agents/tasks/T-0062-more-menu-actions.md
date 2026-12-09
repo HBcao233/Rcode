@@ -3,9 +3,9 @@
 - **ID**：T-0062
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：（未领取）
-- **分支**：`feat/m2-t62-more-menu-actions`（本任务单在 `docs/m2-t62-more-menu-task`）
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`feat/m2-t62-more-menu-actions`（本任务单在 `docs/m2-t62-more-menu-task`，已随 `main` 进入实现分支）
 - **依赖**：T-0038（Reviewed by HBcao，`CloseRequest` 三选状态机已实现）、T-0039（Reviewed，草稿以 `tabId` 为主键、快照持久化 `displayName`）、ADR-0005 §2/§8（Accepted）；`backlog.md` §4.1 的 T-0062 条目
 - **涉及模块**：ui（`MoreMenu`、`MainScreen`、命名对话框、`strings.xml` × 2）、state（`MainViewModel.newTab` 带名与关闭/退出入口）、`MainActivity`（退出回调）、测试
 - **相关 skill**：kotlin-compose-ui、testing-qa
@@ -125,14 +125,17 @@ ADR-0005 §8 已确认：“菜单‘创建新文件’可以创建带文件名�
 
 ## 计划
 
-（实现 agent 领取后填写并勾选；以下为建议 6 步）
+1. [x] **字符串**：两份 `strings.xml` 加 `menu_*` 与 `menu_new_file_*` 组；`MoreMenu.kt` 全部改 `stringResource` + 补 `testTag`（先做纯文案改动，跑 `ktlintCheck`）。
+2. [x] **JVM 先行**：`MainViewModelTabActionsTest` 增加 `newTab(displayName)` 的名称归一化/`documentKey`/激活/`isReusableBlank`/语言提示用例（先红）。
+3. [x] **带名新建**：`MainViewModel.newTab(displayName = …)` 归一化 + 传给 `appendBlankTab` + 语言提示；`MainScreen` 命名对话框（`rememberSaveable` 文本、空白禁用、长度上限）接上菜单回调。
+4. [x] **关闭文件与退出**：`MainScreen(onExit)` + `MoreMenuButton(onExit)` + `MainActivity` 接线；“关闭文件”调 `requestCloseTab(activeTabId)` 并接 `tabStripEnabled`。
+5. [x] **仪器测试**：`MoreMenuInstrumentedTest`（菜单条目可见、对话框取消/确认、关闭文件、退出回调），编译通过。
+6. [x] **文档与验证**：`ui/README.md`、`CHANGELOG.md`、`backlog.md`、T-0038 的 `Q-T38-2`；跑 V8 的四条命令并记录结果；无设备项写“阻塞”。
 
-1. **字符串**：两份 `strings.xml` 加 `menu_*` 与 `menu_new_file_*` 组；`MoreMenu.kt` 全部改 `stringResource` + 补 `testTag`（先做纯文案改动，跑 `ktlintCheck`）。
-2. **JVM 先行**：`MainViewModelTabActionsTest` 增加 `newTab(displayName)` 的名称归一化/`documentKey`/激活/`isReusableBlank`/语言提示用例（先红）。
-3. **带名新建**：`MainViewModel.newTab(displayName = …)` 归一化 + 传给 `appendBlankTab` + 语言提示；`MainScreen` 命名对话框（`rememberSaveable` 文本、空白禁用、长度上限）接上菜单回调。
-4. **关闭文件与退出**：`MainScreen(onExit)` + `MoreMenuButton(onExit)` + `MainActivity` 接线；“关闭文件”调 `requestCloseTab(activeTabId)` 并接 `tabStripEnabled`。
-5. **仪器测试**：`MoreMenuInstrumentedTest`（菜单条目可见、对话框取消/确认、关闭文件、退出回调），编译通过。
-6. **文档与验证**：`ui/README.md`、`CHANGELOG.md`、`backlog.md`、T-0038 的 `Q-T38-2`；跑 V8 的四条命令并记录结果；无设备项写“阻塞”。
+涉及文件：`app/src/main/res/values/strings.xml`、`values-zh-rCN/strings.xml`、
+`app/src/main/kotlin/com/hbcao/rcode/ui/MoreMenu.kt`、`ui/MainScreen.kt`、
+`state/MainViewModel.kt`、`MainActivity.kt`、`ui/README.md`、`CHANGELOG.md`、
+测试 `state/MainViewModelTabActionsTest.kt`、`androidTest/.../MoreMenuInstrumentedTest.kt`。
 
 ## 阻塞
 
