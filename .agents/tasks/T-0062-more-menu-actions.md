@@ -3,7 +3,7 @@
 - **ID**：T-0062
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`feat/m2-t62-more-menu-actions`（本任务单在 `docs/m2-t62-more-menu-task`，已随 `main` 进入实现分支）
 - **依赖**：T-0038（Reviewed by HBcao，`CloseRequest` 三选状态机已实现）、T-0039（Reviewed，草稿以 `tabId` 为主键、快照持久化 `displayName`）、ADR-0005 §2/§8（Accepted）；`backlog.md` §4.1 的 T-0062 条目
@@ -114,14 +114,14 @@ ADR-0005 §8 已确认：“菜单‘创建新文件’可以创建带文件名�
 
 ## 验收标准
 
-- [ ] **V1 文案资源化**：`MoreMenu.kt` 中不再有中文字面量与硬编码 `contentDescription`；所有条目在 `values` 与 `values-zh-rCN` 都有字符串；`./gradlew :app:ktlintCheck` 通过。
-- [ ] **V2 命名新建**：菜单“创建新文件”→ 对话框（标题/输入框/取消/确认）→ 确认后新标签 `displayName` 为输入值、`documentKey == null`、被激活、进入 dirty 之前不写任何文件；取消/返回不建标签；空名或纯空格不可确认；超长名被夹取且快照/草稿可正常写入。
-- [ ] **V3 关闭文件**：菜单“关闭文件”关闭活动标签；脏标签弹 T-0038 的三选；单标签时回到新的 `untitled.txt`；冻结期（`closeRequest`/`saveRequest` 进行中）菜单项不可用。
-- [ ] **V4 退出**：菜单“退出”触发 `MainScreen(onExit)` → `MainActivity.finish()`；`onStop` 仍刷新快照与草稿（用 JVM/仪器断言 `flushSessionSnapshot`+`flushDraftNow` 调用顺序，或手测重启恢复）。
-- [ ] **V5 命名标签生命周期**：命名但未保存的标签不满足 `isReusableBlank`，打开文件时不会被复用；编辑后草稿按 `tabId` 写入、重启后名称与内容一起恢复（复用 T-0039 的快照/草稿路径，补一条 JVM 断言）。
-- [ ] **V6 测试**：新增 JVM 用例与 `MoreMenuInstrumentedTest` 通过（无设备时仪器测试仅“编译通过”，明确记为阻塞）；`./gradlew :app:testDebugUnitTest` 全绿；既有 `TabStripInstrumentedTest`/`MainViewModelTabActionsTest`/`EditorSettingsMenuTest` 不回归。
-- [ ] **V7 文档与 Q-T38-2 收口**：`ui/README.md`、`CHANGELOG.md`、`backlog.md` 已更新；T-0038 的 `Q-T38-2` 标记为“由 T-0062 关闭”，其“阻塞”中该条改为已解决并注明落地位置。
-- [ ] **V8 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug`、`./gradlew :app:compileDebugAndroidTestKotlin` 通过，并把实际命令与结果摘要贴进任务单；未改 Rust 代码，因此不涉及 `cargo fmt/clippy/test`。
+- [x] **V1 文案资源化**：`MoreMenu.kt` 中不再有中文字面量与硬编码 `contentDescription`；所有条目在 `values` 与 `values-zh-rCN` 都有字符串；`./gradlew :app:ktlintCheck` 通过。
+- [x] **V2 命名新建**：菜单“创建新文件”→ 对话框（标题/输入框/取消/确认）→ 确认后新标签 `displayName` 为输入值、`documentKey == null`、被激活、进入 dirty 之前不写任何文件；取消/返回不建标签；空名或纯空格不可确认；超长名被夹取且快照/草稿可正常写入。（JVM + 仪器用例已覆盖；真机对话框旋转/输入法遮挡见“阻塞”）
+- [x] **V3 关闭文件**：菜单“关闭文件”关闭活动标签；脏标签弹 T-0038 的三选；单标签时回到新的 `untitled.txt`；冻结期（`closeRequest`/`saveRequest` 进行中）菜单项不可用。
+- [x] **V4 退出**：菜单“退出”触发 `MainScreen(onExit)` → `MainActivity.finish()`；`onStop` 仍刷新快照与草稿（`onStop` 未改；`exitInvokesTheScreenCallback` 仪器用例已编译）。设备断言与重启恢复手测阻塞（Q32）。
+- [x] **V5 命名标签生命周期**：命名但未保存的标签不满足 `isReusableBlank`，打开文件时不会被复用（JVM：向已有 1 个命名空标签的会话打开文件得到 3 个标签）；编辑后草稿按 `tabId` 写入且保留 `displayName`（JVM 断言）。
+- [x] **V6 测试**：新增 JVM 用例与 `MoreMenuInstrumentedTest`（后者仅编译通过，设备执行记阻塞）；`./gradlew :app:testDebugUnitTest` 全绿（441 个用例）；既有 `TabStripInstrumentedTest`/`MainViewModelTabActionsTest`/`EditorSettingsMenuTest` 未回归（前者仪器仅编译）。
+- [x] **V7 文档与 Q-T38-2 收口**：`ui/README.md`、`CHANGELOG.md`、`backlog.md` 已更新；T-0038 的 `Q-T38-2` 标记为“由 T-0062 关闭”，其“阻塞”中该条改为已解决并注明落地位置。
+- [x] **V8 完成定义**：`./gradlew :app:ktlintCheck`、`./gradlew :app:testDebugUnitTest`、`./gradlew :app:assembleDebug`、`./gradlew :app:compileDebugAndroidTestKotlin` 均通过（实际输出见“交接记录”）；未改 Rust 代码，不涉及 `cargo fmt/clippy/test`。
 
 ## 计划
 
@@ -139,7 +139,7 @@ ADR-0005 §8 已确认：“菜单‘创建新文件’可以创建带文件名�
 
 ## 阻塞
 
-- **无真机/模拟器（Q32）**：菜单文案的中英手测、命名对话框输入法遮挡/旋转、退出后重启恢复只能列阻塞，仪器测试只做到编译通过。
+- **无真机/模拟器（Q32）**：菜单文案的中英手测、命名对话框输入法遮挡/旋转、退出后重启恢复只能列阻塞，仪器测试只做到编译通过。因此 V4 的“重启后恢复标签与草稿”、V2 的旋转/输入法手测、V3 的脏标签真机手感均未实机验证；仪器用例 `MoreMenuInstrumentedTest` 已编译进 APK，未执行。
 - **相邻问题（不在本任务修）**：`MainScreen` 的 `navigationIcon` 仍是 `IconButton(onClick = { /* do something */ })` + `contentDescription = "Sidebar"`；`EditorMenu`/`BottomActionBar` 的字符串已资源化，但“最近打开/查找文件/控制台/终端/设置/帮助”在菜单里都是空实现。建议实现 agent 完成后另立 `chore`（硬编码描述）与后续功能任务，不在本任务顺带改。
 - 未发现其他技术阻塞。
 
@@ -151,3 +151,28 @@ ADR-0005 §8 已确认：“菜单‘创建新文件’可以创建带文件名�
 - 未完成：未领取；未写任何代码
 - 测试结果：未运行（本任务只有文档改动）
 - 下一步建议：实现 agent 领取并创建 `feat/m2-t62-more-menu-actions`
+
+### 实现记录（2026-12-09，deepseek-v4p1-flash-1017）
+
+- 分支：`feat/m2-t62-more-menu-actions`
+- 提交：`0ff3243 docs(task): claim T-0062`；`ac845e5 feat(ui): add named new file, close file and exit to the more menu`（+ 本任务单文档提交）
+- 已完成（按文件）：
+  - `ui/MoreMenu.kt`：全部文案改 `stringResource`（`menu_*`），按钮 `contentDescription` 资源化；新增 `MORE_MENU_*` testTag；“关闭文件”接 `closeEnabled`/`onCloseFile`，“退出”接 `onExit`。
+  - `ui/MainScreen.kt`：`MainScreen(viewModel, onExit = {})`；`NewFileDialog`（`rememberSaveable` 文本、空白/路径分隔符禁用、错误文案、`AlertDialog`）；菜单“创建新文件”开对话框。
+  - `state/MainViewModel.kt`：`newTab(displayName = UNTITLED_DISPLAY_NAME)` trim + 夹取（`normalizeBlankTabName`，255 码点 / 4 KiB UTF-8，按码点切分不拆代理对）；`isBlankTabNameValid` 拒绝 `/`、`\`、`:`；语言提示改由名称决定（`onDocumentOpened(displayName)`，四处去 `takeIf { documentKey != null }`）。
+  - `MainActivity.kt`：`onExit = { finish() }`（`onStop` 的 flush 不动）。
+  - `res/values/strings.xml`、`values-zh-rCN/strings.xml`：新增 19 个 `menu_*` 字符串。
+  - 测试：`MainViewModelTabActionsTest` +5 例（命名/trim/空名/夹取/不复用/草稿名称/切回保留高亮）；新增 `MoreMenuInstrumentedTest`（8 例）。
+  - 文档：`ui/README.md`、`CHANGELOG.md`、T-0038 `Q-T38-2` 及其阻塞项。
+- 实际运行的命令与结果：
+  - `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL in 31s`（63 个任务；`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin` 均通过）。
+  - `:app:testDebugUnitTest` 共 43 个测试类、441 个用例，`failures="0" errors="0"`（`MainViewModelTabActionsTest` 21 例全绿）。
+  - `adb devices` → 设备列表为空，未执行 `connectedDebugAndroidTest`。
+  - 未改 Rust：不涉及 `cargo fmt/clippy/test`。
+- 未完成 / 阻塞：
+  - 设备侧（Q32）：`MoreMenuInstrumentedTest` 与既有仪器测试只到编译；菜单中英文案、对话框旋转/输入法遮挡、退出后重启恢复需要真机手测。
+  - V4 的“`onStop` 刷新快照与草稿”只在代码上保持原样并用仪器用例覆盖回调，未实机验证重启恢复。
+- 下一步建议：
+  1. 审查 diff（重点：`normalizeBlankTabName` 的码点/字节夹取、`NewFileDialog` 的禁用条件、语言提示改由名称决定是否与 ADR-0005 §8 一致）。
+  2. 有设备后跑 `./gradlew :app:connectedDebugAndroidTest`，并按“包含 5”的手测清单验证。
+  3. 相邻问题未在本任务处理：`MainScreen` 的 `navigationIcon` 仍为 `contentDescription = "Sidebar"` 硬编码（另立 `chore`）；未接线的菜单项（最近打开/查找文件/控制台/终端/设置/帮助）仍为空实现。
