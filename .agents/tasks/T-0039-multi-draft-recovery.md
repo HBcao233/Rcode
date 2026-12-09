@@ -3,9 +3,9 @@
 - **ID**：T-0039
 - **里程碑**：M2
 - **类型**：feat（含一次草稿身份/格式重构）
-- **状态**：Ready（本任务单已起草，Q-T39-2..6 待人类确认；未领取）
+- **状态**：Ready
 - **负责人**：—（未领取）
-- **分支**：`feat/m2-t39-multi-draft-recovery`（实现前必须从干净的 `main` 拉出；当前工作树有未完成的身份重构，见“现状与约束”）
+- **分支**：`feat/m2-t39-multi-draft-recovery`（当前工作树有未完成的身份重构，见“现状与约束”）
 - **依赖**：T-0037（Reviewed）、T-0038（Reviewed，设备用例待补测）、T-0036 / ADR-0005（Accepted，需按本任务修订）、M1 的 T-0022 / T-0023；backlog Q18、Q23、Q32
 - **涉及模块**：`platform/draft`、`platform/session`（新增快照存储）、`state`、`state/session`、`ui`（装载/失败态文案）、`platform/document`（恢复走 `adopt`）、测试与 `architecture.md` / ADR-0005 / glossary
 - **相关 skill**：testing-qa、kotlin-compose-ui、android-build（本任务不改 Rust，无 `uniffi-bridge` / `rust-core`）
@@ -148,21 +148,17 @@ T-0037 把草稿控制器改成**每标签一个**（`DocumentSession.draftAutos
   - 人类 2026-12-09 在会话中确认：删除 `DraftKey`，草稿以**持久化 `tabId`** 为主键；未发布，不做 v1 迁移；`DraftRecord` 保留 `documentKey`（可空）。
   - 待办：修订 ADR-0005 §6“`DraftRecord` 格式不变”的表述；`FORMAT_VERSION` bump 到 2。
   - 子问题（实现时二选一，默认按推荐）：推荐 `@JvmInline value class DraftId(Long)`；备选：`DraftStore` 直接用 `Long`。
-- [ ] **Q-T39-2 快照存储的位置/格式/命名**：
-  - 推荐：新增 `platform/session/SessionSnapshotStore`，手写二进制 `filesDir/session/session.rcsnap`，原子写 + 损坏降级；名字与 T-0041 的“文件夹工作区”区分开。不引入依赖。
-  - 备选：等 T-0048 的 DataStore；会让本任务阻塞在 T-0048。
-- [ ] **Q-T39-3 未装载标签首次激活失败**（文件被删/授权丢失/草稿损坏）：
-  - 推荐：**保留标签**，内容为空（未命名样式）并显示 M1 的一次性 `openError`；若是草稿不可读则删草稿后尝试读原文件；不自动关标签，用户可自行关闭。
-  - 备选：关闭该标签并激活邻位（更“干净”，但用户可能丢失文件名线索）。
-- [ ] **Q-T39-4 占位标签是否有空会话**：
-  - 推荐：恢复时为每个标签建空 `EditorSessionApi`（`create()` 是 O(1)），用 `unloaded = true` 标记未装载。改动小、`documentId` 语义不变。
-  - 备选：`DocumentSession.session` 可空，激活时才创建（host 与高亮/历史预算都要处理空会话，改动面大）。
-- [ ] **Q-T39-5 未命名标签恢复后的显示名**：
-  - 推荐：继续统一显示 `untitled.txt`（与 M1/T-0038 一致，标签栏靠 tabId 区分）。
-  - 备选：`untitled 1` / `untitled 2`（更易区分，但要改现有 strings 与仪器断言）。
-- [ ] **Q-T39-6 恢复成功后是否提示**：
-  - 推荐：不提示（沿用 Q-T23-1 的“不弹对话框”），只在失败时沿用既有一次性失败提示；恢复 N 个标签的事实写入日志。
-  - 备选：一次性 Snackbar“已恢复 N 个标签”（需要新增中英文案与 UI 状态）。
+- [x] **Q-T39-2 快照存储的位置/格式/命名**：
+  - 新增 `platform/session/SessionSnapshotStore`，手写二进制 `filesDir/session/session.rcsnap`，原子写 + 损坏降级；名字与 T-0041 的“文件夹工作区”区分开。不引入依赖。
+- [x] **Q-T39-3 未装载标签首次激活失败**（文件被删/授权丢失/草稿损坏）：
+  - **保留标签**，内容为空（未命名样式）并显示 M1 的一次性 `openError`；若是草稿不可读则删草稿后尝试读原文件；不自动关标签，用户可自行关闭。
+- [x] **Q-T39-4 占位标签是否有空会话**：
+  - 恢复时为每个标签建空 `EditorSessionApi`（`create()` 是 O(1)），用 `unloaded = true` 标记未装载。改动小、`documentId` 语义不变。
+- [x] **Q-T39-5 未命名标签恢复后的显示名**：
+  - 显示文件名，默认 `untitled.txt`（标签栏靠 tabId 区分）。
+  - “未命名标签” 这一表述不正确，“未命名标签” 实际上是文件名为 `untitled.txt`、path 为空的标签
+- [x] **Q-T39-6 恢复成功后是否提示**：
+  - 不提示（沿用 Q-T23-1 的“不弹对话框”），只在失败时沿用既有一次性失败提示；恢复 N 个标签的事实写入日志。
 
 ## 验收标准
 
