@@ -188,6 +188,13 @@ class MainViewModel(
     /** Load of an unloaded restored tab; freezes the tab strip while it runs (T-0039). */
     private var loadJob: Job? = null
 
+    /**
+     * `true` once the startup recovery decided what the tab set is. Snapshot writes are
+     * suppressed before that: an early `onStop` must not overwrite the saved tab set
+     * with the single startup placeholder (T-0039).
+     */
+    private var sessionRecoveryFinished = false
+
     /** Format detected by the last `open`; drafts encode with it (Q-T22-2). */
     private var currentFormat: DocumentFormat
         get() = activeDocument.format
@@ -1166,13 +1173,15 @@ class MainViewModel(
             val snapshot = listing.snapshot
             if (snapshot != null) {
                 installSnapshot(store, snapshot, listing.drafts)
+                sessionRecoveryFinished = true
             } else {
                 // No snapshot (first upgrade or corrupt file): keep the M1 behaviour and
                 // restore the newest draft into the single startup tab. Other drafts stay
                 // on disk for the next start.
                 documentHost.ensureNextTabIdAtLeast((listing.drafts.maxOfOrNull { it.tabId } ?: 0L) + 1)
-                val latest = listing.drafts.maxByOrNull { it.savedAtMillis } ?: return
-                restoreDraft(store, latest, startupVersion)
+                val latest = listing.drafts.maxByOrNull { it.savedAtMillis }
+                if (latest != null) restoreDraft(store, latest, startupVersion)
+                sessionRecoveryFinished = true
             }
             scheduleSnapshot()
         } catch (e: CancellationException) {
@@ -1209,6 +1218,7 @@ class MainViewModel(
         documentHost.restoreTabs(snapshot, nextTabIdWatermark = watermark)
         documentHost.allSessions().forEach { tab ->
             attachDraftAutosave(tab)
+            tab.draftAutosave?.pause()
             tab.documentKey?.let { documentHost.retainDocument(it) }
         }
 
@@ -1402,6 +1412,7 @@ class MainViewModel(
 
     /** Recomputes and requests the session snapshot (T-0039). */
     private fun scheduleSnapshot() {
+        if (!sessionRecoveryFinished) return
         val writer = snapshotWriter ?: return
         if (documentHost.allSessions().isEmpty()) return
         writer.schedule(currentSnapshot())
@@ -1409,6 +1420,7 @@ class MainViewModel(
 
     /** Writes the snapshot immediately; `Activity.onStop` calls this (T-0039). */
     fun flushSessionSnapshot() {
+        if (!sessionRecoveryFinished) return
         val writer = snapshotWriter ?: return
         val snapshot = currentSnapshot()
         viewModelScope.launch { writer.flushNow(snapshot) }

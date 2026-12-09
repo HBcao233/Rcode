@@ -466,6 +466,39 @@ class MainViewModelRecoveryTest {
         }
 
     @Test
+    fun `an onStop snapshot cannot overwrite the saved tab set while recovery runs`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "disk alpha") }
+            val store = RecoveryDraftStore()
+            val snapshots =
+                GatedRecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, key))),
+                )
+            val viewModel = newViewModel(io = io, store = store, snapshotStore = snapshots, factory = RecordingFactory())
+            advanceUntilIdle()
+
+            viewModel.flushSessionSnapshot()
+            advanceUntilIdle()
+            assertTrue("the single startup placeholder must not be persisted yet", snapshots.written.isEmpty())
+
+            snapshots.gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(1, viewModel.tabs.value.size)
+            assertEquals("disk alpha", viewModel.editorSession.text())
+            assertTrue(snapshots.written.isNotEmpty())
+            assertEquals(
+                "a.txt",
+                snapshots.written
+                    .last()
+                    .tabs
+                    .single()
+                    .displayName,
+            )
+        }
+
+    @Test
     fun `a corrupt snapshot falls back to the M1 recovery path`() =
         runTest {
             val store = RecoveryDraftStore(listOf(untitledDraft("stale draft", savedAt = 1)))
@@ -642,4 +675,22 @@ private class RecordingFactory : EditorSessionFactory {
     val created = mutableListOf<FakeEditorSession>()
 
     override fun create(): EditorSessionApi = FakeEditorSession().also { created += it }
+}
+
+/** [SessionSnapshotStore] whose read waits for [gate], used to hold recovery in flight. */
+private class GatedRecordingSnapshotStore(
+    private val snapshot: SessionSnapshot,
+) : SessionSnapshotStore {
+    val gate = CompletableDeferred<Unit>()
+    val written = mutableListOf<SessionSnapshot>()
+
+    override suspend fun read(): SessionSnapshot? {
+        gate.await()
+        return snapshot
+    }
+
+    override suspend fun write(snapshot: SessionSnapshot): Boolean {
+        written += snapshot
+        return true
+    }
 }
