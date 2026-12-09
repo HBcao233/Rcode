@@ -117,9 +117,13 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：rust-core、perf-benchmark、testing-qa
 
 - [ ] **T-0043 文件树 UI**（依赖 T-0042、Q20）
-  - 范围：侧栏/抽屉（`Drawer` 或 `ModalNavigationDrawer`）、展开/折叠、目录懒加载、文件图标（复用 `icons/`）、当前文件高亮、点击打开到新标签或当前标签（按 Q 结论）、刷新与“隐藏被忽略项”开关。
-  - 不包含：新建/重命名/删除/移动（若 Q20 批准，另立任务，删除类操作需人类审批）。
+  - 范围：侧栏/抽屉（`Drawer` 或 `ModalNavigationDrawer`）、展开/折叠、目录懒加载、文件图标（复用 `icons/` File, FolderFilled, Folder）、当前文件高亮、点击打开到新标签或当前标签（按 Q 结论）、刷新与“隐藏被忽略项”开关。
+  - 不包含：新建/重命名/删除/剪贴/粘贴。
   - 验收：10 万文件目录中展开与滚动不阻塞 UI（枚举在 `Dispatchers.IO`/Rust 线程）；点击文件与标签联动正确；M2-A3 的文件树页面 UI 测试通过。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+- [ ] **T-0063 文件树 新建/重命名/删除/剪贴/粘贴**（依赖 T-0043）
+  - 范围：文件树中的文件长按菜单“复制/剪贴/重命名/删除”，文件夹长按菜单“复制/剪贴/重命名/删除/创建新文件/创建新文件夹”
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
 ### 4.3 当前文件查找/替换（roadmap §M2 “当前文件查找/替换，支持正则”）
