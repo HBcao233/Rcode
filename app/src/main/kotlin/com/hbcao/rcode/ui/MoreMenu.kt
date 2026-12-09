@@ -34,7 +34,7 @@ import com.hbcao.rcode.icons.Apps
 import com.hbcao.rcode.icons.Close
 import com.hbcao.rcode.icons.Code
 import com.hbcao.rcode.icons.ExitToApp
-import com.hbcao.rcode.icons.File
+import com.hbcao.rcode.icons.FileFilled
 import com.hbcao.rcode.icons.FileDownload
 import com.hbcao.rcode.icons.FolderOpen
 import com.hbcao.rcode.icons.Help
@@ -109,7 +109,7 @@ fun MoreMenuButton(
                 showMenu = false
                 onNewTab()
             },
-            trailingIcon = { Icon(File, contentDescription = null) },
+            trailingIcon = { Icon(FileFilled, contentDescription = null) },
             modifier = Modifier.testTag(MORE_MENU_NEW_FILE_TAG),
         )
         DropdownMenuItem(

@@ -1,5 +1,5 @@
 /*
-Source: https://fonts.google.com/icons?icon.size=24&icon.color=%231f1f1f&icon.platform=android&icon.query=draft&selected=Material+Symbols+Outlined:draft:FILL@1;wght@400;GRAD@0;opsz@24
+Source: https://fonts.google.com/icons?icon.size=24&icon.color=%231f1f1f&icon.platform=android&icon.query=draft&selected=Material+Symbols+Outlined:draft:FILL@0;wght@400;GRAD@0;opsz@24
 */
 package com.hbcao.rcode.icons
 
@@ -14,52 +14,63 @@ import androidx.compose.ui.unit.dp
 
 @Suppress("CheckReturnValue")
 public val File: ImageVector
-    get() {
-        if (_file != null) {
-            return _file!!
-        }
-        _file =
-            ImageVector
-                .Builder(
-                    name = "draft",
-                    defaultWidth = 24.dp,
-                    defaultHeight = 24.dp,
-                    viewportWidth = 24f,
-                    viewportHeight = 24f,
-                ).apply {
-                    path(
-                        fill = SolidColor(Color.Black),
-                        fillAlpha = 1f,
-                        stroke = null,
-                        strokeAlpha = 1f,
-                        strokeLineWidth = 1f,
-                        strokeLineCap = StrokeCap.Butt,
-                        strokeLineJoin = StrokeJoin.Bevel,
-                        strokeLineMiter = 1f,
-                        pathFillType = PathFillType.Companion.NonZero,
-                    ) {
-                        moveTo(6f, 22f)
-                        quadTo(5.18f, 22f, 4.59f, 21.41f)
-                        reflectiveQuadTo(4f, 20f)
-                        verticalLineTo(4f)
-                        quadTo(4f, 3.17f, 4.59f, 2.59f)
-                        reflectiveQuadTo(6f, 2f)
-                        horizontalLineToRelative(8f)
-                        lineToRelative(6f, 6f)
-                        verticalLineTo(20f)
-                        quadToRelative(0f, 0.82f, -0.59f, 1.41f)
-                        reflectiveQuadTo(18f, 22f)
-                        horizontalLineTo(6f)
-                        close()
-                        moveTo(13f, 9f)
-                        horizontalLineToRelative(5f)
-                        lineTo(13f, 4f)
-                        verticalLineTo(9f)
-                        close()
-                    }
-                }.build()
-        return _file!!
+  get() {
+    if (_draft != null) {
+      return _draft!!
     }
+    _draft =
+      ImageVector.Builder(
+          name = "draft",
+          defaultWidth = 24.dp,
+          defaultHeight = 24.dp,
+          viewportWidth = 24f,
+          viewportHeight = 24f,
+        )
+        .apply {
+          path(
+            fill = SolidColor(Color.Black),
+            fillAlpha = 1f,
+            stroke = null,
+            strokeAlpha = 1f,
+            strokeLineWidth = 1f,
+            strokeLineCap = StrokeCap.Butt,
+            strokeLineJoin = StrokeJoin.Bevel,
+            strokeLineMiter = 1f,
+            pathFillType = PathFillType.Companion.NonZero,
+          ) {
+            moveTo(6f, 22f)
+            quadTo(5.18f, 22f, 4.59f, 21.41f)
+            reflectiveQuadTo(4f, 20f)
+            verticalLineTo(4f)
+            quadTo(4f, 3.17f, 4.59f, 2.59f)
+            reflectiveQuadTo(6f, 2f)
+            horizontalLineToRelative(8f)
+            lineToRelative(6f, 6f)
+            verticalLineTo(20f)
+            quadToRelative(0f, 0.82f, -0.59f, 1.41f)
+            reflectiveQuadTo(18f, 22f)
+            horizontalLineTo(6f)
+            close()
+            moveTo(13f, 9f)
+            verticalLineTo(4f)
+            horizontalLineTo(6f)
+            verticalLineTo(20f)
+            horizontalLineTo(18f)
+            verticalLineTo(9f)
+            horizontalLineTo(13f)
+            close()
+            moveTo(6f, 4f)
+            verticalLineTo(9f)
+            verticalLineTo(4f)
+            verticalLineTo(9f)
+            verticalLineTo(20f)
+            verticalLineTo(4f)
+            close()
+          }
+        }
+        .build()
+    return _draft!!
+  }
 
 @Suppress("ObjectPropertyName")
-private var _file: ImageVector? = null
+private var _draft: ImageVector? = null
