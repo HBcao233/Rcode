@@ -69,8 +69,8 @@ class DocumentSession(
     var lastSavedVersion: Long,
     /** Format detected by the last `open`; drafts and saves encode with it. */
     var format: DocumentFormat,
-    /** Readable location shown as the header subtitle; empty when there is none. */
-    var path: String = "",
+    /** Readable location shown as the header subtitle; `null` when there is none. */
+    var path: String? = null,
     /** `false` when only a read grant was obtained (read-only file). */
     var canWrite: Boolean = false,
     /** Handle for an in-place save; `null` for untitled or read-only documents. */
@@ -132,7 +132,7 @@ class DocumentSession(
         get() =
             DocumentUiState(
                 fileName = displayName,
-                path = path.ifEmpty { null } ?: documentKey?.uri,
+                path = path ?: documentKey?.uri,
                 canWrite = canWrite,
                 documentId = documentId,
             )

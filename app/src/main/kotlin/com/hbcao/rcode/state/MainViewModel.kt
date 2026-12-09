@@ -460,7 +460,7 @@ class MainViewModel(
             tabId = tab.tabId,
             documentKey = tab.documentKey,
             format = tab.format,
-            path = tab.path.ifEmpty { null },
+            path = tab.path,
             displayName = tab.displayName,
         )
     }
@@ -1362,7 +1362,7 @@ class MainViewModel(
         tab: DocumentSession,
         documentKey: DocumentKey?,
         displayName: String,
-        path: String,
+        path: String?,
         canWrite: Boolean,
         document: SavableDocument?,
         opened: OpenedDocumentState,
@@ -1448,7 +1448,7 @@ class MainViewModel(
                         tabId = tab.tabId,
                         documentKey = tab.documentKey,
                         displayName = tab.displayName,
-                        path = tab.path.ifEmpty { null },
+                        path = tab.path,
                         dirty = tab.dirty,
                         caretByte = tab.viewState.caretByte,
                         scrollX = tab.viewState.scrollX,
@@ -1575,7 +1575,7 @@ class MainViewModel(
         val tab = activeDocument
         val documentKey = record.documentKey
         val displayName = writable?.displayName ?: record.displayName
-        val path = writable?.path ?: record.path ?: documentKey?.uri.orEmpty()
+        val path = writable?.path ?: record.path ?: documentKey?.uri
         // A restored file draft is a new document identity for the editor (M1
         // reset the viewport on recovery); saving/save-as later keep it.
         documentHost.replaceSession(
@@ -1889,7 +1889,7 @@ class MainViewModel(
     /** Resolved save target: the current document or a freshly created one. */
     private class SaveTarget(
         val displayName: String,
-        val path: String,
+        val path: String?,
         val canWrite: Boolean,
         val savable: SavableDocument,
         /** Non-null when the target came from `ACTION_CREATE_DOCUMENT`. */
