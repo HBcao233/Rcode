@@ -10,7 +10,7 @@
 | 编号 | 验收项 | 判定方法 |
 |---|---|---|
 | M2-A1 | 在 10 万文件的目录中，全局搜索首条结果 < 1 s | Macrobenchmark 或 tracing 计时；目录构成与参考机型见 Q31 |
-| M2-A2 | 所有设置（字号、字体、行号、软换行、Tab、自动保存间隔、主题）重启后保留 | 仪器测试 + 手动用例（杀进程后重启） |
+| M2-A2 | 所有设置（字号、字体、行号、软换行、Tab、主题）重启后保留 | 仪器测试 + 手动用例（杀进程后重启） |
 | M2-A3 | 主要页面通过 Compose UI 测试：标签页、文件树、查找/替换、全局搜索、设置 | Compose UI Test（仪器测试） |
 
 ## 2. 依赖图（实施顺序）
@@ -35,6 +35,7 @@ M1 欠账（并行，先跑基线）
 
 设置/主题主线（可与上面并行，但尽早落地，其它任务要用它持久化）
   T-0048 设置存储（DataStore）──► T-0049 设置页 UI ──► T-0050 主题（浅/深 + 跟随系统）
+  T-0048 ──► T-0064 Tab 宽度与软/硬 Tab ──► T-0049 的 Tab 控件
   T-0049 ──► M2-A2 验收
 
 文件生命周期
@@ -159,16 +160,29 @@ M1 欠账（并行，先跑基线）
 ### 4.5 设置与主题（roadmap §M2 “设置页”“主题”）
 
 - [ ] **T-0048 设置存储（DataStore）**（依赖 Q26；键清单已在任务单确定）
-  - 任务单 `T-0048-settings-storage.md` - 待确认（Q-T48-1/2/3 等；采纳推荐项即可转 Ready）
-  - 范围：`platform/settings` + `state/SettingsRepository`：字号（8–32 sp，默认 14，沿用 Q8）、字体、行号、软换行（默认关，Q7）、Tab 宽度与软/硬 Tab、自动保存间隔（默认 1500 ms / 最长 15 s，沿用 T-0022）、主题模式；一次性迁移：首启读取默认值，不写“迁移标记”以外的冗余键。
-  - 注：起草时发现“Tab 宽度与软/硬 Tab”只有键、没有行为实现（行布局固定 4 空格展开，Q-T14-3；Tab 键插入固定 4 空格），需人类决定是否新开任务，否则 M2-A2 的 Tab 项无人认领（见任务单 Q-T48-3）。
+  - 任务单 `T-0048-settings-storage.md` - Ready
+  - 范围：`platform/settings` + `state/SettingsRepository`：字号（8–32 sp，默认 14，沿用 Q8）、字体、行号、软换行（默认关，Q7）、Tab 宽度与软/硬 Tab（仅存键，行为见 T-0064）、主题模式；一次性迁移：首启读取默认值，不写“迁移标记”以外的冗余键。
+  - 注：Tab 宽度与软/硬 Tab 只有键、行为由 **T-0064** 实现（行布局固定 4 空格展开、Tab 键插入固定 4 空格均为现状，见 Q-T14-3），M2-A2 的 Tab 项由 T-0064 闭环。
   - 包含：JVM 单测（默认值、越界夹取、损坏值回退到默认）；Kotlin `Flow` 暴露给 ViewModel。
   - 需审批依赖：`androidx.datastore:datastore-preferences`（Q26）。
   - 验收：M2-A2 的重启保留由本任务提供存储层测试；非法值不导致崩溃。
   - 相关 skill：kotlin-compose-ui、testing-qa
 
-- [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、Q26、Q27）
-  - 范围：设置页面（`Settings` 图标，当前 `icons/Settings.kt` 已有但无入口）：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置、自动保存间隔、换行符显示（LF/CRLF，T-0009 遗留）；把 M1 会话内设置 `EditorViewSettings` 改为读存储；`Edit` 菜单（T-0021）与新设置页保持单一真源。
+- [ ] **T-0064 Tab 宽度与软/硬 Tab（编辑器列模型）**（依赖 T-0048；需修订 ADR-0003 §1）
+  - 背景：`tab = 4` 硬编码在四处且注释要求四处一致——`core/crates/rcode-buffer/src/wrap.rs:25`（`TAB_COLUMNS`，视觉索引/折行）、`editor/SoftWrap.kt:212`（Kotlin 列模型镜像）、`editor/EditorLineLayout.kt:144/150`（`TAB_SIZE`/`TAB_SPACES`，绘制与 `xOffsets`，光标/选区/命中都依赖）、`ui/MainScreen.kt:768` 与 `editor/EditorKeyCommands.kt:125`（插入语义）。ADR-0003 §1 已把“tab=4”记为决策，改成可配置属于架构级变更。
+  - 范围：
+    - Rust：`wrap`/`VisualIndex` 的 tab 列宽改为参数（默认 4）；`rcode-ffi` 新增 `set_tab_width(width)`（类比 `set_wrap_columns`：后台重建视觉索引、返回实际安装值、0/超大值夹取），不改变现有编辑接口。
+    - Kotlin 渲染：`SoftWrap` 列模型与 `LineLayoutBuilder`（`TAB_SIZE`/`TAB_SPACES`、`xOffsets`、命中测试）按设置参数化；**布局缓存键加入 tab 宽度**（现为 `(documentId, version, lineIndex, fontConfig)`），切换宽度时走字体/字号同一条失效重建路径；软换行开启时同步重建 Rust 视觉索引。
+    - 插入语义：`soft_tabs=true` 插入 `tab_width` 个空格，`false` 插入 `\t`；底栏 Tab、硬件 `KEYCODE_TAB`、`EditorKeyCommands` 三处共享单一真源（替换 `TAB_INSERT_TEXT`/`TAB_TEXT` 两个常量）；撤销分组行为不变。
+    - 接线：消费 T-0048 的 `tab_width`（默认 4，1..8，中文“制表符宽度”）与 `soft_tabs`（默认 `true`，中文“空格制表符”），改动即时生效；设置页控件仍属 T-0049。
+  - 包含：Rust 单测（1..8 各宽度的 `display_columns`/`pieces` 与视觉行）与 Kotlin JVM 测试（布局、`textIndexForX`、光标/选区几何）；Rust↔Kotlin 共享列模型 fixture 对拍；仪器测试编译通过；ADR-0003 §1 修订（或新 ADR）；`CHANGELOG.md`。
+  - 不包含：自动缩进、`Shift+Tab` 反缩进、按语言/文件类型的 Tab 规则、`.editorconfig` 支持、Tab 可视化（箭头/点）、设置页 UI（T-0049）。
+  - 需审批依赖：无新增；如需共享 fixture 生成工具按 `conventions.md` §6 另行审批。
+  - 验收：`tab_width`（1..8）与 `soft_tabs` 生效并在重启后保留（手测与 T-0049 衔接）；软换行开启时折行位置、光标、选区命中与 tab 宽度一致（Rust/Kotlin 对拍用例）；设为非 4 时不出现错位或缓存残留；ADR-0003 已更新；M2-A2 的 Tab 项可判定。
+  - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
+
+- [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、Q26、Q27）
+  - 范围：设置页面（`Settings` 图标，当前 `icons/Settings.kt` 已有但无入口）：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）、换行符显示（LF/CRLF，T-0009 遗留）；把 M1 会话内设置 `EditorViewSettings` 改为读存储；`Edit` 菜单（T-0021）与新设置页保持单一真源。
   - 包含：智能 HOME 开关（T-0029 Q-T29-3 遗留，若 Q 批准进 M2）。
   - 验收：M2-A2 手动用例（逐项改值 → 杀进程 → 重开）与 M2-A3 设置页 UI 测试通过；改动即时生效且不重排整库（除字体/字号）。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
@@ -257,12 +271,6 @@ M1 欠账（并行，先跑基线）
   - M2-A1 的 10 万文件目录构成（目录深度、平均文件大小、命中位置）与参考机型，与 M1 Q10 保持同一台机器。
 - [x] **Q32 M1 欠账处置**：
   - T-0024 / T-0025 缺少设备，暂时搁置（M1-A12 与 M1-A1–A3 尚无实测，且 M2-A1 需要同一套基准设施）。
-
-**ADR 待确认**
-
-- [ ] **Q33 全局 gitignore 与 M2-A1 校准**（ADR-0006 §4、§7、§10）：
-  - Q22 要求 `.gitignore` 语义与 ripgrep 一致，其中“全局 gitignore”（`core.excludesFile`、`$HOME/.config/git/ignore`）位于应用沙箱与 SAF 授权树之外，Android 上不可读。ADR-0006 提议 M2 明示不支持，请确认是否接受。
-  - ADR-0006 提议 M2-A1 的测量口径为“命中位于 BFS 序前 10% 的查询，首条结果 < 1 s”，并规定不达标时只校准指标或另立 ADR（不改判据、不改语料）。请确认该口径与处置规则。
 
 ## 7. 阻塞
 
