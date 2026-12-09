@@ -160,7 +160,7 @@ M1 欠账（并行，先跑基线）
 ### 4.5 设置与主题（roadmap §M2 “设置页”“主题”）
 
 - [ ] **T-0048 设置存储（DataStore）**（依赖 Q26；键清单已在任务单确定）
-  - 任务单 `T-0048-settings-storage.md` - Ready
+  - 任务单 `T-0048-settings-storage.md` - In Progress（负责人 deepseek-v4p1-flash-1017 <high>，分支 `feat/m2-t48-settings-storage`）
   - 范围：`platform/settings` + `state/SettingsRepository`：字号（8–32 sp，默认 14，沿用 Q8）、字体、行号、软换行（默认关，Q7）、Tab 宽度与软/硬 Tab（仅存键，行为见 T-0064）、主题模式；一次性迁移：首启读取默认值，不写“迁移标记”以外的冗余键。
   - 注：Tab 宽度与软/硬 Tab 只有键、行为由 **T-0064** 实现（行布局固定 4 空格展开、Tab 键插入固定 4 空格均为现状，见 Q-T14-3），M2-A2 的 Tab 项由 T-0064 闭环。
   - 包含：JVM 单测（默认值、越界夹取、损坏值回退到默认）；Kotlin `Flow` 暴露给 ViewModel。
@@ -182,6 +182,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
 - [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、Q26、Q27）
+  - 注：存储层已由 T-0048 提供（`platform/settings` + `state/SettingsRepository`，键与默认值已定），本任务只需把 M1 会话内设置改为读该存储并接线。
   - 范围：设置页面（`Settings` 图标，当前 `icons/Settings.kt` 已有但无入口）：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）、换行符显示（LF/CRLF，T-0009 遗留）；把 M1 会话内设置 `EditorViewSettings` 改为读存储；`Edit` 菜单（T-0021）与新设置页保持单一真源。
   - 包含：智能 HOME 开关（T-0029 Q-T29-3 遗留，若 Q 批准进 M2）。
   - 验收：M2-A2 手动用例（逐项改值 → 杀进程 → 重开）与 M2-A3 设置页 UI 测试通过；改动即时生效且不重排整库（除字体/字号）。

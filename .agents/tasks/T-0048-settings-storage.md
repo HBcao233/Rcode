@@ -3,9 +3,9 @@
 - **ID**：T-0048
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：实现分支建议 `feat/m2-t48-settings-storage`；本任务单在 `docs/m2-t48-settings-storage-task`
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017 <high>
+- **分支**：`feat/m2-t48-settings-storage`（本任务单在 `docs/m2-t48-settings-storage-task`，`59081e5`）
 - **依赖**：`backlog.md` Q26（DataStore Preferences，键清单在任务单定）、Q23（依赖审批已通过）、Q7/Q8/Q27/Q28（默认值来源）
 - **涉及模块**：`platform/settings`（新）、`state`（`SettingsRepository` + 持久化模型）、`gradle/libs.versions.toml`、`app/build.gradle.kts`、测试；**不改 UI、不改 Rust**
 - **相关 skill**：kotlin-compose-ui、testing-qa
@@ -151,14 +151,15 @@ Q26 已定用 `androidx.datastore:datastore-preferences`，但“键清单与默
 
 ## 计划
 
-（由实现 agent 填写/确认，下面是建议步骤）
+（2026-12-09 由实现 agent 领取后确认）
 
-1. **依赖与 §6 清单**：toml + `app/build.gradle.kts`；先跑 `:app:assembleDebug` 确认版本兼容。
-2. **纯模型先行（红）**：`PersistedSettings` + `PersistedSettingsTest`（默认值/夹取/回退），复用 `EditorViewSettings.normalizeTextSize`。
-3. **仓库接口与 DataStore 实现**：`SettingsRepository` + 单实例 provider + 逐键映射；`SettingsRepositoryTest`（临时文件、损坏、缺键、单键写、连续写）。
-4. **跑 V3/V4/V5**：确认 JVM 是否能承载真实 DataStore；不行则移动持久化断言到仪器并记录结论。
-5. **文档**：`architecture.md` §3.6、`platform/settings/README.md`、`backlog.md`（T-0048/T-0049 链接与状态）。
-6. **DoD**：四条 Gradle 命令 + `git diff` 自检范围。
+1. **依赖与 §6 清单**：`gradle/libs.versions.toml` + `app/build.gradle.kts`；先跑 `:app:assembleDebug` 确认版本兼容。
+2. **纯模型先行（红）**：`state/PersistedSettings.kt` + `PersistedSettingsTest`（默认值/夹取/回退），复用 `EditorViewSettings.normalizeTextSize`。
+3. **键与 provider**：`platform/settings/PreferenceKeys.kt`、`platform/settings/SettingsDataStore.kt`（单实例、损坏回退）。
+4. **仓库接口与 DataStore 实现**：`state/SettingsRepository.kt` + `platform/settings/DataStoreSettingsRepository.kt`；`SettingsRepositoryTest`（临时文件、损坏、缺键、单键写、连续写、Flow 不终止）。
+5. **跑 V3/V4/V5**：确认 JVM 是否能承载真实 DataStore；不行则移动持久化断言到仪器并记录结论。
+6. **文档**：`architecture.md` §3.6、`platform/settings/README.md`、`backlog.md`（T-0048/T-0049 链接与状态）、`CHANGELOG.md`（不加条目并注明理由）。
+7. **DoD**：四条 Gradle 命令 + `git diff` 自检范围。
 
 ## 阻塞
 
