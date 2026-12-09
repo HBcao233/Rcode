@@ -2,8 +2,9 @@
 
 - **状态**：Accepted
 - **日期**：2026-12-08 09:35
+- **修订**：2026-12-09（T-0039）：草稿身份改为持久化 `tabId`、`DraftRecord` v2、`SessionSnapshot` 会话快照、启动懒加载；见 §1、§6。
 - **决策人**：HBcao
-- **相关任务**：T-0036（本 ADR）、T-0037（会话层多文档）、T-0038（标签页 UI）、T-0039（多草稿与工作区恢复）；backlog Q16、Q17、Q18
+- **相关任务**：T-0036（本 ADR）、T-0037（会话层多文档）、T-0038（标签页 UI）、T-0039（多草稿与会话恢复）；backlog Q16、Q17、Q18
 
 ## 背景
 
@@ -12,7 +13,7 @@ M2 要交付“多标签页”（`roadmap.md` §M2）。M1 的会话模型是单
 - `app/src/main/kotlin/com/hbcao/rcode/state/MainViewModel.kt` 只持有一个 `editorSession`、一个 `dirty`、一个 `documentId`、一个 `currentKey`；打开另一个文件是对同一个 `EditorSession` 调用 `open`，原地替换文本（`architecture.md` §3.3，T-0011 Q-T11-1）。
 - `core/crates/rcode-ffi/src/editor.rs` 的 `EditorSession` 本身是**一个**文档：`Mutex<Doc>` + `Mutex<SyntaxState>`，构造时创建一个空 `untitled.txt`。Rust 没有文档注册表，也没有文档 id。
 - `EditorView.showDocument(documentId)` 用 `documentId` 判断是否需要重置视口与行布局缓存；M1 的 `documentId` 由 Kotlin 在每次成功 `open` 后 `+1`（`EditorView.kt`、`MainViewModel.kt`）。
-- `DraftKey` 是 SAF URI 字符串；未命名文档使用哨兵 `"untitled"`（`platform/draft/DraftStore.kt`）。因此 M1 只能有一份未命名草稿。
+- M1 的 `DraftKey` 是 SAF URI 字符串；未命名文档使用哨兵 `"untitled"`，因此 M1 只能有一份未命名草稿。T-0039 已删除该类型，改为持久化 `tabId` 作为草稿主键（见 §1）。
 - `SyntaxHighlightController` 绑定单个 `EditorSession`，一个 worker 串行解析；`SyntaxEngine` 当前由每个 session 的 `SyntaxState` 各自持有。
 - 撤销历史上限是**每个文档** 64 MiB（`core/crates/rcode-buffer/src/history.rs` 的 `UNDO_BYTE_LIMIT`）。
 
@@ -25,12 +26,12 @@ Q16–Q18 已确认方向：
 ### 需要决定的点
 
 1. 多文档的权威归属：Rust 全局注册表，还是 Kotlin 持有多个 `EditorSession`。
-2. `documentId` 在 M2 中的含义，以及它与 `TabId`、`DraftKey` 的关系。
+2. `documentId` 在 M2 中的含义，以及它与 `tabId`、草稿身份的关系。
 3. 标签生命周期：打开、去重、关闭脏标签、关闭最后一个标签、新建未命名标签。
 4. 切换标签时哪些状态归 Rust、哪些归 Kotlin，以及 IME 组合输入如何处理。
 5. `SyntaxSession` / `HighlightCache` / `SyntaxEngine` 在标签切换时的生命周期。
 6. 跨标签撤销预算如何计量与裁剪，FFI 需要增加什么。
-7. 草稿 key 与标签的映射，以及多标签恢复时的顺序来源。
+7. 草稿 key 与标签的映射，以及多标签恢复时的顺序来源（T-0039 定为 `tabId` + `SessionSnapshot`）。
 8. 标签数量与内存的边界（硬上限还是软提示）。
 
 ### 约束
@@ -38,7 +39,7 @@ Q16–Q18 已确认方向：
 1. **文本权威在 Rust**（`architecture.md` §3.1）：Kotlin 不得为了切换标签缓存全文，也不得用“把文本搬到 Kotlin 再搬回去”实现多文档。
 2. **同步 FFI ≤ 4 ms**（`architecture.md` §3.4）：标签切换、打开、关闭都必须避免 O(文档长度) 的同步工作落在 UI 线程。
 3. **FFI 粗粒度**（`skills/uniffi-bridge`）：不按行、按字符增加接口；不把内部类型暴露给 Kotlin。
-4. **不破坏 M1 行为**：单标签下的打开、保存、草稿恢复、语法高亮、IME 行为不能回退；M1 的草稿文件必须仍可读取。
+4. **不破坏 M1 行为**：单标签下的打开、保存、草稿恢复、语法高亮、IME 行为不能回退；未发布的 M1 草稿格式（v1）不在兼容范围内，按版本号跳过而不迁移（T-0039 已确认）。
 5. **依赖与范围**：本 ADR 不新增第三方依赖；M2 功能范围仍以 `roadmap.md` §M2 的 7 项为准。
 
 ## 备选方案
@@ -93,7 +94,7 @@ Q16–Q18 已确认方向：
 | FFI 调用量 | 编辑、`viewport`、撤销/重做仍是一次普通调用，不增加文档 id 或逐行查找；切换标签只多一次重绑、一次 `viewport` 与语言/高亮调用；新增的 `history_bytes`/`trim_history_to` 只在防抖/切换/关闭时调用。 |
 | `SyntaxSession` | 每文档一个增量树，但只在前台存在；切走时取消解析并释放，切回时重建；共享 `SyntaxEngine` 不受影响。 |
 | Kotlin 复杂度 | 标签集合、活动标签、每标签 `dirty`/草稿/滚动状态、历史预算协调器、关闭/另存为异步状态机；`MainViewModel` 的单文档字段需要拆解。 |
-| 兼容性 | 现有编辑 FFI 不破坏；M1 草稿 `"untitled"` 仍可读；`documentId` 语义变化只影响 Kotlin 内部与测试。 |
+| 兼容性 | 现有编辑 FFI 不破坏；未发布的 v1 草稿按版本号跳过（不做迁移）；`documentId` 语义变化只影响 Kotlin 内部与测试。 |
 
 以下小节是约束性内容；具体类名、方法名可以在 T-0037–T-0039 中调整，但所有权、`documentId` 语义、预算与生命周期不得放宽。
 
@@ -103,47 +104,50 @@ Q16–Q18 已确认方向：
 
 ```kotlin
 class DocumentSession(
-    val tabId: Long,              // 稳定标签身份，持久化到工作区
+    val tabId: Long,              // 稳定标签身份，持久化到会话快照，也是草稿主键
     var documentId: Long,         // 会话身份，仅进程内，给 EditorView/布局缓存用
-    val session: EditorSessionApi,
-    var documentKey: DocumentKey?, // 文件支持的标签才有
-    var displayName: String,
-    var draftKey: DraftKey,
+    var session: EditorSessionApi,
+    var documentKey: DocumentKey?, // 已落盘的 SAF URI；null = 尚无 URI
+    var displayName: String,      // 文件名，默认 untitled.txt，与 URI 正交
     var lastSavedVersion: Long,
     var format: DocumentFormat,
-    var viewState: TabViewState,  // scrollX/scrollY 等纯视图状态
+    var path: String?,            // 头部可读路径；null = 无
+    var unloaded: Boolean,        // 启动占位：首次激活才装载
+    var viewState: TabViewState,  // caretByte/scrollX/scrollY 等纯视图状态
 )
 ```
 
-- **`TabId`**：标签身份，标签创建时分配，标签生命周期内不变；用于 UI 选中、草稿映射、工作区顺序、视图状态 map。T-0039 将它持久化。
-- **`DocumentId`**：一次 `EditorSession` 绑定的身份，进程内单调递增，**不持久化**。语义从 M1 的“每次成功 `open` +1”改为“每创建一个新的 `EditorSession` 分配一个”。保存/另存为不改变 `documentId`；同一文件的显式重载也不改变（以便 T-0051 恢复滚动/光标附近位置）；把新文件加载进一个已有标签（复用空白未命名标签）时分配新 `documentId`，让 `EditorView.showDocument` 重置视口与布局缓存。
-- **`DraftKey`**：文件标签继续使用 SAF URI 字符串；未命名标签使用 `untitled:<tabId>`。M1 的 `DraftKey.UNTITLED`（值 `"untitled"`）保留为兼容 key，由升级后第一个未命名标签或启动恢复的 M1 草稿使用；不要求修改草稿文件格式（key 仍是不透明字符串）。T-0039 负责具体的恢复与迁移。
-- **唯一性不变量**：同一时刻最多一个标签持有某个 `DraftKey`。文件标签按 `DocumentKey.uri` 去重，未命名标签按 `tabId` 生成不同 key。若将来出现同一文件的不同 URI 别名，允许同时打开，但必须在实现中显式处理（M2 不做 URI 规范化/别名解析）。
-- **活动标签**：`MainViewModel` 暴露 `activeTabId`、`tabs: StateFlow<List<TabUiState>>`，以及当前活动标签的投影（`documentState`、`dirty`、`editHistoryState` 等），以减小 `MainScreen` 的改动面。`dirty = session.version() != lastSavedVersion` 改为按标签计算，底栏与标签脏点都读当前活动标签。
+- **`tabId`**：标签身份，创建时分配，标签生命周期内不变、**永不复用**；用于 UI 选中、草稿主键、会话快照顺序、视图状态。T-0039 将它持久化。
+- **`documentId`**：一次 `EditorSession` 绑定的身份，进程内单调递增，**不持久化**。语义从 M1 的“每次成功 `open` +1”改为“每创建一个新的 `EditorSession` 分配一个”。保存/另存为不改变 `documentId`；同一文件的显式重载也不改变（以便 T-0051 恢复滚动/光标附近位置）；把新文件加载进一个已有标签（复用空白标签），或启动时把草稿/文件装载进快照占位会话时，分配新 `documentId`，让 `EditorView.showDocument` 重置视口与布局缓存。
+- **草稿身份**：草稿主键就是持久化的 `tabId`，不再有 `DraftKey`。`DraftRecord`/`DraftMetadata` 保存 `tabId` + 可空 `documentKey` + 路径/显示名/版本/时间/格式；`FileDraftStore` 的文件名是 `<tabId>.rcdraft`，头部 `tabId` 必须与请求一致，格式版本为 2。未发布的 v1 草稿按版本号跳过，不迁移。
+- **名称与 URI 正交**（ADR-0005 §8）：`displayName` 是标签名字（默认 `untitled.txt`）；`DocumentKey` 只表示已持久化的 SAF URI，`null` = 尚未落盘。禁止把文件名放进 `DocumentKey`。“用户命名但未保存”的标签就是 `documentKey == null && displayName != "untitled.txt"`。
+- **唯一性不变量**：`tabId` 全局唯一且不复用（新 id 的水位不低于所有已存在快照与草稿中的 id）。文件标签按 `DocumentKey.uri` 去重；若将来出现同一文件的不同 URI 别名，允许同时打开，但必须在实现中显式处理（M2 不做 URI 规范化/别名解析）。
+- **复用条件 `isReusableBlank`**：默认名 `untitled.txt` + 无 URI + 空缓冲 + 无未保存修改。用户命名过的标签即使无 URI 也不复用，避免打开文件时丢掉名字。
+- **活动标签**：`MainViewModel` 暴露 `activeTabId`、`tabs: StateFlow<List<TabUiState>>`，以及当前活动标签的投影（`documentState`、`dirty`、`editHistoryState` 等），以减小 `MainScreen` 的改动面。`dirty = session.version() != lastSavedVersion` 按标签计算，底栏与标签脏点都读当前活动标签。
 
 ### 2. 标签生命周期
 
-- **新建匿名标签**：创建 `EditorSession`、`tabId`、新 `documentId`、`DraftKey("untitled:<tabId>")`，内容为空；切换为活动标签。
+- **新建空白标签**：创建 `EditorSession`、`tabId`（新 id 水位之上）、新 `documentId`、空内容，`documentKey = null`，显示名默认为 `untitled.txt`；切换为活动标签。用户命名的新建（T-0062）只多传一个 `displayName`（如 `a.txt`），`documentKey` 仍为 `null`，直到另存为成功。
 - **打开文件**：
   1. 若 `DocumentKey.uri` 已在某个标签中打开，激活该标签，不创建第二个会话；这样也避免同一 URI 的两份草稿与两份并发写入。
-  2. 否则，若当前活动标签是**原始未命名标签**（从未编辑、从未保存、缓冲区为空、没有对应草稿），复用它：先完成文件读取/解码并在新会话中 `open` 成功，再关闭旧 `EditorSession`、把标签指向新会话与新 `documentId`，`tabId` 不变，`DraftKey` 改为新 URI；这避免“启动即空白标签 + 每次打开多一个标签”的杂物。读取期间若用户在该标签输入，改用新建标签，不得丢弃输入。
+  2. 否则，若当前活动标签满足 `isReusableBlank`（默认名 `untitled.txt`、无 URI、空缓冲、无未保存修改），复用它：先完成文件读取/解码并在新会话中 `open` 成功，再关闭旧 `EditorSession`、把标签指向新会话与新 `documentId`，`tabId` 不变（草稿槽位天然不变）；这避免“启动即空白标签 + 每次打开多一个标签”的杂物。读取期间若用户在该标签输入，改用新建标签，不得丢弃输入。
   3. 否则在末尾追加新标签并激活。
-- **打开失败**：新标签不保留，活动标签与旧会话不变；复用原始未命名标签时，因为旧会话直到新会话 `open` 成功后才关闭，失败自然回滚到打开前的空标签状态。
+- **打开失败**：新标签不保留，活动标签与旧会话不变；复用空白标签时，因为旧会话直到新会话 `open` 成功后才关闭，失败自然回滚到打开前的空标签状态。
 - **关闭标签**：
-  - 非脏标签：取消高亮、释放会话、删除草稿、移除视图状态，激活右邻标签；没有右邻则激活左邻。
-  - 脏标签：弹“保存 / 丢弃 / 取消”。选“取消”则关闭中止；选“保存”时，未命名或只读文档走 `ACTION_CREATE_DOCUMENT`，保存成功才关闭，另存为取消则关闭中止，保存失败则标签保留并显示错误；选“丢弃”则删除草稿并关闭。
-  - 关闭最后一个标签后，必须创建一个新的空未命名标签，保持“始终至少有一个编辑界面”，与 M1 的 `untitled.txt` 行为一致。
-  - 释放标签时，若同一 URI 仍被其它标签引用，延迟到最后一个引用关闭时再调用 `DocumentIo.release`；引用计数由 `DocumentSession` 持有者维护。M2 不允许同一 URI 多标签，但引用计数仍作为防御性约束保留（另存为、工作区切换可能引入共享 grant）。
-- **保存**：只保存活动标签；M2 不做“全部保存”。保存事务一次只允许一个（沿用 M1 的串行化），其它标签仍可编辑；保存期间关闭目标标签必须等待或拒绝。
-- **标签顺序**：新标签追加到末尾，关闭后删除；M2 不支持拖动重排、固定或分组。顺序来源见 T-0039 的工作区文件。
+  - 非脏标签：取消高亮、释放会话、删除该 `tabId` 的草稿、移除视图状态，激活右邻标签；没有右邻则激活左邻。未装载（`unloaded`）的标签同样可以直接关闭，不需要先读文件。
+  - 脏标签：弹“保存 / 丢弃 / 取消”。选“取消”则关闭中止；选“保存”时，无 URI 或只读文档走 `ACTION_CREATE_DOCUMENT`，保存成功才关闭，另存为取消则关闭中止，保存失败则标签保留并显示错误；选“丢弃”则删除该 `tabId` 的草稿并关闭。
+  - 关闭最后一个标签后，必须创建一个新的空 `untitled.txt` 标签，保持“始终至少有一个编辑界面”。
+  - 释放标签时，若同一 URI 仍被其它标签引用，延迟到最后一个引用关闭时再调用 `DocumentIo.release`；引用计数由 `DocumentSessionHost` 维护。M2 不允许同一 URI 多标签，但引用计数仍作为防御性约束保留（另存为、工作区切换可能引入共享 grant）。
+- **保存**：只保存活动标签；M2 不做“全部保存”。保存事务一次只允许一个（沿用 M1 的串行化），其它标签仍可编辑；保存期间关闭目标标签必须等待或拒绝。保存成功后删除该 `tabId` 的草稿并把快照中的 `dirty` 置为 `false`；另存为不改变 `tabId`。
+- **标签顺序**：新标签追加到末尾，关闭后删除；M2 不支持拖动重排、固定或分组。顺序由 T-0039 的 `SessionSnapshot` 提供，不是 T-0041 的文件夹工作区。
 - **系统入口**：`ACTION_OPEN_DOCUMENT` 与文件树点击遵循上述“已打开则激活，空白未命名则复用，否则新建”的规则。`ACTION_VIEW`/`ACTION_EDIT` 的入口在 T-0053（候选任务），不在本 ADR 范围。
 
 ### 3. 切换标签与视图状态
 
 - **Rust 权威状态**：文本、版本、撤销/重做、光标、选区、`DocumentFormat` 都在各标签自己的 `EditorSession` 里，切换不需要搬运或复制。切回标签时直接使用该会话的当前状态。
-- **Kotlin 视图状态**：每个标签保存 `TabViewState`，至少包含 `scrollX`、`scrollY`。若实现需要，可增加 `firstVisibleVisualRow` 作为软换行/字号变化后的锚点；M2 没有代码折叠，不定义 fold 状态。切换顺序必须是：
+- **Kotlin 视图状态**：每个标签保存 `TabViewState`，至少包含 `caretByte`、`scrollX`、`scrollY`。若实现需要，可增加 `firstVisibleVisualRow` 作为软换行/字号变化后的锚点；M2 没有代码折叠，不定义 fold 状态。`caretByte` 是 UTF-8 字节偏移，随会话快照持久化，只在 `open(payload)` 成功后用 `setSelection(caretByte, caretByte)` 恢复（不能先设光标）。切换顺序必须是：
   1. 提交活动标签的 IME 组合文本（调用与 `finishComposingText` 等价的路径），结束组合，保证输入不丢；
-  2. 保存当前 `EditorView` 的 `scrollX`/`scrollY` 到旧标签；
+  2. 保存当前 `EditorView` 的 `caretByte`/`scrollX`/`scrollY` 到旧标签；
   3. 重绑到新标签的 `EditorSession`（`EditorView.showDocument(newDocumentId)`）；
   4. 恢复新标签的滚动位置并按当前内容高度夹取；
   5. `restartInput`，让输入法重新查询新会话。
@@ -187,12 +191,14 @@ class DocumentSession(
   - 降到 180 MiB 以下后重置提示状态（迟滞），避免反复弹窗；
   - 检查时机：打开/新建/关闭/切换标签后，以及编辑后低频（约 2 s）检查；不在每次按键时遍历全部会话。
 - 该数值只是 UX 提示，不是进程内存上限：rope 开销、撤销历史、语法树、View 缓存都不在其中；M1 的 A3（单文件空闲内存 < 150 MB）不因本 ADR 改变。Android 进程被系统杀死时，草稿仍是兜底。
-- **草稿映射**：每个标签有自己的 `DraftAutosaveController`（或等价的按 key 管理），只允许活动标签的实例持有 pending/定时器。切走标签时对旧标签 `flushNow()`；允许该次写入在后台完成，完成后暂停，不阻塞切换。后台标签不再产生新的草稿写入；切回时恢复。关闭/丢弃时删除对应草稿；保存成功后删除旧 key 的草稿。
+- **草稿映射**：每个标签有自己的 `DraftAutosaveController`，主键是 `tabId`（与标签同寿、跨进程稳定、永不复用）。只允许活动标签的实例持有 pending/定时器；切走标签时对旧标签 `flushNow()`，允许该次写入在后台完成，不阻塞切换。后台标签不再产生新的草稿写入，切回时恢复。关闭/丢弃时删除该 `tabId` 的草稿；保存成功后也删除该 `tabId` 的草稿（另存为不改变 `tabId`，只占一个槽位）。
+- **会话快照**：T-0039 新增 `platform/session/SessionSnapshotStore`（`filesDir/session/session.rcsnap`），保存有序标签列表、活动标签、`nextTabId` 水位与每标签的 `tabId`/可空 `documentKey`/显示名/路径/`dirty`/`caretByte`/`scrollX`/`scrollY`。它是**会话快照**，不是 T-0041 的文件夹工作区，不包含文档正文。写入采用 `.tmp` + `renameTo` 的原子协议；读取校验 magic/版本/长度/`tabCount`/`tabId` 唯一性/活动标签/水位/浮点有限性，任一不符就删文件并当作没有快照。`state/session/SessionSnapshotWriter` 合并写入（同一时刻最多一个写协程，新快照替换 pending），`Activity.onStop` 调 `flushNow`；恢复完成前禁止写快照，避免占位标签覆盖旧快照。
 - **启动恢复（与 T-0039 的契约）**：
-  - 工作区文件保存有序的标签列表、活动标签、每个标签的 `tabId`、`DraftKey`、URI（如有）、显示名；`DraftRecord` 格式不变，顺序由工作区文件提供，不修改草稿二进制格式；
-  - 启动时先恢复标签集合、顺序与活动标签，只加载活动标签的内容（文件字节或草稿 payload）；非活动标签以空会话占位，首次激活时才读取文件或草稿（Q18）；
-  - 无工作区文件（首次升级）时按 M1 行为恢复最新一份草稿到单标签；`DraftKey.UNTITLED` 由该标签采用；
-  - 恢复出的标签分配新的 `documentId`，但保留持久化的 `tabId` 与 `DraftKey`；活动标签恢复草稿后仍标记为 dirty（沿用 Q-T23-6）。
+  - 严格顺序：`deleteExpired(now)` → `DraftStore.list()` → 会话快照 `read()`，都在 IO 上。有快照时按顺序 `restoreTabs`：沿用持久化 `tabId`、分配新 `documentId`、为每标签建 O(1) 空会话并标 `unloaded`；`nextTabId` 取 `max(快照 nextTabId, 快照内最大 tabId+1, 磁盘草稿最大 tabId+1)`，保证新 id 永不复用、永不命中孤儿草稿。
+  - **只装载活动标签**（Q18）：脏标签读自己的草稿（文件标签先 `adopt` 取得可写句柄，不读原文件），干净文件标签读原文件（授权丢失则只读），无 URI 标签无需 I/O；成功后恢复光标/滚动。其它标签首次激活时才开始装载，装载期间标签栏冻结并显示“正在读取”。
+  - **故障隔离**：草稿的 `documentKey` 必须与快照中该 `tabId` 的一致，否则视为孤儿删除；单份草稿损坏/CRC 失败/`open` 失败只删除该草稿并回退到原文件/空内容，标签保留（Q-T39-3），其它标签不受影响。恢复不弹对话框（Q-T39-6）。
+  - **无快照（首次升级/快照损坏）**：保留 M1 行为——按 `savedAtMillis` 取最新一份草稿恢复到单标签；文件草稿只 `adopt` 不读原文件；`lastSavedVersion = opened.version - 1` 保持 dirty；坏草稿删除并一次性提示。若该草稿的 `tabId` 与启动标签不同，写一份新 `tabId` 的副本后再删旧草稿，使后续快照与草稿一致。
+  - 恢复出的标签分配新 `documentId`；活动标签恢复草稿后仍标记为 dirty（沿用 Q-T23-6）。恢复全程在 `finally` 中 `resume()` 所有草稿控制器，冷启动不被草稿 I/O 阻塞；先重绑 `EditorView` 再允许高亮 worker 关闭启动会话。
 
 ### 7. 线程与 FFI 形状
 
@@ -214,12 +220,16 @@ class DocumentSession(
 以下不是 Q16–Q18 已经回答的内容，而是本 ADR 为落地必须补的决定；批准时可逐条确认或修改：
 
 - [x] 打开同一 URI 时激活已有标签，不创建第二个标签。
-- [x] 打开文件时复用“原始空白未命名标签”，其余情况新建标签。
+- [x] 打开文件时复用满足 `isReusableBlank` 的标签（默认名、无 URI、空、干净），其余情况新建标签。
 - [x] 菜单 “创建新文件” 可以创建带文件名（弹窗输入）的空白标签；“未命名标签”相当于一个文件名为 "untitled.txt" 的标签
 - [x] 保留单文档 64 MiB 历史硬上限，另加全局 128 MiB 软预算；全局策略由 Kotlin 协调器执行，Rust 只提供计量/裁剪。
 - [x] `SyntaxEngine` 进程级共享；`refresh_highlight` 增加可取消路径；小于等于 1 MiB 的文档切走时保留 span 缓存。
 - [x] 200 MiB 软提示、180 MiB 迟滞；关闭最后一个标签后自动创建空未命名标签。
 - [x] 标签切换不等待草稿写盘；允许切走时那次写入在后台完成。
+- [x] 草稿身份 = 持久化的 `tabId`，删除 `DraftKey`；草稿格式升到 v2，未发布的 v1 按版本跳过、不迁移。
+- [x] 草稿记录保留可空 `documentKey`；“名字”与“URI”正交，复用条件为 `isReusableBlank`（默认名 + 无 URI + 空 + 干净）。
+- [x] 启动恢复用 `SessionSnapshot`（不是 T-0041 的文件夹）：顺序/活动标签/`nextTabId`/光标/滚动；只装载活动标签，其它标签 `unloaded`、首次激活才读。
+- [x] 无快照时仍保留 M1 单草稿恢复；单份草稿损坏只影响该标签，不阻塞启动。
 
 ## 后果
 
@@ -232,7 +242,7 @@ class DocumentSession(
 
 - **负面 / 风险**：
   - 内存随标签数线性增长（rope、`VisualIndex`、每文档锁与元数据）；200 MiB 只是软提示，不是硬保证。
-  - Kotlin 状态显著变复杂：标签集合、活动标签、每标签 `dirty`/`lastSavedVersion`/`format`/`draftKey`/视图状态都需要正确迁移；M1 的 `MainViewModel` 单文档字段要拆解。
+  - Kotlin 状态显著变复杂：标签集合、活动标签、每标签 `dirty`/`lastSavedVersion`/`format`/草稿/`unloaded`/视图状态都需要正确迁移；M1 的 `MainViewModel` 单文档字段要拆解。
   - 全局历史预算的裁剪会让后台标签“突然不能撤销到更早”，且裁剪是异步防抖的，短时间内总量可能略超 128 MiB；需要明确的 UI 说明与测试。
   - 语法取消依赖 tree-sitter 的进度回调；若取消延迟不可接受，切换标签可能短暂等待旧解析，T-0037 必须实测。
   - 切换标签涉及 IME 组合提交；处理不当会丢字、重复提交或把组合下划线画到新文档。
@@ -242,7 +252,8 @@ class DocumentSession(
 - **需要跟进的任务**：
   - **T-0037**：实现 `DocumentSession` 持有者、每标签会话、`documentId` 新语义、高亮取消/释放、共享 `SyntaxEngine`、历史计量/裁剪 FFI 与 Kotlin 协调器；拆分 `MainViewModel` 的单文档字段。
   - **T-0038**：标签栏 UI、脏点、关闭三选、切换/恢复滚动、IME 组合提交时序；实现软提示 UI。
-  - **T-0039**：工作区文件（标签顺序 + 活动标签 + `DraftKey`）、多草稿恢复、`untitled:<tabId>` 与 M1 `"untitled"` 兼容。
+  - **T-0039**：草稿以持久化 `tabId` 为主键（v2 格式，v1 跳过）；`SessionSnapshot` 保存标签顺序/活动标签/水位/光标/滚动；启动只装载活动标签，其余懒加载；无快照时保留 M1 单草稿恢复。
+  - **T-0062**：“创建新文件”菜单 + 命名对话框，复用 `DocumentSessionHost.appendBlankTab(displayName)`；不在本 ADR 新增状态。
   - 更新 `architecture.md` §3.1/§3.3/§3.3.1/§3.4/§3.6，记录 `documentId` 新语义、每标签会话、共享引擎、全局历史预算与高亮取消。
   - 更新 ADR-0004 的“每 session 一个 engine”实现说明，改为共享 engine + 每文档增量树；ADR-0004 的 API、类别、失败语义不变。
   - 更新 M1 回归测试中对 `documentId`“每次 open +1”的假设，并为多标签新增：切换后文本/光标/选区/撤销互不串扰、关闭释放、后台不解析、历史预算裁剪、IME 组合切换、草稿恢复顺序。
