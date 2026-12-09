@@ -11,10 +11,13 @@ import kotlinx.coroutines.sync.Mutex
 /**
  * Pure view state of one tab (ADR-0005 §3); Rust owns text, caret and selection.
  *
+ * @property caretByte UTF-8 byte offset of the caret, persisted with the session
+ *   snapshot (T-0039); restored only after the payload was opened.
  * @property scrollX horizontal scroll in pixels as last seen by the active tab.
  * @property scrollY vertical scroll in pixels as last seen by the active tab.
  */
 data class TabViewState(
+    val caretByte: Int = 0,
     val scrollX: Float = 0f,
     val scrollY: Float = 0f,
 )
@@ -85,6 +88,12 @@ class DocumentSession(
     /** `true` while an IME composition is open; such a history is never trimmed. */
     @Volatile
     var isComposing: Boolean = false
+
+    /**
+     * `true` for a tab restored from the session snapshot whose content was not loaded
+     * yet (T-0039, Q18 lazy loading). The first activation reads its draft or file.
+     */
+    var unloaded: Boolean = false
 
     /** `true` while a save transaction targets this tab; never trimmed. */
     @Volatile

@@ -19,11 +19,16 @@ import com.hbcao.rcode.platform.document.WritableDocument
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
+import com.hbcao.rcode.platform.draft.NoOpDraftStore
+import com.hbcao.rcode.platform.session.SessionSnapshot
+import com.hbcao.rcode.platform.session.SessionSnapshotStore
+import com.hbcao.rcode.platform.session.SessionTab
 import com.hbcao.rcode.state.session.DocumentSession
 import com.hbcao.rcode.state.session.DocumentSessionHost
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.state.session.HistoryBudgetController
 import com.hbcao.rcode.state.session.MemoryPressureController
+import com.hbcao.rcode.state.session.SessionSnapshotWriter
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.state.session.TabViewState
 import kotlinx.coroutines.CancellationException
@@ -70,9 +75,15 @@ class MainViewModel(
      * in most JVM tests. The production activity passes a `FileDraftStore`.
      */
     private val draftStore: DraftStore? = null,
+    /**
+     * Application-private tab set of the previous process (T-0039); `null` disables the
+     * snapshot, as in most JVM tests. The production activity passes a
+     * `FileSessionSnapshotStore`.
+     */
+    private val snapshotStore: SessionSnapshotStore? = null,
 ) : ViewModel() {
     /** Tabs in display order and the active one (ADR-0005 §1); T-0038 renders them. */
-    private val documentHost = DocumentSessionHost(sessionFactory, logger)
+    private val documentHost = DocumentSessionHost(sessionFactory, logger = logger)
 
     /** Immutable tab snapshots for the (future) tab strip. */
     val tabs: StateFlow<List<TabUiState>> = documentHost.tabs
@@ -85,6 +96,12 @@ class MainViewModel(
 
     /** Session of the active tab; survives configuration changes with this ViewModel. */
     val editorSession: EditorSessionApi get() = activeDocument.session
+
+    /** Coalesced session-snapshot writes (T-0039); `null` when no store was injected. */
+    private val snapshotWriter =
+        snapshotStore?.let { store ->
+            SessionSnapshotWriter(store = store, scope = viewModelScope, ioDispatcher = ioDispatcher, logger = logger)
+        }
 
     private val _state = MutableStateFlow<MainUiState>(MainUiState.Loading)
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -167,6 +184,9 @@ class MainViewModel(
     /** Identity of the active `EditorSession`; assigned by the host, never incremented here. */
     private val documentId: Long get() = activeDocument.documentId
     private var openJob: Job? = null
+
+    /** Load of an unloaded restored tab; freezes the tab strip while it runs (T-0039). */
+    private var loadJob: Job? = null
 
     /** Format detected by the last `open`; drafts encode with it (Q-T22-2). */
     private var currentFormat: DocumentFormat
@@ -285,9 +305,12 @@ class MainViewModel(
         refreshEditHistory()
         documentHost.refresh()
         memoryPressureController.check()
-        // V1/V5 (T-0023): once the core version is on its way, restore the newest draft
-        // off the main thread; startup never waits for the draft I/O.
-        draftStore?.let { store -> viewModelScope.launch { recoverLatestDraft(store) } }
+        // V1/V5 (T-0023/T-0039): once the core version is on its way, restore the saved
+        // tab set (or the newest draft on first upgrade) off the main thread; startup
+        // never waits for the draft I/O.
+        if (draftStore != null || snapshotStore != null) {
+            viewModelScope.launch { recoverSession() }
+        }
     }
 
     /** Creates the per-tab autosave controller after the session was installed. */
@@ -346,6 +369,10 @@ class MainViewModel(
      */
     fun openDocument(key: DocumentKey) {
         if (openJob?.isActive == true) return
+        if (loadJob?.isActive == true) {
+            logger("open: ignored while another tab is loading (${key.uri})", null)
+            return
+        }
         if (_saveRequest.value != null || saveJob?.isActive == true) {
             logger("open: ignored while a save is pending (${key.uri})", null)
             return
@@ -402,6 +429,7 @@ class MainViewModel(
         refreshEditHistory()
         documentHost.refresh()
         if (dirty) scheduleDraft(version)
+        scheduleSnapshot()
         // T-0020: coalesces edits and parses on the background worker; scrolling and
         // caret moves never reach this method.
         syntaxHighlight.onVersionChanged(version)
@@ -662,6 +690,7 @@ class MainViewModel(
             syntaxHighlight.onDocumentOpened(session, document.displayName, closePrevious = stillReusable)
             historyBudget.checkSoon()
             memoryPressureController.check()
+            scheduleSnapshot()
             logger(
                 "open: read=${readNanos / NANOS_PER_MILLI}ms" +
                     " decode=${openNanos / NANOS_PER_MILLI}ms" +
@@ -734,7 +763,11 @@ class MainViewModel(
      * tap cannot start a second close.
      */
     val isTabStripFrozen: Boolean
-        get() = _closeRequest.value != null || pendingCloseTabId != null || _saveRequest.value != null
+        get() =
+            _closeRequest.value != null ||
+                pendingCloseTabId != null ||
+                _saveRequest.value != null ||
+                loadJob?.isActive == true
 
     /** Sum of the decoded sizes of all tabs, for the 200 MiB hint (ADR-0005 §6). */
     fun totalTabBytes(): Long = documentHost.allSessions().sumOf { it.byteLength.toLong() }
@@ -760,6 +793,7 @@ class MainViewModel(
         syntaxHighlight.onDocumentOpened(tab.session, null)
         historyBudget.checkSoon()
         memoryPressureController.check()
+        scheduleSnapshot()
     }
 
     /** Tab-strip click: activates [tabId] unless the strip is frozen (T-0038). */
@@ -822,7 +856,12 @@ class MainViewModel(
         val view = viewport ?: return
         if (view.isComposing()) view.commitComposition()
         val (x, y) = view.scrollOffsets()
-        tab.viewState = TabViewState(scrollX = x, scrollY = y)
+        tab.viewState =
+            TabViewState(
+                caretByte = tab.session.cursor().byteOffset,
+                scrollX = x,
+                scrollY = y,
+            )
     }
 
     /** Steps 3–5: rebind the editor to the active tab, restore its viewport, restart IME. */
@@ -860,6 +899,10 @@ class MainViewModel(
      *   or the previous tab is still saving).
      */
     fun activateSession(tabId: Long): DocumentSession? {
+        if (loadJob?.isActive == true) {
+            logger("activate: ignored while tab=${loadJob?.isActive} is loading", null)
+            return null
+        }
         val previous = activeDocument
         if (previous.tabId == tabId) return previous
         if (previous.isSaving) {
@@ -871,12 +914,46 @@ class MainViewModel(
         previous.draftAutosave?.flushNow()
         val next = documentHost.activate(tabId) ?: return null
         attachDraftAutosaveIfMissing(next)
+        if (next.unloaded) {
+            // Q18/Q-T39-3: the first activation reads the draft or the file.
+            beginLoad(next)
+            scheduleSnapshot()
+            return next
+        }
         bindActiveTabToView()
         publishActive()
         syntaxHighlight.onDocumentOpened(next.session, next.displayName.takeIf { next.documentKey != null })
         historyBudget.checkSoon()
         memoryPressureController.check()
+        scheduleSnapshot()
         return next
+    }
+
+    /**
+     * Loads an unloaded tab off the main thread, freezing the tab strip meanwhile
+     * (T-0039). The header shows the existing "reading" state; the tab is kept with
+     * empty content when the load fails (Q-T39-3).
+     */
+    private fun beginLoad(tab: DocumentSession) {
+        if (loadJob?.isActive == true) return
+        _openRequest.value = OpenRequest.Reading
+        loadJob =
+            viewModelScope.launch {
+                try {
+                    loadTabContent(tab)
+                    if (documentHost.activeSession === tab) {
+                        bindActiveTabToView()
+                        publishActive()
+                        syntaxHighlight.onDocumentOpened(tab.session, tab.displayName.takeIf { tab.documentKey != null })
+                        historyBudget.checkSoon()
+                        memoryPressureController.check()
+                    }
+                } finally {
+                    if (documentHost.activeSession === tab) _openRequest.value = null
+                    loadJob = null
+                }
+                scheduleSnapshot()
+            }
     }
 
     /**
@@ -890,6 +967,10 @@ class MainViewModel(
      */
     fun closeTab(tabId: Long) {
         val tab = documentHost.find(tabId) ?: return
+        if (loadJob?.isActive == true) {
+            logger("close: ignored while a tab is loading", null)
+            return
+        }
         if (tab.isSaving) {
             logger("close: ignored while tab=$tabId is saving", null)
             return
@@ -931,6 +1012,7 @@ class MainViewModel(
         }
         historyBudget.checkSoon()
         memoryPressureController.check()
+        scheduleSnapshot()
     }
 
     /**
@@ -939,7 +1021,7 @@ class MainViewModel(
      * file is written; a cancelled picker or a failed save keeps it open.
      */
     private fun saveBeforeClose(tab: DocumentSession) {
-        if (openJob?.isActive == true || saveJob?.isActive == true || _saveRequest.value != null) {
+        if (openJob?.isActive == true || saveJob?.isActive == true || loadJob?.isActive == true || _saveRequest.value != null) {
             logger("close: save ignored, another document operation is running", null)
             return
         }
@@ -1026,7 +1108,7 @@ class MainViewModel(
     fun saveAs(key: DocumentKey) {
         // A pending SaveAs request is exactly what this call answers, so it does not
         // block: only an open or a running transaction does.
-        if (openJob?.isActive == true || saveJob?.isActive == true || isSaving) {
+        if (openJob?.isActive == true || saveJob?.isActive == true || loadJob?.isActive == true || isSaving) {
             logger("save as: ignored, another document operation is running", null)
             return
         }
@@ -1051,28 +1133,28 @@ class MainViewModel(
         _recoveryOutcome.value = null
     }
 
-    // region draft recovery (T-0023)
+    // region session recovery (T-0023, T-0039)
 
     /**
-     * Restores the draft T-0022 wrote last, without asking: M1 shows the recovered text
-     * as the current dirty document (Q-T23-1, Q-T23-2).
+     * Restores the tab set of the previous process, or the newest draft when no
+     * snapshot exists (M1 upgrade path), without asking (Q-T23-1, Q-T39-6).
      *
-     * Draft I/O is paused for the whole attempt so autosave cannot overwrite the draft
-     * that is being read (V5, Q-T23-6); [DraftAutosaveController.resume] runs in
-     * `finally`, including on failure and cancellation.
+     * Strict order: expired drafts and stale `.tmp` files first, then one `list()` and
+     * one snapshot read; the active tab is the only payload loaded (Q18). Draft I/O is
+     * paused for every tab during the attempt so autosave cannot overwrite what is being
+     * read; `resume()` runs in `finally`, including on failure and cancellation.
      */
-    private suspend fun recoverLatestDraft(store: DraftStore) {
-        val autosave = draftAutosave ?: return
-        autosave.pause()
+    private suspend fun recoverSession() {
+        val store = draftStore ?: NoOpDraftStore
+        val snapshots = snapshotStore
+        documentHost.allSessions().forEach { it.draftAutosave?.pause() }
         try {
             val startupVersion = editorSession.version()
-            val drafts =
+            val listing =
                 try {
                     withContext(ioDispatcher) {
-                        // V1: strict order, expired drafts and stale .tmp files are gone
-                        // before the candidates are listed.
                         store.deleteExpired(System.currentTimeMillis())
-                        store.list()
+                        Listing(store.list(), snapshots?.read())
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -1080,14 +1162,277 @@ class MainViewModel(
                     logger("draft: listing for recovery failed", e)
                     return
                 }
-            // V5: no draft of any kind means the normal startup document stays; the older
-            // drafts of other tabs are kept untouched for the multi-tab recovery of T-0039.
-            val latest = drafts.maxByOrNull { it.savedAtMillis } ?: return
-            restoreDraft(store, latest, startupVersion)
+
+            val snapshot = listing.snapshot
+            if (snapshot != null) {
+                installSnapshot(store, snapshot, listing.drafts)
+            } else {
+                // No snapshot (first upgrade or corrupt file): keep the M1 behaviour and
+                // restore the newest draft into the single startup tab. Other drafts stay
+                // on disk for the next start.
+                documentHost.ensureNextTabIdAtLeast((listing.drafts.maxOfOrNull { it.tabId } ?: 0L) + 1)
+                val latest = listing.drafts.maxByOrNull { it.savedAtMillis } ?: return
+                restoreDraft(store, latest, startupVersion)
+            }
+            scheduleSnapshot()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Never swallow: a broken restore must not kill the editor surface.
+            logger("session: recovery failed", e)
+            _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Internal)
         } finally {
-            autosave.resume()
+            documentHost.allSessions().forEach { it.draftAutosave?.resume() }
         }
     }
+
+    /** The draft list and the snapshot, read together on the I/O dispatcher. */
+    private class Listing(
+        val drafts: List<DraftMetadata>,
+        val snapshot: SessionSnapshot?,
+    )
+
+    /**
+     * Installs the tab set of [snapshot] and loads **only** the active tab (Q18).
+     *
+     * The new tab id watermark is above every persisted id and every draft on disk, so a
+     * tab created after a crash cannot adopt an orphaned draft. Tabs other than the active
+     * one stay [DocumentSession.unloaded] until their first activation.
+     */
+    private suspend fun installSnapshot(
+        store: DraftStore,
+        snapshot: SessionSnapshot,
+        drafts: List<DraftMetadata>,
+    ) {
+        val maxDraftId = drafts.maxOfOrNull { it.tabId } ?: 0L
+        val watermark = maxOf(snapshot.nextTabId, maxDraftId + 1, (snapshot.tabs.maxOfOrNull { it.tabId } ?: 0L) + 1)
+        documentHost.restoreTabs(snapshot, nextTabIdWatermark = watermark)
+        documentHost.allSessions().forEach { tab ->
+            attachDraftAutosave(tab)
+            tab.documentKey?.let { documentHost.retainDocument(it) }
+        }
+
+        val active = documentHost.activeSession
+        loadTabContent(active)
+        publishActive()
+        // The startup session was replaced by the restored tabs; `closePrevious` lets the
+        // worker release and close it once any cancelled pass exits (ADR-0005 §4).
+        syntaxHighlight.onDocumentOpened(active.session, active.displayName.takeIf { active.documentKey != null }, closePrevious = true)
+        logger("session: restored ${snapshot.tabs.size} tabs, active=${active.tabId}", null)
+    }
+
+    /**
+     * Loads the content of an [DocumentSession.unloaded] tab on first activation
+     * (Q18, Q-T39-3).
+     *
+     * A dirty tab reads its draft; a clean file tab reads the file and takes its handle
+     * (a lost grant becomes read-only, Q-T23-3); a tab with neither stays empty without
+     * I/O. A missing or corrupt draft falls back to the file, and only when there is no
+     * file does the tab stay empty with the one-shot [openError]. The tab itself is kept
+     * alive in every failure case.
+     *
+     * @return `true` when the tab now has content (or nothing to load).
+     */
+    private suspend fun loadTabContent(tab: DocumentSession): Boolean {
+        if (!tab.unloaded) return true
+        val record = readDraftForLoad(tab.tabId)
+        val caret = tab.viewState.caretByte
+        try {
+            if (record == null) {
+                // The snapshot said dirty, so a draft was expected: it is corrupt or
+                // vanished. Drop it and fall back to the file (V6).
+                if (tab.dirty) deleteDraftQuietly(draftStore ?: NoOpDraftStore, tab.tabId)
+                return loadFromDisk(tab, caret)
+            }
+            if (record.documentKey != tab.documentKey) {
+                // The snapshot and the draft disagree: the draft belongs to another tab
+                // generation, so it must not leak across tabs (V6).
+                logger("draft: tab=${tab.tabId} has an orphan draft; deleting it", null)
+                deleteDraftQuietly(draftStore ?: NoOpDraftStore, record.tabId)
+                return loadFromDisk(tab, caret)
+            }
+            val writable = adoptDraftDocument(record.documentKey)
+            val opened = openDraftForLoad(tab, record)
+            if (opened == null) {
+                deleteDraftQuietly(draftStore ?: NoOpDraftStore, tab.tabId)
+                return loadFromDisk(tab, caret)
+            }
+            applyLoadedContent(
+                tab = tab,
+                documentKey = record.documentKey,
+                displayName = writable?.displayName ?: record.displayName,
+                path = writable?.path ?: record.path ?: record.documentKey?.uri.orEmpty(),
+                canWrite = writable?.canWrite == true,
+                document = writable?.savable,
+                opened = opened,
+                // Nothing was written to the file yet: keep the tab dirty (Q-T23-6).
+                savedVersion = opened.version - 1,
+                caret = caret,
+            )
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("session: loading tab=${tab.tabId} failed", e)
+            tab.unloaded = false
+            documentHost.refresh()
+            _openError.value = OpenFailure.Internal
+            return false
+        }
+    }
+
+    /** Loads a tab that has no draft: its file if it has a URI, otherwise nothing. */
+    private suspend fun loadFromDisk(
+        tab: DocumentSession,
+        caret: Int,
+    ): Boolean {
+        val key = tab.documentKey
+        if (key == null) {
+            // User-named but never saved: nothing to read, just stop being a placeholder.
+            tab.unloaded = false
+            tab.lastSavedVersion = tab.session.version()
+            documentHost.refresh()
+            return true
+        }
+        val document =
+            try {
+                withContext(ioDispatcher) { documentIo.open(key) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DocumentReadException) {
+                // Q-T39-3: keep the tab with empty content and show the failure once.
+                logger("session: reading tab=${tab.tabId} failed", e)
+                tab.unloaded = false
+                tab.canWrite = false
+                tab.document = null
+                tab.lastSavedVersion = tab.session.version()
+                documentHost.refresh()
+                _openError.value = readFailure(e)
+                return false
+            }
+        val opened =
+            try {
+                withContext(workDispatcher) { tab.session.open(document.bytes) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DocumentOpenException) {
+                logger("session: opening tab=${tab.tabId} failed", e)
+                tab.unloaded = false
+                tab.canWrite = false
+                tab.document = null
+                tab.lastSavedVersion = tab.session.version()
+                documentHost.refresh()
+                _openError.value = openFailure(e)
+                return false
+            }
+        applyLoadedContent(
+            tab = tab,
+            documentKey = key,
+            displayName = document.displayName,
+            path = document.path,
+            canWrite = document.canWrite,
+            document = document.savable,
+            opened = opened,
+            savedVersion = opened.version,
+            caret = caret,
+        )
+        return true
+    }
+
+    /** Publishes an opened payload into [tab] without replacing its session or viewport. */
+    private fun applyLoadedContent(
+        tab: DocumentSession,
+        documentKey: DocumentKey?,
+        displayName: String,
+        path: String,
+        canWrite: Boolean,
+        document: SavableDocument?,
+        opened: OpenedDocumentState,
+        savedVersion: Long,
+        caret: Int,
+    ) {
+        tab.documentKey = documentKey
+        tab.displayName = displayName
+        tab.path = path
+        tab.canWrite = canWrite
+        tab.document = document
+        tab.lastSavedVersion = savedVersion
+        tab.format = opened.format
+        tab.unloaded = false
+        restoreCaret(tab, caret)
+        documentHost.refresh()
+    }
+
+    /** Restores the persisted caret after `open` succeeded; the offset is clamped. */
+    private fun restoreCaret(
+        tab: DocumentSession,
+        caret: Int,
+    ) {
+        val clamped = caret.coerceIn(0, tab.session.byteLength())
+        tab.viewState = tab.viewState.copy(caretByte = clamped)
+        if (clamped > 0) tab.session.setSelection(clamped, clamped)
+    }
+
+    /** Reads a draft for lazy loading; a failure is only logged and returns `null`. */
+    private suspend fun readDraftForLoad(tabId: Long): DraftRecord? {
+        val store = draftStore ?: return null
+        return try {
+            withContext(ioDispatcher) { store.read(tabId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("draft: reading $tabId for loading failed", e)
+            null
+        }
+    }
+
+    /** Opens a draft payload for lazy loading; a failure is only logged. */
+    private suspend fun openDraftForLoad(
+        tab: DocumentSession,
+        record: DraftRecord,
+    ): OpenedDocumentState? =
+        try {
+            withContext(workDispatcher) { tab.session.open(record.payload) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DocumentOpenException) {
+            logger("draft: payload of tab=${record.tabId} cannot be opened; deleting it", e)
+            null
+        }
+
+    /** Recomputes and requests the session snapshot (T-0039). */
+    private fun scheduleSnapshot() {
+        val writer = snapshotWriter ?: return
+        if (documentHost.allSessions().isEmpty()) return
+        writer.schedule(currentSnapshot())
+    }
+
+    /** Writes the snapshot immediately; `Activity.onStop` calls this (T-0039). */
+    fun flushSessionSnapshot() {
+        val writer = snapshotWriter ?: return
+        val snapshot = currentSnapshot()
+        viewModelScope.launch { writer.flushNow(snapshot) }
+    }
+
+    /** The current tab set in the shape persisted by [SessionSnapshotStore]. */
+    private fun currentSnapshot(): SessionSnapshot =
+        SessionSnapshot(
+            activeTabId = documentHost.activeTabId.value,
+            nextTabId = documentHost.nextTabIdValue,
+            tabs =
+                documentHost.allSessions().map { tab ->
+                    SessionTab(
+                        tabId = tab.tabId,
+                        documentKey = tab.documentKey,
+                        displayName = tab.displayName,
+                        path = tab.path.ifEmpty { null },
+                        dirty = tab.dirty,
+                        caretByte = tab.viewState.caretByte,
+                        scrollX = tab.viewState.scrollX,
+                        scrollY = tab.viewState.scrollY,
+                    )
+                },
+        )
 
     /** Reads [metadata]'s payload, loads it into the session and publishes the outcome. */
     private suspend fun restoreDraft(
@@ -1252,6 +1597,7 @@ class MainViewModel(
     private fun beginSave(): Boolean {
         if (openJob?.isActive == true ||
             saveJob?.isActive == true ||
+            loadJob?.isActive == true ||
             _saveRequest.value != null ||
             _closeRequest.value != null ||
             pendingCloseTabId != null
@@ -1417,6 +1763,7 @@ class MainViewModel(
             // id never changes (a save-as keeps it), so there is exactly one draft slot.
             autosave.onSaved(tab.tabId, encoded.version)
         }
+        scheduleSnapshot()
         logger(
             "save: encode=${encodeNanos / NANOS_PER_MILLI}ms" +
                 " save=${saveNanos / NANOS_PER_MILLI}ms" +

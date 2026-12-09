@@ -4,6 +4,20 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### T-0039 (multi-draft recovery and session restore)
+- The app now reopens the tabs you left open, in the same order and with the same
+  active tab, after Android kills the process. The active tab's content and caret are
+  restored immediately; other tabs load when you first switch to them, so a large
+  number of open files does not slow down startup.
+- Unsaved text is protected per tab: every tab has its own draft, keyed by its stable
+  tab id, so opening the same file twice or leaving several named-but-unsaved tabs no
+  longer overwrites another tab's draft. Drafts written by older internal versions are
+  ignored; there is no migration.
+- A tab whose file was deleted, moved or lost its permission still comes back with the
+  unsaved text (read-only when there is no file) and the saved tabs around it are not
+  affected. Corrupt drafts or a corrupt tab snapshot fall back to the previous
+  single-document recovery instead of blocking startup.
+
 ### T-0038 (tab strip UI)
 - The editor now shows a tab strip under the app bar: every open document is a tab
   with its name, a dirty dot while it has unsaved edits and an always-visible close

@@ -4,6 +4,8 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.platform.document.DocumentKey
+import com.hbcao.rcode.platform.session.SessionSnapshot
+import com.hbcao.rcode.platform.session.SessionTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -257,6 +259,81 @@ class DocumentSessionHostTest {
         assertEquals("untitled.txt", next?.displayName)
         assertEquals(1L, next?.documentId)
         assertEquals("tab ids are never reused", 2L, next?.tabId)
+    }
+
+    @Test
+    fun `initialNextTabId is the first tab id and is never reused`() {
+        val host = DocumentSessionHost(Factory(), initialNextTabId = 10L)
+
+        assertEquals(10L, host.activeSession.tabId)
+        assertEquals(11L, host.appendBlankTab().tabId)
+        assertEquals(12L, host.appendBlankTab().tabId)
+    }
+
+    @Test
+    fun `restoreTabs keeps the ids and order, reassigns documentIds and stays unloaded`() {
+        val factory = Factory()
+        val host = DocumentSessionHost(factory)
+        val first = DocumentKey("content://test/a.txt")
+        val snapshot =
+            SessionSnapshot(
+                activeTabId = 5L,
+                nextTabId = 9L,
+                tabs =
+                    listOf(
+                        SessionTab(
+                            tabId = 5L,
+                            documentKey = first,
+                            displayName = "a.txt",
+                            path = first.uri,
+                            dirty = true,
+                            caretByte = 12,
+                            scrollX = 1.5f,
+                            scrollY = 99f,
+                        ),
+                        SessionTab(
+                            tabId = 7L,
+                            documentKey = null,
+                            displayName = "notes.txt",
+                            path = null,
+                            dirty = false,
+                        ),
+                    ),
+            )
+
+        host.restoreTabs(snapshot, nextTabIdWatermark = 12L)
+
+        assertEquals(listOf(5L, 7L), host.tabs.value.map { it.tabId })
+        assertEquals(5L, host.activeTabId.value)
+        assertEquals(listOf("a.txt", "notes.txt"), host.allSessions().map { it.displayName })
+        assertTrue("restored content is loaded on first activation", host.allSessions().all { it.unloaded })
+        assertEquals(listOf(1L, 2L), host.allSessions().map { it.documentId })
+        val restored = host.find(5L)!!
+        assertEquals(first, restored.documentKey)
+        assertEquals(TabViewState(caretByte = 12, scrollX = 1.5f, scrollY = 99f), restored.viewState)
+        val blank = host.find(7L)!!
+        assertNull(blank.documentKey)
+        assertEquals("notes.txt", blank.displayName)
+
+        // The watermark is above every draft id, so a new tab cannot hit an orphan.
+        assertEquals(12L, host.appendBlankTab().tabId)
+    }
+
+    @Test
+    fun `closing the last restored tab uses the injected watermark`() {
+        val host = DocumentSessionHost(Factory(), initialNextTabId = 1L)
+        host.restoreTabs(
+            SessionSnapshot(
+                activeTabId = 1L,
+                nextTabId = 2L,
+                tabs = listOf(SessionTab(1L, null, "untitled.txt", null, dirty = false)),
+            ),
+            nextTabIdWatermark = 8L,
+        )
+
+        val next = host.close(1L)
+
+        assertEquals(8L, next?.tabId)
     }
 
     @Test

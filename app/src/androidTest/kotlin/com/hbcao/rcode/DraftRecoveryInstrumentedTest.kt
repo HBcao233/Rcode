@@ -20,6 +20,9 @@ import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.WritableDocument
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.FileDraftStore
+import com.hbcao.rcode.platform.session.FileSessionSnapshotStore
+import com.hbcao.rcode.platform.session.SessionSnapshot
+import com.hbcao.rcode.platform.session.SessionTab
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.RecoveryOutcome
@@ -86,6 +89,67 @@ class DraftRecoveryInstrumentedTest {
         }
 
     @Test
+    fun theViewRestoresTheSnapshotTabSetAndOnlyTheActiveDraft() =
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val base = File(context.filesDir, "session-recovery-${System.nanoTime()}")
+            val session = UniffiEditorSession()
+            try {
+                val drafts = FileDraftStore(File(base, "drafts"))
+                val snapshots = FileSessionSnapshotStore(File(base, "session"))
+                drafts.write(untitledRecordFor(2L, "恢复二".toByteArray()))
+                val fileKey = DocumentKey("content://test/a.txt")
+                snapshots.write(
+                    SessionSnapshot(
+                        activeTabId = 2L,
+                        nextTabId = 3L,
+                        tabs =
+                            listOf(
+                                SessionTab(
+                                    tabId = 1L,
+                                    documentKey = fileKey,
+                                    displayName = "a.txt",
+                                    path = fileKey.uri,
+                                    dirty = false,
+                                ),
+                                SessionTab(
+                                    tabId = 2L,
+                                    documentKey = null,
+                                    displayName = "untitled.txt",
+                                    path = null,
+                                    dirty = true,
+                                    caretByte = 3,
+                                ),
+                            ),
+                    ),
+                )
+                val viewModel =
+                    MainViewModel(
+                        bridge = UniffiCoreBridge(),
+                        sessionFactory = instrumentedSessionFactory(session),
+                        // Only the active tab is loaded at startup, so any read is a bug.
+                        documentIo = UnusedDocumentIo,
+                        documentSaver = UnusedDocumentSaver,
+                        draftStore = drafts,
+                        snapshotStore = snapshots,
+                    )
+
+                withTimeout(RECOVERY_TIMEOUT_MILLIS) {
+                    while (viewModel.tabs.value.size < 2) delay(POLL_MILLIS)
+                }
+
+                assertEquals(listOf(1L, 2L), viewModel.tabs.value.map { it.tabId })
+                assertEquals(2L, viewModel.activeTabId.value)
+                assertEquals("恢复二", viewModel.editorSession.text())
+                assertTrue("the draft is not on disk, so the tab stays dirty", viewModel.dirty.value)
+                assertEquals(3, viewModel.editorSession.cursor().byteOffset)
+            } finally {
+                session.close()
+                base.deleteRecursively()
+            }
+        }
+
+    @Test
     fun theActivityShowsTheRestoredDraftAsDirty() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = FileDraftStore(File(context.filesDir, APP_DRAFT_DIRECTORY))
@@ -111,9 +175,14 @@ class DraftRecoveryInstrumentedTest {
             viewModel.recoveryOutcome.value
         }
 
-    private fun untitledRecord(payload: ByteArray): DraftRecord =
+    private fun untitledRecord(payload: ByteArray): DraftRecord = untitledRecordFor(TAB_ID, payload)
+
+    private fun untitledRecordFor(
+        tabId: Long,
+        payload: ByteArray,
+    ): DraftRecord =
         DraftRecord(
-            tabId = TAB_ID,
+            tabId = tabId,
             documentKey = null,
             path = null,
             displayName = "untitled.txt",

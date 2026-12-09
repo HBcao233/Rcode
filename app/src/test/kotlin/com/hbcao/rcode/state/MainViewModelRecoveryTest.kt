@@ -13,6 +13,10 @@ import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
 import com.hbcao.rcode.platform.draft.DraftWriteResult
+import com.hbcao.rcode.platform.session.SessionSnapshot
+import com.hbcao.rcode.platform.session.SessionSnapshotStore
+import com.hbcao.rcode.platform.session.SessionTab
+import com.hbcao.rcode.state.session.EditorSessionFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -321,6 +325,159 @@ class MainViewModelRecoveryTest {
             assertFalse(viewModel.dirty.value)
         }
 
+    @Test
+    fun `a snapshot restores the tab set and loads only the active tab`() =
+        runTest {
+            val keyA = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(keyA, "disk alpha") }
+            val draft =
+                DraftRecord(
+                    tabId = 2L,
+                    documentKey = null,
+                    path = null,
+                    displayName = "untitled.txt",
+                    documentVersion = 3,
+                    savedAtMillis = 1,
+                    format = FORMAT,
+                    payload = "recovered".toByteArray(),
+                )
+            val store = RecoveryDraftStore(listOf(draft))
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(
+                        activeTabId = 2L,
+                        nextTabId = 3L,
+                        tabs = listOf(fileTab(1L, keyA), untitledTab(2L, dirty = true, caretByte = 5)),
+                    ),
+                )
+            val factory = RecordingFactory()
+            val viewModel = newViewModel(io = io, store = store, snapshotStore = snapshots, factory = factory)
+            advanceUntilIdle()
+
+            assertEquals(listOf(1L, 2L), viewModel.tabs.value.map { it.tabId })
+            assertEquals(2L, viewModel.activeTabId.value)
+            assertEquals("recovered", viewModel.editorSession.text())
+            assertTrue("the draft was not saved, so the tab stays dirty", viewModel.dirty.value)
+            assertEquals("the caret is restored after open", 5, viewModel.editorSession.cursor().byteOffset)
+            assertEquals("background tabs are not read at startup", 0, io.openCount)
+
+            // The background tab loads on its first activation, once.
+            viewModel.activateSession(1L)
+            advanceUntilIdle()
+            assertEquals(1, io.openCount)
+            assertEquals("disk alpha", viewModel.editorSession.text())
+            assertFalse(viewModel.dirty.value)
+
+            viewModel.activateSession(2L)
+            advanceUntilIdle()
+            assertEquals("an already loaded tab is not read again", 1, io.openCount)
+            assertEquals("recovered", viewModel.editorSession.text())
+
+            val written = snapshots.written.last()
+            assertEquals(2L, written.activeTabId)
+            assertEquals(listOf(1L, 2L), written.tabs.map { it.tabId })
+            assertTrue("the watermark must not go back", written.nextTabId > 2L)
+            assertTrue(written.tabs.first { it.tabId == 2L }.dirty)
+        }
+
+    @Test
+    fun `a dirty file tab is restored from its draft without reading the file`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "on disk", displayName = "a.txt") }
+            val store = RecoveryDraftStore(listOf(draft(key.uri, "recovered", tabId = 1L)))
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, key, dirty = true))),
+                )
+            val viewModel = newViewModel(io = io, store = store, snapshotStore = snapshots, factory = RecordingFactory())
+            advanceUntilIdle()
+
+            assertEquals("recovered", viewModel.editorSession.text())
+            assertEquals(0, io.openCount)
+            assertEquals(listOf(key), io.adopted)
+            assertTrue(viewModel.dirty.value)
+            assertSame(io.savables.getValue(key), viewModel.currentDocument)
+            assertEquals("a.txt", viewModel.documentState.value.fileName)
+            assertEquals(key.uri, viewModel.documentState.value.path)
+        }
+
+    @Test
+    fun `an orphan draft is deleted and the tab falls back to its file`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "disk alpha") }
+            val orphan = draft("content://test/other.txt", "stale", tabId = 1L)
+            val store = RecoveryDraftStore(listOf(orphan))
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, key, dirty = true))),
+                )
+            val viewModel = newViewModel(io = io, store = store, snapshotStore = snapshots, factory = RecordingFactory())
+            advanceUntilIdle()
+
+            assertEquals(listOf(1L), store.deleted)
+            assertEquals("disk alpha", viewModel.editorSession.text())
+            assertFalse(viewModel.dirty.value)
+            assertEquals(1, io.openCount)
+        }
+
+    @Test
+    fun `an unreadable draft falls back to the file`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "disk alpha") }
+            val store = RecoveryDraftStore(listOf(draft(key.uri, "stale", tabId = 1L)))
+            store.readResult = { null }
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, key, dirty = true))),
+                )
+            val viewModel = newViewModel(io = io, store = store, snapshotStore = snapshots, factory = RecordingFactory())
+            advanceUntilIdle()
+
+            assertEquals("disk alpha", viewModel.editorSession.text())
+            assertFalse(viewModel.dirty.value)
+            assertEquals(1, io.openCount)
+            assertEquals("the unreadable draft is dropped", listOf(1L), store.deleted)
+        }
+
+    @Test
+    fun `a clean user-named tab without a URI keeps its name and does no IO`() =
+        runTest {
+            val io = FakeDocumentIo()
+            val store = RecoveryDraftStore()
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(
+                        activeTabId = 4L,
+                        nextTabId = 5L,
+                        tabs = listOf(untitledTab(4L, displayName = "a.txt")),
+                    ),
+                )
+            val viewModel = newViewModel(io = io, store = store, snapshotStore = snapshots, factory = RecordingFactory())
+            advanceUntilIdle()
+
+            assertEquals("a.txt", viewModel.documentState.value.fileName)
+            assertNull(viewModel.documentState.value.path)
+            assertEquals("", viewModel.editorSession.text())
+            assertEquals(0, io.openCount)
+            assertFalse(viewModel.dirty.value)
+        }
+
+    @Test
+    fun `a corrupt snapshot falls back to the M1 recovery path`() =
+        runTest {
+            val store = RecoveryDraftStore(listOf(untitledDraft("stale draft", savedAt = 1)))
+            val snapshots = RecordingSnapshotStore(snapshot = null)
+            val viewModel = newViewModel(store = store, snapshotStore = snapshots)
+            advanceUntilIdle()
+
+            assertEquals("stale draft", viewModel.editorSession.text())
+            assertTrue(viewModel.dirty.value)
+            assertEquals(RecoveryOutcome.Restored("untitled.txt"), viewModel.recoveryOutcome.value)
+        }
+
     private fun draft(
         key: String,
         text: String,
@@ -356,21 +513,52 @@ class MainViewModelRecoveryTest {
 
     private fun keyOf(record: DraftRecord): DocumentKey = record.documentKey!!
 
+    private fun fileTab(
+        tabId: Long,
+        key: DocumentKey,
+        dirty: Boolean = false,
+        caretByte: Int = 0,
+    ) = SessionTab(
+        tabId = tabId,
+        documentKey = key,
+        displayName = key.uri.substringAfterLast('/'),
+        path = key.uri,
+        dirty = dirty,
+        caretByte = caretByte,
+    )
+
+    private fun untitledTab(
+        tabId: Long,
+        dirty: Boolean = false,
+        caretByte: Int = 0,
+        displayName: String = "untitled.txt",
+    ) = SessionTab(
+        tabId = tabId,
+        documentKey = null,
+        displayName = displayName,
+        path = null,
+        dirty = dirty,
+        caretByte = caretByte,
+    )
+
     private fun TestScope.newViewModel(
         io: DocumentIo = FakeDocumentIo(),
         session: EditorSessionApi = FakeEditorSession(),
         store: DraftStore,
         saver: DocumentSaver = FakeDocumentSaver(),
+        snapshotStore: SessionSnapshotStore? = null,
+        factory: EditorSessionFactory = testSessionFactory(session),
     ): MainViewModel {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         return MainViewModel(
             bridge = FakeBridge(),
-            sessionFactory = testSessionFactory(session),
+            sessionFactory = factory,
             documentIo = io,
             documentSaver = saver,
             workDispatcher = dispatcher,
             ioDispatcher = dispatcher,
             draftStore = store,
+            snapshotStore = snapshotStore,
         )
     }
 
@@ -432,4 +620,26 @@ private class RecoveryDraftStore(
     override suspend fun deleteExpired(nowMillis: Long) {
         calls += "deleteExpired"
     }
+}
+
+/** A snapshot store whose reads return [snapshot]; records every write. */
+private class RecordingSnapshotStore(
+    var snapshot: SessionSnapshot? = null,
+) : SessionSnapshotStore {
+    val written = mutableListOf<SessionSnapshot>()
+
+    override suspend fun read(): SessionSnapshot? = snapshot
+
+    override suspend fun write(snapshot: SessionSnapshot): Boolean {
+        this.snapshot = snapshot
+        written += snapshot
+        return true
+    }
+}
+
+/** Returns a fresh [FakeEditorSession] per tab, so multi-tab recovery isolates text. */
+private class RecordingFactory : EditorSessionFactory {
+    val created = mutableListOf<FakeEditorSession>()
+
+    override fun create(): EditorSessionApi = FakeEditorSession().also { created += it }
 }

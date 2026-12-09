@@ -49,6 +49,8 @@
 | 草稿（draft） | 应用私有目录中可恢复的未保存内容：以持久化 `tabId` 为主键的 `DraftRecord`（可空 `documentKey`、路径、显示名、文档版本、写入时间、`DocumentFormat`、payload）。payload 是 `EditorSession.encode(format())` 的输出，恢复时直接 `open(payload)` |
 | 草稿主键（draft id） | 草稿所属标签的持久化 `tabId`：跨进程稳定、永不复用，`FileDraftStore` 用它作文件名（`<tabId>.rcdraft`）并写入文件头，读取时两处必须一致。M1 的 `DraftKey`（SAF URI 或 `"untitled"` 哨兵）已于 T-0039 删除 |
 | 草稿写入协议（draft write protocol） | 写同目录 `.tmp` → flush → 尽力 `fd.sync()` → `renameTo` 目标；任一步失败都删除 `.tmp` 并保留上一份草稿（A9）。`write` 对 `documentVersion` 不递增的请求返回 `Skipped` |
-| 恢复（restore） | 启动时把 `savedAtMillis` 最新的一份草稿 `read` 出来，直接 `EditorSession.open(payload)` 替换启动文档。M1 不弹恢复对话框、只恢复一份；多草稿、多标签页、原文件变化检测留到 M2（T-0023） |
+| 会话快照（session snapshot） | `SessionSnapshot`：上一进程的标签集合（顺序、活动标签、`nextTabId` 水位）与每标签的 `SessionTab`（`tabId`、可空 `documentKey`、显示名、路径、`dirty`、光标字节、滚动像素）。存于 `filesDir/session/session.rcsnap`，不包含正文，与 T-0041 的文件夹工作区无关（T-0039） |
+| 懒加载（lazy loading） | 启动只装载活动标签的内容，其它标签以空会话占位并标 `unloaded = true`；首次激活才读草稿或原文件。装载期间标签栏冻结，失败只影响该标签（Q18、Q-T39-3） |
+| 恢复（restore） | 启动时优先按会话快照恢复标签集合与活动标签，只装载活动标签：脏标签读草稿、干净文件标签读原文件、无 URI 标签不 IO。无快照时走 M1 行为：恢复 `savedAtMillis` 最新的一份草稿到单标签。都不弹对话框（T-0023、T-0039） |
 | 恢复后脏状态（recovered dirty） | 恢复内容尚未写入原文件，所以用 `lastSavedVersion = opened.version - 1` 使 `dirty = true`；保存成功后 T-0022 的 `onSaved` 把 `lastSavedVersion` 更正为 `encoded.version` 并删除草稿 |
 | 丢弃（discard） | 放弃未保存的修改并删除对应草稿。M1 不新增“丢弃”入口：通过“打开另一个文件 → 确认放弃”或让草稿 7 天过期完成（Q-T23-4） |

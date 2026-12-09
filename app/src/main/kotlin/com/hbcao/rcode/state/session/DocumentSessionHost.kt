@@ -4,6 +4,7 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SavableDocument
+import com.hbcao.rcode.platform.session.SessionSnapshot
 import com.hbcao.rcode.state.DocumentUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,11 +36,13 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 class DocumentSessionHost(
     private val sessionFactory: EditorSessionFactory,
+    /** First tab id; startup passes a watermark above every id on disk (T-0039). */
+    initialNextTabId: Long = 1L,
     private val logger: (String, Throwable?) -> Unit = { _, _ -> },
 ) {
     /** Copy-on-write: the highlight worker may check references while the UI mutates. */
     private val sessions = CopyOnWriteArrayList<DocumentSession>()
-    private var nextTabId: Long = 1L
+    private var nextTabId: Long = initialNextTabId
     private var nextDocumentId: Long = 0L
 
     private val _tabs = MutableStateFlow<List<TabUiState>>(emptyList())
@@ -67,6 +70,17 @@ class DocumentSessionHost(
 
     /** All tabs in order; callers must not mutate the returned list. */
     fun allSessions(): List<DocumentSession> = sessions.toList()
+
+    /** Next id a new tab will get; the session snapshot records it (T-0039). */
+    val nextTabIdValue: Long get() = nextTabId
+
+    /**
+     * Raises the id watermark so new tabs cannot collide with a draft left by a killed
+     * process. It never lowers the watermark (T-0039).
+     */
+    fun ensureNextTabIdAtLeast(watermark: Long) {
+        if (watermark > nextTabId) nextTabId = watermark
+    }
 
     /** The tab backed by [uri], or `null`; the open flow activates it instead of reading. */
     fun findByUri(uri: String): DocumentSession? = sessions.firstOrNull { it.documentKey?.uri == uri }
@@ -169,8 +183,72 @@ class DocumentSessionHost(
         tab.lastSavedVersion = version
         tab.format = format
         tab.viewState = TabViewState()
+        tab.unloaded = false
         publish()
         return tab
+    }
+
+    /**
+     * Replaces the startup tab with the tabs of [snapshot] (T-0039).
+     *
+     * Every restored tab gets a fresh empty `EditorSession` (`create()` is O(1)) and a
+     * new `documentId`, but keeps its persisted `tabId`; content is not loaded here, so
+     * [DocumentSession.unloaded] stays `true` until the tab is activated. The persisted
+     * caret and scroll are copied into [DocumentSession.viewState].
+     *
+     * The startup tab's session is **not** closed here: it is still referenced by the
+     * highlight controller, which releases and closes it after the first
+     * `onDocumentOpened` (ADR-0005 §4).
+     *
+     * @param nextTabIdWatermark lower bound for the next tab id, usually chosen above
+     *   every draft on disk so a new tab can never reuse an orphaned draft.
+     */
+    fun restoreTabs(
+        snapshot: SessionSnapshot,
+        nextTabIdWatermark: Long = 0L,
+    ) {
+        require(snapshot.tabs.isNotEmpty()) { "a session snapshot needs at least one tab" }
+        sessions.clear()
+        sessions.clear()
+        documentReferences.clear()
+
+        for (saved in snapshot.tabs) {
+            val session = sessionFactory.create()
+            val tab =
+                appendTab(
+                    session = session,
+                    tabId = saved.tabId,
+                    documentKey = saved.documentKey,
+                    displayName = saved.displayName,
+                    path = saved.path.orEmpty(),
+                    canWrite = false,
+                    document = null,
+                    version = if (saved.dirty) session.version() - 1 else session.version(),
+                    format = session.format(),
+                )
+            tab.unloaded = true
+            tab.viewState =
+                TabViewState(
+                    caretByte = saved.caretByte,
+                    scrollX = saved.scrollX,
+                    scrollY = saved.scrollY,
+                )
+        }
+
+        nextTabId =
+            maxOf(
+                nextTabId,
+                snapshot.nextTabId,
+                nextTabIdWatermark,
+                (snapshot.tabs.maxOfOrNull { it.tabId } ?: 0L) + 1,
+            )
+        _activeTabId.value =
+            if (sessions.any { it.tabId == snapshot.activeTabId }) {
+                snapshot.activeTabId
+            } else {
+                sessions.first().tabId
+            }
+        publish()
     }
 
     /**

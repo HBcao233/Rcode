@@ -17,6 +17,7 @@ import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.AtomicDocumentSaver
 import com.hbcao.rcode.platform.document.ContentResolverDocumentIo
 import com.hbcao.rcode.platform.draft.FileDraftStore
+import com.hbcao.rcode.platform.session.FileSessionSnapshotStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.ui.MainScreen
@@ -62,6 +63,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Q-T22-1: leaving the app is a pause, so the pending draft must reach disk.
         viewModel.flushDraftNow()
+        // T-0039: persist the tab set (order, active tab, caret, watermark) as well.
+        viewModel.flushSessionSnapshot()
         super.onStop()
     }
 
@@ -86,6 +89,8 @@ class MainActivity : ComponentActivity() {
             // Drafts live in the private files directory and never leave the device
             // (Q5, T-0022).
             draftStore = FileDraftStore(File(filesDir, DRAFT_DIRECTORY), logger = ::log),
+            // T-0039: the tab set of the previous process (not the folder workspace).
+            snapshotStore = FileSessionSnapshotStore(File(filesDir, SESSION_DIRECTORY), logger = ::log),
             logger = ::log,
         )
 
@@ -101,6 +106,9 @@ class MainActivity : ComponentActivity() {
 
         /** Directory under `filesDir` that holds draft files (T-0022). */
         const val DRAFT_DIRECTORY = "drafts"
+
+        /** Directory under `filesDir` that holds the tab-set snapshot (T-0039). */
+        const val SESSION_DIRECTORY = "session"
 
         /** Q-T22-6: the second Back press must arrive within this window. */
         const val EXIT_CONFIRM_WINDOW_MS = 2_000L
