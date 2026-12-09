@@ -3,10 +3,10 @@
 - **ID**：T-0064
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Ready（2026-12-09 起草；ADR-0003 §1 的修订需人类批准后才能实现）
+- **状态**：Ready（2026-12-09 起草；ADR-0007 当前为 Proposed，待人类批准为 Accepted 后实现；ADR-0003 不修改）
 - **负责人**：未领取
 - **分支**：未创建；建议实现分支 `feat/m2-t64-tab-width-soft-tabs`（任务单分支 `docs/m2-t64-tab-width-soft-tabs-task`）
-- **依赖**：T-0048（`tab_width` / `soft_tabs` 键、默认值 4 / `true`、范围 1..8 已落地）；ADR-0003（§1 需修订，见 Q-T64-1）；T-0037 / T-0038（每标签一个 `EditorSession`、标签切换时序）；反向被 T-0049 依赖
+- **依赖**：T-0048（`tab_width` / `soft_tabs` 键、默认值 4 / `true`、范围 1..8 已落地）；**ADR-0007**（新增，取代 ADR-0003 §1 的 `tab = 4` 条款，见 Q-T64-1）；T-0037 / T-0038（每标签一个 `EditorSession`、标签切换时序）；ADR-0005 §3（视图设置只立即应用活动标签，后台标签激活时安装）；反向被 T-0049 依赖
 - **涉及模块**：`core/crates/rcode-buffer`（`wrap`、`VisualIndex`）、`core/crates/rcode-ffi`（`EditorSession` 新方法）、`app/editor`、`app/state`、`app/ui/MainScreen`、`platform/settings`（只读消费，不改存储层）
 - **相关 skill**：rust-core、uniffi-bridge、editor-rendering、kotlin-compose-ui、testing-qa
 
@@ -14,7 +14,7 @@
 
 M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行、Tab、主题都要在重启后保留。T-0048 已经交付存储层，`tab_width`（Int，默认 4，1..8）与 `soft_tabs`（Boolean，默认 `true`）已经能跨进程读写，但**没有任何代码消费它们**：当前 Tab 行为与显示宽度仍硬编码为 4 个空格 / 4 列。
 
-把 `tab=4` 改成可配置会同时影响两侧的列模型（Rust 折行索引 + Kotlin 绘制/命中）、布局缓存失效、插入语义和标签切换后的会话状态，属于架构级变更。ADR-0003 §1 已经把“`tab` 展开为 4 列，不是 tab stop”记为决策，因此本任务必须先修订 ADR（人类批准），再实现。
+把 `tab=4` 改成可配置会同时影响两侧的列模型（Rust 折行索引 + Kotlin 绘制/命中）、布局缓存失效、插入语义和标签切换后的会话状态，属于架构级变更。ADR-0003 §1 已经把“`tab` 展开为 4 列，不是 tab stop”记为决策。人类负责人已指定**新增 ADR-0007、ADR-0003 原文不修改**（2026-12-09），因此本任务以 ADR-0007 为 tab 宽度的权威依据，批准后再实现。
 
 本任务只交付 **Tab 宽度与软/硬 Tab 的行为与接线**；设置页控件、文案与全量设置接线仍属 T-0049。默认值保持现状（宽 4、插空格），所以不改变老用户看到的行为。
 
@@ -58,9 +58,10 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 
 ### 包含
 
-1. **ADR 修订**
-   - 按 Q-T64-1 的结论修订 ADR-0003 §1（或新增 ADR），把“tab = 4”改为“tab 宽度可配置，默认 4，范围 1..8，固定列宽而非 tab stop”，并记录对 §2（折行）、§5（`set_wrap_columns`）、§7（缓存失效）、§10（一致性用例）的影响。
-   - 修订需人类批准为 Accepted 后才能合并；不得在实现期间私自改 ADR 状态。
+1. **ADR-0007（新增；ADR-0003 不修改）**
+   - 新增 `decisions/0007-configurable-tab-width.md`：把“tab 宽度可配置（默认 4，1..8，固定列宽而非 tab stop）”与“软/硬 Tab 插入语义”记为决策，并声明**只取代 ADR-0003 §1 的 `tab = 4` 条款**；记录对 ADR-0003 §2（折行）、§5（`set_wrap_columns`）、§7（缓存失效）、§10（一致性用例）的影响。
+   - 按人类决定，**不修改 ADR-0003 的正文与状态**；T-0064 的代码注释与测试引用 ADR-0007。
+   - ADR-0007 需人类批准为 Accepted 后才能合并实现；实现期间不得私自改 ADR 状态。
 
 2. **Rust 列模型参数化（`rcode-buffer`）**
    - `char_columns` / `display_columns` / `wrap_line` / `wrap_line_metrics`（含 `cluster_columns`）接受 tab 宽度参数；默认 4，合法范围 1..8，越界在入口夹取。
@@ -125,7 +126,7 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
   - `MainViewModel`：假的 `SettingsRepository` 发 `tabWidth` / `softTabs` 后更新 `editorViewSettings`，并调用当前会话的 `setTabWidth`（假 `EditorSession` 记录调用）；切标签/新标签的激活路径按当前宽度同步。
   - 既有 458 个 JVM 用例不回归。
 - **跨语言对照**
-  - ADR-0003 §10 的共享 fixture 目前不存在（`core/tests/fixtures/soft-wrap/` 缺失）。本任务至少用一份**同一组输入/期望值**的镜像测试锁定 1..8 宽度的 Rust/Kotlin 列数；若实现成本可接受，新增 `core/tests/fixtures/tab-widths/`（纯文本 + 期望列/段边界，Rust 与 Kotlin 仪器测试读取），并在 ADR 修订中记录该文件格式。不得只测一侧。
+  - ADR-0003 §10 的共享 fixture 目前不存在（`core/tests/fixtures/soft-wrap/` 缺失）。本任务至少用一份**同一组输入/期望值**的镜像测试锁定 1..8 宽度的 Rust/Kotlin 列数；若实现成本可接受，新增 `core/tests/fixtures/tab-widths/`（纯文本 + 期望列/段边界，Rust 与 Kotlin 仪器测试读取），并在 ADR-0007 中记录该文件格式。不得只测一侧。
 - **仪器测试**
   - 更新受影响的 `:app:compileDebugAndroidTestKotlin` 编译用例（布局/高亮/键位）。无设备（Q32），`connectedDebugAndroidTest` 记阻塞；有设备时补“非 4 宽下光标/选区/命中/软换行”一条端到端用例。
 - **性能**
@@ -141,22 +142,19 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 `app/src/main/kotlin/com/hbcao/rcode/ui/MainScreen.kt`、`app/src/main/kotlin/com/hbcao/rcode/MainActivity.kt`、
 `app/src/main/kotlin/com/hbcao/rcode/editor/EditorSessionApi.kt`、`app/src/main/kotlin/com/hbcao/rcode/bridge/UniffiEditorSession.kt`、
 `app/src/test/kotlin/...`、`app/src/androidTest/kotlin/...`、
-`.agents/decisions/0003-soft-wrap-visual-row-index.md`、`.agents/architecture.md`、`CHANGELOG.md`、`.agents/tasks/backlog.md`、本任务单。
+`.agents/decisions/0007-configurable-tab-width.md`（ADR-0003 不修改）、`.agents/architecture.md`、`CHANGELOG.md`、`.agents/tasks/backlog.md`、本任务单。
 
 ## 待确认/已确认
 
 - [x] **Q-T64-0 依赖与键**：T-0048 已交付 `tab_width`（默认 4，1..8）与 `soft_tabs`（默认 `true`）的存储、夹取与测试；本任务只消费，不改存储层。
-- [ ] **Q-T64-1 ADR 形式（需人类批准）**
-  - [ ] 推荐：**修订 ADR-0003 §1**，加一条修订记录（日期、原因：T-0064 把固定 4 改为可配置默认 4，固定列宽语义不变），并同步 §2/§5/§7/§10 的相关句子。理由：这不是新的折行模型，只是列模型的一个参数；单独新 ADR 会让“tab 宽度”与折行规则分居两份文档。
-  - [ ] 备选：新增 ADR-0007“可配置 Tab 宽度”，在 ADR-0003 §1 加“被 ADR-0007 取代”的指向。更重的流程，但修订痕迹更清晰。
-- [ ] **Q-T64-2 Tab 语义**
-  - [ ] 推荐：保持 **固定列宽**（`\t` 恒占 `tab_width` 列，不是 tab stop），续行不缩进；与 ADR-0003 §1 一致，改动集中在参数化。
-  - [ ] 备选：改成 tab stop（按当前列对齐到下一个制表位）。会改变折行、命中、`xOffsets` 与跨语言对照，范围明显变大，不建议在 M2 做。
+- [x] **Q-T64-1 ADR 形式（人类已裁决，2026-12-09）**：**新增 `ADR-0007`「Tab 宽度可配置，软/硬 Tab 由全局设置决定」**，只取代 ADR-0003 §1 中“`tab` 展开为 4 列”这一条；**ADR-0003 原文不修改**（保持历史记录，状态仍为 Accepted）。任务单最初提议的“修订 ADR-0003 §1”已被否决。ADR-0007 当前状态 Proposed，需批准为 Accepted。
+- [x] **Q-T64-2 Tab 语义（已写入 ADR-0007，待随 ADR 批准）**：保持**固定列宽**——`\t` 恒占 `tab_width` 列，不是 tab stop，续行不缩进；备选 tab stop 被否决。
 - [ ] **Q-T64-3 接线归属（与 T-0049 的边界）**
   - [ ] 推荐：T-0064 只把 `tab_width` / `soft_tabs` 两个键从 `SettingsRepository` 接到 `EditorViewSettings`（`MainViewModel` 可选注入仓库，默认 `null`），不做设置页；T-0049 把其余设置改成读同一仓库并加控件。这样 T-0049 不重复实现 Tab 行为，M2-A2 的完整手测仍在 T-0049。
   - [ ] 备选：T-0064 完全不碰仓库，只把 `tabWidth` / `softTabs` 加进 `EditorViewSettings` 等 T-0049 接线。代价：本任务无法验证“值来自持久化层”，T-0049 的依赖方向变成双向。
 - [ ] **Q-T64-4 多标签视觉索引缺口**
-  - [ ] 推荐：把“激活标签时若会话的 tab 宽度与当前设置不同则后台重建（软换行开启时）”纳入本任务，并顺带用默认宽度 4 验证该路径，避免留下同一缺口的第二个 bug。
+  - **约束（已确认）**：ADR-0005 §3 已规定“软换行设置变化只立即应用到活动标签，后台标签在下次激活时应用并等待 `setWrapColumns` 安装完成”；tab 宽度是同一类全局视图设置，必须按同一规则处理。
+  - [ ] 推荐：本任务按 ADR-0005 §3 实现“激活标签时安装 tab 宽度（软换行开启时后台重建）”，并顺带验证/修复现有 wrap 设置未在激活路径安装的同类缺口（同一条路径，默认宽度 4 也可验证）。
   - [ ] 备选：本任务只保证当前活动会话；另开一个 `fix` 任务处理“切标签后软换行索引未安装”。不建议：非 4 宽会把不一致直接暴露给用户。
 - [ ] **Q-T64-5 FFI 返回类型**
   - [ ] 推荐：新增 `TabUpdateResult { installed_tab_width, version, complete }`，字段语义与 `WrapUpdateResult` 对齐，但命名明确，避免调用方把“列数”和“tab 宽度”混淆。
@@ -177,7 +175,7 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 - [ ] **V5 插入语义**：`soft_tabs=true` 插入 `tab_width` 个空格（不是固定 4），`false` 插入 `\t`；底栏 Tab、硬件 Tab、底栏高亮三处行为一致；有选区/撤销分组/`Shift+Tab` 行为不变。
 - [ ] **V6 多标签一致**：软换行开启时，新建、恢复、切换到任一标签后，Rust 视觉索引与 Kotlin 布局使用同一 tab 宽度；切换不阻塞 UI；默认宽度与 1..8 的非默认值都覆盖。
 - [ ] **V7 设置消费**：假仓库发 `tabWidth` / `softTabs` 后 `EditorViewSettings` 与编辑器行为立即更新，不需要重启；`MainViewModel` 未注入仓库时行为与当前一致；没有新增设置页/字符串资源。
-- [ ] **V8 文档**：ADR-0003 §1（及关联小节）已按人类批准的方案修订；`architecture.md` 列模型/FFI 说明、`platform/settings/README.md` 的行为说明、`CHANGELOG.md`、`backlog.md` 链接已更新。
+- [ ] **V8 文档**：ADR-0007 已批准为 Accepted 并记录取代范围；**ADR-0003 未被修改**；`architecture.md` 列模型/FFI 说明、`platform/settings/README.md` 的行为说明、`CHANGELOG.md`、`backlog.md` 链接已更新。
 - [ ] **V9 DoD**：`cargo fmt --check`、`cargo clippy`、`cargo test`、`./gradlew :app:ktlintCheck`、`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过，实际命令与结果摘要贴进交接记录；`git diff --stat` 与“涉及文件”一致；无设备时明确记录 `connectedDebugAndroidTest` 阻塞（Q32）。
 
 ## 计划
@@ -186,7 +184,7 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 
 ## 阻塞
 
-- **ADR 批准（Q-T64-1）**：修改 ADR-0003 的 Accepted 状态需要人类批准（`workflow.md` §4）；批准前不得开始实现。
+- **ADR-0007 批准（Q-T64-1）**：ADR-0007 当前为 Proposed，需人类批准为 Accepted（`workflow.md` §4）；批准前不得开始实现。ADR-0003 按人类决定保持原样，不修改、不改变其状态。
 - **无设备（Q32）**：仪器测试只要求编译通过；非 4 宽的端到端视觉验证与“杀进程重启”手测记阻塞，M2-A2 Tab 项在 T-0049 判定。
 - **多标签缺口（Q-T64-4）**：若人类选择把修复拆出去，本任务需记录“非 4 宽 + 软换行 + 切标签”仍可能错位，并在验收中排除该路径。
 
@@ -198,10 +196,17 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
   - 核对 `wrap.rs`（`TAB_COLUMNS` / `display_columns` / `wrap_line_metrics`）、`VisualIndex`（`set_columns_per_row` / `rebuild` / `apply_edit`）、`rcode-ffi` 的 `set_wrap_columns` 契约；
   - 核对 Kotlin `SoftWrap`、`LaidOutLine` / `LineLayoutBuilder`、`SyntaxHighlightRuns`、`EditorView.applySettings` / `onDocumentOpened` / `rebindSession`、`MainViewModel.requestWrapColumns`、`MainScreen` 底栏 Tab、`EditorKeyCommands`；
   - 核对 T-0048 的键/默认值/夹取（`PersistedSettings`、`platform/settings/README.md`）与 T-0037/T-0038 的标签时序；
-  - 发现并记录 backlog 未列出的硬编码点 `SyntaxHighlightRuns.kt:85`，以及“切标签不重建软换行索引”的潜在缺口（待 Q-T64-4 裁决）。
-- 未完成：未领取；未改任何代码、未运行构建、未改 ADR/CHANGELOG。
+  - 发现并记录 backlog 未列出的硬编码点 `SyntaxHighlightRuns.kt:85`，以及“切标签不重建软换行索引”的潜在缺口（待 Q-T64-4 裁决；ADR-0005 §3 已规定激活时安装）。
+- 未完成：未领取；未改任何代码、未运行构建；ADR-0003 与 `CHANGELOG.md` 未改（ADR-0007 见下条）。
 - 测试结果：未运行（只有文档改动）。
 - 下一步建议：
-  1. 人类回答 Q-T64-1 / Q-T64-4 / Q-T64-6（其余可默认推荐项）；
-  2. 批准 ADR 修订后由实现 agent 领取，建 `feat/m2-t64-tab-width-soft-tabs`；
+  1. 人类批准 ADR-0007 为 Accepted，并回答 Q-T64-4 / Q-T64-6（Q-T64-1 已裁决）；
+  2. 批准后由实现 agent 领取，建 `feat/m2-t64-tab-width-soft-tabs`；
   3. 先写 Rust/Kotlin 的 1..8 宽度失败测试，再实现参数化与 FFI，最后接仓库与多标签重建，按 V1–V9 自检。
+
+### 2026-12-09 19:24 任务单修订（deepseek-v4p1-flash-1017 <high>）
+
+- 依据人类负责人决定：新增 `.agents/decisions/0007-configurable-tab-width.md`（Proposed），**ADR-0003 原文与 Accepted 状态均不修改**；Q-T64-1 已裁决，Q-T64-2 的固定列宽语义已写入 ADR-0007。
+- 分支：`docs/m2-t64-tab-width-soft-tabs-task`；提交：ADR-0007 + 本任务单 + `backlog.md` 链接（哈希见汇报）。
+- 未运行构建/测试（文档与 ADR 改动）。
+- 下一步：人类批准 ADR-0007 为 Accepted；随后按 Q-T64-4 的推荐路径（激活标签时安装 tab 宽度）领取实现。
