@@ -74,6 +74,31 @@ class LineLayoutBuilderTest {
     }
 
     @Test
+    fun tabExpansionFollowsTheConfiguredWidth() {
+        for (width in 1..8) {
+            val layout = builder().layout(line("a\tb"), maxWidthPx = 1_000f, tabWidth = width)
+
+            assertEquals("width=$width", "a" + " ".repeat(width) + "b", layout.displayText)
+            assertEquals(width, layout.tabWidth)
+            assertEquals(1f, layout.xForTextIndex(1), 0f)
+            assertEquals((1 + width).toFloat(), layout.xForTextIndex(2), 0f)
+            assertEquals((2 + width).toFloat(), layout.width, 0f)
+            assertEquals(width + 2, layout.xOffsets.size - 1)
+        }
+    }
+
+    @Test
+    fun tabWidthIsClampedBeforeLayout() {
+        val narrow = builder().layout(line("\tx"), maxWidthPx = 1_000f, tabWidth = 0)
+        val wide = builder().layout(line("\tx"), maxWidthPx = 1_000f, tabWidth = 99)
+
+        assertEquals(1, narrow.tabWidth)
+        assertEquals(" x", narrow.displayText)
+        assertEquals(8, wide.tabWidth)
+        assertEquals("        x", wide.displayText)
+    }
+
+    @Test
     fun emptyLineHasASingleOffset() {
         val layout = builder().layout(line(""), maxWidthPx = 1_000f)
 

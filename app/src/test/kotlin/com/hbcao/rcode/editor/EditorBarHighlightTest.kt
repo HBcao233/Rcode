@@ -12,7 +12,7 @@ class EditorBarHighlightTest {
     fun tabLightsTheTabButton() {
         assertEquals(
             ActionBarItemId.Tab,
-            EditorKeyCommands.barItemFor(EditorKeyCommand.InsertText(EditorKeyCommands.TAB_TEXT)),
+            EditorKeyCommands.barItemFor(EditorKeyCommand.Tab),
         )
     }
 

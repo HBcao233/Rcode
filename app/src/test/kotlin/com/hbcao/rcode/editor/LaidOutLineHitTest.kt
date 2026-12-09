@@ -74,6 +74,18 @@ class LaidOutLineHitTest {
     }
 
     @Test
+    fun hitTestingUsesTheConfiguredTabWidth() {
+        for (width in 1..8) {
+            val layout = layout("a\tb", tabWidth = width)
+            // a@0, before-tab@1, after-tab@(1+width), after-b@(2+width).
+            assertEquals("width=$width", 1, layout.textIndexForX(1f + width / 2f))
+            assertEquals("width=$width", 2, layout.textIndexForX(1.1f + width))
+            assertEquals("width=$width", 3, layout.textIndexForX(2.9f + width))
+            assertEquals("width=$width", (2 + width).toFloat(), layout.xForTextIndex(3), 0f)
+        }
+    }
+
+    @Test
     fun emptyLineHasOnlyIndexZero() {
         assertEquals(0, layout("").textIndexForX(0f))
         assertEquals(0, layout("").textIndexForX(100f))
@@ -108,9 +120,10 @@ class LaidOutLineHitTest {
     private fun layout(
         text: String,
         window: Float = 10_000f,
+        tabWidth: Int = 4,
     ): LaidOutLine =
         LineLayoutBuilder(FakeMeasurer())
-            .layout(EditorLineSlice(index = 0, startByte = 0, text = text), window)
+            .layout(EditorLineSlice(index = 0, startByte = 0, text = text), window, tabWidth)
 
     private class FakeMeasurer : LineMeasurer {
         override fun advances(

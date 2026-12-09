@@ -253,6 +253,22 @@ class EditorView(
     /** Last width requested from the view model, so one width is asked for once. */
     private var requestedWrapColumns: Int = -1
 
+    /**
+     * Tab width the Rust visual index and this view both use (ADR-0007). Only the
+     * installed value from [EditorViewSettings.installedTabWidth] is applied here, so
+     * the layout never gets ahead of the background rebuild.
+     */
+    private var tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH
+
+    /**
+     * Tab width the settings ask for. New Tab input uses this value even while the
+     * visual-index rebuild is still running; it only affects inserted spaces.
+     */
+    private var requestedTabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH
+
+    /** Tab key policy (ADR-0007): spaces or a literal `\t`; only affects new input. */
+    private var softTabs: Boolean = EditorViewSettings.DEFAULT_SOFT_TABS
+
     /** Total visual rows in the document; equals [lineCount] while wrap is off. */
     private var visualRowCount: Int = 1
 
@@ -714,6 +730,8 @@ class EditorView(
     private fun performKeyCommand(command: EditorKeyCommand) {
         when (command) {
             is EditorKeyCommand.InsertText -> commitText(command.text, 1)
+
+            EditorKeyCommand.Tab -> commitText(tabText(), 1)
 
             EditorKeyCommand.Save -> onSaveRequested()
 
@@ -1647,7 +1665,7 @@ class EditorView(
         val window =
             maxOf(layoutWindowPx, lineX + lineHeight)
                 .coerceIn(lineHeight.coerceAtLeast(1f), MAX_LINE_LAYOUT_WINDOW_PX)
-        return layoutBuilder.layout(slice, window)
+        return layoutBuilder.layout(slice, window, tabWidth)
     }
 
     /** Tells the IME about the caret and the selected range (T-0031, I1). */
@@ -2099,7 +2117,7 @@ class EditorView(
     ): LaidOutLine? {
         val cached = layoutAt(slice.index) ?: return null
         if (!cached.truncated || (slice.index != startLine && slice.index != endLine)) return cached
-        return layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX)
+        return layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX, tabWidth)
     }
 
     private fun buildHandleCenters(
@@ -2132,7 +2150,7 @@ class EditorView(
             if (!softWrapEnabled && entry.layout.truncated) {
                 laidOutSlices
                     .firstOrNull { it.index == entry.lineIndex }
-                    ?.let { layoutBuilder.layout(it, MAX_LINE_LAYOUT_WINDOW_PX) }
+                    ?.let { layoutBuilder.layout(it, MAX_LINE_LAYOUT_WINDOW_PX, tabWidth) }
                     ?: entry.layout
             } else {
                 entry.layout
@@ -2499,6 +2517,14 @@ class EditorView(
         commitText(text, 1)
     }
 
+    /**
+     * Bottom-bar Tab button (T-0064): inserts exactly what a hardware Tab inserts.
+     * Goes through [commitText], so a selection is replaced as one undoable step.
+     */
+    fun insertTabBarAction() {
+        commitText(tabText(), 1)
+    }
+
     /** Refreshes text, caret, selection and the IME after a bar action (T-0028). */
     private fun finishBarAction(editorInteraction: Boolean) {
         if (editorInteraction) onEditorInteraction()
@@ -2631,7 +2657,7 @@ class EditorView(
         for (line in viewport.lines) {
             if (row >= lastRowExclusive) break
             if (!softWrapEnabled) {
-                val layout = layoutCache.layoutFor(documentId, viewport.version, fontConfig, line, window)
+                val layout = layoutCache.layoutFor(documentId, viewport.version, fontConfig, line, window, tabWidth)
                 if (layout.width > widest) widest = layout.width
                 result +=
                     SegmentRow(
@@ -2642,7 +2668,7 @@ class EditorView(
                         line.text.length,
                         line.startByte,
                         layout,
-                        SyntaxHighlightRuns.runsForRow(line.startByte, layout.text, layout.displayText, highlightSpans),
+                        SyntaxHighlightRuns.runsForRow(line.startByte, layout.text, layout.displayText, highlightSpans, tabWidth),
                     )
                 row += 1
                 continue
@@ -2653,7 +2679,7 @@ class EditorView(
                 if (row >= lastRowExclusive) break
                 val segment = segments[index]
                 val slice = segmentSlice(line, segment)
-                val layout = layoutBuilder.layout(slice, window.coerceAtLeast(1f))
+                val layout = layoutBuilder.layout(slice, window.coerceAtLeast(1f), tabWidth)
                 result +=
                     SegmentRow(
                         row,
@@ -2663,7 +2689,7 @@ class EditorView(
                         segment.endUtf16,
                         slice.startByte,
                         layout,
-                        SyntaxHighlightRuns.runsForRow(slice.startByte, layout.text, layout.displayText, highlightSpans),
+                        SyntaxHighlightRuns.runsForRow(slice.startByte, layout.text, layout.displayText, highlightSpans, tabWidth),
                     )
                 row += 1
             }
@@ -2696,11 +2722,11 @@ class EditorView(
             }
         }
         if (baseUtf16 == 0) {
-            return base to SoftWrap.wrap(line.text, wrapColumns, wrapMeasurer)
+            return base to SoftWrap.wrap(line.text, wrapColumns, wrapMeasurer, tabWidth)
         }
         val rest = line.text.substring(baseUtf16)
         val segments =
-            SoftWrap.wrap(rest, wrapColumns, wrapMeasurer).map {
+            SoftWrap.wrap(rest, wrapColumns, wrapMeasurer, tabWidth).map {
                 VisualSegment(it.startUtf16 + baseUtf16, it.endUtf16 + baseUtf16, it.startColumn)
             }
         return base to segments
@@ -2724,7 +2750,7 @@ class EditorView(
         }
         val offset = (utf16 - baseUtf16).coerceAtLeast(0)
         val text = if (baseUtf16 == 0) line.text else line.text.substring(baseUtf16)
-        return base + SoftWrap.segmentIndexFor(SoftWrap.wrap(text, wrapColumns, wrapMeasurer), offset)
+        return base + SoftWrap.segmentIndexFor(SoftWrap.wrap(text, wrapColumns, wrapMeasurer, tabWidth), offset)
     }
 
     /** Slice of one wrapped segment, in the units [LineLayoutBuilder] measures. */
@@ -3070,6 +3096,21 @@ class EditorView(
         onDocumentOpened(scrollX, scrollY)
     }
 
+    /**
+     * Applies the visual-index state of the session about to be bound (T-0064).
+     *
+     * `MainViewModel` calls this immediately before [rebindSession], so the tab's first
+     * frame uses the width its Rust index was built with even when the settings flow
+     * does not emit (for example when the previous tab had the same values).
+     */
+    override fun applyInstalledVisualState(
+        tabWidth: Int,
+        wrapColumns: Int,
+    ) {
+        setInstalledWrapColumns(wrapColumns)
+        setTabWidth(tabWidth)
+    }
+
     // region tab hand-over (T-0038)
 
     /** `true` while the IME holds a composition on the bound session. */
@@ -3141,9 +3182,41 @@ class EditorView(
     fun applySettings(settings: EditorViewSettings) {
         setTextSizeSp(settings.textSizeSp.toFloat())
         setLineNumbersVisible(settings.lineNumbers)
-        setSoftWrap(settings.softWrap)
+        // Install the tab's index width first: `setSoftWrap` may need to request a
+        // width, and it must compare against the new tab's installed value (the
+        // previous tab's wrap width may coincidentally look up to date).
         setInstalledWrapColumns(settings.wrapColumns)
+        setSoftWrap(settings.softWrap)
+        setSoftTabs(settings.softTabs)
+        setTabWidth(settings.installedTabWidth)
+        requestedTabWidth = EditorViewSettings.normalizeTabWidth(settings.tabWidth)
     }
+
+    /**
+     * Applies the Tab key policy (ADR-0007). It only changes future input; the
+     * document bytes, version, caret, selection and undo history stay untouched.
+     */
+    fun setSoftTabs(softTabs: Boolean) {
+        this.softTabs = softTabs
+    }
+
+    /**
+     * Applies the tab width the active Rust index installed (ADR-0007).
+     *
+     * The view only receives installed values, so a background rebuild can never make
+     * the drawn geometry disagree with `visualRowOfLine`/`lineAtVisualRow`. Every
+     * cache is dropped because tab expansion changes both the text and the x offsets;
+     * the text itself is not touched.
+     */
+    fun setTabWidth(tabWidth: Int) {
+        val installed = EditorViewSettings.normalizeTabWidth(tabWidth)
+        if (installed == this.tabWidth) return
+        this.tabWidth = installed
+        invalidateAll()
+    }
+
+    /** Text one Tab key or the bottom-bar Tab button inserts (ADR-0007). */
+    private fun tabText(): String = TabPolicy.text(softTabs, requestedTabWidth)
 
     /**
      * Turns soft wrap on or off (T-0034, Q7, Q-T34-6).
@@ -3306,7 +3379,7 @@ class EditorView(
     private fun segmentLayout(
         line: EditorLineSlice,
         segment: VisualSegment,
-    ): LaidOutLine = layoutBuilder.layout(segmentSlice(line, segment), textAreaWidthPx().toFloat().coerceAtLeast(1f))
+    ): LaidOutLine = layoutBuilder.layout(segmentSlice(line, segment), textAreaWidthPx().toFloat().coerceAtLeast(1f), tabWidth)
 
     /**
      * Layout of the row that starts [lineIndex].
@@ -3501,6 +3574,7 @@ class EditorView(
                     entry.layout.text,
                     entry.layout.displayText,
                     refreshed.spans,
+                    tabWidth,
                 )
         }
         appliedHighlightVersion = refreshed.highlightedVersion

@@ -38,6 +38,13 @@ sealed interface EditorKeyCommand {
         val text: String,
     ) : EditorKeyCommand
 
+    /**
+     * Tab key: inserts [TabPolicy.text] using the current soft-tab / tab-width
+     * settings (ADR-0007). A dedicated command keeps the bottom-bar highlight from
+     * comparing inserted text (`\t` vs. 4 or 8 spaces).
+     */
+    data object Tab : EditorKeyCommand
+
     /** One undo group. */
     data object Undo : EditorKeyCommand {
         override val repeatable: Boolean get() = false
@@ -111,7 +118,8 @@ sealed interface EditorKeyCommand {
  *    `U+001A`.
  * 2. `HOME`/`END` (`KEYCODE_MOVE_HOME` / `KEYCODE_MOVE_END`; the system
  *    `KEYCODE_HOME` button is never touched) and `Shift+arrow` extension.
- * 3. `TAB` inserts four spaces (Q-T29-2), matching the bottom bar.
+ * 3. `TAB` inserts the configured Tab text (ADR-0007): `tabWidth` spaces with soft
+ *    tabs on, one `\t` with them off, matching the bottom bar.
  * 4. Any remaining key with a printable `unicodeChar` inserts that character.
  *    `Ctrl` (without `Alt`), `Meta` and control characters are rejected; `AltGr`
  *    arrives as `Ctrl+Alt` and must keep working for layouts such as German.
@@ -121,9 +129,6 @@ sealed interface EditorKeyCommand {
  * unchanged.
  */
 internal object EditorKeyCommands {
-    /** Q-T29-2: `TAB` inserts the same four spaces as the bottom-bar Tab button. */
-    const val TAB_TEXT: String = "    "
-
     /**
      * Returns the command for [stroke], or `null` when the platform should handle
      * the key. A `null` result must not be consumed.
@@ -166,7 +171,7 @@ internal object EditorKeyCommands {
 
             KeyEvent.KEYCODE_TAB ->
                 // Shift+Tab stays with the platform (focus navigation).
-                if (!stroke.shift && !commandDown) return EditorKeyCommand.InsertText(TAB_TEXT)
+                if (!stroke.shift && !commandDown) return EditorKeyCommand.Tab
         }
 
         if (commandDown) return null
@@ -182,9 +187,10 @@ internal object EditorKeyCommands {
      */
     fun barItemFor(command: EditorKeyCommand): ActionBarItemId? =
         when (command) {
+            EditorKeyCommand.Tab -> ActionBarItemId.Tab
+
             is EditorKeyCommand.InsertText ->
                 when (command.text) {
-                    TAB_TEXT -> ActionBarItemId.Tab
                     BRACE_OPEN -> ActionBarItemId.BraceOpen
                     BRACE_CLOSE -> ActionBarItemId.BraceClose
                     BRACKET_OPEN -> ActionBarItemId.BracketOpen

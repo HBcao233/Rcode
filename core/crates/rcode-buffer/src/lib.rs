@@ -52,7 +52,10 @@ pub use history::{
     History, HistoryTrim, MERGE_GROUP_BYTE_LIMIT, MERGE_WINDOW, UNDO_BYTE_LIMIT, UndoGroup,
 };
 pub use visual::{LineMetrics, VisualIndex, VisualRowLocation};
-pub use wrap::{LineWrap, Segment, WrapCheckpoint, wrap_line, wrap_line_metrics};
+pub use wrap::{
+    DEFAULT_TAB_WIDTH, LineWrap, MAX_TAB_WIDTH, MIN_TAB_WIDTH, Segment, WrapCheckpoint,
+    clamp_tab_width, wrap_line, wrap_line_metrics,
+};
 
 /// Errors returned by [`TextBuffer`].
 ///

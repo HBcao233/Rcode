@@ -21,6 +21,9 @@ class EditorViewSettingsTest {
         assertFalse(settings.softWrap)
         assertEquals(0, settings.wrapColumns)
         assertFalse(settings.wrapBuilding)
+        assertEquals(EditorViewSettings.DEFAULT_TAB_WIDTH, settings.tabWidth)
+        assertEquals(EditorViewSettings.DEFAULT_TAB_WIDTH, settings.installedTabWidth)
+        assertEquals(EditorViewSettings.DEFAULT_SOFT_TABS, settings.softTabs)
         assertTrue(settings.canDecreaseTextSize)
         assertTrue(settings.canIncreaseTextSize)
     }
@@ -90,6 +93,9 @@ class EditorViewSettingsTest {
         assertTrue(settings === settings.withLineNumbers(true))
         assertTrue(settings === settings.withSoftWrap(false))
         assertTrue(settings === settings.withWrapColumns(0))
+        assertTrue(settings === settings.withTabWidth(4))
+        assertTrue(settings === settings.withSoftTabs(true))
+        assertTrue(settings === settings.withInstalledTabWidth(4))
     }
 
     @Test
@@ -107,5 +113,27 @@ class EditorViewSettingsTest {
 
         assertTrue(settings.wrapBuilding)
         assertFalse(settings.withWrapBuilding(false).wrapBuilding)
+    }
+
+    @Test
+    fun `tab settings clamp to one through eight and keep the other fields`() {
+        val settings = EditorViewSettings(textSizeSp = 20)
+
+        assertEquals(1, settings.withTabWidth(0).tabWidth)
+        assertEquals(8, settings.withTabWidth(99).tabWidth)
+        assertEquals(6, settings.withTabWidth(6).tabWidth)
+        assertEquals(20, settings.withTabWidth(6).textSizeSp)
+        assertFalse(settings.withSoftTabs(false).softTabs)
+    }
+
+    @Test
+    fun `installed tab width tracks the Rust index separately from the request`() {
+        val requested = EditorViewSettings().withTabWidth(8)
+
+        assertEquals(8, requested.tabWidth)
+        assertEquals(4, requested.installedTabWidth)
+        assertEquals(8, requested.withInstalledTabWidth(8).installedTabWidth)
+        assertEquals(1, requested.withInstalledTabWidth(0).installedTabWidth)
+        assertEquals(8, requested.withInstalledTabWidth(99).installedTabWidth)
     }
 }

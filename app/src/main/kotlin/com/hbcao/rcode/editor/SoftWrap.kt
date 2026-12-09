@@ -4,6 +4,7 @@ import android.icu.lang.UCharacter
 import android.icu.lang.UCharacterCategory
 import android.icu.lang.UProperty
 import android.icu.text.BreakIterator
+import com.hbcao.rcode.state.EditorViewSettings
 import java.util.Locale
 
 /**
@@ -15,8 +16,9 @@ import java.util.Locale
  *
  * @property startUtf16 inclusive index of the cluster in the line text.
  * @property endUtf16 exclusive index of the cluster.
- * @property columns display columns of the cluster (ADR-0003 §1: tab = 4, East
- *   Asian Wide/Fullwidth scalar = 2, combining/format/control = 0, others = 1).
+ * @property columns display columns of the cluster (ADR-0003 §1, tab width
+ *   ADR-0007: tab = `tabWidth`, East Asian Wide/Fullwidth scalar = 2,
+ *   combining/format/control = 0, others = 1).
  * @property breakAfter `true` when a break may be placed right after this cluster,
  *   i.e. its last scalar is Unicode `White_Space` or general category `P*`.
  */
@@ -36,7 +38,10 @@ internal class WrapCluster(
  * cover the whole text.
  */
 internal interface WrapMeasurer {
-    fun clusters(text: String): List<WrapCluster>
+    fun clusters(
+        text: String,
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
+    ): List<WrapCluster>
 }
 
 /**
@@ -84,9 +89,10 @@ internal object SoftWrap {
         text: String,
         columnsPerRow: Int,
         measurer: WrapMeasurer,
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
     ): List<VisualSegment> {
         val columns = columnsPerRow.coerceAtLeast(1)
-        val clusters = measurer.clusters(text)
+        val clusters = measurer.clusters(text, EditorViewSettings.normalizeTabWidth(tabWidth))
         if (clusters.isEmpty()) return listOf(VisualSegment(0, 0, 0))
 
         val segments = ArrayList<VisualSegment>(clusters.size.coerceAtMost(16) + 1)
@@ -170,7 +176,10 @@ internal class IcuWrapMeasurer(
 ) : WrapMeasurer {
     private var iterator: BreakIterator? = null
 
-    override fun clusters(text: String): List<WrapCluster> {
+    override fun clusters(
+        text: String,
+        tabWidth: Int,
+    ): List<WrapCluster> {
         if (text.isEmpty()) return emptyList()
         val result = ArrayList<WrapCluster>(text.length)
         val breakIterator =
@@ -179,11 +188,11 @@ internal class IcuWrapMeasurer(
         var start = breakIterator.first()
         var end = breakIterator.next()
         while (end != BreakIterator.DONE) {
-            result += clusterOf(text, start, end)
+            result += clusterOf(text, start, end, tabWidth)
             start = end
             end = breakIterator.next()
         }
-        if (start < text.length) result += clusterOf(text, start, text.length)
+        if (start < text.length) result += clusterOf(text, start, text.length, tabWidth)
         return result
     }
 
@@ -191,13 +200,14 @@ internal class IcuWrapMeasurer(
         text: String,
         start: Int,
         end: Int,
+        tabWidth: Int,
     ): WrapCluster {
         var columns = 0
         var lastScalar = -1
         var index = start
         while (index < end) {
             val codePoint = text.codePointAt(index)
-            columns += columnsOf(codePoint).toInt()
+            columns += columnsOf(codePoint, tabWidth).toInt()
             lastScalar = codePoint
             index += Character.charCount(codePoint)
         }
@@ -208,17 +218,18 @@ internal class IcuWrapMeasurer(
     private companion object {
         const val TAB_CODE_POINT = '\t'.code
 
-        /** ADR-0003 §1: `tab` is four columns, not a tab stop. */
-        const val TAB_COLUMNS = 4
-
         /**
-         * Display columns of one scalar (ADR-0003 §1).
+         * Display columns of one scalar (ADR-0003 §1, tab width ADR-0007).
          *
          * Wide (`W`) and fullwidth (`F`) count 2; marks (`Mn`, `Me`), format (`Cf`)
          * and control (`Cc`) count 0; everything else, ambiguity included, counts 1.
+         * Only a tab uses [tabWidth]; a space is always one column.
          */
-        fun columnsOf(codePoint: Int): Int {
-            if (codePoint == TAB_CODE_POINT) return TAB_COLUMNS
+        fun columnsOf(
+            codePoint: Int,
+            tabWidth: Int,
+        ): Int {
+            if (codePoint == TAB_CODE_POINT) return EditorViewSettings.normalizeTabWidth(tabWidth)
             return when (UCharacter.getType(codePoint)) {
                 UCharacterCategory.NON_SPACING_MARK.toInt(),
                 UCharacterCategory.ENCLOSING_MARK.toInt(),

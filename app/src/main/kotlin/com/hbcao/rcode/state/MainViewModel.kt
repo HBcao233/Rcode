@@ -42,8 +42,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -82,6 +86,12 @@ class MainViewModel(
      * `FileSessionSnapshotStore`.
      */
     private val snapshotStore: SessionSnapshotStore? = null,
+    /**
+     * Persisted settings (T-0048). T-0064 reads only `tab_width` / `soft_tabs` as the
+     * global baseline and never calls a setter; `null` keeps the in-memory defaults,
+     * which is what most JVM tests use. T-0049 owns the settings UI and session merge.
+     */
+    private val settingsRepository: SettingsRepository? = null,
 ) : ViewModel() {
     /** Tabs in display order and the active one (ADR-0005 §1); T-0038 renders them. */
     private val documentHost = DocumentSessionHost(sessionFactory, logger = logger)
@@ -307,17 +317,52 @@ class MainViewModel(
     /** Debounced low-frequency memory check while editing (ADR-0005 §6). */
     private var memoryCheckJob: Job? = null
 
+    /**
+     * Serialises visual-index installs (`setWrapColumns` / `setTabWidth`). The Rust
+     * calls are lock-free during their rebuild but install under the document lock;
+     * serialising them here keeps the last install consistent with the latest text,
+     * wrap width and tab width. The Rust side also checks a visual generation, so a
+     * concurrent call cannot install a stale pair.
+     */
+    private val visualIndexMutex = Mutex()
+
     init {
         attachDraftAutosave(activeDocument)
         viewModelScope.launch { refresh() }
         refreshEditHistory()
         documentHost.refresh()
         memoryPressureController.check()
+        observeTabSettings()
         // V1/V5 (T-0023/T-0039): once the core version is on its way, restore the saved
         // tab set (or the newest draft on first upgrade) off the main thread; startup
         // never waits for the draft I/O.
         if (draftStore != null || snapshotStore != null) {
             viewModelScope.launch { recoverSession() }
+        }
+    }
+
+    /**
+     * Reads the global `tab_width` / `soft_tabs` baseline (T-0064, ADR-0007, ADR-0008).
+     *
+     * Only these two keys are consumed here; every other persisted setting stays for
+     * T-0049. The editor never writes back, so a session-only change made through a
+     * menu cannot become a global setting by accident.
+     */
+    private fun observeTabSettings() {
+        val repository = settingsRepository ?: return
+        viewModelScope.launch {
+            repository.settings
+                .map { it.tabWidth to it.softTabs }
+                .distinctUntilChanged()
+                .collect { (tabWidth, softTabs) ->
+                    val normalized = EditorViewSettings.normalizeTabWidth(tabWidth)
+                    _editorViewSettings.update {
+                        it.withTabWidth(normalized).withSoftTabs(softTabs)
+                    }
+                    if (normalized != activeDocument.installedTabWidth) {
+                        requestTabWidth(normalized)
+                    }
+                }
         }
     }
 
@@ -577,24 +622,67 @@ class MainViewModel(
      */
     fun requestWrapColumns(columnsPerRow: Int) {
         val requested = if (_editorViewSettings.value.softWrap) columnsPerRow.coerceAtLeast(0) else 0
-        if (requested == _editorViewSettings.value.wrapColumns && !_editorViewSettings.value.wrapBuilding) return
+        val tab = activeDocument
+        if (requested == tab.installedWrapColumns && !_editorViewSettings.value.wrapBuilding) return
         _editorViewSettings.update { it.withWrapBuilding(true) }
         viewModelScope.launch {
             val result =
                 try {
-                    withContext(workDispatcher) { editorSession.setWrapColumns(requested) }
+                    withContext(workDispatcher) {
+                        visualIndexMutex.withLock { tab.session.setWrapColumns(requested) }
+                    }
                 } catch (error: RuntimeException) {
                     logger("setWrapColumns($requested) failed", error)
-                    _editorViewSettings.update { it.withWrapBuilding(false) }
+                    if (activeDocument === tab) {
+                        _editorViewSettings.update { it.withWrapBuilding(false) }
+                    }
                     return@launch
                 }
-            _editorViewSettings.update {
-                it.withWrapColumns(result.installedColumnsPerRow).withWrapBuilding(!result.complete)
+            tab.installedWrapColumns = result.installedColumnsPerRow
+            if (activeDocument === tab) {
+                _editorViewSettings.update {
+                    it.withWrapColumns(result.installedColumnsPerRow).withWrapBuilding(!result.complete)
+                }
+                if (!result.complete) {
+                    // The text changed during every attempt; try again when idle (ADR-0003 §5.3).
+                    delay(WRAP_RETRY_DELAY_MS)
+                    requestWrapColumns(requested)
+                }
             }
-            if (!result.complete) {
-                // The text changed during every attempt; try again when idle (ADR-0003 §5.3).
+        }
+    }
+
+    /**
+     * Installs [tabWidth] in the active session's Rust visual index off the UI thread
+     * (T-0064, ADR-0007 §5).
+     *
+     * Only the active tab is updated immediately; a background tab keeps its current
+     * width until it is activated (ADR-0005 §3). Until the result arrives, the editor
+     * keeps using [EditorViewSettings.installedTabWidth], so the drawn geometry cannot
+     * disagree with the Rust index. The background call is `O(1)` while soft wrap is
+     * off and `O(document)` otherwise; failure leaves the old index active and the
+     * caller retries with the same value when idle.
+     */
+    fun requestTabWidth(tabWidth: Int) {
+        val requested = EditorViewSettings.normalizeTabWidth(tabWidth)
+        val tab = activeDocument
+        if (requested == tab.installedTabWidth) return
+        viewModelScope.launch {
+            val result =
+                try {
+                    withContext(workDispatcher) {
+                        visualIndexMutex.withLock { tab.session.setTabWidth(requested) }
+                    }
+                } catch (error: RuntimeException) {
+                    logger("setTabWidth($requested) failed", error)
+                    return@launch
+                }
+            tab.installedTabWidth = result.installedTabWidth
+            if (activeDocument !== tab) return@launch
+            _editorViewSettings.update { it.withInstalledTabWidth(result.installedTabWidth) }
+            if (!result.complete && _editorViewSettings.value.tabWidth == requested) {
                 delay(WRAP_RETRY_DELAY_MS)
-                requestWrapColumns(requested)
+                requestTabWidth(requested)
             }
         }
     }
@@ -885,9 +973,32 @@ class MainViewModel(
 
     /** Steps 3–5: rebind the editor to the active tab, restore its viewport, restart IME. */
     private fun bindActiveTabToView() {
-        val view = viewport ?: return
         val tab = activeDocument
+        prepareActiveVisualSettings(tab)
+        val view = viewport ?: return
+        view.applyInstalledVisualState(tab.installedTabWidth, tab.installedWrapColumns)
         view.rebindSession(tab.session, tab.documentId, tab.viewState.scrollX, tab.viewState.scrollY)
+    }
+
+    /**
+     * Publishes the **installed** visual state of [tab] and schedules the missing
+     * install (T-0064, Q-T64-4, ADR-0007 §6).
+     *
+     * A background tab may have been built with another tab width or wrap width; the
+     * activation path therefore starts its rebuild in the background before the tab is
+     * presented, instead of reusing the previous tab's values. The editor lays out with
+     * the published `installed*` values only, so a rebuild in flight cannot show a
+     * geometry that disagrees with the Rust index.
+     */
+    private fun prepareActiveVisualSettings(tab: DocumentSession) {
+        _editorViewSettings.update {
+            it
+                .withInstalledTabWidth(tab.installedTabWidth)
+                .withWrapColumns(tab.installedWrapColumns)
+                .withWrapBuilding(false)
+        }
+        val desired = _editorViewSettings.value.tabWidth
+        if (desired != tab.installedTabWidth) requestTabWidth(desired)
     }
 
     /**
@@ -901,6 +1012,8 @@ class MainViewModel(
     fun attachEditorViewport(viewport: EditorViewport) {
         this.viewport = viewport
         val tab = activeDocument
+        prepareActiveVisualSettings(tab)
+        viewport.applyInstalledVisualState(tab.installedTabWidth, tab.installedWrapColumns)
         viewport.rebindSession(tab.session, tab.documentId, tab.viewState.scrollX, tab.viewState.scrollY)
     }
 

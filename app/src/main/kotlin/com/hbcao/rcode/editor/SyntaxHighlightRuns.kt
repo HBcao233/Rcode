@@ -1,11 +1,13 @@
 package com.hbcao.rcode.editor
 
+import com.hbcao.rcode.state.EditorViewSettings
+
 /**
  * One painted range of a visual row (T-0020).
  *
- * Indices address `LaidOutLine.displayText` (UTF-16, tabs already expanded to four
- * spaces). `kind == null` means "default text colour": runs cover the whole row, so
- * the renderer never needs to measure or search for gaps.
+ * Indices address `LaidOutLine.displayText` (UTF-16, tabs already expanded to the
+ * configured width; ADR-0007). `kind == null` means "default text colour": runs cover
+ * the whole row, so the renderer never needs to measure or search for gaps.
  */
 internal data class HighlightRun(
     val startDisplay: Int,
@@ -25,7 +27,7 @@ internal data class HighlightRun(
  *   straddling a line break (or a soft-wrap segment) is split at the boundary;
  * - boundaries are snapped to grapheme clusters: a span that starts or ends inside
  *   a combining sequence (base + accents) is widened so no cluster is split;
- * - tab expansion uses [LaidOutLine.TAB_SIZE] columns, so a span over a tab paints
+ * - tab expansion uses the row's tab width (ADR-0007), so a span over a tab paints
  *   the whole expanded tab;
  * - a truncated long line only receives runs for the measured prefix;
  * - adjacent runs of the same kind are merged, and the result always covers
@@ -39,14 +41,17 @@ internal object SyntaxHighlightRuns {
      * @param text the row's logical text, without tabs expanded.
      * @param displayText what is drawn: [text] with tabs expanded, possibly truncated.
      * @param spans window spans sorted by `startByte` (as returned by `viewport`).
+     * @param tabWidth columns each `\t` was expanded to, clamped to 1..8.
      */
     fun runsForRow(
         startByte: Int,
         text: String,
         displayText: String,
         spans: List<HighlightSpanState>,
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
     ): List<HighlightRun> {
         if (displayText.isEmpty()) return emptyList()
+        val tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
         val rowBytes = Utf8Offsets.utf8Length(text)
         val rowEnd = startByte + rowBytes
         val limit = displayText.length
@@ -61,8 +66,8 @@ internal object SyntaxHighlightRuns {
             if (localStart >= localEnd) continue
             val startText = snapClusterStart(text, Utf8Offsets.byteToUtf16Index(text, localStart))
             val endText = snapClusterEnd(text, Utf8Offsets.byteToUtf16Index(text, localEnd))
-            val startDisplay = displayIndexFor(text, startText).coerceIn(cursor, limit)
-            val endDisplay = displayIndexFor(text, endText).coerceIn(startDisplay, limit)
+            val startDisplay = displayIndexFor(text, startText, tabWidth).coerceIn(cursor, limit)
+            val endDisplay = displayIndexFor(text, endText, tabWidth).coerceIn(startDisplay, limit)
             if (startDisplay > cursor) runs.add(HighlightRun(cursor, startDisplay, null))
             if (endDisplay > startDisplay) runs.add(HighlightRun(startDisplay, endDisplay, span.kind))
             cursor = maxOf(cursor, endDisplay)
@@ -76,13 +81,14 @@ internal object SyntaxHighlightRuns {
     private fun displayIndexFor(
         text: String,
         textIndex: Int,
+        tabWidth: Int,
     ): Int {
         var display = 0
         var index = 0
         val limit = textIndex.coerceIn(0, text.length)
         while (index < limit) {
             val codePoint = text.codePointAt(index)
-            display += if (codePoint == TAB_CODE_POINT) LaidOutLine.TAB_SIZE else Character.charCount(codePoint)
+            display += if (codePoint == TAB_CODE_POINT) tabWidth else Character.charCount(codePoint)
             index += Character.charCount(codePoint)
         }
         return display

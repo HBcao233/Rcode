@@ -243,6 +243,9 @@ fun MainScreen(
     val moveHorizontal: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretHorizontalBarAction(delta) }
     val moveVertical: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretVerticalBarAction(delta) }
     val insertText: (String) -> Unit = { text -> editorHolder.view?.insertTextBarAction(text) }
+    // T-0064: the bar asks the view for the current Tab text, so soft tabs / width
+    // have one implementation shared with the hardware Tab key.
+    val insertTab: () -> Unit = { editorHolder.view?.insertTabBarAction() }
     val undo: () -> Unit = { editorHolder.view?.undoBarAction() }
     val redo: () -> Unit = { editorHolder.view?.redoBarAction() }
 
@@ -329,7 +332,7 @@ fun MainScreen(
                         onToggleCtrl = viewModel::toggleCtrl,
                         onToggleShift = viewModel::toggleShift,
                         onOtherButton = viewModel::onActionBarButtonPressed,
-                        onTab = { insertText(TAB_INSERT_TEXT) },
+                        onTab = insertTab,
                         onUndo = undo,
                         onRedo = redo,
                         onSave = viewModel::saveDocument,
@@ -756,7 +759,7 @@ private class EditorViewHolder {
     var view: EditorView? = null
 }
 
-/** Q-T28-5: dirty-dot geometry and the fixed 4-space Tab insert (range item 3). */
+/** Q-T28-5: dirty-dot geometry (range item 3). */
 val DIRTY_DOT_SIZE_DP = 6.dp
 
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
@@ -764,8 +767,6 @@ private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
 
 /** Gap between the name field and its error text (T-0062). */
 private val NEW_FILE_ERROR_GAP_DP = 4.dp
-
-private const val TAB_INSERT_TEXT = "    "
 
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
 internal const val DIRTY_DOT_TAG = "dirty_dot"

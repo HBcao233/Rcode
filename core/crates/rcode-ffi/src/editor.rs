@@ -277,8 +277,22 @@ pub struct WrapUpdateResult {
     /// Document version the index was built from (or the current one when nothing
     /// was installed).
     pub version: u64,
-    /// `false` when the text changed during every rebuild attempt; the caller keeps
-    /// the old index and retries with the same value when the user is idle.
+    /// `false` when the text or another visual setting changed during every rebuild
+    /// attempt; the caller keeps the old index and retries with the same value.
+    pub complete: bool,
+}
+
+/// Result of [`EditorSession::set_tab_width`] (ADR-0007 §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct TabUpdateResult {
+    /// Tab width the document index is currently built with (always 1..=8); only
+    /// `\t` uses it, a space always counts one column.
+    pub installed_tab_width: u32,
+    /// Document version the index was built from (or the current one when nothing
+    /// was installed).
+    pub version: u64,
+    /// `false` when the text or another visual setting changed during every rebuild
+    /// attempt; the caller keeps the old index and retries with the same value.
     pub complete: bool,
 }
 
@@ -700,8 +714,12 @@ struct Doc {
     ///
     /// View state: it never changes the version, the selection, the undo history or
     /// `dirty`. Updated after every text edit, rebuilt on `open` and when the wrap
-    /// width changes.
+    /// width or the tab width changes.
     visual: VisualIndex,
+    /// Bumped whenever a visual-index setting is installed. A rebuild that started
+    /// from an older generation is discarded, so a concurrent wrap-width and
+    /// tab-width change cannot leave an index built with the wrong pair.
+    visual_generation: u64,
     /// Language selected by [`EditorSession::set_language_hint`]; `None` means plain
     /// text (unknown extension, untitled document) and produces no spans.
     syntax_language: Option<SyntaxLanguage>,
@@ -725,6 +743,7 @@ impl Doc {
             selection_anchor: 0,
             format: DocumentFormat::new_file(),
             visual: VisualIndex::new(0),
+            visual_generation: 0,
             syntax_language: None,
             syntax_generation: 0,
             pending_syntax_edits: Vec::new(),
@@ -1683,6 +1702,86 @@ impl EditorSession {
         }
     }
 
+    /// Sets the tab display width of the document index (ADR-0007 §5).
+    ///
+    /// `tab_width` is clamped to 1..=8; it only changes how many columns an existing
+    /// `\t` occupies (a space always counts one column) and never rewrites the text.
+    ///
+    /// With soft wrap off the index holds no column data, so this only records the
+    /// value and is `O(1)`; the next [`Self::set_wrap_columns`] rebuild uses it. With
+    /// soft wrap on it rebuilds `O(document)` **without** the lock and installs the
+    /// result only if neither the text version nor another visual-setting install
+    /// changed meanwhile. If both rebuild attempts lose that race, `complete == false`
+    /// is returned and the caller retries when idle.
+    ///
+    /// This is **view state**: it never changes the text, the version, the caret, the
+    /// selection, the undo history or `dirty`, and calling it twice with the same
+    /// value is a no-op.
+    ///
+    /// **Never call this on the main thread.**
+    pub fn set_tab_width(&self, tab_width: u32) -> TabUpdateResult {
+        const ATTEMPTS: usize = 3;
+        let requested = rcode_buffer::clamp_tab_width(tab_width);
+        for _ in 0..ATTEMPTS {
+            let (snapshot, version, generation, columns_per_row) = {
+                let mut doc = self.lock();
+                if doc.visual.tab_width() == requested {
+                    return TabUpdateResult {
+                        installed_tab_width: requested,
+                        version: doc.buffer.version(),
+                        complete: true,
+                    };
+                }
+                let columns_per_row = doc.visual.columns_per_row();
+                if columns_per_row == 0 {
+                    // Soft wrap off: no text is scanned and no column data exists.
+                    {
+                        let Doc {
+                            buffer,
+                            visual,
+                            visual_generation,
+                            ..
+                        } = &mut *doc;
+                        visual.set_tab_width(requested, buffer);
+                        *visual_generation = visual_generation.wrapping_add(1);
+                    }
+                    return TabUpdateResult {
+                        installed_tab_width: requested,
+                        version: doc.buffer.version(),
+                        complete: true,
+                    };
+                }
+                (
+                    doc.buffer.clone(),
+                    doc.buffer.version(),
+                    doc.visual_generation,
+                    columns_per_row,
+                )
+            };
+            let mut rebuilt = VisualIndex::new_with_tab_width(columns_per_row, requested);
+            rebuilt.rebuild(&snapshot);
+            drop(snapshot);
+            let mut doc = self.lock();
+            if doc.buffer.version() != version || doc.visual_generation != generation {
+                // Typing or another visual-setting change happened during the rebuild.
+                continue;
+            }
+            doc.visual = rebuilt;
+            doc.visual_generation = doc.visual_generation.wrapping_add(1);
+            return TabUpdateResult {
+                installed_tab_width: requested,
+                version,
+                complete: true,
+            };
+        }
+        let doc = self.lock();
+        TabUpdateResult {
+            installed_tab_width: doc.visual.tab_width(),
+            version: doc.buffer.version(),
+            complete: false,
+        }
+    }
+
     /// Sets the soft-wrap width of the document index (ADR-0003 §5–§6).
     ///
     /// `columns_per_row == 0` turns soft wrap off: every line reports one visual row,
@@ -1695,15 +1794,16 @@ impl EditorSession {
     ///
     /// Rebuilding is `O(document)`. The snapshot is a cheap rope clone taken under the
     /// lock; the measurement runs **without** the lock, and the result is installed
-    /// only when the version did not change, so typing never blocks. If the text moved
-    /// on during all three attempts, `complete == false` is returned and the caller
-    /// should retry with the same value when the user is idle (Q-T34-6).
+    /// only when neither the text version nor another visual-setting install changed,
+    /// so typing never blocks. If either changed during all three attempts,
+    /// `complete == false` is returned and the caller should retry with the same value
+    /// when the user is idle (Q-T34-6).
     ///
     /// **Never call this on the main thread.**
     pub fn set_wrap_columns(&self, columns_per_row: u32) -> WrapUpdateResult {
         const ATTEMPTS: usize = 3;
         for _ in 0..ATTEMPTS {
-            let (snapshot, version) = {
+            let (snapshot, version, generation, tab_width) = {
                 let doc = self.lock();
                 if doc.visual.columns_per_row() == columns_per_row {
                     return WrapUpdateResult {
@@ -1714,17 +1814,23 @@ impl EditorSession {
                 }
                 // `TextBuffer` clones the rope, so this is cheap and does not copy the
                 // text while other threads may be editing it.
-                (doc.buffer.clone(), doc.buffer.version())
+                (
+                    doc.buffer.clone(),
+                    doc.buffer.version(),
+                    doc.visual_generation,
+                    doc.visual.tab_width(),
+                )
             };
-            let mut rebuilt = VisualIndex::new(columns_per_row);
+            let mut rebuilt = VisualIndex::new_with_tab_width(columns_per_row, tab_width);
             rebuilt.rebuild(&snapshot);
             drop(snapshot);
             let mut doc = self.lock();
-            if doc.buffer.version() != version {
-                // Typing happened during the rebuild: discard and try again.
+            if doc.buffer.version() != version || doc.visual_generation != generation {
+                // Typing or another visual-setting change happened during the rebuild.
                 continue;
             }
             doc.visual = rebuilt;
+            doc.visual_generation = doc.visual_generation.wrapping_add(1);
             return WrapUpdateResult {
                 installed_columns_per_row: columns_per_row,
                 version,
@@ -2133,6 +2239,93 @@ mod tests {
         assert!(off.complete);
         assert_eq!(session.visual_row_count(), 2);
         assert_eq!(session.viewport(0, 10).lines[0].display_columns, 0);
+    }
+
+    #[test]
+    fn set_tab_width_uses_the_configured_width_without_touching_the_document() {
+        let session = session_with("a\tb\n\t\t");
+        session.set_selection(1, 2);
+        let before = (
+            session.version(),
+            session.cursor(),
+            session.selection(),
+            session.can_undo(),
+            session.can_redo(),
+        );
+
+        // Soft wrap off: only records the width, so no column data is produced yet.
+        let result = session.set_tab_width(2);
+        assert!(result.complete);
+        assert_eq!(result.installed_tab_width, 2);
+        assert_eq!(result.version, before.0);
+        assert_eq!(session.viewport(0, 10).lines[0].display_columns, 0);
+
+        // Turning wrap on uses the recorded width.
+        assert!(session.set_wrap_columns(80).complete);
+        let viewport = session.viewport(0, 10);
+        assert_eq!(viewport.lines[0].display_columns, 1 + 2 + 1);
+        assert_eq!(viewport.lines[1].display_columns, 4);
+
+        // Changing the width while wrapped rebuilds the index.
+        let result = session.set_tab_width(8);
+        assert!(result.complete);
+        assert_eq!(result.installed_tab_width, 8);
+        assert_eq!(result.version, before.0);
+        let viewport = session.viewport(0, 10);
+        assert_eq!(viewport.lines[0].display_columns, 1 + 8 + 1);
+        assert_eq!(viewport.lines[1].display_columns, 16);
+
+        // Idempotent and clamped to 1..=8.
+        assert!(session.set_tab_width(8).complete);
+        assert_eq!(session.set_tab_width(0).installed_tab_width, 1);
+        assert_eq!(session.set_tab_width(99).installed_tab_width, 8);
+
+        assert_eq!(
+            (
+                session.version(),
+                session.cursor(),
+                session.selection(),
+                session.can_undo(),
+                session.can_redo(),
+            ),
+            before
+        );
+    }
+
+    #[test]
+    fn tab_width_changes_the_visual_rows_of_a_wrapped_line() {
+        let session = session_with("\t\t\t\t");
+        assert!(session.set_wrap_columns(4).complete);
+        // Four tabs at four columns each: four rows.
+        assert_eq!(session.visual_row_count(), 4);
+
+        // At two columns each, two tabs fit per row.
+        assert!(session.set_tab_width(2).complete);
+        assert_eq!(session.visual_row_count(), 2);
+        assert_eq!(session.viewport(0, 1).lines[0].display_columns, 8);
+        assert_eq!(session.viewport(0, 1).lines[0].visual_rows, 2);
+
+        // The wrap width rebuild keeps the current tab width.
+        assert!(session.set_wrap_columns(8).complete);
+        assert_eq!(session.visual_row_count(), 1);
+        assert_eq!(session.viewport(0, 1).lines[0].display_columns, 8);
+    }
+
+    #[test]
+    #[ignore = "manual 10 MB observation (T-0064)"]
+    fn observe_ten_megabyte_tab_width_rebuild() {
+        let text = "hello\tworld\t中文🙂\n".repeat(450_000);
+        let session = session_with(&text);
+        assert!(session.set_wrap_columns(80).complete);
+        let started = Instant::now();
+        let result = session.set_tab_width(8);
+        let elapsed = started.elapsed();
+        println!(
+            "T-0064 10MB tab-width rebuild: {} ms ({} bytes)",
+            elapsed.as_millis(),
+            text.len()
+        );
+        assert!(result.complete);
     }
 
     #[test]

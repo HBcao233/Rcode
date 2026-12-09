@@ -19,6 +19,13 @@ import kotlin.math.roundToInt
  *   built with; `0` while soft wrap is off (ADR-0003 §5).
  * @property wrapBuilding `true` while a wrap-width rebuild runs off the UI thread; the
  *   menu disables the soft-wrap checkbox meanwhile (Q-T34-6).
+ * @property tabWidth requested tab display width, 1..8 (ADR-0007). Only `\t` uses it;
+ *   a space always counts one column. This is the global baseline T-0064 consumes.
+ * @property softTabs `true` when the Tab key inserts `tabWidth` spaces, `false` when it
+ *   inserts a `\t` (ADR-0007). It only affects future input.
+ * @property installedTabWidth the width the active session's Rust visual index is
+ *   built with. The editor lays out with this value, so its geometry cannot get ahead
+ *   of a background rebuild; it becomes equal to [tabWidth] once the install finished.
  */
 @Immutable
 data class EditorViewSettings(
@@ -27,6 +34,9 @@ data class EditorViewSettings(
     val softWrap: Boolean = false,
     val wrapColumns: Int = 0,
     val wrapBuilding: Boolean = false,
+    val tabWidth: Int = DEFAULT_TAB_WIDTH,
+    val softTabs: Boolean = DEFAULT_SOFT_TABS,
+    val installedTabWidth: Int = DEFAULT_TAB_WIDTH,
 ) {
     /** `true` while the font size can still shrink; the menu disables `A−` otherwise. */
     val canDecreaseTextSize: Boolean get() = textSizeSp > MIN_TEXT_SIZE_SP
@@ -65,6 +75,21 @@ data class EditorViewSettings(
     /** Marks a wrap-width rebuild as running or finished (Q-T34-6). */
     fun withWrapBuilding(building: Boolean): EditorViewSettings = if (building == wrapBuilding) this else copy(wrapBuilding = building)
 
+    /** Requests a tab display width, clamped to [MIN_TAB_WIDTH]..[MAX_TAB_WIDTH]. */
+    fun withTabWidth(tabWidth: Int): EditorViewSettings {
+        val normalized = normalizeTabWidth(tabWidth)
+        return if (normalized == this.tabWidth) this else copy(tabWidth = normalized)
+    }
+
+    /** Chooses whether the Tab key inserts spaces or a `\t` (ADR-0007). */
+    fun withSoftTabs(softTabs: Boolean): EditorViewSettings = if (softTabs == this.softTabs) this else copy(softTabs = softTabs)
+
+    /** Records the tab width the active session's Rust index installed. */
+    fun withInstalledTabWidth(tabWidth: Int): EditorViewSettings {
+        val normalized = normalizeTabWidth(tabWidth)
+        return if (normalized == installedTabWidth) this else copy(installedTabWidth = normalized)
+    }
+
     companion object {
         /** Q8: default body text size in sp. */
         const val DEFAULT_TEXT_SIZE_SP = 14
@@ -75,6 +100,18 @@ data class EditorViewSettings(
         /** Q8 upper bound; the `A+` menu item is disabled here. */
         const val MAX_TEXT_SIZE_SP = 32
 
+        /** ADR-0007: default tab width; the M1 behaviour and the old Rust constant. */
+        const val DEFAULT_TAB_WIDTH = 4
+
+        /** ADR-0007 lower bound of the tab width setting. */
+        const val MIN_TAB_WIDTH = 1
+
+        /** ADR-0007 upper bound of the tab width setting. */
+        const val MAX_TAB_WIDTH = 8
+
+        /** ADR-0007: the Tab key inserts spaces by default, as in M1. */
+        const val DEFAULT_SOFT_TABS = true
+
         /** Clamps and rounds a requested size to a whole point in the supported range. */
         fun normalizeTextSize(textSizeSp: Float): Int =
             if (textSizeSp.isNaN()) {
@@ -82,5 +119,8 @@ data class EditorViewSettings(
             } else {
                 textSizeSp.roundToInt().coerceIn(MIN_TEXT_SIZE_SP, MAX_TEXT_SIZE_SP)
             }
+
+        /** Clamps a requested tab width into the supported 1..8 range. */
+        fun normalizeTabWidth(tabWidth: Int): Int = tabWidth.coerceIn(MIN_TAB_WIDTH, MAX_TAB_WIDTH)
     }
 }

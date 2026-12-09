@@ -22,7 +22,8 @@ class SyntaxHighlightRunsTest {
         spans: List<HighlightSpanState>,
         startByte: Int = 0,
         displayText: String = text,
-    ): List<HighlightRun> = SyntaxHighlightRuns.runsForRow(startByte, text, displayText, spans)
+        tabWidth: Int = 4,
+    ): List<HighlightRun> = SyntaxHighlightRuns.runsForRow(startByte, text, displayText, spans, tabWidth)
 
     @Test
     fun emptyLineHasNoRuns() {
@@ -115,7 +116,7 @@ class SyntaxHighlightRunsTest {
     @Test
     fun tabsAreExpandedInDisplayIndices() {
         val text = "a\tb"
-        val display = "a" + LaidOutLine.TAB_SPACES + "b"
+        val display = "a" + "    " + "b"
         assertEquals(
             listOf(
                 HighlightRun(0, 1, null),
@@ -125,6 +126,39 @@ class SyntaxHighlightRunsTest {
             // The tab is one byte in `text`, four display columns.
             runs(text, listOf(span(1, 2)), displayText = display),
         )
+    }
+
+    @Test
+    fun tabRunsFollowEveryConfiguredWidth() {
+        val text = "a\tb"
+        for (width in 1..8) {
+            val display = "a" + " ".repeat(width) + "b"
+            assertEquals(
+                "width=$width",
+                listOf(
+                    HighlightRun(0, 1, null),
+                    HighlightRun(1, 1 + width, HighlightKind.Keyword),
+                    HighlightRun(1 + width, 2 + width, null),
+                ),
+                runs(text, listOf(span(1, 2)), displayText = display, tabWidth = width),
+            )
+        }
+    }
+
+    @Test
+    fun cjkAndTabsKeepRunsAlignedAtNonDefaultWidths() {
+        val text = "中\t🙂x"
+        for (width in 1..8) {
+            val display = "中" + " ".repeat(width) + "🙂x"
+            assertEquals(
+                "width=$width",
+                listOf(
+                    HighlightRun(0, 1 + width, HighlightKind.String),
+                    HighlightRun(1 + width, 4 + width, null),
+                ),
+                runs(text, listOf(span(0, 4, HighlightKind.String)), displayText = display, tabWidth = width),
+            )
+        }
     }
 
     @Test

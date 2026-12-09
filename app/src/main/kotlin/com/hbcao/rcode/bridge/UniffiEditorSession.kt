@@ -16,10 +16,12 @@ import com.hbcao.rcode.editor.LineEdge
 import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.editor.OpenedDocumentState
 import com.hbcao.rcode.editor.SyntaxLanguage
+import com.hbcao.rcode.editor.TabUpdateResult
 import com.hbcao.rcode.editor.UnsupportedEncodingKind
 import com.hbcao.rcode.editor.VisualRowLocation
 import com.hbcao.rcode.editor.WrapCheckpoint
 import com.hbcao.rcode.editor.WrapUpdateResult
+import com.hbcao.rcode.state.EditorViewSettings
 import uniffi.rcode_ffi.EditorCursor
 import uniffi.rcode_ffi.EditorException
 import uniffi.rcode_ffi.EditorLine
@@ -33,6 +35,7 @@ import uniffi.rcode_ffi.HighlightRefresh as NativeHighlightRefresh
 import uniffi.rcode_ffi.LineEdge as NativeLineEdge
 import uniffi.rcode_ffi.LineEnding as NativeLineEnding
 import uniffi.rcode_ffi.SyntaxLanguage as NativeSyntaxLanguage
+import uniffi.rcode_ffi.TabUpdateResult as NativeTabUpdateResult
 import uniffi.rcode_ffi.UnsupportedEncodingKind as NativeUnsupportedEncodingKind
 import uniffi.rcode_ffi.VisualRowLocation as NativeVisualRowLocation
 import uniffi.rcode_ffi.WrapCheckpoint as NativeWrapCheckpoint
@@ -154,6 +157,9 @@ class UniffiEditorSession(
     override fun setWrapColumns(columnsPerRow: Int): WrapUpdateResult =
         native.setWrapColumns(columnsPerRow.coerceAtLeast(0).toUInt()).toState()
 
+    override fun setTabWidth(tabWidth: Int): TabUpdateResult =
+        native.setTabWidth(EditorViewSettings.normalizeTabWidth(tabWidth).toUInt()).toState()
+
     override fun visualRowOfLine(line: Int): Int = native.visualRowOfLine(line.coerceAtLeast(0).toUInt()).toInt()
 
     override fun lineAtVisualRow(row: Int): VisualRowLocation = native.lineAtVisualRow(row.coerceAtLeast(0).toUInt()).toState()
@@ -262,6 +268,13 @@ class UniffiEditorSession(
     private fun NativeWrapUpdateResult.toState() =
         WrapUpdateResult(
             installedColumnsPerRow = installedColumnsPerRow.toInt(),
+            version = version.toLong(),
+            complete = complete,
+        )
+
+    private fun NativeTabUpdateResult.toState() =
+        TabUpdateResult(
+            installedTabWidth = installedTabWidth.toInt(),
             version = version.toLong(),
             complete = complete,
         )

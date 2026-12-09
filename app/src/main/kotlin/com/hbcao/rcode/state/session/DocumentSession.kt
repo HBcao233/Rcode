@@ -6,6 +6,7 @@ import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.DraftAutosaveController
+import com.hbcao.rcode.state.EditorViewSettings
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -77,6 +78,14 @@ class DocumentSession(
     var document: SavableDocument? = null,
     /** Scroll position restored when the tab becomes active (ADR-0005 §3). */
     var viewState: TabViewState = TabViewState(),
+    /**
+     * Tab width the Rust visual index of this tab is currently built with (T-0064).
+     * A new session starts at the Rust default; a background tab keeps the width of its
+     * last activation until the activation path installs the current setting.
+     */
+    var installedTabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
+    /** `columns_per_row` installed in this tab's Rust index; `0` means wrap off. */
+    var installedWrapColumns: Int = 0,
 ) {
     /** Serialises `open`/save-as/close/history trimming of this tab (ADR-0005 §7). */
     val mutex = Mutex()

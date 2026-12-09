@@ -1,5 +1,6 @@
 package com.hbcao.rcode.editor
 
+import com.hbcao.rcode.state.EditorViewSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,12 +21,14 @@ class SoftWrapTest {
     private fun wrap(
         text: String,
         columnsPerRow: Int,
-    ): List<VisualSegment> = SoftWrap.wrap(text, columnsPerRow, measurer)
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
+    ): List<VisualSegment> = SoftWrap.wrap(text, columnsPerRow, measurer, tabWidth)
 
     private fun texts(
         text: String,
         columnsPerRow: Int,
-    ): List<String> = wrap(text, columnsPerRow).map { text.substring(it.startUtf16, it.endUtf16) }
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
+    ): List<String> = wrap(text, columnsPerRow, tabWidth).map { text.substring(it.startUtf16, it.endUtf16) }
 
     @Test
     fun emptyLineIsOneEmptySegment() {
@@ -84,11 +87,31 @@ class SoftWrapTest {
     }
 
     @Test
-    fun tabTakesFourColumns() {
+    fun tabTakesTheConfiguredWidth() {
         val text = "\tab"
-        // Tab = 4 columns and is a break opportunity: "    " then "ab".
-        assertEquals(listOf("\t", "ab"), texts(text, 4))
-        assertEquals(listOf("\tab"), texts(text, 8))
+        // Tab is a break opportunity: the tab fills its own row at each width.
+        for (width in 1..8) {
+            assertEquals(listOf("\t", "ab"), texts(text, width + 1, width))
+            val segments = wrap(text, width, width)
+            assertEquals(0, segments.first().startUtf16)
+            assertEquals(1, segments.first().endUtf16)
+        }
+        assertEquals(listOf("\tab"), texts(text, 8, 4))
+        assertEquals(listOf("\t", "ab"), texts(text, 8, 8))
+    }
+
+    @Test
+    fun spacesStayOneColumnAtEveryTabWidth() {
+        for (width in 1..8) {
+            // Four spaces are four columns; a five-column row fits them plus one letter.
+            assertEquals(listOf("    ", "ab"), texts("    ab", 5, width))
+        }
+    }
+
+    @Test
+    fun tabWidthClampsLikeTheSetting() {
+        assertEquals(texts("\tab", 1, 1), texts("\tab", 1, 0))
+        assertEquals(texts("\tab", 8, 8), texts("\tab", 8, 99))
     }
 
     @Test
@@ -173,7 +196,10 @@ class SoftWrapTest {
 
     /** Deterministic stand-in for [IcuWrapMeasurer]; see the class comment. */
     private class FakeMeasurer : WrapMeasurer {
-        override fun clusters(text: String): List<WrapCluster> {
+        override fun clusters(
+            text: String,
+            tabWidth: Int,
+        ): List<WrapCluster> {
             if (text.isEmpty()) return emptyList()
             val result = ArrayList<WrapCluster>(text.length)
             var start = 0
@@ -187,7 +213,7 @@ class SoftWrapTest {
                 var index = start
                 while (index < end) {
                     val codePoint = text.codePointAt(index)
-                    columns += widthOf(codePoint)
+                    columns += widthOf(codePoint, tabWidth)
                     index += Character.charCount(codePoint)
                 }
                 val last = text.codePointBefore(end)
@@ -210,9 +236,12 @@ class SoftWrapTest {
         private fun isPunctuation(codePoint: Int): Boolean =
             codePoint in listOf('.', ',', ';', ':', '!', '?', '，', '。', '、', '；', '：', '！', '？').map { it.code }
 
-        private fun widthOf(codePoint: Int): Int =
+        private fun widthOf(
+            codePoint: Int,
+            tabWidth: Int,
+        ): Int =
             when {
-                codePoint == '\t'.code -> 4
+                codePoint == '\t'.code -> EditorViewSettings.normalizeTabWidth(tabWidth)
                 isCombining(codePoint) -> 0
                 codePoint in 0x4E00..0x9FFF -> 2
                 codePoint in 0x3000..0x303F -> 2

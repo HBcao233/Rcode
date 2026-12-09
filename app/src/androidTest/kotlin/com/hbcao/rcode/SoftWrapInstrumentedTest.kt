@@ -27,15 +27,24 @@ class SoftWrapInstrumentedTest {
     private fun wrapped(
         text: String,
         columns: Int,
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
         block: (UniffiEditorSession, EditorView) -> Unit,
     ) {
         val session = UniffiEditorSession()
         try {
             session.open(text.toByteArray(Charsets.UTF_8))
+            val tabResult = session.setTabWidth(tabWidth)
+            assertTrue("tab-width install must complete", tabResult.complete)
             instrumentation.runOnMainSync {
                 val view = EditorView(instrumentation.targetContext, session, colors())
                 view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT)
-                val settings = EditorViewSettings(softWrap = true, wrapColumns = columns)
+                val settings =
+                    EditorViewSettings(
+                        softWrap = true,
+                        wrapColumns = columns,
+                        tabWidth = tabWidth,
+                        installedTabWidth = tabWidth,
+                    )
                 val result = session.setWrapColumns(columns)
                 assertTrue("index build must complete", result.complete)
                 view.applySettings(settings)
@@ -44,6 +53,18 @@ class SoftWrapInstrumentedTest {
             }
         } finally {
             session.close()
+        }
+    }
+
+    @Test
+    fun nonDefaultTabWidthKeepsRowsAndHitTestingInSync() {
+        // Same mixed input as the Rust/Kotlin parity tests (T-0064).
+        wrapped("中\t🙂x", columns = 6, tabWidth = 6) { session, view ->
+            assertEquals(3, session.visualRowCount())
+            assertEquals(3, view.visualRowCountForTest())
+            assertEquals("中", view.visibleRowTextAt(0))
+            assertEquals(" ".repeat(6), view.visibleRowTextAt(1))
+            assertEquals("🙂x", view.visibleRowTextAt(2))
         }
     }
 

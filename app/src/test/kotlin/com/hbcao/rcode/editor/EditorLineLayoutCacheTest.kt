@@ -65,6 +65,24 @@ class EditorLineLayoutCacheTest {
     }
 
     @Test
+    fun aDifferentTabWidthDoesNotReuseTheLayout() {
+        val measurer = CountingMeasurer()
+        val cache = EditorLineLayoutCache(LineLayoutBuilder(measurer))
+
+        val four = cache.layoutFor(1, 1, font, line(0, "a\tb"), 1_000f, tabWidth = 4)
+        val eight = cache.layoutFor(1, 1, font, line(0, "a\tb"), 1_000f, tabWidth = 8)
+
+        assertNotSame(four, eight)
+        assertEquals("a    b", four.displayText)
+        assertEquals("a        b", eight.displayText)
+        assertEquals(4, measurer.measureCalls)
+        // Repeating a width is a hit, and invalidation drops both widths.
+        assertSame(four, cache.layoutFor(1, 1, font, line(0, "a\tb"), 1_000f, tabWidth = 4))
+        cache.invalidateAll()
+        assertEquals(0, cache.size)
+    }
+
+    @Test
     fun invalidateAllForcesARelayout() {
         val measurer = CountingMeasurer()
         val cache = EditorLineLayoutCache(LineLayoutBuilder(measurer))

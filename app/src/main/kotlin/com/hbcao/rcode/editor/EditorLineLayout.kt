@@ -1,6 +1,7 @@
 package com.hbcao.rcode.editor
 
 import android.graphics.Paint
+import com.hbcao.rcode.state.EditorViewSettings
 import kotlin.math.abs
 
 /**
@@ -58,8 +59,9 @@ internal class PaintLineMeasurer(
  * @property index zero-based line number in the document.
  * @property startByte UTF-8 byte offset of the line start in the buffer.
  * @property text the line as returned by `viewport`, without terminator and tabs expanded.
- * @property displayText what is drawn: [text] with each `\t` replaced by [TAB_SPACES]; a
- *   new string only when the line has tabs or was truncated to the visible window.
+ * @property displayText what is drawn: [text] with each `\t` replaced by [tabWidth]
+ *   spaces; a new string only when the line has tabs or was truncated to the
+ *   visible window.
  * @property xOffsets x (px, from the line start) of every UTF-16 boundary of
  *   [displayText]; size is `displayText.length + 1`. Valid code point boundaries are the
  *   ones a caret or selection can use.
@@ -69,6 +71,7 @@ internal class PaintLineMeasurer(
  *   is only the measured prefix of [text].
  * @property hasTabs `true` when [text] contains tabs, so text indices and display
  *   indices differ.
+ * @property tabWidth display width the `\t` replacements use (ADR-0007).
  */
 internal class LaidOutLine(
     val index: Int,
@@ -79,6 +82,7 @@ internal class LaidOutLine(
     val width: Float,
     val truncated: Boolean,
     val hasTabs: Boolean,
+    val tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
 ) {
     /**
      * x offset in px for the [textIndex]-th UTF-16 unit of [text] (clamped).
@@ -119,7 +123,7 @@ internal class LaidOutLine(
             if (textIndex >= text.length) break
             val codePoint = text.codePointAt(textIndex)
             val units = Character.charCount(codePoint)
-            val displayStep = if (codePoint == TAB_CODE_POINT) TAB_SIZE else units
+            val displayStep = if (codePoint == TAB_CODE_POINT) tabWidth else units
             if (displayIndex + displayStep > measuredUnits) break
             displayIndex += displayStep
             textIndex += units
@@ -132,7 +136,7 @@ internal class LaidOutLine(
         var index = 0
         val limit = minOf(textIndex, text.length)
         while (index < limit) {
-            display += if (text[index] == '\t') TAB_SIZE else 1
+            display += if (text[index] == '\t') tabWidth else 1
             index++
         }
         // Indices past the end (only possible for stale callers) stay at the end.
@@ -140,14 +144,8 @@ internal class LaidOutLine(
     }
 
     companion object {
-        /** Tab expansion width in spaces (Q-T14-3); no settings in M1. */
-        const val TAB_SIZE = 4
-
         /** `\t` as a code point, compared per code point during hit testing. */
         private const val TAB_CODE_POINT = '\t'.code
-
-        /** Drawing replacement of one tab. */
-        const val TAB_SPACES = "    "
 
         /** Layout of an empty line; shared because it is immutable. */
         val EMPTY =
@@ -163,7 +161,10 @@ internal class LaidOutLine(
             )
 
         /** Empty line with the real index/offset of [line]. */
-        fun empty(line: EditorLineSlice): LaidOutLine =
+        fun empty(
+            line: EditorLineSlice,
+            tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
+        ): LaidOutLine =
             if (line.text.isEmpty()) {
                 LaidOutLine(
                     index = line.index,
@@ -174,6 +175,7 @@ internal class LaidOutLine(
                     width = 0f,
                     truncated = false,
                     hasTabs = false,
+                    tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth),
                 )
             } else {
                 throw IllegalArgumentException("line ${line.index} is not empty")
@@ -186,8 +188,8 @@ internal class LaidOutLine(
  *
  * Layout stops once the measured width passes [layout]'s `maxWidthPx` window, so the cost
  * of a very long line depends on the visible width instead of the line length (V6,
- * Q-T14-5). Tabs are expanded to [LaidOutLine.TAB_SPACES]; every UTF-16 boundary gets an
- * x offset so the caret and selection never re-measure the line from the start.
+ * Q-T14-5). Tabs are expanded to [tabWidth] spaces (ADR-0007); every UTF-16 boundary
+ * gets an x offset so the caret and selection never re-measure the line from the start.
  *
  * The measurer is injected: production uses [PaintLineMeasurer] (one
  * `Paint.getTextWidths` call per [MEASURE_CHUNK] units), JVM tests use a fixed-width fake.
@@ -196,19 +198,23 @@ internal class LineLayoutBuilder(
     private val measurer: LineMeasurer,
 ) {
     private var tabAdvances: FloatArray? = null
+    private var tabAdvancesWidth: Int = -1
 
     /**
      * Lays [line] out, measuring at most the text that fits in `maxWidthPx`.
      *
      * @param maxWidthPx visible width plus a small margin; `<= 0` still measures one
      *   code point so the line is not empty.
+     * @param tabWidth display columns per `\t`, clamped to 1..8 (ADR-0007).
      */
     fun layout(
         line: EditorLineSlice,
         maxWidthPx: Float,
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
     ): LaidOutLine {
+        val tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
         val text = line.text
-        if (text.isEmpty()) return LaidOutLine.empty(line)
+        if (text.isEmpty()) return LaidOutLine.empty(line, tabWidth)
 
         val limit = maxWidthPx.coerceAtLeast(0f)
         val offsets = FloatList(text.length + 1)
@@ -233,9 +239,9 @@ internal class LineLayoutBuilder(
             }
             if (codePoint == TAB_CODE_POINT) {
                 hasTabs = true
-                display = appendPrefix(display, text, index).append(LaidOutLine.TAB_SPACES)
-                val tab = tabAdvances()
-                for (space in 0 until LaidOutLine.TAB_SIZE) {
+                display = appendPrefix(display, text, index, tabWidth).append(tabSpaces(tabWidth))
+                val tab = tabAdvances(tabWidth)
+                for (space in 0 until tabWidth) {
                     x += tab[space]
                     offsets.add(x)
                 }
@@ -274,21 +280,31 @@ internal class LineLayoutBuilder(
             width = x,
             truncated = truncated,
             hasTabs = hasTabs,
+            tabWidth = tabWidth,
         )
     }
 
-    /** Advances of the four spaces a tab expands to; measured once per builder. */
-    private fun tabAdvances(): FloatArray =
-        tabAdvances ?: FloatArray(LaidOutLine.TAB_SIZE).also { tabs ->
-            measurer.advances(LaidOutLine.TAB_SPACES, 0, LaidOutLine.TAB_SIZE, tabs)
-            tabAdvances = tabs
+    /** Spaces a tab expands to for [tabWidth]; one shared string per supported width. */
+    private fun tabSpaces(tabWidth: Int): String = TAB_STRINGS_BY_WIDTH[tabWidth - MIN_TAB_WIDTH]
+
+    /** Advances of the [tabWidth] spaces a tab expands to; measured once per width. */
+    private fun tabAdvances(tabWidth: Int): FloatArray {
+        tabAdvances?.let { cached ->
+            if (tabAdvancesWidth == tabWidth) return cached
         }
+        return FloatArray(tabWidth).also { tabs ->
+            measurer.advances(tabSpaces(tabWidth), 0, tabWidth, tabs)
+            tabAdvances = tabs
+            tabAdvancesWidth = tabWidth
+        }
+    }
 
     private fun appendPrefix(
         display: StringBuilder?,
         text: String,
         end: Int,
-    ): StringBuilder = display ?: StringBuilder(end + LaidOutLine.TAB_SIZE).append(text, 0, end)
+        tabWidth: Int,
+    ): StringBuilder = display ?: StringBuilder(end + tabWidth).append(text, 0, end)
 
     private class FloatList(
         initialCapacity: Int,
@@ -309,6 +325,13 @@ internal class LineLayoutBuilder(
         internal const val MEASURE_CHUNK = 256
 
         private const val TAB_CODE_POINT = '\t'.code
+
+        private const val MIN_TAB_WIDTH = EditorViewSettings.MIN_TAB_WIDTH
+        private const val MAX_TAB_WIDTH = EditorViewSettings.MAX_TAB_WIDTH
+
+        /** One immutable spaces string per supported tab width (index = width - 1). */
+        private val TAB_STRINGS_BY_WIDTH =
+            Array(MAX_TAB_WIDTH - MIN_TAB_WIDTH + 1) { index -> " ".repeat(MIN_TAB_WIDTH + index) }
     }
 }
 
@@ -337,6 +360,7 @@ internal class EditorLineLayoutCache(
         val version: Long,
         val fontConfig: FontConfig,
         val lineIndex: Int,
+        val tabWidth: Int,
     )
 
     var capacity: Int = capacity.coerceAtLeast(1)
@@ -367,10 +391,12 @@ internal class EditorLineLayoutCache(
         fontConfig: FontConfig,
         line: EditorLineSlice,
         maxWidthPx: Float,
+        tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
     ): LaidOutLine {
-        val key = Key(documentId, version, fontConfig, line.index)
+        val width = EditorViewSettings.normalizeTabWidth(tabWidth)
+        val key = Key(documentId, version, fontConfig, line.index, width)
         entries[key]?.let { return it }
-        val layout = builder.layout(line, maxWidthPx)
+        val layout = builder.layout(line, maxWidthPx, width)
         entries[key] = layout
         return layout
     }

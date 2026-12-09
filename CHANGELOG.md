@@ -4,6 +4,24 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### T-0064 (configurable tab width and soft/hard tabs)
+- Tab display width is now configurable from 1 to 8 columns (default 4). Only existing
+  `\t` characters change width; spaces always count one column, and no text is rewritten,
+  converted or re-indented. The Rust wrap index and the Kotlin layout, caret, selection,
+  hit testing, scrolling and syntax-highlight runs all use the same width.
+- Soft tabs (`soft_tabs`, default on) decide what a new Tab press inserts: `tab_width`
+  spaces when on, one `\t` when off. The bottom-bar Tab button, a hardware Tab key and
+  the bottom-bar highlight now share one policy. `Shift+Tab` still goes to the platform,
+  and a selection is replaced as one undoable step.
+- The app reads the global `tab_width` / `soft_tabs` values without ever writing them
+  back (the settings page and session overrides remain T-0049). Switching settings never
+  changes the document bytes, version, caret, selection, undo history or dirty flag, and
+  inserted spaces are not merged or reinterpreted when the width changes later.
+- Activating, opening or creating a tab installs the current tab width in that tab's Rust
+  visual index in the background; the editor keeps the old installed width until the
+  rebuild completes, so a tab switch cannot show geometry that disagrees with the index.
+  With soft wrap off the install is O(1).
+
 ### T-0062 (More options menu)
 - The "More options" menu is now fully translated (English and Simplified Chinese)
   instead of hard-coded Chinese text, and every item has a test tag so UI tests do

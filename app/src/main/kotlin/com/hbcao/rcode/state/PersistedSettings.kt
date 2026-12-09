@@ -66,17 +66,17 @@ data class PersistedSettings(
         /** Q27: M2 does not bundle fonts, so this is the only accepted family. */
         const val DEFAULT_FONT_FAMILY = "monospace"
 
-        /** T-0064 default; also what the current line layout expands a tab to. */
-        const val DEFAULT_TAB_WIDTH = 4
+        /** T-0064 default; also `EditorViewSettings.DEFAULT_TAB_WIDTH` and Rust. */
+        const val DEFAULT_TAB_WIDTH = EditorViewSettings.DEFAULT_TAB_WIDTH
 
         /** Lower bound of the tab width setting (T-0064). */
-        const val MIN_TAB_WIDTH = 1
+        const val MIN_TAB_WIDTH = EditorViewSettings.MIN_TAB_WIDTH
 
         /** Upper bound of the tab width setting (T-0064). */
-        const val MAX_TAB_WIDTH = 8
+        const val MAX_TAB_WIDTH = EditorViewSettings.MAX_TAB_WIDTH
 
         /** Current Tab key behaviour inserts spaces (T-0064 keeps it the default). */
-        const val DEFAULT_SOFT_TABS = true
+        const val DEFAULT_SOFT_TABS = EditorViewSettings.DEFAULT_SOFT_TABS
 
         /** Q-T48-6: first stored format; not written as a bulk default. */
         const val SETTINGS_VERSION = 1
@@ -85,7 +85,7 @@ data class PersistedSettings(
         fun normalizeTextSize(textSizeSp: Float): Int = EditorViewSettings.normalizeTextSize(textSizeSp)
 
         /** Clamps a tab width into the supported range; `0` and `9` become the bounds. */
-        fun normalizeTabWidth(tabWidth: Int): Int = tabWidth.coerceIn(MIN_TAB_WIDTH, MAX_TAB_WIDTH)
+        fun normalizeTabWidth(tabWidth: Int): Int = EditorViewSettings.normalizeTabWidth(tabWidth)
 
         /** Fonts bundled with M2; add a family here when it ships (Q27). */
         private val SUPPORTED_FONT_FAMILIES = setOf(DEFAULT_FONT_FAMILY)

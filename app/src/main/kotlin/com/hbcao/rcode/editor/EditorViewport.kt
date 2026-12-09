@@ -34,6 +34,19 @@ interface EditorViewport {
     fun scrollOffsets(): Pair<Float, Float>
 
     /**
+     * Installs the visual-index state of the session that is about to be bound
+     * (T-0064, ADR-0007 §6).
+     *
+     * Called before [rebindSession], so the first frame of a tab uses the width its
+     * Rust index is actually built with instead of the previous tab's values. Fakes and
+     * views without a visual index may keep the no-op default.
+     */
+    fun applyInstalledVisualState(
+        tabWidth: Int,
+        wrapColumns: Int,
+    ) = Unit
+
+    /**
      * Binds the view to [newSession] / [documentId] and restores the viewport to
      * ([scrollX], [scrollY]) clamped to the new content; `restartInput` runs last.
      *

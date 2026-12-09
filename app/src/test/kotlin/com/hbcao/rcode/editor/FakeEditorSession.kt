@@ -1,5 +1,7 @@
 package com.hbcao.rcode.editor
 
+import com.hbcao.rcode.state.EditorViewSettings
+
 /**
  * In-memory [EditorSessionApi] used by JVM unit tests.
  *
@@ -410,7 +412,14 @@ class FakeEditorSession(
                     startByte = Utf8Offsets.utf8Length(document.substring(0, start)),
                     text = document.substring(start, end),
                     displayColumns = if (wrapColumns > 0) document.substring(start, end).length else 0,
-                    visualRows = if (wrapColumns <= 0) 1 else SoftWrap.wrap(document.substring(start, end), wrapColumns, fakeMeasurer).size,
+                    visualRows =
+                        if (wrapColumns <= 0) {
+                            1
+                        } else {
+                            SoftWrap
+                                .wrap(document.substring(start, end), wrapColumns, fakeMeasurer, tabWidth)
+                                .size
+                        },
                 )
             }
         return EditorViewportSnapshot(
@@ -480,10 +489,27 @@ class FakeEditorSession(
     /** Wrap width the fake index is built with; `0` means off, like the Rust session. */
     private var wrapColumns: Int = 0
 
+    /** Tab width the fake index is built with (T-0064); default matches Rust. */
+    var tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH
+        private set
+
+    /** Every width passed to [setTabWidth], in order (T-0064 test hook). */
+    val setTabWidthCalls: MutableList<Int> = mutableListOf()
+
     override fun setWrapColumns(columnsPerRow: Int): WrapUpdateResult {
         wrapColumns = columnsPerRow.coerceAtLeast(0)
         return WrapUpdateResult(
             installedColumnsPerRow = wrapColumns,
+            version = documentVersion,
+            complete = true,
+        )
+    }
+
+    override fun setTabWidth(tabWidth: Int): TabUpdateResult {
+        this.tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
+        setTabWidthCalls += this.tabWidth
+        return TabUpdateResult(
+            installedTabWidth = this.tabWidth,
             version = documentVersion,
             complete = true,
         )
@@ -571,7 +597,7 @@ class FakeEditorSession(
         val starts = lineStarts()
         return starts.indices.map { index ->
             val text = lineText(index, starts)
-            if (wrapColumns <= 0) 1 else SoftWrap.wrap(text, wrapColumns, fakeMeasurer).size
+            if (wrapColumns <= 0) 1 else SoftWrap.wrap(text, wrapColumns, fakeMeasurer, tabWidth).size
         }
     }
 
@@ -588,14 +614,23 @@ class FakeEditorSession(
         /** Simple column model for JVM tests: one column per scalar, space/punct break. */
         val fakeMeasurer =
             object : WrapMeasurer {
-                override fun clusters(text: String): List<WrapCluster> {
+                override fun clusters(
+                    text: String,
+                    tabWidth: Int,
+                ): List<WrapCluster> {
                     val result = ArrayList<WrapCluster>(text.length)
                     var index = 0
                     while (index < text.length) {
                         val units = Character.charCount(text.codePointAt(index))
                         val end = index + units
                         val codePoint = text.codePointAt(index)
-                        result += WrapCluster(index, end, 1, codePoint == ' '.code || codePoint == ','.code)
+                        result +=
+                            WrapCluster(
+                                index,
+                                end,
+                                if (codePoint == '\t'.code) tabWidth else 1,
+                                codePoint == ' '.code || codePoint == ','.code,
+                            )
                         index = end
                     }
                     return result

@@ -179,9 +179,9 @@ class EditorKeyCommandsTest {
     }
 
     @Test
-    fun tabInsertsFourSpacesUnlessShiftIsHeld() {
+    fun tabProducesTheTabCommandUnlessShiftIsHeld() {
         assertEquals(
-            EditorKeyCommand.InsertText("    "),
+            EditorKeyCommand.Tab,
             EditorKeyCommands.commandFor(stroke(KeyEvent.KEYCODE_TAB)),
         )
         assertNull(EditorKeyCommands.commandFor(stroke(KeyEvent.KEYCODE_TAB, shift = true)))

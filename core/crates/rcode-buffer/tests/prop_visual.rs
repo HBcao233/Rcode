@@ -12,7 +12,7 @@
 
 use proptest::prelude::*;
 use proptest::test_runner::{Config, FileFailurePersistence};
-use rcode_buffer::{TextBuffer, VisualIndex, wrap_line, wrap_line_metrics};
+use rcode_buffer::{TextBuffer, VisualIndex, clamp_tab_width, wrap_line, wrap_line_metrics};
 
 /// Character pool: ASCII, whitespace, punctuation, CJK, astral emoji, combining marks
 /// and both line endings the codec produces.
@@ -42,6 +42,10 @@ fn width_strategy() -> impl Strategy<Value = u32> {
     prop_oneof![Just(0u32), 1u32..=24]
 }
 
+fn tab_width_strategy() -> impl Strategy<Value = u32> {
+    prop_oneof![Just(0u32), Just(9u32), 1u32..=8]
+}
+
 /// Resolves a permille position to a character boundary of `buffer`.
 fn boundary_at(buffer: &TextBuffer, permille: u32) -> usize {
     let len = buffer.len_bytes();
@@ -63,10 +67,11 @@ proptest! {
     fn incremental_index_equals_a_full_rebuild(
         initial in prop::collection::vec(prop::sample::select(PIECES), 0..10),
         columns in width_strategy(),
+        tab_width in tab_width_strategy(),
         ops in prop::collection::vec(op_strategy(), 1..12),
     ) {
         let mut buffer = TextBuffer::from_str(&initial.concat());
-        let mut index = VisualIndex::new(columns);
+        let mut index = VisualIndex::new_with_tab_width(columns, tab_width);
         index.rebuild(&buffer);
 
         for op in ops {
@@ -86,7 +91,7 @@ proptest! {
                     }
                 }
             }
-            let mut fresh = VisualIndex::new(columns);
+            let mut fresh = VisualIndex::new_with_tab_width(columns, tab_width);
             fresh.rebuild(&buffer);
             prop_assert_eq!(fresh.line_count(), index.line_count());
             prop_assert_eq!(fresh.rows(), index.rows());
@@ -107,8 +112,9 @@ proptest! {
         text in prop::collection::vec(prop::sample::select(PIECES), 0..12)
             .prop_map(|pieces| pieces.concat()),
         columns in width_strategy(),
+        tab_width in tab_width_strategy(),
     ) {
-        let segments = wrap_line(&text, columns);
+        let segments = wrap_line(&text, columns, tab_width);
         prop_assert!(!segments.is_empty());
         prop_assert_eq!(segments.first().map(|segment| segment.start_byte), Some(0));
         prop_assert_eq!(segments.last().map(|segment| segment.end_byte), Some(text.len()));
@@ -120,8 +126,12 @@ proptest! {
             prop_assert!(text.is_char_boundary(segment.end_byte));
             prop_assert!(segment.end_byte >= segment.start_byte);
         }
-        let metrics = wrap_line_metrics(&text, columns);
+        let metrics = wrap_line_metrics(&text, columns, tab_width);
         prop_assert_eq!(metrics.rows as usize, segments.len());
         prop_assert!(metrics.rows >= 1);
+        prop_assert_eq!(
+            metrics.display_columns,
+            rcode_buffer::wrap::display_columns(&text, clamp_tab_width(tab_width)),
+        );
     }
 }

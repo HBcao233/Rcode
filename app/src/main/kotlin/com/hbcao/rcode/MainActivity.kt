@@ -18,6 +18,8 @@ import com.hbcao.rcode.platform.document.AtomicDocumentSaver
 import com.hbcao.rcode.platform.document.ContentResolverDocumentIo
 import com.hbcao.rcode.platform.draft.FileDraftStore
 import com.hbcao.rcode.platform.session.FileSessionSnapshotStore
+import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
+import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.ui.MainScreen
@@ -94,6 +96,9 @@ class MainActivity : ComponentActivity() {
             draftStore = FileDraftStore(File(filesDir, DRAFT_DIRECTORY), logger = ::log),
             // T-0039: the tab set of the previous process (not the folder workspace).
             snapshotStore = FileSessionSnapshotStore(File(filesDir, SESSION_DIRECTORY), logger = ::log),
+            // T-0064: read the global `tab_width` / `soft_tabs` baseline. The editor
+            // never writes here; T-0049 adds the settings page and session overrides.
+            settingsRepository = DataStoreSettingsRepository(SettingsDataStore.get(applicationContext, ::log), ::log),
             logger = ::log,
         )
 

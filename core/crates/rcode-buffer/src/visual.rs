@@ -7,8 +7,9 @@
 //! [`BLOCK_LINES`], and updates only the lines an edit touched.
 //!
 //! Units: rows and lines are counts; `display_columns` is the display width of the line
-//! in monospace cells (ADR-0003 §1). With `columns_per_row == 0` soft wrap is off:
-//! every line reports one row with zero columns and the text is not scanned at all.
+//! in monospace cells (ADR-0003 §1, tab width ADR-0007). With `columns_per_row == 0`
+//! soft wrap is off: every line reports one row with zero columns and the text is not
+//! scanned at all.
 //!
 //! Complexity per edit is `O(B + n/B + edited text)` (ADR-0003 §9): the affected line
 //! range is re-measured, blocks are split/merged by reference, and the per-block row
@@ -20,7 +21,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::wrap::{WrapCheckpoint, wrap_line_metrics};
+use crate::wrap::{DEFAULT_TAB_WIDTH, WrapCheckpoint, clamp_tab_width, wrap_line_metrics};
 use crate::{Edit, TextBuffer};
 
 /// Target number of lines per block (ADR-0003 §3).
@@ -97,6 +98,8 @@ impl Block {
 pub struct VisualIndex {
     /// Wrapped columns per row; `0` disables wrapping.
     columns_per_row: u32,
+    /// Display columns a `\t` expands to (ADR-0007), clamped to 1..=8.
+    tab_width: u32,
     /// Number of logical lines (at least 1).
     lines: usize,
     /// Total number of visual rows (at least 1).
@@ -109,9 +112,21 @@ pub struct VisualIndex {
 
 impl VisualIndex {
     /// Creates an index for an empty document (one empty line) at `columns_per_row`.
+    ///
+    /// The tab width defaults to [`DEFAULT_TAB_WIDTH`] (ADR-0007); use
+    /// [`Self::new_with_tab_width`] to build with a configured width.
     pub fn new(columns_per_row: u32) -> Self {
+        Self::new_with_tab_width(columns_per_row, DEFAULT_TAB_WIDTH)
+    }
+
+    /// Creates an index for an empty document with an explicit tab width.
+    ///
+    /// `tab_width` is clamped to 1..=8. The width only affects `\t` characters; a
+    /// space always counts one column.
+    pub fn new_with_tab_width(columns_per_row: u32, tab_width: u32) -> Self {
         Self {
             columns_per_row,
+            tab_width: clamp_tab_width(tab_width),
             lines: 1,
             rows: 1,
             blocks: vec![Block::new(vec![LineMetrics::unwrapped()])],
@@ -122,6 +137,29 @@ impl VisualIndex {
     /// Columns per row in use; `0` means soft wrap is off.
     pub fn columns_per_row(&self) -> u32 {
         self.columns_per_row
+    }
+
+    /// Display columns a `\t` currently expands to (ADR-0007).
+    pub fn tab_width(&self) -> u32 {
+        self.tab_width
+    }
+
+    /// Changes the tab width and rebuilds the index from `buffer` when wrapping is on.
+    ///
+    /// Returns `true` when the width changed; out-of-range values are clamped to
+    /// 1..=8, so a request of `0` or `9` may still be a no-op. With soft wrap off the
+    /// index produces no column counts, so this only records the value and is `O(1)`;
+    /// the width is applied when [`Self::set_columns_per_row`] turns wrapping on.
+    pub fn set_tab_width(&mut self, tab_width: u32, buffer: &TextBuffer) -> bool {
+        let tab_width = clamp_tab_width(tab_width);
+        if self.tab_width == tab_width {
+            return false;
+        }
+        self.tab_width = tab_width;
+        if self.columns_per_row != 0 {
+            self.rebuild(buffer);
+        }
+        true
     }
 
     /// Number of logical lines in the index.
@@ -166,7 +204,7 @@ impl VisualIndex {
                 } else {
                     piece
                 };
-                let wrap = wrap_line_metrics(line, self.columns_per_row);
+                let wrap = wrap_line_metrics(line, self.columns_per_row, self.tab_width);
                 if !wrap.checkpoints.is_empty() {
                     self.long_lines
                         .insert(index, wrap.checkpoints.to_vec().into_boxed_slice());
@@ -239,7 +277,7 @@ impl VisualIndex {
                 continue;
             }
             let text = buffer.line_text(line).unwrap_or_default();
-            let wrap = wrap_line_metrics(&text, self.columns_per_row);
+            let wrap = wrap_line_metrics(&text, self.columns_per_row, self.tab_width);
             if wrap.checkpoints.is_empty() {
                 self.long_lines.remove(&line);
             } else {
@@ -446,7 +484,7 @@ mod tests {
 
     /// Every observable value of `index` must equal a full rebuild.
     fn assert_matches_rebuild(index: &VisualIndex, buffer: &TextBuffer) {
-        let mut fresh = VisualIndex::new(index.columns_per_row());
+        let mut fresh = VisualIndex::new_with_tab_width(index.columns_per_row(), index.tab_width());
         fresh.rebuild(buffer);
         assert_eq!(fresh.line_count(), index.line_count(), "line count");
         assert_eq!(fresh.rows(), index.rows(), "row count");
@@ -695,6 +733,90 @@ mod tests {
         assert!(!index.set_columns_per_row(4, &buffer));
         assert!(index.set_columns_per_row(0, &buffer));
         assert_eq!(index.rows(), 2);
+    }
+
+    #[test]
+    fn tab_width_defaults_to_four_and_is_clamped() {
+        let index = VisualIndex::new(0);
+        assert_eq!(index.tab_width(), DEFAULT_TAB_WIDTH);
+        assert_eq!(VisualIndex::new_with_tab_width(0, 0).tab_width(), 1);
+        assert_eq!(VisualIndex::new_with_tab_width(0, 9).tab_width(), 8);
+        assert_eq!(VisualIndex::new_with_tab_width(0, u32::MAX).tab_width(), 8);
+    }
+
+    #[test]
+    fn set_tab_width_while_wrap_is_off_only_records_the_value() {
+        let buffer = buffer("\tab\n\t\t");
+        let mut index = VisualIndex::new(0);
+        index.rebuild(&buffer);
+        assert_eq!(index.rows(), 2);
+        assert_eq!(index.line_metrics(0).display_columns, 0);
+
+        for width in 1..=8 {
+            let previous = index.tab_width();
+            assert_eq!(index.set_tab_width(width, &buffer), width != previous);
+            assert_eq!(index.tab_width(), width);
+            assert_eq!(index.rows(), 2);
+            assert_eq!(index.line_metrics(0).display_columns, 0);
+            assert_eq!(index.line_metrics(1).display_columns, 0);
+        }
+        // The recorded width is used when wrapping is turned on later.
+        assert!(index.set_columns_per_row(80, &buffer));
+        assert_eq!(index.line_metrics(0).display_columns, 8 + 2);
+        assert_eq!(index.line_metrics(1).display_columns, 16);
+    }
+
+    #[test]
+    fn changing_the_tab_width_rebuilds_a_wrapped_index() {
+        let buffer = buffer("\tab\n中文\tX");
+        let mut index = VisualIndex::new_with_tab_width(80, 2);
+        index.rebuild(&buffer);
+        assert_eq!(index.line_metrics(0).display_columns, 2 + 2);
+        assert_eq!(index.line_metrics(1).display_columns, 4 + 2 + 1);
+
+        assert!(index.set_tab_width(8, &buffer));
+        assert_eq!(index.tab_width(), 8);
+        assert_eq!(index.line_metrics(0).display_columns, 8 + 2);
+        assert_eq!(index.line_metrics(1).display_columns, 4 + 8 + 1);
+        assert_matches_rebuild(&index, &buffer);
+    }
+
+    #[test]
+    fn set_tab_width_is_idempotent_and_clamps_before_comparing() {
+        let buffer = buffer("a\tb\tc");
+        let mut index = VisualIndex::new_with_tab_width(4, 4);
+        index.rebuild(&buffer);
+        let columns_at_four = index.line_metrics(0).display_columns;
+        assert!(!index.set_tab_width(4, &buffer));
+        assert!(index.set_tab_width(9, &buffer));
+        assert_eq!(index.tab_width(), 8);
+        assert_eq!(
+            index.line_metrics(0).display_columns,
+            columns_at_four + 4 * 2
+        );
+        assert!(!index.set_tab_width(8, &buffer));
+    }
+
+    #[test]
+    fn tab_width_and_wrap_width_work_together_through_edits() {
+        let mut buffer = buffer("\tabc\ndef");
+        let mut index = VisualIndex::new_with_tab_width(4, 2);
+        index.rebuild(&buffer);
+        assert_matches_rebuild(&index, &buffer);
+
+        let edit = buffer.insert(0, "中").unwrap_or_else(|_| unreachable!());
+        index.apply_edit(&buffer, &edit);
+        assert_matches_rebuild(&index, &buffer);
+
+        assert!(index.set_tab_width(7, &buffer));
+        assert_matches_rebuild(&index, &buffer);
+        assert_eq!(index.line_metrics(0).display_columns, 2 + 7 + 3);
+
+        assert!(index.set_columns_per_row(3, &buffer));
+        assert_matches_rebuild(&index, &buffer);
+        let edit = buffer.delete(0..3).unwrap_or_else(|_| unreachable!());
+        index.apply_edit(&buffer, &edit);
+        assert_matches_rebuild(&index, &buffer);
     }
 
     #[test]

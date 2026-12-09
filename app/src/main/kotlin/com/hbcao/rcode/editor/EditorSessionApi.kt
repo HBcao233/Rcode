@@ -16,10 +16,12 @@ data class EditorLineSlice(
     val startByte: Int,
     val text: String,
     /**
-     * Display columns of the whole line (ADR-0003 §1); `0` when soft wrap is off.
+     * Display columns of the whole line (ADR-0003 §1, tab width ADR-0007); `0` when
+     * soft wrap is off.
      *
-     * Counted on a display grid, not in characters: tab = 4, East Asian
-     * Wide/Fullwidth scalar = 2, combining marks and format characters = 0.
+     * Counted on a display grid, not in characters: a configured tab width for `\t`
+     * (1..8), East Asian Wide/Fullwidth scalar = 2, combining marks and format
+     * characters = 0. A space is always one column, whatever the tab width is.
      */
     val displayColumns: Int = 0,
     /** Visual rows of the line after soft wrap; at least 1, and 1 with wrap off. */
@@ -50,6 +52,19 @@ data class VisualRowLocation(
 data class WrapUpdateResult(
     /** `columnsPerRow` the document index is built with; `0` means off. */
     val installedColumnsPerRow: Int,
+    /** Version of the text the index was built from. */
+    val version: Long,
+    /**
+     * `false` when the text changed during every rebuild attempt: the old index is
+     * still active and the caller should retry with the same value when idle.
+     */
+    val complete: Boolean,
+)
+
+/** Result of [EditorSessionApi.setTabWidth] (ADR-0007 §5). */
+data class TabUpdateResult(
+    /** Tab width the document index is built with; always 1..8. */
+    val installedTabWidth: Int,
     /** Version of the text the index was built from. */
     val version: Long,
     /**
@@ -464,11 +479,27 @@ interface EditorSessionApi : AutoCloseable {
      *
      * This is view state: the text, [version], the caret, the selection, the undo
      * history and `dirty` never change. It is idempotent. Rebuilding is
-     * `O(document)` and must run **off the UI thread**; if the text changed during
-     * all rebuild attempts, [WrapUpdateResult.complete] is `false` and the caller
-     * retries later with the same value.
+     * `O(document)` and must run **off the UI thread**; if the text or another visual
+     * setting changed during all rebuild attempts, [WrapUpdateResult.complete] is
+     * `false` and the caller retries later with the same value.
      */
     fun setWrapColumns(columnsPerRow: Int): WrapUpdateResult
+
+    /**
+     * Sets the tab display width of the document index and returns what was installed
+     * (ADR-0007 §5).
+     *
+     * [tabWidth] is clamped to 1..=8. It only changes how many columns an existing
+     * `\t` occupies (a space always counts one column) and never rewrites text.
+     *
+     * This is view state: the text, [version], the caret, the selection, the undo
+     * history and `dirty` never change. It is idempotent. With soft wrap off the index
+     * holds no column data, so this is `O(1)`; with soft wrap on it rebuilds
+     * `O(document)` and must run **off the UI thread**. If the text changed during all
+     * rebuild attempts, [TabUpdateResult.complete] is `false` and the caller retries
+     * later with the same value.
+     */
+    fun setTabWidth(tabWidth: Int): TabUpdateResult
 
     /** Visual row of the first segment of [line]; clamped to the document. */
     fun visualRowOfLine(line: Int): Int
