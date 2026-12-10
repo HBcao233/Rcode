@@ -228,7 +228,7 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
   - `MainViewModel`：收集全键全局 `Flow` 到 `persistedSettings`；`combine(global, overrides, activeTabId)` 合并活动标签并 `distinctUntilChanged`；`tabWidth` 变化调 `requestTabWidth()`，软换行关闭调 `requestWrapColumns(0)`；`EditorMenu` 的 `decrease/increase/setTextSizeSp/setLineNumbers/setSoftWrap` 只写当前标签覆盖；新增 `setGlobal*` 五个设置页写入（逐键 setter、失败只记日志、不乐观更新）；`closeTab` 释放覆盖。
   - 设置页：`SettingsHomeScreen` + `EditorSettingsScreen`（Q-T49-7 分组；可交互键：字号 8..32、行号、软换行、Tab 宽度 1..8、空格制表符；其余为禁用预留行；`monospace` 只读；临时覆盖提示），中英文案与 testTag，`MoreMenu → Settings` 入口。
   - 导航：`SettingsRoute.kt` 用 `navigation-compose:2.9.8` 的 `NavHost` 承载 `settings` / `settings/editor`，在 `MainActivity` 中以 `Box` 覆盖在 `MainScreen` 之上，编辑器不离开 composition；`BackHandler` 在首页关闭覆盖层、子页返回首页；`rememberSaveable` 保持页面状态。
-  - 2026-12-10 复查反馈：`NavHost` 默认 700 ms 渐隐改为 150 ms（enter/exit/pop 四条）；给 `NavHost` 补 `Modifier.fillMaxSize()`，保证目标页拿到有界高度（否则 `verticalScroll` 视口等于内容高度，设置页无法滚动）；触控穿透拦截从 Main 改为 Final 且只消费未被子节点处理的事件；新增 `theEditorSettingsPageScrollsToTheLastGroup` 回归用例（编译通过，设备执行记阻塞）。
+  - 2026-12-10 复查反馈：`NavHost` 默认 700 ms 渐隐改为 150 ms（enter/exit/pop 四条）；给 `NavHost` 补 `Modifier.fillMaxSize()`，保证目标页拿到有界高度（否则 `verticalScroll` 视口等于内容高度，设置页无法滚动）；触控穿透拦截改为页面背后的一块全屏 `Box`（只在页面自身没有 pointer input 的位置命中），不再干扰滚动/行点击；新增 `theEditorSettingsPageScrollsToTheLastGroup` 回归用例（编译通过，设备执行记阻塞）。
   - 文档：`ui/README.md`、`platform/settings/README.md`、`architecture.md` §3.6、`CHANGELOG.md`、`backlog.md`（T-0049 状态、T-0066 边界、T-0068 新 chore）。
 - 测试结果（本机，2026-12-10）：
   - `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL`（63 tasks，约 42 s；其中 `buildCore` 为 UP-TO-DATE，未改 Rust）。

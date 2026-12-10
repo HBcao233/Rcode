@@ -2,6 +2,7 @@ package com.hbcao.rcode.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,7 +29,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -253,46 +253,53 @@ private fun SettingsScaffold(
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Surface(modifier = Modifier.fillMaxSize().blockTouchesBehind().testTag(SETTINGS_ROOT_TAG)) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(title) },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag(SETTINGS_BACK_TAG),
-                        ) {
-                            Icon(
-                                imageVector = KeyboardArrowLeft,
-                                contentDescription = stringResource(R.string.settings_back),
-                            )
-                        }
-                    },
-                    actions = {
-                        // Q-T49-7: search is reserved for a later task; the disabled
-                        // button shows the planned placement without a dead interaction.
-                        IconButton(onClick = {}, enabled = false) {
-                            Icon(
-                                imageVector = Search,
-                                contentDescription = stringResource(R.string.settings_search),
-                            )
-                        }
-                    },
-                    expandedHeight = 48.dp,
-                    windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
-                )
-            },
-        ) { innerPadding ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = SETTINGS_PAGE_PADDING),
-            ) {
-                content()
+    Box(modifier = Modifier.fillMaxSize().testTag(SETTINGS_ROOT_TAG)) {
+        // Sits behind the page and is therefore hit only where the page has no pointer
+        // input of its own, so a tap on empty space cannot reach the editor underneath.
+        // The page (including its scroll container) wins the hit test everywhere else,
+        // which keeps scrolling and row taps untouched.
+        Box(modifier = Modifier.matchParentSize().consumeUnhandledTouches())
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text(title) },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag(SETTINGS_BACK_TAG),
+                            ) {
+                                Icon(
+                                    imageVector = KeyboardArrowLeft,
+                                    contentDescription = stringResource(R.string.settings_back),
+                                )
+                            }
+                        },
+                        actions = {
+                            // Q-T49-7: search is reserved for a later task; the disabled
+                            // button shows the planned placement without a dead interaction.
+                            IconButton(onClick = {}, enabled = false) {
+                                Icon(
+                                    imageVector = Search,
+                                    contentDescription = stringResource(R.string.settings_search),
+                                )
+                            }
+                        },
+                        expandedHeight = 48.dp,
+                        windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
+                    )
+                },
+            ) { innerPadding ->
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = SETTINGS_PAGE_PADDING),
+                ) {
+                    content()
+                }
             }
         }
     }
@@ -507,20 +514,16 @@ private fun SettingsStepperRow(
 private const val DISABLED_ALPHA = 0.38f
 
 /**
- * Keeps taps on empty page space from reaching the editor composed underneath.
+ * Consumes touches that reach this node, so they cannot continue to a lower sibling.
  *
- * The overlay root has no click semantics of its own (that would be announced by
- * TalkBack); it only participates in hit testing. It runs in the **Final** pass and
- * consumes only changes no child handled, so scrolling and row gestures still work:
- * the scrollable child consumes its drag in the Main pass, which this pass observes.
+ * Used by the settings overlay's background box: the page content is hit first, so
+ * scrolling and row gestures never reach this node; only taps on empty space do.
  */
-private fun Modifier.blockTouchesBehind(): Modifier =
+private fun Modifier.consumeUnhandledTouches(): Modifier =
     pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
-                awaitPointerEvent(PointerEventPass.Final).changes.forEach {
-                    if (!it.isConsumed) it.consume()
-                }
+                awaitPointerEvent().changes.forEach { it.consume() }
             }
         }
     }
