@@ -10,7 +10,7 @@ description: Implement the custom text editor view for Rcode, covering viewport 
 
 ## 核心约定
 - 文本权威状态在 Rust；视图只缓存“当前版本的可见行布局”。
-- 布局缓存键 = `(document_id, version, line_index, font_config)`。
+- 布局缓存键 = `(document_id, version, line_index, font_config, tab_width)`。
 - 字体度量只计算一次并缓存；字号变化时整体失效。
 - 绘制只针对 viewport ± 1 屏的行。
 

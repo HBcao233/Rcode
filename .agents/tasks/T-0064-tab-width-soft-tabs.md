@@ -94,6 +94,7 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
    - `EditorViewSettings` 增加 `tabWidth: Int = 4`（1..8 夹取）与 `softTabs: Boolean = true`，并提供不可变 `withTabWidth` / `withSoftTabs`；常量与夹取规则复用 `PersistedSettings`（或把常量上移到 `EditorViewSettings` 后由 `PersistedSettings` 引用，二选一但只保留一套）。
    - `MainViewModel` 注入 `SettingsRepository?`（默认 `null` 关闭读取，保持既有 JVM 测试不被迫构造），只收集 `tabWidth` / `softTabs` 两个键作为**全局基线**写入有效设置；`MainActivity` 传入 `DataStoreSettingsRepository(SettingsDataStore.get(...))`。
    - **只读**：T-0064 不调用 `SettingsRepository` 的任何 setter；`EditorMenu` 的修改（本任务不新增 Tab 控件）若将来存在，只更新内存、不写 DataStore。会话覆盖的通用合并入口由 T-0049 按 ADR-0008 实现，本任务只需保证基线可以后续被覆盖，不把基线值当作持久化命令。
+   - **给 T-0049 的接口约定**：`requestTabWidth(...)` 是唯一会安装宽度的入口。T-0049 的会话覆盖修改 `EditorViewSettings.tabWidth` 后必须调用它，否则新值只改变 Tab 键插入的空格数，不会重建 Rust 视觉索引（已写在 `MainViewModel.requestTabWidth` 的 KDoc 里）。
    - `EditorView.applySettings` 应用这两个值：更新布局宽度、在软换行开启时请求 Rust 重建，并更新硬件 Tab 的插入文本。
    - **不新增设置页控件、不加字符串资源、不改 `EditorMenu` 其它项**；T-0049 负责设置页（写全局）与会话覆盖（只写内存），不重复实现本任务的 Tab 行为。
 
@@ -234,3 +235,19 @@ M2-A2 的验收清单包含“Tab”项：字号、字体、行号、软换行�
 - 性能观测：`observe_ten_megabyte_tab_width_rebuild`（ignored，手工运行）在 debug 构建下对 10,350,000 bytes、80 columns 的文档执行 `set_tab_width(4→8)`，耗时 **17,982 ms**；重建在后台线程，软换行关闭路径为 O(1)。该值仅作观测，无 T-0025 基线。
 - 遗留/风险：隐藏的多标签仪器端到端视觉验证仍需设备；无设置页控件，真正的“改值 → 杀进程 → 重开”手测仍归 T-0049。
 - 下一步建议：审查 `9462c6b`；合并后把本任务标记 Done，并由 T-0049 接 Tab 控件与 M2-A2 验收。
+
+### 2026-12-09 审查修复
+
+- 分支：`feat/m2-t64-tab-width-soft-tabs`（在 `9462c6b` 之上追加提交，未改写原提交：`310d83f` 测试、`feb9b1f` 清理、本提交文档）
+- 修复内容（按审查意见）：
+  - **P1 生成代际守卫缺测试**：把安装判定抽成纯函数 `rcode_ffi::editor::visual_install_is_current(version, current_version, generation, current_generation)`，`set_tab_width` / `set_wrap_columns` 共用；新增单测 `a_rebuild_is_discarded_when_the_text_or_a_visual_install_moves_on`（版本漂移 / 代际漂移 / 两者）与并发用例 `a_tab_width_rebuild_loses_to_typing_and_reports_incomplete`（写线程在文末成对插入/删除，版本持续变化且文档大小不变 → 3 次尝试全部丢弃 → `complete == false`、`installed_tab_width` 仍是旧值、旧几何不变；空闲重试成功）。代际分支由判定函数单测覆盖，未声称覆盖真实并发生成代际竞争。
+  - **P1 Kotlin 重试路径**：`FakeEditorSession` 增加 `failNextTabWidth`；`MainViewModelTabSettingsTest.an incomplete tab install keeps the old width and retries when idle` 用虚拟时间验证“失败不安装 → 空闲重试后安装 6”。
+  - **P2 文档**：`.agents/architecture.md` 与 `skills/editor-rendering/SKILL.md` 的布局缓存键补上 `tabWidth`；`backlog.md` 的提交 SHA 改为 `9462c6b`。
+  - **P3 清理**：删除未使用的 `LaidOutLine.EMPTY`；`DocumentSession.installedTabWidth` / `installedWrapColumns` 补“仅主线程读写”说明；`FakeEditorSession.viewport` 的 `displayColumns` 按 tab 宽度计算（与 `visualRows` 一致）。
+- 测试结果（实际运行）：
+  - `cd core && cargo fmt --all -- --check`：通过。
+  - `cargo clippy --offline --workspace --all-targets -- -D warnings`：通过。
+  - `cargo test --offline --workspace`：全部通过；`rcode-ffi` 94 passed、1 ignored（新增 2 条）。
+  - `./gradlew --offline :app:ktlintCheck :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin`：通过；JVM **480** tests、0 failures（新增 1 条）。
+  - `connectedDebugAndroidTest`：仍未运行（无设备，Q32）。
+- 遗留：真实并发生成代际竞争只能靠判定函数单测 + 版本漂移用例间接覆盖；如需直接覆盖，需要 `#[cfg(test)]` 的安装暂停钩子（本次未加，避免生产代码带测试缝）。
