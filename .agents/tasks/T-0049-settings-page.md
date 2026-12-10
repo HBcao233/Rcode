@@ -3,9 +3,9 @@
 - **ID**：T-0049
 - **里程碑**：M2（`roadmap.md` §M2“设置页”，验收 M2-A2 / M2-A3）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：（未领取）
-- **分支**：本任务单在 `docs/m2-t49-settings-page-task`；实现分支建议 `feat/m2-t49-settings-page`
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017 <high>
+- **分支**：`feat/m2-t49-settings-page`（任务单原始草稿分支 `docs/m2-t49-settings-page-task`）
 - **依赖**：T-0048（Reviewed：`platform/settings` + `state/SettingsRepository`，键与默认值已定）、T-0064（Reviewed：`tab_width`/`soft_tabs` 行为、`requestTabWidth()` 与全局基线读取）、**ADR-0008**（Accepted：默认 → 全局 → 工作区（M3 预留）→ 会话；修订后会话层按 `tabId` 隔离）、ADR-0005 §3（切换标签时应用视图设置的时序）、ADR-0007（Tab 语义）、Q26/Q27/Q28/Q32；反向被 T-0050（主题）、T-0066（会话层按标签隔离）依赖
 - **涉及模块**：`ui`（设置页、`MoreMenu`/`MainScreen` 入口、`strings.xml` × 2）、`state`（合并纯函数、按 `tabId` 的会话覆盖、`MainViewModel` 接线）、`platform/settings`（**只经 `SettingsRepository`，不改存储格式**）、测试、文档；**不改 Rust / FFI**
 - **相关 skill**：kotlin-compose-ui、editor-rendering、testing-qa
@@ -195,7 +195,13 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 ## 计划
 
-（实现 agent 领取后填写，3–7 步。建议顺序：纯 `merge` 红测 → 覆盖容器 → `MainViewModel` 全键接线 → 设置页 UI → 入口/返回/旋转 → 文档 → DoD。）
+1. 纯合并层：新增 `state/SettingsOverrides.kt`（不可变覆盖值 + 按键清除）与 `state/SettingsMerge.kt`（`merge(defaults, global, overrides)`、投影到 `EditorViewSettings` 且保留运行时字段）；先写 `SettingsMergeTest` 红测。
+2. 会话覆盖容器：`state/TabSettingsOverrides.kt`（按 `tabId` 的 `StateFlow`，只存内存，关闭标签可释放）+ JVM 单测。
+3. `MainViewModel` 接线：全键全局 `Flow` → 活动标签合并 → `_editorViewSettings`；设置页写入只调用对应 setter；`tabWidth` 变化走 `requestTabWidth()`、软换行关闭走 `requestWrapColumns(0)`；新增 `MainViewModelSettingsTest` 并保住 T-0064 的 `writeCalls == 0` 断言。
+4. 设置页 UI：入口（`MoreMenu → Settings`）、返回、旋转保持；按 Q-T49-7 的分组与编辑器设置页（仅列出的持久键可交互，其余为预留禁用行）；`strings.xml` × 2、testTag。
+5. 仪器测试 `SettingsPageInstrumentedTest`（编译通过，设备执行记阻塞）。
+6. 文档：`ui/README.md`、`platform/settings/README.md`、`architecture.md` §3.6、`CHANGELOG.md`、`backlog.md`。
+7. DoD：`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin`，更新交接记录。
 
 ## 阻塞
 
