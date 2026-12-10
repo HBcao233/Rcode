@@ -1,7 +1,6 @@
 package com.hbcao.rcode.platform.document
 
 import android.content.ContentResolver
-import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -16,6 +15,8 @@ fun Uri.toDocumentKey(): DocumentKey = DocumentKey(toString())
 
 /** Volume prefix of the primary external storage in a documents-provider id. */
 private const val PRIMARY_VOLUME = "primary"
+
+private const val LOG_TAG = "rcode-document"
 
 /** Removable-volume id in a documents-provider id, e.g. `1A2B-3C4D`. */
 private val VOLUME_ID = Regex("\\A[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}\\z")
@@ -70,22 +71,39 @@ internal fun documentPath(
  * The picker must request `FLAG_GRANT_READ_URI_PERMISSION or
  * FLAG_GRANT_WRITE_URI_PERMISSION` (see `MainScreen`); a provider that grants read
  * only still opens, with [ReadDocument.canWrite] `false`.
+ *
+ * T-0070: the grant is taken **before** the bytes are read and verified in
+ * `persistedUriPermissions` ([PersistedGrantPolicy]), so a document that never loads
+ * leaves no grant behind and a provider that refuses a persistent grant is reported
+ * instead of being mistaken for a read-only one.
  */
 class ContentResolverDocumentIo(
     private val resolver: ContentResolver,
     private val sizeLimitBytes: Long = DEFAULT_SIZE_LIMIT_BYTES,
 ) : DocumentIo {
+    private val grants: UriGrantApi = ResolverGrantApi(resolver)
+
     override suspend fun open(key: DocumentKey): ReadDocument {
         val uri = Uri.parse(key.uri)
-        val bytes = readCapped(uri)
-        val displayName = displayName(uri)
-        val canWrite = takePersistablePermission(uri)
+        // T-0070: persist the picker's grant before reading. The read is the part that
+        // can fail (size limit, provider hiccup) and it must not be the reason a grant
+        // the next process needs was never taken.
+        val heldBefore = grants.held()
+        val grant = persistGrant(key)
+        val bytes =
+            try {
+                readCapped(uri)
+            } catch (e: Exception) {
+                // A document that never opened must not leak the grant this call created.
+                releaseGrantAfterFailure(uri, grant, heldBefore)
+                throw e
+            }
         return ReadDocument(
             key = key,
-            displayName = displayName,
+            displayName = displayName(uri),
             path = documentPath(uri),
             bytes = bytes,
-            canWrite = canWrite,
+            canWrite = grant.canWrite,
             savable = ContentResolverDocument(resolver, uri),
         )
     }
@@ -99,20 +117,22 @@ class ContentResolverDocumentIo(
      */
     override suspend fun adopt(key: DocumentKey): WritableDocument {
         val uri = Uri.parse(key.uri)
-        val canWrite = takePersistablePermission(uri)
+        val grant = persistGrant(key)
         return WritableDocument(
             key = key,
             displayName = displayName(uri),
             path = documentPath(uri),
-            canWrite = canWrite,
+            canWrite = grant.canWrite,
             savable = ContentResolverDocument(resolver, uri),
         )
     }
 
     override suspend fun release(key: DocumentKey) {
         val uri = Uri.parse(key.uri)
-        if (!releasePermission(uri, READ_WRITE_FLAGS)) {
-            releasePermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // `releasePersistableUriPermission` throws for a flag set that is not held, hence
+        // the same fallback chain the take uses (T-0070).
+        for (flags in PersistedGrantPolicy.ATTEMPTS) {
+            if (releasePermission(uri, flags)) return
         }
     }
 
@@ -127,12 +147,8 @@ class ContentResolverDocumentIo(
     override suspend fun holdsReadGrant(key: DocumentKey): Boolean {
         val uri = Uri.parse(key.uri)
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) return true
-        return try {
-            resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
-        } catch (e: Exception) {
-            Log.w(LOG_TAG, "persisted grants unavailable for $uri", e)
-            true
-        }
+        val held = grants.held() ?: return true
+        return held.any { it.uri == key.uri && it.read }
     }
 
     private fun readCapped(uri: Uri): ByteArray {
@@ -226,24 +242,49 @@ class ContentResolverDocumentIo(
         }
 
     /**
-     * Persists the picker's grant and reports whether it covers writing.
+     * Persists the picker's grant of [key] and records what survived (T-0070).
      *
-     * `ACTION_OPEN_DOCUMENT` may grant read only (`file://` grants nothing at all);
-     * requesting read+write then throws, so retry with read only before giving up.
+     * Only `content://` URIs can carry a persisted grant; a `file://` URI keeps working on
+     * the plain file permission and is never a candidate.
+     *
+     * These three outcomes are the whole diagnosis of "read-only, and why": only
+     * [PersistedGrant.READ_WRITE] and [PersistedGrant.READ_ONLY] are in
+     * `persistedUriPermissions`, so only they can be reopened from the session snapshot
+     * after the process dies or the device restarts.
      */
-    private fun takePersistablePermission(uri: Uri): Boolean {
-        try {
-            resolver.takePersistableUriPermission(uri, READ_WRITE_FLAGS)
-            return true
-        } catch (e: SecurityException) {
-            Log.i(LOG_TAG, "no persistable read/write grant for $uri", e)
+    private fun persistGrant(key: DocumentKey): PersistedGrant {
+        if (Uri.parse(key.uri).scheme != ContentResolver.SCHEME_CONTENT) return PersistedGrant.NONE
+        val grant = PersistedGrantPolicy.take(grants, key.uri)
+        logGrant(key, grant)
+        return grant
+    }
+
+    /** One log line per open, so "no persisted grant" is not mistaken for "read-only file". */
+    private fun logGrant(
+        key: DocumentKey,
+        grant: PersistedGrant,
+    ) {
+        when (grant) {
+            PersistedGrant.READ_WRITE -> Log.i(LOG_TAG, "persisted read/write grant for ${key.uri}")
+            PersistedGrant.READ_ONLY -> Log.i(LOG_TAG, "persisted read-only grant for ${key.uri}")
+            PersistedGrant.NONE ->
+                Log.w(
+                    LOG_TAG,
+                    "no persisted grant for ${key.uri}: no persistable permission was granted, " +
+                        "so only the picker's transient grant is held and the document cannot " +
+                        "be reopened after a reboot",
+                )
         }
-        return try {
-            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            false
-        } catch (e: SecurityException) {
-            Log.i(LOG_TAG, "no persistable read grant for $uri", e)
-            false
+    }
+
+    /** Drops the grant a failed open created; never one an earlier tab or session needs. */
+    private fun releaseGrantAfterFailure(
+        uri: Uri,
+        grant: PersistedGrant,
+        heldBefore: List<HeldGrant>?,
+    ) {
+        for (flags in PersistedGrantPolicy.releaseAfterFailure(grant, heldBefore, uri.toString())) {
+            if (releasePermission(uri, flags)) return
         }
     }
 
@@ -264,9 +305,37 @@ class ContentResolverDocumentIo(
         const val DEFAULT_SIZE_LIMIT_BYTES: Long = 64L * 1024 * 1024
 
         private const val READ_CHUNK_BYTES = 64 * 1024
-        private const val LOG_TAG = "rcode-document"
-
-        private val READ_WRITE_FLAGS =
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
+}
+
+/** [UriGrantApi] over the real [ContentResolver] (T-0070). */
+private class ResolverGrantApi(
+    private val resolver: ContentResolver,
+) : UriGrantApi {
+    override fun take(
+        uri: String,
+        flags: Int,
+    ) {
+        resolver.takePersistableUriPermission(Uri.parse(uri), flags)
+    }
+
+    /**
+     * T-0069: the only authoritative list of grants that survive the process.
+     *
+     * A resolver that refuses the query reports `null`, never an empty list, so callers
+     * can tell "no grants" from "cannot ask" and stay best effort in the second case.
+     */
+    override fun held(): List<HeldGrant>? =
+        try {
+            resolver.persistedUriPermissions.map {
+                HeldGrant(
+                    uri = it.uri.toString(),
+                    read = it.isReadPermission,
+                    write = it.isWritePermission,
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(LOG_TAG, "persisted grants unavailable", e)
+            null
+        }
 }

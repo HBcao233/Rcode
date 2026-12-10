@@ -4,6 +4,17 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fix: a picked file that reported read-only although it was writable
+- The picker's SAF grant is now persisted **before** the file is read, and verified against
+  `ContentResolver.persistedUriPermissions` instead of being taken on trust. A provider
+  that refuses a persistent grant (some third-party file managers and cloud providers,
+  on API 24 in particular) used to look exactly like a read-only file: editing worked
+  until the app process died, then the file could not be reopened — after a device
+  restart the grant was always gone. It is now reported as its own case in logcat.
+- A file that cannot be opened (too large, revoked, provider error) no longer leaves the
+  grant it just took behind; a grant an already open tab holds is never released.
+- The fallback chain when persisting the grant is read+write → read → write.
+
 ### Fix: lost SAF grant on a restored tab, and the discard-close crash
 - A tab restored from the session snapshot whose file can no longer be read (usually a
   persisted SAF grant that did not survive an app update or a reinstall) no longer
