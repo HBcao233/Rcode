@@ -250,6 +250,8 @@ private object MoreMenuUnusedIo : DocumentIo {
     override suspend fun adopt(key: DocumentKey): WritableDocument = throw UnsupportedOperationException()
 
     override suspend fun release(key: DocumentKey) = Unit
+
+    override suspend fun holdsReadGrant(key: DocumentKey): Boolean = true
 }
 
 /** Unused as well: the menu actions never write a file. */

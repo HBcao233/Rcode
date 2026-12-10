@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -130,6 +131,22 @@ class MainViewModel(
     /** One-shot failure of the last open attempt; dismissed by the UI. */
     private val _openError = MutableStateFlow<OpenFailure?>(null)
     val openError: StateFlow<OpenFailure?> = _openError.asStateFlow()
+
+    /**
+     * Restored tabs whose file could not be read (T-0069), keyed by tab id.
+     *
+     * The map is the single source of truth: the published banner is derived from it and
+     * the active tab, so a write while the tab is active is always visible.
+     */
+    private val unavailableDocuments =
+        MutableStateFlow<Map<Long, UnavailableDocument>>(emptyMap())
+    val unavailableDocument: StateFlow<UnavailableDocument?> =
+        combine(activeTabId, unavailableDocuments) { tabId, docs -> docs[tabId] }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Pending "pick the file again" for an [UnavailableDocument]; the UI opens the picker. */
+    private val _relinkRequest = MutableStateFlow<RelinkRequest?>(null)
+    val relinkRequest: StateFlow<RelinkRequest?> = _relinkRequest.asStateFlow()
 
     /** Transient save state: a running transaction or a pending "save as" picker. */
     private val _saveRequest = MutableStateFlow<SaveRequest?>(null)
@@ -237,6 +254,12 @@ class MainViewModel(
 
     /** Load of an unloaded restored tab; freezes the tab strip while it runs (T-0039). */
     private var loadJob: Job? = null
+
+    /** Read of a re-picked file into an unavailable tab (T-0069). */
+    private var relinkJob: Job? = null
+
+    /** Distinguishes repeated relink requests for the UI's one-shot picker launch. */
+    private var relinkToken: Long = 0
 
     /**
      * `true` once the startup recovery decided what the tab set is. Snapshot writes are
@@ -572,6 +595,163 @@ class MainViewModel(
     fun dismissOpenError() {
         _openError.value = null
     }
+
+    // region relink (T-0069)
+
+    /**
+     * Asks the UI to open the file picker for [tabId], which must still be unavailable.
+     *
+     * The request is published synchronously (id included) so a rotation does not launch
+     * the picker twice, exactly like [SaveRequest.SaveAs]. It is refused while another
+     * document operation runs: one URI operation at a time (V8/V9).
+     */
+    fun requestRelink(tabId: Long) {
+        val unavailable = unavailableDocuments.value[tabId]
+        if (unavailable == null) {
+            logger("relink: tab=$tabId is not unavailable", null)
+            return
+        }
+        if (_relinkRequest.value != null) return
+        if (openJob?.isActive == true || loadJob?.isActive == true || relinkJob?.isActive == true) {
+            logger("relink: ignored while another tab is loading", null)
+            return
+        }
+        if (_saveRequest.value != null || saveJob?.isActive == true) {
+            logger("relink: ignored while a save is pending", null)
+            return
+        }
+        if (_closeRequest.value != null || pendingCloseTabId != null) {
+            logger("relink: ignored while a close is pending", null)
+            return
+        }
+
+        _relinkRequest.value =
+            RelinkRequest(id = ++relinkToken, tabId = tabId, displayName = unavailable.displayName)
+    }
+
+    /** Drops a [relinkRequest] the user cancelled in the picker (Q-T13-4 for relink). */
+    fun cancelRelink() {
+        _relinkRequest.value = null
+    }
+
+    /**
+     * Reads the file the user picked for an unavailable tab back into that same tab
+     * (T-0069): id, place in the strip, viewport and draft autosave are kept, so the
+     * banner simply disappears instead of the tab being replaced.
+     *
+     * The grant of the URI that could not be read is dropped only when the pick chose
+     * another file (or the read failed and no other tab holds it).
+     */
+    fun relinkDocument(
+        tabId: Long,
+        key: DocumentKey,
+    ) {
+        _relinkRequest.value = null
+        val tab = documentHost.find(tabId) ?: return
+        if (!unavailableDocuments.value.containsKey(tabId)) {
+            // The banner is the only entry point; a stale picker result falls back to a
+            // normal open instead of overwriting a readable tab.
+            logger("relink: tab=$tabId is available again, opening ${key.uri} as a new file", null)
+            openDocument(key)
+            return
+        }
+        if (tab.isSaving || relinkJob?.isActive == true) {
+            logger("relink: ignored while tab=$tabId is busy", null)
+            return
+        }
+        if (openJob?.isActive == true || loadJob?.isActive == true) {
+            logger("relink: ignored while another tab is loading", null)
+            return
+        }
+        if (_saveRequest.value != null || saveJob?.isActive == true) {
+            logger("relink: ignored while a save is pending", null)
+            return
+        }
+        if (_closeRequest.value != null || pendingCloseTabId != null) {
+            logger("relink: ignored while a close is pending", null)
+            return
+        }
+        _openError.value = null
+        relinkJob =
+            viewModelScope.launch {
+                try {
+                    runRelink(tab, key)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger("relink: unexpected failure for ${key.uri}", e)
+                    markUnavailable(tab, tab.displayName, OpenFailure.Internal)
+                } finally {
+                    relinkJob = null
+                }
+            }
+    }
+
+    /** Reads [key] into [tab]; the tab's own session is reused, never replaced. */
+    private suspend fun runRelink(
+        tab: DocumentSession,
+        key: DocumentKey,
+    ) {
+        val document =
+            try {
+                withContext(ioDispatcher) { documentIo.open(key) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DocumentReadException) {
+                logger("relink: reading ${key.uri} for tab=${tab.tabId} failed", e)
+                releaseUnheldDocument(key)
+                markUnavailable(tab, tab.displayName, readFailure(e))
+                return
+            }
+
+        val opened =
+            try {
+                withContext(workDispatcher) { tab.session.open(document.bytes) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DocumentOpenException) {
+                logger("relink: opening ${key.uri} for tab=${tab.tabId} failed", e)
+                releaseUnheldDocument(key)
+                markUnavailable(tab, document.displayName, openFailure(e))
+                return
+            }
+
+        val previousKey = tab.documentKey
+        val previousName = tab.displayName
+        documentHost.retainDocument(key)
+        applyLoadedContent(
+            tab = tab,
+            documentKey = key,
+            displayName = document.displayName,
+            path = document.path,
+            canWrite = document.canWrite,
+            document = document.savable,
+            opened = opened,
+            savedVersion = opened.version,
+            caret = tab.viewState.caretByte,
+        )
+        unavailableDocuments.update { it - tab.tabId }
+        attachDraftAutosaveIfMissing(tab)
+        if (documentHost.activeSession === tab) {
+            bindActiveTabToView()
+            publishActive()
+            // The session object is kept and only its content changed, so nothing is
+            // closed on the highlight worker (unlike the open flow).
+            syntaxHighlight.onDocumentOpened(tab.session, document.displayName)
+        } else {
+            // A background tab: it gets its highlight when it is activated, exactly like
+            // a restored tab that was loaded in the background.
+            documentHost.refresh()
+        }
+        // The unusable grant goes away last: only now is the tab on the new file.
+        if (previousKey != null && previousKey != key) releaseTabDocument(previousKey)
+        historyBudget.checkSoon()
+        memoryPressureController.check()
+        scheduleSnapshot()
+        logger("relink: tab=${tab.tabId} was $previousName, now ${key.uri}", null)
+    }
+
+    // endregion
 
     /**
      * Called by the editor view whenever the document version changes, which is the
@@ -1085,7 +1265,8 @@ class MainViewModel(
             _closeRequest.value != null ||
                 pendingCloseTabId != null ||
                 _saveRequest.value != null ||
-                loadJob?.isActive == true
+                loadJob?.isActive == true ||
+                relinkJob?.isActive == true
 
     /** Sum of the decoded sizes of all tabs, for the 200 MiB hint (ADR-0005 §6). */
     fun totalTabBytes(): Long = documentHost.allSessions().sumOf { it.byteLength.toLong() }
@@ -1154,6 +1335,7 @@ class MainViewModel(
             return
         }
         if (documentHost.activeSession !== tab && activateSession(tabId) == null) return
+
         _closeRequest.value = CloseRequest(id = ++closeToken, tabId = tabId, displayName = tab.displayName)
     }
 
@@ -1269,6 +1451,7 @@ class MainViewModel(
         if (documentHost.find(tabId) == null) return null
         leaveActiveTab()
         previous.draftAutosave?.flushNow()
+
         val next = documentHost.activate(tabId) ?: return null
         attachDraftAutosaveIfMissing(next)
         if (next.unloaded) {
@@ -1334,6 +1517,7 @@ class MainViewModel(
             logger("close: ignored while tab=$tabId is saving", null)
             return
         }
+
         val wasActive = documentHost.activeTabId.value == tabId
         if (wasActive) {
             // The composing span dies with this tab; nothing is written anywhere else.
@@ -1347,10 +1531,15 @@ class MainViewModel(
         // switch/restore UI acceptance for them.
         tabSettingsOverrides.clear(tabId)
         closingSessions += tab.session
-        syntaxHighlight.onDocumentClosed(tab.session)
         val draftTabId = tab.tabId
         val documentKey = tab.documentKey
         val next = documentHost.close(tabId)
+        // T-0069: rebind the editor to the neighbour **before** the closed session is
+        // handed to the highlight worker. That worker may close the session on its own
+        // thread immediately, and a view still bound to it crashes on the next layout
+        // ("EditorSession object has already been destroyed").
+        if (wasActive) bindActiveTabToView()
+        syntaxHighlight.onDocumentClosed(tab.session)
         if (next != null && documentHost.activeSession === next) {
             // The closed tab was active: rebind highlighting to the neighbour.
             attachDraftAutosaveIfMissing(next)
@@ -1360,7 +1549,6 @@ class MainViewModel(
             )
         }
         attachDraftAutosaveIfMissing(activeDocument)
-        if (wasActive) bindActiveTabToView()
         publishActive()
         viewModelScope.launch {
             try {
@@ -1375,6 +1563,9 @@ class MainViewModel(
         historyBudget.checkSoon()
         memoryPressureController.check()
         scheduleSnapshot()
+        unavailableDocuments.update { it - tab.tabId }
+        // A picker opened for this tab must not relink into a closed tab.
+        if (_relinkRequest.value?.tabId == tab.tabId) _relinkRequest.value = null
     }
 
     /**
@@ -1421,6 +1612,37 @@ class MainViewModel(
     ) {
         _openError.value = failure
         logger("open failed: $failure", cause)
+    }
+
+    /**
+     * Marks [tab] as restored-but-unreadable (T-0069): empty content, no write handle,
+     * a persistent banner and the one-shot snackbar, so the failure cannot be missed.
+     */
+    private fun markUnavailable(
+        tab: DocumentSession,
+        displayName: String,
+        failure: OpenFailure,
+    ) {
+        tab.unloaded = false
+        tab.canWrite = false
+        tab.document = null
+        tab.lastSavedVersion = tab.session.version()
+        documentHost.refresh()
+        unavailableDocuments.update {
+            it + (tab.tabId to UnavailableDocument(tabId = tab.tabId, displayName = displayName, failure = failure))
+        }
+        _openError.value = failure
+    }
+
+    /**
+     * Drops a grant taken by a failed relink read, unless a live tab still needs it.
+     *
+     * Releasing unconditionally would revoke the persistent permission of a URI another
+     * tab holds (T-0069), and the tab would lose its file for good.
+     */
+    private suspend fun releaseUnheldDocument(key: DocumentKey) {
+        if (documentHost.findByUri(key.uri) != null) return
+        releaseQuietly(key)
     }
 
     private fun readFailure(e: DocumentReadException): OpenFailure =
@@ -1610,13 +1832,13 @@ class MainViewModel(
         if (!tab.unloaded) return true
         val record = readDraftForLoad(tab.tabId)
         val caret = tab.viewState.caretByte
+        if (record == null) {
+            // The snapshot said dirty, so a draft was expected: it is corrupt or
+            // vanished. Drop it and fall back to the file (V6).
+            if (tab.dirty) deleteDraftQuietly(draftStore ?: NoOpDraftStore, tab.tabId)
+            return loadFromDisk(tab, caret)
+        }
         try {
-            if (record == null) {
-                // The snapshot said dirty, so a draft was expected: it is corrupt or
-                // vanished. Drop it and fall back to the file (V6).
-                if (tab.dirty) deleteDraftQuietly(draftStore ?: NoOpDraftStore, tab.tabId)
-                return loadFromDisk(tab, caret)
-            }
             if (record.documentKey != tab.documentKey) {
                 // The snapshot and the draft disagree: the draft belongs to another tab
                 // generation, so it must not leak across tabs (V6).
@@ -1647,9 +1869,8 @@ class MainViewModel(
             throw e
         } catch (e: Exception) {
             logger("session: loading tab=${tab.tabId} failed", e)
-            tab.unloaded = false
-            documentHost.refresh()
-            _openError.value = OpenFailure.Internal
+            // Same contract as a failed read: the tab is kept, empty, with the banner.
+            markUnavailable(tab, tab.displayName, OpenFailure.Internal)
             return false
         }
     }
@@ -1667,22 +1888,27 @@ class MainViewModel(
             documentHost.refresh()
             return true
         }
+
+        if (!withContext(ioDispatcher) { documentIo.holdsReadGrant(key) }) {
+            // Q-T39-3/T-0069: the persisted SAF grant did not survive; do not ask the
+            // provider, whose answer for a revoked URI can look like an empty file.
+            logger("session: tab=${tab.tabId} lost the persisted grant of ${key.uri}", null)
+            markUnavailable(tab, tab.displayName, OpenFailure.PermissionDenied)
+            return false
+        }
+
         val document =
             try {
                 withContext(ioDispatcher) { documentIo.open(key) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: DocumentReadException) {
-                // Q-T39-3: keep the tab with empty content and show the failure once.
+                // Q-T39-3: keep the tab with empty content and report the failure.
                 logger("session: reading tab=${tab.tabId} failed", e)
-                tab.unloaded = false
-                tab.canWrite = false
-                tab.document = null
-                tab.lastSavedVersion = tab.session.version()
-                documentHost.refresh()
-                _openError.value = readFailure(e)
+                markUnavailable(tab, tab.displayName, readFailure(e))
                 return false
             }
+
         val opened =
             try {
                 withContext(workDispatcher) { tab.session.open(document.bytes) }
@@ -1690,14 +1916,10 @@ class MainViewModel(
                 throw e
             } catch (e: DocumentOpenException) {
                 logger("session: opening tab=${tab.tabId} failed", e)
-                tab.unloaded = false
-                tab.canWrite = false
-                tab.document = null
-                tab.lastSavedVersion = tab.session.version()
-                documentHost.refresh()
-                _openError.value = openFailure(e)
+                markUnavailable(tab, document.displayName, openFailure(e))
                 return false
             }
+
         applyLoadedContent(
             tab = tab,
             documentKey = key,

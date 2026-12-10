@@ -73,3 +73,38 @@ sealed interface OpenFailure {
     /** Unexpected failure; logged with its stack trace and never swallowed silently. */
     data object Internal : OpenFailure
 }
+
+/**
+ * A tab whose document could not be read when it was restored (Q-T39-3).
+ *
+ * The tab is kept with empty content instead of being closed, so the tab set and the
+ * unsaved state of the other tabs survive. The UI offers [RelinkRequest] so the user can
+ * pick the file again: a persisted SAF grant is not guaranteed to survive an app update
+ * or a reinstall, and an empty tab must never look like an empty file.
+ *
+ * @property tabId the affected tab; the banner shows only while it is active.
+ * @property displayName name the tab shows, used while the file has no readable name.
+ * @property failure why the restore read failed, mapped to a user-facing string.
+ */
+data class UnavailableDocument(
+    val tabId: Long,
+    val displayName: String,
+    val failure: OpenFailure,
+)
+
+/**
+ * A pending "pick the file again" for an [UnavailableDocument] (T-0069).
+ *
+ * The UI opens the SAF picker once per [id], so a rotation does not re-open it while a
+ * repeated request (new id) does — the same rule as [SaveRequest.SaveAs].
+ *
+ * @property id request identity for the one-shot picker launch.
+ * @property tabId the unavailable tab that receives the picked file; it keeps its id,
+ *   place in the strip and viewport instead of being replaced.
+ * @property displayName name the tab shows, used as the picker's suggested file name.
+ */
+data class RelinkRequest(
+    val id: Long,
+    val tabId: Long,
+    val displayName: String,
+)

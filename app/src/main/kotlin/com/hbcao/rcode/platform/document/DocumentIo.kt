@@ -115,4 +115,14 @@ interface DocumentIo {
      * it is safe to call for URIs that were never opened.
      */
     suspend fun release(key: DocumentKey)
+
+    /**
+     * `true` when the app still holds a persisted read grant for [key] (T-0069).
+     *
+     * A restored tab consults this **before** [open]: a grant that did not survive an
+     * app update or a reinstall must be reported as a permission problem, not as an
+     * empty document (some providers answer a revoked URI with an empty stream). An
+     * implementation that has no grant layer returns `true`.
+     */
+    suspend fun holdsReadGrant(key: DocumentKey): Boolean
 }

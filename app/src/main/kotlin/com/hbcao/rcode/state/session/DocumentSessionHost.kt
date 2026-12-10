@@ -255,10 +255,12 @@ class DocumentSessionHost(
      * Closes [tabId], removes it from the tab set and activates the right neighbour
      * (or the left one when it was last).
      *
-     * The caller must first cancel the tab's highlight through
+     * The caller must cancel the tab's highlight through
      * [com.hbcao.rcode.state.SyntaxHighlightController.onDocumentClosed], which
-     * releases the session and closes it on the worker. This method never closes the
-     * session itself: closing while a parse may still be running would race it.
+     * releases the session and closes it on the worker. That call must come **after**
+     * the editor view has been rebound to the new active tab, because the worker thread
+     * may close the session immediately. This method never closes the session itself:
+     * closing while a parse may still be running would race it.
      *
      * Closing the last tab creates a fresh empty untitled tab, so there is always an
      * editor surface (ADR-0005 §2). The caller is responsible for deleting the draft

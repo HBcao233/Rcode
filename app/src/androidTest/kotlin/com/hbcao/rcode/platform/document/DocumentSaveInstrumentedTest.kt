@@ -194,6 +194,8 @@ class DocumentSaveInstrumentedTest {
         override suspend fun adopt(key: DocumentKey): WritableDocument = throw UnsupportedOperationException("not used")
 
         override suspend fun release(key: DocumentKey) = Unit
+
+        override suspend fun holdsReadGrant(key: DocumentKey): Boolean = true
     }
 
     private companion object {

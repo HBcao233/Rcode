@@ -255,6 +255,8 @@ private object UnusedIo : DocumentIo {
     override suspend fun adopt(key: DocumentKey): WritableDocument = throw UnsupportedOperationException()
 
     override suspend fun release(key: DocumentKey) = Unit
+
+    override suspend fun holdsReadGrant(key: DocumentKey): Boolean = true
 }
 
 /** Unused as well: closing a clean tab never writes. */

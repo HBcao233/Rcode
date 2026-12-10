@@ -61,6 +61,9 @@ class FakeEditorSession(
     /** Calls to [close]; a closed session must never be called again. */
     var closeCalls: Int = 0
 
+    /** Test hook: runs inside [close], so tests can record the order of a hand-over. */
+    var onClose: (() -> Unit)? = null
+
     /** Language selected by the last [setLanguageHint]. */
     var languageHint: SyntaxLanguage? = null
 
@@ -585,6 +588,7 @@ class FakeEditorSession(
 
     override fun close() {
         closeCalls += 1
+        onClose?.invoke()
     }
 
     /** Extension mapping mirroring `Language::from_path` for the JVM tests only. */

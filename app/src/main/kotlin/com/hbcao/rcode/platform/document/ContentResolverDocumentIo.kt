@@ -116,7 +116,30 @@ class ContentResolverDocumentIo(
         }
     }
 
+    /**
+     * T-0069: `ContentResolver.persistedUriPermissions` is the only authoritative list
+     * of grants that survived the process; a provider's answer for a revoked URI can be
+     * an empty stream, which would look like an empty file.
+     *
+     * `file://` URIs and a resolver that refuses the query report `true`: the check is a
+     * best-effort shortcut before the real read, never a new failure source.
+     */
+    override suspend fun holdsReadGrant(key: DocumentKey): Boolean {
+        val uri = Uri.parse(key.uri)
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return true
+        return try {
+            resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+        } catch (e: Exception) {
+            Log.w(LOG_TAG, "persisted grants unavailable for $uri", e)
+            true
+        }
+    }
+
     private fun readCapped(uri: Uri): ByteArray {
+        // Best effort: a provider that reports a size but streams no bytes is treated as
+        // a failed read instead of a silently empty document (a revoked grant can look
+        // like that). Providers that do not answer SIZE keep the plain read path.
+        val reportedSize: Long? = querySize(uri)
         val stream =
             try {
                 resolver.openInputStream(uri)
@@ -130,26 +153,55 @@ class ContentResolverDocumentIo(
                 throw DocumentReadException.Io(uri.toString(), e)
             } ?: throw DocumentReadException.NotFound(uri.toString())
 
-        stream.use { input ->
-            val output = ByteArrayOutputStream()
-            val chunk = ByteArray(READ_CHUNK_BYTES)
-            while (true) {
-                val read =
-                    try {
-                        input.read(chunk)
-                    } catch (e: IOException) {
-                        throw DocumentReadException.Io(uri.toString(), e)
-                    }
-                if (read < 0) break
-                if (output.size().toLong() + read > sizeLimitBytes) {
-                    // Q-T12-3: refuse instead of loading a document we cannot hold.
-                    throw DocumentReadException.TooLarge(sizeLimitBytes)
-                }
-                output.write(chunk, 0, read)
-            }
-            return output.toByteArray()
+        val bytes = stream.use { input -> readStream(uri, input) }
+        if (bytes.isEmpty() && (reportedSize ?: 0L) > 0L) {
+            throw DocumentReadException.Io(
+                uri.toString(),
+                IOException("the provider reported $reportedSize bytes but returned none"),
+            )
         }
+        return bytes
     }
+
+    private fun readStream(
+        uri: Uri,
+        input: java.io.InputStream,
+    ): ByteArray {
+        val output = ByteArrayOutputStream()
+        val chunk = ByteArray(READ_CHUNK_BYTES)
+        while (true) {
+            val read =
+                try {
+                    input.read(chunk)
+                } catch (e: IOException) {
+                    throw DocumentReadException.Io(uri.toString(), e)
+                }
+            if (read < 0) break
+            if (output.size().toLong() + read > sizeLimitBytes) {
+                // Q-T12-3: refuse instead of loading a document we cannot hold.
+                throw DocumentReadException.TooLarge(sizeLimitBytes)
+            }
+            output.write(chunk, 0, read)
+        }
+        return output.toByteArray()
+    }
+
+    /** `OpenableColumns.SIZE`, or `null` when the provider does not report it. */
+    private fun querySize(uri: Uri): Long? =
+        try {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) {
+                    cursor.getLong(index).takeIf { it >= 0L }
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            // A provider that refuses the query is not a reason to fail the read.
+            Log.w(LOG_TAG, "size query failed for $uri", e)
+            null
+        }
 
     private fun displayName(uri: Uri): String =
         queryDisplayName(uri)

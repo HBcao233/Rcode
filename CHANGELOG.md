@@ -4,6 +4,26 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fix: lost SAF grant on a restored tab, and the discard-close crash
+- A tab restored from the session snapshot whose file can no longer be read (usually a
+  persisted SAF grant that did not survive an app update or a reinstall) no longer
+  stays silently empty: the editor shows a persistent banner with the reason and two
+  actions, **Pick the file again** and **Close tab**. Picking the file reloads it into
+  the same tab (same `tabId`, place in the strip and window), restores the write
+  handle, and drops the grant of the URI that could no longer be used. The old one-shot
+  snackbar is still shown, so the failure is reported even if the banner is missed.
+- The restore checks `ContentResolver.persistedUriPermissions` **before** reading, so a
+  dropped grant is reported without asking the provider (some providers answer a
+  revoked URI with an empty stream instead of an error, which looked like an empty
+  file). A provider that reports a size but streams no bytes is also treated as a
+  failed read instead of an empty document.
+- Closing a dirty tab with **Discard** no longer crashes with
+  `IllegalStateException: EditorSession object has already been destroyed`. The editor
+  view is rebound to the neighbouring tab before the closed session is handed to the
+  highlight worker (which closes it on its own thread), and applying a tab's installed
+  tab width / wrap width only records the values instead of loading a viewport from the
+  session that is being replaced.
+
 ### T-0049 (settings page and layered settings)
 - `More options → Settings` now opens a real settings page: a landing page with the
   planned categories and an **editor settings** page for font size, line numbers, soft

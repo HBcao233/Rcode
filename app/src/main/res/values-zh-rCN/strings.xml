@@ -24,6 +24,8 @@
     <string name="action_bar_bracket_close_label">]</string>
     <string name="action_bar_bracket_close">插入右方括号</string>
     <string name="action_bar_edit">编辑</string>
+    <string name="editor_close_tab">关闭标签</string>
+    <string name="editor_relink_pick">重新选择文件</string>
     <string name="editor_core_error">核心错误：%1$s</string>
     <string name="editor_reading">正在打开…</string>
     <string name="editor_read_only_prefix">只读 \u00b7\u0020</string>

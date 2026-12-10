@@ -3137,13 +3137,22 @@ class EditorView(
      * `MainViewModel` calls this immediately before [rebindSession], so the tab's first
      * frame uses the width its Rust index was built with even when the settings flow
      * does not emit (for example when the previous tab had the same values).
+     *
+     * The values are only **recorded**: the [rebindSession] that follows resets every
+     * cache and lays the viewport out with them. Refreshing here would touch the
+     * session that is being replaced, which may already be closed by the highlight
+     * worker (a tab close and the hand-over race on the FFI object).
      */
     override fun applyInstalledVisualState(
         tabWidth: Int,
         wrapColumns: Int,
     ) {
-        setInstalledWrapColumns(wrapColumns)
-        setTabWidth(tabWidth)
+        val installedWrapColumns = wrapColumns.coerceAtLeast(0)
+        this.wrapColumns = installedWrapColumns
+        softWrapEnabled = installedWrapColumns > 0
+        requestedWrapColumns = installedWrapColumns
+        if (!softWrapEnabled) scrollX = 0f
+        this.tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
     }
 
     // region tab hand-over (T-0038)

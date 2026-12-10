@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -88,6 +89,7 @@ import com.hbcao.rcode.state.RecoveryOutcome
 import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
+import com.hbcao.rcode.state.UnavailableDocument
 import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.ui.theme.EditorColors
@@ -126,6 +128,9 @@ fun MainScreen(
     val openRequest by viewModel.openRequest.collectAsStateWithLifecycle()
     val openError by viewModel.openError.collectAsStateWithLifecycle()
     val saveRequest by viewModel.saveRequest.collectAsStateWithLifecycle()
+    // T-0069: the persistent banner of a restored-but-unreadable tab and its picker.
+    val unavailableDocument by viewModel.unavailableDocument.collectAsStateWithLifecycle()
+    val relinkRequest by viewModel.relinkRequest.collectAsStateWithLifecycle()
     val saveOutcome by viewModel.saveOutcome.collectAsStateWithLifecycle()
     val draftRecovery by viewModel.draftRecovery.collectAsStateWithLifecycle()
     val recoveryOutcome by viewModel.recoveryOutcome.collectAsStateWithLifecycle()
@@ -157,6 +162,17 @@ fun MainScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SAVE_MIME_TYPE)) { uri ->
             // Q-T13-4: a cancelled picker leaves the document untouched.
             if (uri != null) viewModel.saveAs(uri.toDocumentKey()) else viewModel.cancelSave()
+        }
+    // T-0069: the banner's "pick the file again" re-reads the chosen file into the same
+    // tab; a cancelled picker only drops the request.
+    val relinkLauncher =
+        rememberLauncherForActivityResult(OpenDocumentWithWriteAccess()) { uri ->
+            val request = viewModel.relinkRequest.value
+            if (uri != null && request != null) {
+                viewModel.relinkDocument(request.tabId, uri.toDocumentKey())
+            } else {
+                viewModel.cancelRelink()
+            }
         }
     val failureMessage = openError?.let { openFailureText(it, context) }
     val saveMessage = saveOutcome?.let { saveOutcomeText(it) }
@@ -230,6 +246,15 @@ fun MainScreen(
         saveAsLauncher.launch(suggestedSaveName)
     }
 
+    // T-0069: same one-shot rule for the relink picker.
+    var launchedRelinkId by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(relinkRequest) {
+        val request = relinkRequest ?: return@LaunchedEffect
+        if (request.id == launchedRelinkId) return@LaunchedEffect
+        launchedRelinkId = request.id
+        relinkLauncher.launch(ANY_MIME_TYPE)
+    }
+
     // T-0028: the bottom bar drives the editor through the current view instance.
     // A plain holder (not snapshot state) is enough: callbacks read it on click only.
     val editorHolder = remember { EditorViewHolder() }
@@ -260,8 +285,8 @@ fun MainScreen(
                 TopAppBar(
                     title = {
                         Column {
-                            documentTitle(documentState)
-                            documentSubtitle(
+                            DocumentTitle(documentState)
+                            DocumentSubtitle(
                                 openRequest = openRequest,
                                 saveRequest = saveRequest,
                                 draftRecovery = draftRecovery,
@@ -316,6 +341,18 @@ fun MainScreen(
                     onSelect = viewModel::requestActivateTab,
                     onClose = viewModel::requestCloseTab,
                 )
+                // T-0069: a restored tab whose file is unreachable keeps a persistent
+                // banner. It lives in the top bar (pure Compose, like the tab strip) so
+                // the `AndroidView` of the editor can never be drawn over it.
+                unavailableDocument?.let { unavailable ->
+                    UnavailableDocumentBanner(
+                        unavailable = unavailable,
+                        context = context,
+                        // One request at a time: a second tap while the picker runs is dropped.
+                        onRelink = { if (relinkRequest == null) viewModel.requestRelink(unavailable.tabId) },
+                        onCloseTab = { viewModel.requestCloseTab(unavailable.tabId) },
+                    )
+                }
             }
         },
         bottomBar = {
@@ -580,7 +617,7 @@ private fun OpenRequestDialogs(
 }
 
 @Composable
-private fun documentTitle(documentState: DocumentUiState) {
+private fun DocumentTitle(documentState: DocumentUiState) {
     Text(
         text = documentState.fileName,
         style = MaterialTheme.typography.titleMedium,
@@ -591,7 +628,7 @@ private fun documentTitle(documentState: DocumentUiState) {
 }
 
 @Composable
-private fun documentSubtitle(
+private fun DocumentSubtitle(
     openRequest: OpenRequest?,
     saveRequest: SaveRequest?,
     draftRecovery: DraftRecoveryState,
@@ -750,6 +787,58 @@ private class EditorViewHolder {
     var view: EditorView? = null
 }
 
+/**
+ * Persistent banner for a tab whose file could not be read at restore time.
+ *
+ * A SAF grant does not survive every app update/reinstall, so the tab would otherwise
+ * stay empty with only a one-shot snackbar: an empty tab that looks like an empty file
+ * is a data-loss trap. The banner stays until the file is picked again or the tab is
+ * closed, and both actions are one tap away.
+ */
+@Composable
+private fun UnavailableDocumentBanner(
+    unavailable: UnavailableDocument,
+    context: Context,
+    onRelink: () -> Unit,
+    onCloseTab: () -> Unit,
+) {
+    val message = openFailureText(unavailable.failure, context)
+
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Row {
+                TextButton(
+                    onClick = { onCloseTab() },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.editor_close_tab))
+                }
+                TextButton(
+                    onClick = { onRelink() },
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .testTag(UNAVAILABLE_RELINK_TAG),
+                ) {
+                    Text(stringResource(R.string.editor_relink_pick))
+                }
+            }
+        }
+    }
+}
+
 /** Q-T28-5: dirty-dot geometry (range item 3). */
 val DIRTY_DOT_SIZE_DP = 6.dp
 
@@ -782,6 +871,9 @@ internal const val TABS_CLOSE_DISCARD_TAG = "tabs_close_discard"
 internal const val TABS_CLOSE_CANCEL_TAG = "tabs_close_cancel"
 internal const val TABS_MEMORY_CONTINUE_TAG = "tabs_memory_continue"
 internal const val TABS_MEMORY_MANAGE_TAG = "tabs_memory_manage"
+
+/** T-0069: the banner's "pick the file again" action (Compose UI tests). */
+internal const val UNAVAILABLE_RELINK_TAG = "unavailable_relink"
 
 /**
  * Save / Discard / Cancel dialog for a dirty tab (T-0038, ADR-0005 §2, Q-T38-6).

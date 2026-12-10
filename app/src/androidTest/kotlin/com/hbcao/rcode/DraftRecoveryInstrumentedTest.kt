@@ -199,6 +199,8 @@ class DraftRecoveryInstrumentedTest {
         override suspend fun adopt(key: DocumentKey): WritableDocument = error("unexpected adopt($key)")
 
         override suspend fun release(key: DocumentKey) = Unit
+
+        override suspend fun holdsReadGrant(key: DocumentKey): Boolean = true
     }
 
     /** Recovery never saves; anything else would be a bug. */

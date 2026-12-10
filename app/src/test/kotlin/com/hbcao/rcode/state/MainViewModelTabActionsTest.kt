@@ -98,6 +98,15 @@ class MainViewModelTabActionsTest {
             composing = false
         }
 
+        override fun applyInstalledVisualState(
+            tabWidth: Int,
+            wrapColumns: Int,
+        ) {
+            // The real EditorView must not touch the outgoing session here; the fake only
+            // records its position in the sequence (T-0038 hand-over ordering).
+            events += "installed"
+        }
+
         fun clear() {
             events.clear()
         }
@@ -182,7 +191,7 @@ class MainViewModelTabActionsTest {
 
             viewModel.newTab()
 
-            assertEquals(listOf("read", "rebind:0.0,0.0"), viewport.events)
+            assertEquals(listOf("read", "installed", "rebind:0.0,0.0"), viewport.events)
         }
 
     @Test
@@ -212,7 +221,7 @@ class MainViewModelTabActionsTest {
             viewport.clear()
             viewModel.requestActivateTab(firstTabId)
 
-            assertEquals(listOf("commit", "read", "rebind:0.0,0.0"), viewport.events)
+            assertEquals(listOf("commit", "read", "installed", "rebind:0.0,0.0"), viewport.events)
             assertEquals(firstTabId, viewModel.activeTabId.value)
             assertSame(viewModel.editorSession, viewport.bound)
 
@@ -325,6 +334,50 @@ class MainViewModelTabActionsTest {
                 viewModel.documentState.value,
             )
             assertNull(viewModel.closeRequest.value)
+        }
+
+    @Test
+    fun `discarding the active tab rebinds the view before the session is closed`() =
+        runTest {
+            val first = DocumentKey("content://test/a.txt")
+            val second = DocumentKey("content://test/b.txt")
+            val io =
+                FakeDocumentIo().with(
+                    Triple(first, "alpha", "a.txt"),
+                    Triple(second, "beta", "b.txt"),
+                )
+            val (viewModel, factory, viewport) = newViewModel(io)
+            viewModel.attachEditorViewport(viewport)
+            viewModel.openDocument(first)
+            advanceUntilIdle()
+            val firstTabId = viewModel.activeTabId.value
+            // The session the first tab actually owns (the pristine startup session was
+            // already replaced and closed by the open).
+            val closedSession = viewModel.editorSession as FakeEditorSession
+            viewModel.openDocument(second)
+            advanceUntilIdle()
+            viewModel.activateSession(firstTabId)
+            advanceUntilIdle()
+
+            // Records its close in the same sequence as the editor hand-over.
+            closedSession.onClose = { viewport.events += "close" }
+            viewModel.makeDirty(closedSession)
+            viewport.clear()
+            viewModel.requestCloseTab(firstTabId)
+            advanceUntilIdle()
+
+            viewModel.resolveCloseRequest(CloseTabAction.Discard)
+            advanceUntilIdle()
+
+            val closeIndex = viewport.events.indexOf("close")
+            val rebindIndex = viewport.events.indexOfFirst { it.startsWith("rebind:") }
+            assertEquals("the discarded session is closed exactly once", 1, closedSession.closeCalls)
+            assertTrue(
+                "the editor must be rebound (events: ${viewport.events}) before the session " +
+                    "the highlight worker closes can be reached again",
+                rebindIndex in 0 until closeIndex,
+            )
+            assertSame(factory.created.last(), viewport.bound)
         }
 
     @Test

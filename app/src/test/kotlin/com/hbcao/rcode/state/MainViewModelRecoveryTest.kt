@@ -8,6 +8,7 @@ import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.platform.document.DocumentIo
 import com.hbcao.rcode.platform.document.DocumentKey
+import com.hbcao.rcode.platform.document.DocumentReadException
 import com.hbcao.rcode.platform.document.DocumentSaver
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -617,6 +619,127 @@ class MainViewModelRecoveryTest {
             format = FORMAT,
             payload = text.toByteArray(),
         )
+
+    @Test
+    fun `a restored tab whose grant is gone stays and offers to pick the file again`() =
+        runTest {
+            val key = DocumentKey("content://test/lost.txt")
+            // The persisted SAF grant did not survive: the provider refuses the read.
+            val io = FakeDocumentIo().apply { failure = DocumentReadException.PermissionDenied(key.uri) }
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, key))),
+                )
+            val viewModel = newViewModel(io = io, store = RecoveryDraftStore(), snapshotStore = snapshots)
+            advanceUntilIdle()
+
+            assertEquals(
+                UnavailableDocument(tabId = 1L, displayName = "lost.txt", failure = OpenFailure.PermissionDenied),
+                viewModel.unavailableDocument.value,
+            )
+            assertEquals("the tab is kept, with empty content", 1, viewModel.tabs.value.size)
+            assertEquals("", viewModel.editorSession.text())
+            assertFalse(viewModel.dirty.value)
+
+            // The user picks the same file again: the tab gets its content back in place.
+            io.failure = null
+            io.add(key, "alpha", displayName = "lost.txt")
+            viewModel.requestRelink(1L)
+            assertEquals(1L, viewModel.relinkRequest.value?.tabId)
+            viewModel.relinkDocument(1L, key)
+            advanceUntilIdle()
+
+            assertNull(viewModel.relinkRequest.value)
+            assertNull(viewModel.unavailableDocument.value)
+            assertEquals("alpha", viewModel.editorSession.text())
+            assertEquals("lost.txt", viewModel.documentState.value.fileName)
+            assertFalse(viewModel.dirty.value)
+            assertSame("the tab now owns a writable handle", io.savables.getValue(key), viewModel.currentDocument)
+            assertEquals("the tab id is reused, not replaced", listOf(1L), viewModel.tabs.value.map { it.tabId })
+        }
+
+    @Test
+    fun `a restored tab without a persisted grant is unavailable without a read`() =
+        runTest {
+            val key = DocumentKey("content://test/lost.txt")
+            // The system no longer lists the grant; the provider is not asked at all.
+            val io = FakeDocumentIo().apply { withoutGrant += key }
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, key))),
+                )
+            val viewModel = newViewModel(io = io, store = RecoveryDraftStore(), snapshotStore = snapshots)
+            advanceUntilIdle()
+
+            assertEquals(
+                UnavailableDocument(tabId = 1L, displayName = "lost.txt", failure = OpenFailure.PermissionDenied),
+                viewModel.unavailableDocument.value,
+            )
+            assertEquals(OpenFailure.PermissionDenied, viewModel.openError.value)
+            assertEquals("the provider must not be read without a grant", 0, io.openCount)
+            assertEquals("", viewModel.editorSession.text())
+        }
+
+    @Test
+    fun `relinking a different file releases the grant of the lost one`() =
+        runTest {
+            val lost = DocumentKey("content://test/lost.txt")
+            val picked = DocumentKey("content://test/picked.txt")
+            val io =
+                FakeDocumentIo().apply {
+                    failure = DocumentReadException.PermissionDenied(lost.uri)
+                    add(picked, "beta", displayName = "picked.txt")
+                }
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(activeTabId = 1L, nextTabId = 2L, tabs = listOf(fileTab(1L, lost))),
+                )
+            val viewModel = newViewModel(io = io, store = RecoveryDraftStore(), snapshotStore = snapshots)
+            advanceUntilIdle()
+
+            // The provider answers again (the app now holds a fresh grant).
+            io.failure = null
+            viewModel.relinkDocument(1L, picked)
+            advanceUntilIdle()
+
+            assertEquals("beta", viewModel.editorSession.text())
+            assertEquals("picked.txt", viewModel.documentState.value.fileName)
+            assertEquals("the unusable grant is dropped", listOf(lost), io.released)
+        }
+
+    @Test
+    fun `a failed relink to a file another tab holds keeps that tab's grant`() =
+        runTest {
+            val lost = DocumentKey("content://test/lost.txt")
+            val shared = DocumentKey("content://test/b.txt")
+            val io =
+                FakeDocumentIo().apply {
+                    failure = DocumentReadException.PermissionDenied(lost.uri)
+                    add(shared, "beta", displayName = "b.txt")
+                }
+            val snapshots =
+                RecordingSnapshotStore(
+                    SessionSnapshot(
+                        activeTabId = 1L,
+                        nextTabId = 3L,
+                        tabs = listOf(fileTab(1L, lost), fileTab(2L, shared)),
+                    ),
+                )
+            val viewModel = newViewModel(io = io, store = RecoveryDraftStore(), snapshotStore = snapshots)
+            advanceUntilIdle()
+
+            // Reading the shared file fails after the pick: its grant must survive.
+            io.failure = DocumentReadException.Io(shared.uri, java.io.IOException("disk"))
+            viewModel.relinkDocument(1L, shared)
+            advanceUntilIdle()
+
+            assertEquals(OpenFailure.ReadFailed, viewModel.openError.value)
+            assertNotNull("the tab stays unavailable", viewModel.unavailableDocument.value)
+            assertTrue(
+                "the background tab still needs its persisted grant to load later",
+                io.released.isEmpty(),
+            )
+        }
 
     private fun keyOf(record: DraftRecord): DocumentKey = record.documentKey!!
 

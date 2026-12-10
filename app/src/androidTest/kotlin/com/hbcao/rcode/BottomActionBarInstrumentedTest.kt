@@ -319,6 +319,8 @@ private class InMemoryDocumentIo : DocumentIo {
     override suspend fun adopt(key: DocumentKey): WritableDocument = writables[key] ?: throw DocumentReadException.NotFound(key.uri)
 
     override suspend fun release(key: DocumentKey) = Unit
+
+    override suspend fun holdsReadGrant(key: DocumentKey): Boolean = documents.containsKey(key)
 }
 
 /** Saver that always succeeds; the atomic transaction is covered by T-0010 tests. */

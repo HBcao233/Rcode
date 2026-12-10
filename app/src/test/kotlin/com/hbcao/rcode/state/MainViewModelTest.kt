@@ -675,6 +675,9 @@ internal class FakeDocumentIo : DocumentIo {
         private set
     var failure: Exception? = null
 
+    /** URIs whose persisted read grant was dropped (T-0069). */
+    val withoutGrant = mutableSetOf<DocumentKey>()
+
     /** When set, [open] suspends until it completes (re-entrancy and cancellation tests). */
     var gate: CompletableDeferred<Unit>? = null
 
@@ -734,6 +737,8 @@ internal class FakeDocumentIo : DocumentIo {
     override suspend fun release(key: DocumentKey) {
         released += key
     }
+
+    override suspend fun holdsReadGrant(key: DocumentKey): Boolean = key !in withoutGrant
 }
 
 /** Records the bytes of every save and replays a configured failure. */

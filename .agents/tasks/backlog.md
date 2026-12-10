@@ -243,6 +243,16 @@ M1 欠账（并行，先跑基线）
   - 范围：只做格式化，不改逻辑；用 `./gradlew :app:ktlintFormat` 后人工核对 diff 仅限这 4 个文件，单独 `chore(ktlint): ...` 提交。
   - 验收：`:app:ktlintCheck` 全绿；diff 不改任何图标路径/菜单文案（已完成，见 T-0048 交接记录）。
 
+- [x] **T-0069 恢复标签的 SAF 授权丢失与“丢弃并关闭”崩溃** - Done
+  - 背景：安装新版本后，从会话快照恢复的 SAF 文件标签读不出内容（编辑器空白且不易察觉）。持久化的 URI 授权并不保证跨更新/重装存活（厂商 ROM、卸载重装、签名变化）；原行为是保留空标签 + 一次性 snackbar。另有一个崩溃：关闭脏标签选“丢弃”时，高亮 worker 已在后台 `close()` 旧 session，而 `EditorView` 仍指向它（`applyInstalledVisualState → setTabWidth → invalidateAll → viewport`），抛 `EditorSession object has already been destroyed`。
+  - 范围：
+    - `state/MainViewModel`（`closeTab` 先重绑视图再交给高亮 worker；恢复时先用 `ContentResolver.persistedUriPermissions` 判断授权是否还在，缺失则直接标为不可用；新增 `unavailableDocument`/`relinkRequest`/`requestRelink`/`relinkDocument`）
+    - `platform/document`（`DocumentIo.holdsReadGrant`；provider 报非零 SIZE 却读到 0 字节视为读失败）
+    - `editor/EditorView.applyInstalledVisualState` 只记录不刷新
+    - `ui/MainScreen` 的常驻提示条与重新选择 picker
+  - 不包含：外部文件变化检测（T-0051）；工作区树授权（T-0041）。
+  - 相关 skill：kotlin-compose-ui、testing-qa
+
 - [ ] **T-0068 修复 `EditorSettingsMenuTest` 对行号默认值的过时断言**
   - 背景：`0337fb6` 把 `EditorViewSettings.lineNumbers` 的默认值改为 `true`，但 `EditorSettingsMenuTest` 仍假设默认关闭（`lineNumbersCheckboxFollowsTheSetting` 初始断言 `assertIsOff`，`settingsSurviveARecreation` 点击后断言 `assertIsOn`）。无设备（Q32）时只编译、不执行，所以一直未暴露；T-0049 的设置页接线后行号默认仍为 `true`，该测试在真机上会失败。
   - 范围：只改测试断言与注释，不改默认值或产品行为；确认 `PersistedSettings.DEFAULT_LINE_NUMBERS` 与 `EditorViewSettings` 默认一致。
