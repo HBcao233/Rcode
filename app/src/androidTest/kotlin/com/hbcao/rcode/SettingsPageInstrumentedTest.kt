@@ -1,6 +1,7 @@
 package com.hbcao.rcode
 
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
@@ -22,6 +24,7 @@ import com.hbcao.rcode.ui.SETTINGS_FONT_INCREASE_TAG
 import com.hbcao.rcode.ui.SETTINGS_FONT_VALUE_TAG
 import com.hbcao.rcode.ui.SETTINGS_HOME_EDITOR_TAG
 import com.hbcao.rcode.ui.SETTINGS_LINE_NUMBERS_TAG
+import com.hbcao.rcode.ui.SETTINGS_RAINBOW_BRACKETS_TAG
 import com.hbcao.rcode.ui.SETTINGS_ROOT_TAG
 import com.hbcao.rcode.ui.SETTINGS_SOFT_TABS_TAG
 import com.hbcao.rcode.ui.SETTINGS_SOFT_WRAP_TAG
@@ -109,6 +112,16 @@ class SettingsPageInstrumentedTest {
         composeRule.onNodeWithTag(SETTINGS_LINE_NUMBERS_TAG).assertIsOn()
         composeRule.onNodeWithTag(SETTINGS_LINE_NUMBERS_TAG).performClick()
         composeRule.onNodeWithTag(SETTINGS_LINE_NUMBERS_TAG).assertIsOff()
+    }
+
+    @Test
+    fun theEditorSettingsPageScrollsToTheLastGroup() {
+        openEditorSettings()
+
+        // The page is longer than a phone screen; the last placeholder must be reachable
+        // by scrolling. This also guards the bounded-height contract of the NavHost.
+        composeRule.onNodeWithTag(SETTINGS_RAINBOW_BRACKETS_TAG).performScrollTo()
+        composeRule.onNodeWithTag(SETTINGS_RAINBOW_BRACKETS_TAG).assertIsDisplayed()
     }
 
     @Test

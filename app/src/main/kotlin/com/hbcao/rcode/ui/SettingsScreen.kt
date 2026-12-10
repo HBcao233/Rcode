@@ -28,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -239,6 +240,7 @@ fun EditorSettingsScreen(
         SettingsPlaceholderRow(
             title = stringResource(R.string.settings_rainbow_brackets),
             summary = stringResource(R.string.settings_rainbow_brackets_summary),
+            modifier = Modifier.testTag(SETTINGS_RAINBOW_BRACKETS_TAG),
         )
     }
 }
@@ -336,10 +338,11 @@ private fun SettingsNavigationRow(
 private fun SettingsPlaceholderRow(
     title: String,
     summary: String,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
                 .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
@@ -507,14 +510,17 @@ private const val DISABLED_ALPHA = 0.38f
  * Keeps taps on empty page space from reaching the editor composed underneath.
  *
  * The overlay root has no click semantics of its own (that would be announced by
- * TalkBack); it only participates in hit testing and consumes what the page content
- * did not handle. Child gestures run in the Main pass before the parent sees them.
+ * TalkBack); it only participates in hit testing. It runs in the **Final** pass and
+ * consumes only changes no child handled, so scrolling and row gestures still work:
+ * the scrollable child consumes its drag in the Main pass, which this pass observes.
  */
 private fun Modifier.blockTouchesBehind(): Modifier =
     pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
-                awaitPointerEvent().changes.forEach { it.consume() }
+                awaitPointerEvent(PointerEventPass.Final).changes.forEach {
+                    if (!it.isConsumed) it.consume()
+                }
             }
         }
     }
@@ -534,3 +540,4 @@ const val SETTINGS_TAB_WIDTH_DECREASE_TAG: String = "settings_tab_width_decrease
 const val SETTINGS_TAB_WIDTH_VALUE_TAG: String = "settings_tab_width_value"
 const val SETTINGS_TAB_WIDTH_INCREASE_TAG: String = "settings_tab_width_increase"
 const val SETTINGS_LINE_NUMBERS_TAG: String = "settings_line_numbers"
+const val SETTINGS_RAINBOW_BRACKETS_TAG: String = "settings_rainbow_brackets"

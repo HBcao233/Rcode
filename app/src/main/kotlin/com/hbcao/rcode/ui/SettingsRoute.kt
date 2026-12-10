@@ -1,13 +1,21 @@
 package com.hbcao.rcode.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.hbcao.rcode.state.MainViewModel
+
+/** Duration of the settings page cross-fade; the navigation default (700 ms) felt slow. */
+private const val SETTINGS_TRANSITION_MILLIS = 150
 
 /** Routes of the T-0049 settings overlay; no arguments, so plain string routes are enough. */
 private object SettingsRoutes {
@@ -40,6 +48,11 @@ fun SettingsRoute(
     NavHost(
         navController = navController,
         startDestination = SettingsRoutes.HOME,
+        modifier = Modifier.fillMaxSize(),
+        enterTransition = { fadeIn(tween(SETTINGS_TRANSITION_MILLIS)) },
+        exitTransition = { fadeOut(tween(SETTINGS_TRANSITION_MILLIS)) },
+        popEnterTransition = { fadeIn(tween(SETTINGS_TRANSITION_MILLIS)) },
+        popExitTransition = { fadeOut(tween(SETTINGS_TRANSITION_MILLIS)) },
     ) {
         composable(SettingsRoutes.HOME) {
             SettingsHomeScreen(

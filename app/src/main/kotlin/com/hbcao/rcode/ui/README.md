@@ -31,6 +31,6 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
 - 设置页（T-0049）的 testTag：`settings_root`、`settings_back`、`settings_home_editor`、
   `settings_temporary_overrides`、`settings_font_row` / `_decrease` / `_value` / `_increase`、
   `settings_soft_wrap`、`settings_soft_tabs`、`settings_tab_width_decrease` / `_value` / `_increase`、
-  `settings_line_numbers`。开关的 `testTag` 在整行（`toggleable`）上，断言用默认合并树。
+  `settings_line_numbers`、`settings_rainbow_brackets`。开关的 `testTag` 在整行（`toggleable`）上，断言用默认合并树。
 - 命名新建（T-0062）只设置标签名，不创建 SAF 文档：`documentKey` 保持 `null`，保存仍走
   M1 的另存为流程；名称在 `MainViewModel.newTab` 里 trim 并夹取到快照/草稿的 4 KiB 上限。
