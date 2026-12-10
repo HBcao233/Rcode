@@ -15,7 +15,7 @@ import androidx.navigation.compose.rememberNavController
 import com.hbcao.rcode.state.MainViewModel
 
 /** Duration of the settings page cross-fade; the navigation default (700 ms) felt slow. */
-private const val SETTINGS_TRANSITION_MILLIS = 150
+private const val SETTINGS_TRANSITION_MILLIS = 300
 
 /** Routes of the T-0049 settings overlay; no arguments, so plain string routes are enough. */
 private object SettingsRoutes {

@@ -58,8 +58,8 @@ fun EditorMenuButton(
 ) {
     // Saved state: the menu reopens after a rotation with the same settings visible.
     var showMenu by rememberSaveable { mutableStateOf(false) }
-    val decreaseLabel = stringResource(R.string.editor_settings_font_decrease)
-    val increaseLabel = stringResource(R.string.editor_settings_font_increase)
+    val decreaseLabel = stringResource(R.string.settings_font_decrease)
+    val increaseLabel = stringResource(R.string.settings_font_increase)
     IconButton(
         onClick = { showMenu = true },
         modifier = Modifier.testTag(EDIT_MENU_BUTTON_TAG),
@@ -76,7 +76,7 @@ fun EditorMenuButton(
         modifier = Modifier.width(IntrinsicSize.Max),
     ) {
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.editor_settings_line_numbers)) },
+            text = { Text(stringResource(R.string.settings_line_numbers)) },
             trailingIcon = {
                 Checkbox(
                     checked = settings.lineNumbers,
@@ -91,7 +91,7 @@ fun EditorMenuButton(
         // T-0034 / Q-T34-6: while the Rust index rebuilds off the UI thread the box is
         // disabled, so the user cannot queue a second width.
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.editor_settings_soft_wrap)) },
+            text = { Text(stringResource(R.string.settings_soft_wrap)) },
             trailingIcon = {
                 Checkbox(
                     checked = settings.softWrap,
@@ -106,7 +106,7 @@ fun EditorMenuButton(
         )
 
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.editor_settings_font_size)) },
+            text = { Text(stringResource(R.string.settings_font_size)) },
             onClick = {},
         )
 
@@ -127,10 +127,10 @@ fun EditorMenuButton(
                         .testTag(FONT_DECREASE_TAG)
                         .semantics { contentDescription = decreaseLabel },
             ) {
-                Text(stringResource(R.string.editor_settings_font_decrease_label))
+                Text(stringResource(R.string.settings_font_decrease_label))
             }
             Text(
-                text = stringResource(R.string.editor_settings_font_size_value, settings.textSizeSp),
+                text = stringResource(R.string.settings_font_size_value, settings.textSizeSp),
                 fontSize = settings.textSizeSp.sp,
                 modifier =
                     Modifier
@@ -145,7 +145,7 @@ fun EditorMenuButton(
                         .testTag(FONT_INCREASE_TAG)
                         .semantics { contentDescription = increaseLabel },
             ) {
-                Text(stringResource(R.string.editor_settings_font_increase_label))
+                Text(stringResource(R.string.settings_font_increase_label))
             }
         }
     }

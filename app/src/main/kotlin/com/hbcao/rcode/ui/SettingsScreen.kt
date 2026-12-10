@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -156,22 +157,23 @@ fun EditorSettingsScreen(
         SettingsSectionHeader(stringResource(R.string.settings_group_text_layout))
         SettingsValueRow(
             title = stringResource(R.string.settings_font),
-            summary = stringResource(R.string.settings_font_monospace),
-            detail = stringResource(R.string.settings_font_monospace_note),
+            summary = stringResource(R.string.settings_font_summary),
+            value = stringResource(R.string.settings_font_monospace),
             modifier = Modifier.testTag(SETTINGS_FONT_ROW_TAG),
         )
         SettingsStepperRow(
-            title = stringResource(R.string.editor_settings_font_size),
-            value = stringResource(R.string.editor_settings_font_size_value, settings.textSizeSp),
+            title = stringResource(R.string.settings_font_size),
+            summary = stringResource(R.string.settings_font_size_summary),
+            value = stringResource(R.string.settings_font_size_value, settings.textSizeSp),
             valueFontSize = settings.textSizeSp,
             decreaseEnabled = settings.textSizeSp > EditorViewSettings.MIN_TEXT_SIZE_SP,
             increaseEnabled = settings.textSizeSp < EditorViewSettings.MAX_TEXT_SIZE_SP,
             onDecrease = { onFontSizeChange(settings.textSizeSp - 1) },
             onIncrease = { onFontSizeChange(settings.textSizeSp + 1) },
-            decreaseLabel = stringResource(R.string.editor_settings_font_decrease),
-            increaseLabel = stringResource(R.string.editor_settings_font_increase),
-            decreaseText = stringResource(R.string.editor_settings_font_decrease_label),
-            increaseText = stringResource(R.string.editor_settings_font_increase_label),
+            decreaseLabel = stringResource(R.string.settings_font_decrease),
+            increaseLabel = stringResource(R.string.settings_font_increase),
+            decreaseText = stringResource(R.string.settings_font_decrease_label),
+            increaseText = stringResource(R.string.settings_font_increase_label),
             decreaseTag = SETTINGS_FONT_DECREASE_TAG,
             valueTag = SETTINGS_FONT_VALUE_TAG,
             increaseTag = SETTINGS_FONT_INCREASE_TAG,
@@ -181,7 +183,8 @@ fun EditorSettingsScreen(
             summary = stringResource(R.string.settings_line_height_summary),
         )
         SettingsSwitchRow(
-            title = stringResource(R.string.editor_settings_soft_wrap),
+            title = stringResource(R.string.settings_soft_wrap),
+            summary = stringResource(R.string.settings_soft_wrap_summary),
             checked = settings.softWrap,
             onCheckedChange = onSoftWrapChange,
             modifier = Modifier.testTag(SETTINGS_SOFT_WRAP_TAG),
@@ -206,8 +209,8 @@ fun EditorSettingsScreen(
             onIncrease = { onTabWidthChange(settings.tabWidth + 1) },
             decreaseLabel = stringResource(R.string.settings_tab_width_decrease),
             increaseLabel = stringResource(R.string.settings_tab_width_increase),
-            decreaseText = stringResource(R.string.editor_settings_font_decrease_label),
-            increaseText = stringResource(R.string.editor_settings_font_increase_label),
+            decreaseText = stringResource(R.string.settings_decrease_label),
+            increaseText = stringResource(R.string.settings_increase_label),
             decreaseTag = SETTINGS_TAB_WIDTH_DECREASE_TAG,
             valueTag = SETTINGS_TAB_WIDTH_VALUE_TAG,
             increaseTag = SETTINGS_TAB_WIDTH_INCREASE_TAG,
@@ -219,7 +222,7 @@ fun EditorSettingsScreen(
 
         SettingsSectionHeader(stringResource(R.string.settings_group_markers))
         SettingsSwitchRow(
-            title = stringResource(R.string.editor_settings_line_numbers),
+            title = stringResource(R.string.settings_line_numbers),
             summary = stringResource(R.string.settings_line_numbers_summary),
             checked = settings.lineNumbers,
             onCheckedChange = onLineNumbersChange,
@@ -364,7 +367,7 @@ private fun SettingsPlaceholderRow(
 private fun SettingsValueRow(
     title: String,
     summary: String,
-    detail: String,
+    value: String,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -377,9 +380,11 @@ private fun SettingsValueRow(
     ) {
         SettingsRowText(
             title = title,
-            summary = stringResource(R.string.settings_value_with_detail, summary, detail),
+            summary = summary,
             enabled = true,
+            modifier = Modifier.weight(1f),
         )
+        Text(value)
     }
 }
 
@@ -388,8 +393,9 @@ private fun SettingsRowText(
     title: String,
     summary: String,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
@@ -436,9 +442,12 @@ private fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            SettingsRowText(title = title, summary = summary, enabled = true)
-        }
+        SettingsRowText(
+            title = title,
+            summary = summary,
+            enabled = true,
+            modifier = Modifier.weight(1f),
+        )
         Switch(
             checked = checked,
             onCheckedChange = null,
@@ -450,6 +459,7 @@ private fun SettingsSwitchRow(
 @Composable
 private fun SettingsStepperRow(
     title: String,
+    summary: String = "",
     value: String,
     valueFontSize: Int?,
     decreaseEnabled: Boolean,
@@ -463,18 +473,21 @@ private fun SettingsStepperRow(
     decreaseTag: String,
     valueTag: String,
     increaseTag: String,
-    summary: String = "",
 ) {
-    Column(
+    Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
                 .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
     ) {
-        SettingsRowText(title = title, summary = summary, enabled = true)
+        SettingsRowText(
+            title = title,
+            summary = summary,
+            enabled = true,
+            modifier = Modifier.weight(1f),
+        )
         Row(
-            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -483,24 +496,28 @@ private fun SettingsStepperRow(
                 enabled = decreaseEnabled,
                 modifier =
                     Modifier
+                        .width(48.dp)
                         .testTag(decreaseTag)
                         .semantics { contentDescription = decreaseLabel },
             ) {
                 Text(decreaseText)
             }
+
             Text(
                 text = value,
                 fontSize = valueFontSize?.sp ?: MaterialTheme.typography.bodyLarge.fontSize,
                 modifier =
                     Modifier
                         .testTag(valueTag)
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 4.dp),
             )
+
             TextButton(
                 onClick = onIncrease,
                 enabled = increaseEnabled,
                 modifier =
                     Modifier
+                        .width(48.dp)
                         .testTag(increaseTag)
                         .semantics { contentDescription = increaseLabel },
             ) {
