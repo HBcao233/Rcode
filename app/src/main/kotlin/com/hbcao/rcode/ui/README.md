@@ -1,13 +1,15 @@
-# ui — Compose 界面层（M1 / T-0038）
+# ui — Compose 界面层（M1 / T-0038 / T-0049）
 
 职责：把 `state/` 的 `StateFlow` 投影成 Compose 界面。这里不做文本 I/O、语法解析或
 Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由 `AndroidView` 包裹。
 
 | 文件 | 职责 |
 |---|---|
-| `MainScreen.kt` | 唯一页面：`TopAppBar` + 标签栏 + 编辑器 + 底栏；打开/保存/崩溃日志对话框、脏标签三选对话框、200 MiB 软提示与“管理标签” sheet。 |
+| `MainScreen.kt` | 主页面：`TopAppBar` + 标签栏 + 编辑器 + 底栏；打开/保存/崩溃日志对话框、脏标签三选对话框、200 MiB 软提示与“管理标签” sheet。 |
 | `TabStrip.kt` | 44 dp 高的横向可滚动标签栏（T-0038）：脏点、活动指示、关闭按钮、尾部 `+`、`testTag` 与无障碍语义。 |
-| `MoreMenu.kt` | 右上角“更多选项”菜单（T-0062）：创建新文件（命名对话框）、保存、另存为、打开、关闭文件、退出；未接线项只收起菜单。文案全部来自资源文件。 |
+| `MoreMenu.kt` | 右上角“更多选项”菜单（T-0062）：创建新文件（命名对话框）、保存、另存为、打开、关闭文件、`Settings`（T-0049 打开设置覆盖层）、退出；未接线项只收起菜单。文案全部来自资源文件。 |
+| `SettingsScreen.kt` | 设置页内容（T-0049）：设置首页的分组与预留禁用行、编辑器设置页（字号/行号/软换行/Tab 宽度/空格制表符）；只绑定全局层，显示“当前标签有临时修改”提示；testTag 常量在文件底部。 |
+| `SettingsRoute.kt` | 设置覆盖层与 `navigation-compose` 路由（T-0049）：只有 `settings` / `settings/editor` 两页，编辑器始终留在 composition 下层；`Back` 在首页关闭覆盖层，在子页返回首页。 |
 | `ActionBarFeedback.kt` / `ActionBarHoldRepeat.kt` | 底栏按钮的视觉反馈与长按重复（T-0028/T-0032/T-0033）。 |
 | `theme/` | `EditorColors`、`SyntaxColors`、`ActionBarColors`；颜色只从这里取，页面里不硬编码。 |
 
@@ -18,10 +20,17 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
   `request*` 方法，不在 Composable 里改标签集合。
 - 标签栏交互在 `closeRequest != null || saveRequest != null` 时冻结（`tabStripEnabled`），
   保证“先保存再关闭”的目标标签始终是活动标签（ADR-0005 §2）。
-- `Compose UI` 测试用的 `testTag` 常量集中在 `MainScreen.kt` / `TabStrip.kt` / `MoreMenu.kt` 底部，
+- 设置页（T-0049）`MainActivity` 用 `Box` 把 `SettingsRoute` 叠在 `MainScreen` 之上：
+  不要改成用 `NavHost` 替换编辑器，否则 `AndroidView` 会离开 composition 并丢失滚动/焦点。
+  设置页只读写 `SettingsRepository` 的全局层；`EditorMenu` 的会话覆盖只存内存（ADR-0008）。
+- `Compose UI` 测试用的 `testTag` 常量集中在 `MainScreen.kt` / `TabStrip.kt` / `MoreMenu.kt` / `SettingsScreen.kt` 底部，
   `tab_<tabId>`、`tab_close_<tabId>`、`tab_dirty_<tabId>`、`tab_new`、`tab_strip`、
   `tabs_manage_list`、`manage_tab_<tabId>`、`manage_close_<tabId>`、
   `more_menu_button`、`more_menu_<item>`、`more_menu_new_file_dialog` / `_input` /
   `_confirm` / `_cancel`（T-0062）。
+- 设置页（T-0049）的 testTag：`settings_root`、`settings_back`、`settings_home_editor`、
+  `settings_temporary_overrides`、`settings_font_row` / `_decrease` / `_value` / `_increase`、
+  `settings_soft_wrap`、`settings_soft_tabs`、`settings_tab_width_decrease` / `_value` / `_increase`、
+  `settings_line_numbers`。开关的 `testTag` 在整行（`toggleable`）上，断言用默认合并树。
 - 命名新建（T-0062）只设置标签名，不创建 SAF 文档：`documentKey` 保持 `null`，保存仍走
   M1 的另存为流程；名称在 `MainViewModel.newTab` 里 trim 并夹取到快照/草稿的 4 KiB 上限。

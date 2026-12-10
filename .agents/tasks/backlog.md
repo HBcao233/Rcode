@@ -189,11 +189,13 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
 - [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
-  - 任务单 `T-0049-settings-page.md` - Ready
-  - 草稿分支 `docs/m2-t49-settings-page-task`，实现分支建议 `feat/m2-t49-settings-page`
+  - 任务单 `T-0049-settings-page.md` - Review（无设备项阻塞，见任务单）
+  - 实现分支 `feat/m2-t49-settings-page`
+  - 已交付：`SettingsMerge`（默认 → 全局 → 会话，保留运行时字段）、`TabSettingsOverrides`（按 `tabId`、只存内存）、`MainViewModel` 全键接线（设置页写全局、`EditorMenu` 写活动标签覆盖）、设置页与 `navigation-compose` 覆盖层（编辑器不重建）、JVM/仪器测试与文档。
   - 注：存储层已由 T-0048 提供（`platform/settings` + `state/SettingsRepository`，键与默认值已定）。按 ADR-0008，`MoreMenu → Settings` 设置页**只读写全局层**；`EditorMenu`（T-0021）保持会话层、只改内存、**不得写 DataStore**。旧表述“把 M1 会话内设置改为读存储”已被 ADR-0008 取代：应实现“默认 → 全局 → 会话”的合并与两个入口的分层写入。
   - 范围：`MoreMenu → Settings` 设置页：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）；实现 ADR-0008 的合并基础设施（全局 `Flow` + **按 `tabId` 的会话覆盖**）、设置页写全局；设置页显示全局值，并提示“当前标签有临时修改”（具体 UI 自定）。`EditorMenu` 的 per-tab 会话交互与验收归 **T-0066**；T-0049 不得先把会话覆盖实现成全局共享。
   - 注：原范围里的“换行符显示（LF/CRLF）”与“智能 HOME 开关”已移出到 **T-0067**（2026-12-10）。
+  - 注（2026-12-10，实现）：T-0049 只提供逐标签覆盖存储与“活动标签”实时合并，不实现切换/新建/恢复/关闭标签时的应用时序与验收；`closeTab` 仅释放覆盖。T-0066 必须在此基础上实现切换语义，不得重复实现 `SettingsMerge`。
   - 验收：M2-A2 手动用例（**通过设置页改全局值** → 杀进程 → 重开）与 M2-A3 设置页 UI 测试通过；`EditorMenu` 修改重启后回到全局值且未写入 DataStore；改动即时生效且不重排整库（除字体/字号）。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
@@ -240,6 +242,12 @@ M1 欠账（并行，先跑基线）
   - 背景：提交 `3034895` 引入的 `icons/File.kt`、`icons/Folder.kt`、`icons/FolderFilled.kt`（160 处缩进/链式调用）与 `ui/MoreMenu.kt`（import 顺序）使 `./gradlew :app:ktlintCheck` 在 main 上即为红色，阻塞 T-0048 的 V7。
   - 范围：只做格式化，不改逻辑；用 `./gradlew :app:ktlintFormat` 后人工核对 diff 仅限这 4 个文件，单独 `chore(ktlint): ...` 提交。
   - 验收：`:app:ktlintCheck` 全绿；diff 不改任何图标路径/菜单文案（已完成，见 T-0048 交接记录）。
+
+- [ ] **T-0068 修复 `EditorSettingsMenuTest` 对行号默认值的过时断言**
+  - 背景：`0337fb6` 把 `EditorViewSettings.lineNumbers` 的默认值改为 `true`，但 `EditorSettingsMenuTest` 仍假设默认关闭（`lineNumbersCheckboxFollowsTheSetting` 初始断言 `assertIsOff`，`settingsSurviveARecreation` 点击后断言 `assertIsOn`）。无设备（Q32）时只编译、不执行，所以一直未暴露；T-0049 的设置页接线后行号默认仍为 `true`，该测试在真机上会失败。
+  - 范围：只改测试断言与注释，不改默认值或产品行为；确认 `PersistedSettings.DEFAULT_LINE_NUMBERS` 与 `EditorViewSettings` 默认一致。
+  - 验收：有设备时 `EditorSettingsMenuTest` 全部通过；`ktlintCheck` 与 `compileDebugAndroidTestKotlin` 通过。
+  - 相关 skill：testing-qa、kotlin-compose-ui
 
 ## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）
 

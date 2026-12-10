@@ -135,6 +135,7 @@
     <string name="settings_font">字体</string>
     <string name="settings_font_monospace">monospace</string>
     <string name="settings_font_monospace_note">M2 仅支持系统等宽字体</string>
+    <string name="settings_value_with_detail">%1$s \u00b7 %2$s</string>
     <string name="settings_line_height">行高</string>
     <string name="settings_line_height_summary">调整行间距</string>
     <string name="settings_group_editing">编辑</string>

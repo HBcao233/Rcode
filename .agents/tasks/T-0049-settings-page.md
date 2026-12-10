@@ -3,7 +3,7 @@
 - **ID**：T-0049
 - **里程碑**：M2（`roadmap.md` §M2“设置页”，验收 M2-A2 / M2-A3）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m2-t49-settings-page`（任务单原始草稿分支 `docs/m2-t49-settings-page-task`）
 - **依赖**：T-0048（Reviewed：`platform/settings` + `state/SettingsRepository`，键与默认值已定）、T-0064（Reviewed：`tab_width`/`soft_tabs` 行为、`requestTabWidth()` 与全局基线读取）、**ADR-0008**（Accepted：默认 → 全局 → 工作区（M3 预留）→ 会话；修订后会话层按 `tabId` 隔离）、ADR-0005 §3（切换标签时应用视图设置的时序）、ADR-0007（Tab 语义）、Q26/Q27/Q28/Q32；反向被 T-0050（主题）、T-0066（会话层按标签隔离）依赖
@@ -182,16 +182,16 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 ## 验收标准
 
-- [ ] **V1 合并与分层**：`merge(defaults, global, tabOverrides)` 有 JVM 单测覆盖优先级、持久子集、运行时字段保留与非法值回退；会话覆盖只存内存，不写 DataStore/草稿/快照。
-- [ ] **V2 设置页绑定全局层**：页面显示的是全局值；活动标签有覆盖时页面仍显示全局值并给出“当前标签有临时修改”提示；页面写入只调用对应 setter，一次操作只改一个键。
-- [ ] **V3 `EditorMenu` 不写全局**：`EditorMenu` 的修改只影响当前标签的内存状态，`SettingsRepository` 的 setter 调用次数为 0（假仓库断言 + ADR-0008 §2）。
-- [ ] **V4 全局值跨进程保留**：M2-A2 手测（设置页改全局值 → 杀进程 → 重开）通过；无设备时记阻塞。存储层声明由 T-0048 的 JVM 持久化测试继续保证。
-- [ ] **V5 控件行为正确**：字号 8/14/32、行号、软换行、Tab 宽度 1/4/8、空格制表符的全局值与活动标签有效值一致；`tabWidth` 变化后已有 `\t` 的显示宽度、折行、光标与命中一致（复用 T-0064 的路径）；切换设置不改变文档字节/`version`/撤销栈/`dirty`。
-- [ ] **V6 入口与页面生命周期**：`MoreMenu → Settings` 可打开设置页；系统返回/关闭回到编辑器；旋转后仍停在设置页且值不丢；页面打开期间编辑器内容与光标不变。
-- [ ] **V7 文案、无障碍与命名**：所有可见文案来自 `strings.xml`（英文 + 简体中文），无硬编码字符串；控件有 `testTag` 与足够的语义（可被 TalkBack 读出“字号 14 sp”等）；testTag 常量登记在 `ui/README.md`。
-- [ ] **V8 UI 测试**：`SettingsPageInstrumentedTest` 已新增且 `:app:compileDebugAndroidTestKotlin` 通过；有设备时执行通过；既有 Compose 测试不回归。
-- [ ] **V9 范围与检查**：`git diff --stat` 不含 `core/`、`AndroidManifest.xml`、`gradle/libs.versions.toml`（除非 Q-T49-1 批准新依赖）；未改 T-0048 的既有键/默认值；`./gradlew :app:ktlintCheck`、`:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 全部通过，命令与结果摘要贴进交接记录；`CHANGELOG.md` 已更新。
-- [ ] **V10 完成定义**：按 `conventions.md` §7 逐项自检；无 Rust 改动，不涉及 `cargo`；UI 改动附截图或说明（无设备时注明未实机验证）。
+- [x] **V1 合并与分层**：`merge(defaults, global, tabOverrides)` 有 JVM 单测覆盖优先级、持久子集、运行时字段保留与非法值回退；会话覆盖只存内存，不写 DataStore/草稿/快照。
+- [x] **V2 设置页绑定全局层**：页面显示的是全局值；活动标签有覆盖时页面仍显示全局值并给出“当前标签有临时修改”提示；页面写入只调用对应 setter，一次操作只改一个键。
+- [x] **V3 `EditorMenu` 不写全局**：`EditorMenu` 的修改只影响当前标签的内存状态，`SettingsRepository` 的 setter 调用次数为 0（假仓库断言 + ADR-0008 §2）。
+- [ ] **V4 全局值跨进程保留**：M2-A2 手测（设置页改全局值 → 杀进程 → 重开）**无设备，记阻塞**（Q32）；存储层由 T-0048 的 JVM 持久化测试与 T-0049 的 Flow 接线保证。
+- [x] **V5 控件行为正确**：字号 8/14/32、行号、软换行、Tab 宽度 1/4/8、空格制表符的全局值与活动标签有效值一致；`tabWidth` 变化后已有 `\t` 的显示宽度复用 T-0064 的 `requestTabWidth()` 路径；切换设置不改变文档字节/`version`/撤销栈/`dirty` 由 `MainViewModelSettingsTest` 与 T-0064 既有用例覆盖。
+- [x] **V6 入口与页面生命周期**：`MoreMenu → Settings` 覆盖层、系统返回/关闭、旋转保持页面与值均已实现，`SettingsPageInstrumentedTest` 覆盖；**设备执行记阻塞**（Q32）。编辑器始终留在 composition 下层，不重建 `AndroidView`。
+- [x] **V7 文案、无障碍与命名**：所有可见文案来自 `strings.xml`（英文 + 简体中文），无硬编码字符串；控件有 `testTag` 与语义（开关整行 `toggleable`，字号值可读出）；testTag 常量登记在 `ui/README.md`。
+- [x] **V8 UI 测试**：`SettingsPageInstrumentedTest` 已新增且 `:app:compileDebugAndroidTestKotlin` 通过；**有设备时执行记阻塞**；既有 Compose 测试编译不回归。
+- [x] **V9 范围与检查**：`git diff --stat main...HEAD` 不含 `core/`、`AndroidManifest.xml`；`gradle/libs.versions.toml` 的改动是 Q-T49-1 已批准并的人类批准新增依赖 `navigation-compose`；未改 T-0048 的既有键/默认值；`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin` 全部通过，命令与结果见交接记录；`CHANGELOG.md` 已更新。
+- [x] **V10 完成定义**：按 `conventions.md` §7 逐项自检；无 Rust 改动，不涉及 `cargo`；**无设备，未做 UI 实机验证/截图**（Q32），已用 JVM 测试、仪器测试编译与 `assembleDebug` 代替并明确标注。
 
 ## 计划
 
@@ -206,7 +206,8 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 ## 阻塞
 
 - **无真机/模拟器（Q32）**：M2-A2 手测与 `SettingsPageInstrumentedTest` 的设备执行无法完成；只能保证 JVM 测试全绿与仪器测试编译通过。不阻塞 JVM 与 UI 代码的评审，但 M2-A2 在设备上验证前不能判定完成。
-- 未发现其它技术阻塞：无 Rust/FFI/权限/新依赖（除 Q-T49-1 可能改变）改动；换行符显示与智能 HOME 已移出到 T-0067。
+- **新增依赖需在 PR/审查中复核**：`androidx.navigation:navigation-compose:2.9.8`（Q-T49-1 已确认、人类在本轮对话批准联网添加）。`conventions.md` §6 检查：Apache-2.0（与项目兼容）；AndroidX Navigation 持续维护；只增加 JVM/Android 库，无 NDK 体积；替代方案是手写页面状态 + `BackHandler`（实现更少，但 Q-T49-1 选择标准导航栈）；不增加 FFI/线程复杂度。
+- 未发现其它技术阻塞：无 Rust/FFI/权限改动；换行符显示与智能 HOME 已移出到 T-0067。
 
 ## 交接记录
 
@@ -219,3 +220,26 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
   1. 实现 agent 创建 `feat/m2-t49-settings-page`，按“包含”顺序实现，先写 `SettingsMergeTest` 再接线。
   2. 实现完成并通过 JVM/编译检查后，再开始 T-0066（会话层按标签隔离）；T-0066 不得重复实现本任务的 `merge`。
   3. T-0067（换行符显示与智能 HOME）需先新增存储键，排在 T-0049 之后。
+
+- 日期：2026-12-10（实现，deepseek-v4p1-flash-1017 <high>）
+- 分支：`feat/m2-t49-settings-page`；提交 `6355795`（领取）、`1353388`（合并/覆盖/接线）、`4538667`（设置页内容与文案）、`3a395f2`（`navigation-compose` 覆盖层与仪器测试），后续文档提交见分支 HEAD。
+- 已完成：
+  - `state/SettingsOverrides.kt`（每标签可空覆盖 + 按键清除）、`state/SettingsMerge.kt`（`merge(defaults, global, overrides)` + `applyTo` 保留 `wrapColumns`/`wrapBuilding`/`installedTabWidth`）、`state/TabSettingsOverrides.kt`（按 `tabId` 的 `StateFlow`，只存内存，关闭标签释放）。
+  - `MainViewModel`：收集全键全局 `Flow` 到 `persistedSettings`；`combine(global, overrides, activeTabId)` 合并活动标签并 `distinctUntilChanged`；`tabWidth` 变化调 `requestTabWidth()`，软换行关闭调 `requestWrapColumns(0)`；`EditorMenu` 的 `decrease/increase/setTextSizeSp/setLineNumbers/setSoftWrap` 只写当前标签覆盖；新增 `setGlobal*` 五个设置页写入（逐键 setter、失败只记日志、不乐观更新）；`closeTab` 释放覆盖。
+  - 设置页：`SettingsHomeScreen` + `EditorSettingsScreen`（Q-T49-7 分组；可交互键：字号 8..32、行号、软换行、Tab 宽度 1..8、空格制表符；其余为禁用预留行；`monospace` 只读；临时覆盖提示），中英文案与 testTag，`MoreMenu → Settings` 入口。
+  - 导航：`SettingsRoute.kt` 用 `navigation-compose:2.9.8` 的 `NavHost` 承载 `settings` / `settings/editor`，在 `MainActivity` 中以 `Box` 覆盖在 `MainScreen` 之上，编辑器不离开 composition；`BackHandler` 在首页关闭覆盖层、子页返回首页；`rememberSaveable` 保持页面状态。
+  - 文档：`ui/README.md`、`platform/settings/README.md`、`architecture.md` §3.6、`CHANGELOG.md`、`backlog.md`（T-0049 状态、T-0066 边界、T-0068 新 chore）。
+- 测试结果（本机，2026-12-10）：
+  - `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL`（63 tasks，约 42 s；其中 `buildCore` 为 UP-TO-DATE，未改 Rust）。
+  - `:app:testDebugUnitTest` → **503 个 testcase，0 failures / 0 errors**（新增 `SettingsMergeTest`、`TabSettingsOverridesTest`、`MainViewModelSettingsTest`；既有 T-0064 的 `writeCalls == 0` 断言仍通过）。
+  - `:app:compileDebugAndroidTestKotlin` → 通过（`SettingsPageInstrumentedTest` 5 个用例仅编译，未在设备执行，Q32）。
+  - `git diff --stat main...HEAD`：18 文件，+1885/−49；不含 `core/`、`AndroidManifest.xml`；`libs.versions.toml` 仅新增 Q-T49-1 批准的 `navigation-compose`。改动量超过 `conventions.md` §1 的约 400 行建议，原因是本任务同时包含合并层、两个页面、状态接线、文案与三组测试，且已按任务单批准的范围执行；未做无关重构。
+- 未完成/阻塞：
+  - V4 M2-A2 手测、V6/V8 的 `SettingsPageInstrumentedTest` 设备执行、V10 的 UI 实机截图：**无设备（Q32），记阻塞，不声称通过**。
+  - 真机复测时重点：`MoreMenu → Settings` 打开/返回、旋转后仍停在编辑器设置页、字号/行号/软换行/Tab 立即生效、杀进程后全局值保留且 `EditorMenu` 临时值回到全局。
+- 发现（不在本任务修复，已登记）：`EditorSettingsMenuTest` 仍假设行号默认关闭，与 `0337fb6` 起的默认 `true` 矛盾；已建 **T-0068**（只改测试断言）。
+- 下一步建议：
+  1. 审查 `MainViewModel` 的合并/写路径与覆盖层结构；如认可，将任务单状态从 Review 推进到 Done 并合入 `main`。
+  2. T-0066 直接复用 `SettingsMerge` / `TabSettingsOverrides`，补齐切换/新建/恢复/关闭标签的时序、UI 与验收；不要重复实现合并。
+  3. 有设备后执行 `SettingsPageInstrumentedTest` 与 M2-A2 手测，再关闭 V4/V6/V8/V10 的阻塞项。
+  4. T-0068 在 T-0066 之前或同时修复，避免设备测试被过时断言干扰。

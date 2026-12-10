@@ -135,6 +135,7 @@
     <string name="settings_font">Font</string>
     <string name="settings_font_monospace">monospace</string>
     <string name="settings_font_monospace_note">M2 supports only the system monospace font</string>
+    <string name="settings_value_with_detail">%1$s \u00b7 %2$s</string>
     <string name="settings_line_height">Line height</string>
     <string name="settings_line_height_summary">Adjust line spacing</string>
     <string name="settings_group_editing">Editing</string>

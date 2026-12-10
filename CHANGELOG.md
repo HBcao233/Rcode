@@ -4,6 +4,27 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### T-0049 (settings page and layered settings)
+- `More options → Settings` now opens a real settings page: a landing page with the
+  planned categories and an **editor settings** page for font size, line numbers, soft
+  wrap, tab width and space tabs. The font row is read-only (`monospace` only in M2),
+  and controls that belong to later tasks (theme, line height, format on save,
+  relative line numbers, whitespace marks, indent guides, rainbow brackets, backup,
+  `settings.toml`, reset defaults) are visible but disabled instead of doing nothing.
+- Settings changed on that page are **global**: they are written through
+  `SettingsRepository` and survive a process restart. The page always shows the stored
+  global value, even when the current tab has a temporary `Edit`-menu override; in
+  that case it shows a one-line hint.
+- The `Edit` menu keeps its temporary settings: they are per-tab, in memory only, and
+  are never written to DataStore, a draft or the session snapshot. Effective values
+  are merged as `defaults → global → tab override`; a tab without an override follows
+  global changes immediately, and closing a tab drops its overrides. Switching,
+  restoring and closing tabs as a feature remains T-0066.
+- The settings page is an overlay above the editor (navigation-compose handles its two
+  pages), so the editor keeps its content, caret and viewport while the page is open.
+  Back closes the page at its start destination; rotation keeps the page and its
+  values.
+
 ### T-0064 (configurable tab width and soft/hard tabs)
 - Tab display width is now configurable from 1 to 8 columns (default 4). Only existing
   `\t` characters change width; spaces always count one column, and no text is rewritten,

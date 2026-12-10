@@ -71,15 +71,15 @@ fun SettingsHomeScreen(
 ) {
     SettingsScaffold(title = stringResource(R.string.settings_title), onBack = onBack) {
         SettingsSectionHeader(stringResource(R.string.settings_section_core))
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_app_settings),
+            summary = stringResource(R.string.settings_app_settings_summary),
+        )
         SettingsNavigationRow(
             title = stringResource(R.string.settings_editor_settings),
             summary = stringResource(R.string.settings_editor_settings_summary),
             onClick = onOpenEditorSettings,
             modifier = Modifier.testTag(SETTINGS_HOME_EDITOR_TAG),
-        )
-        SettingsPlaceholderRow(
-            title = stringResource(R.string.settings_app_settings),
-            summary = stringResource(R.string.settings_app_settings_summary),
         )
 
         SettingsSectionHeader(stringResource(R.string.settings_section_custom))
@@ -365,7 +365,11 @@ private fun SettingsValueRow(
                 .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsRowText(title = title, summary = "$summary · $detail", enabled = true)
+        SettingsRowText(
+            title = title,
+            summary = stringResource(R.string.settings_value_with_detail, summary, detail),
+            enabled = true,
+        )
     }
 }
 

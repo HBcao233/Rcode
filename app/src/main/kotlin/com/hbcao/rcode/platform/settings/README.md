@@ -65,4 +65,6 @@ val repository: SettingsRepository =
     DataStoreSettingsRepository(SettingsDataStore.get(context, ::log), ::log)
 ```
 
-T-0064 已在 `MainActivity` 注入这一实例，`MainViewModel` 只读收集 `tab_width` / `soft_tabs` 作为全局基线，并在活动标签激活时安装到 Rust 视觉索引；**不调用任何 setter**。其余设置项的“全局基线 + 会话覆盖”合并、设置页写入与控件仍归 T-0049；`EditorMenu` 的会话临时值不写本模块。
+T-0064 在 `MainActivity` 注入这一实例，`MainViewModel` 只读收集 `tab_width` / `soft_tabs` 作为全局基线，并在活动标签激活时安装到 Rust 视觉索引；**不调用任何 setter**。
+
+T-0049 已把全部键接入：`MainViewModel` 收集 `settings` 作为全局层，按 ADR-0008 与当前标签的内存覆盖合并成 `EditorViewSettings`。**唯一**写本模块的入口是 `MoreMenu → Settings` 设置页（`MainViewModel.setGlobal*`，一次只调用一个 setter）；`EditorMenu` 的会话临时值只写 `state/TabSettingsOverrides`，不调用本模块、不写草稿或会话快照。设置页始终显示本 Flow 的值，写入失败只记日志，不做乐观更新。
