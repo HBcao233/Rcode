@@ -189,10 +189,10 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
 - [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
-  - 任务单 `T-0049-settings-page.md` - **待确认**（Q-T49-4：换行符显示/智能 HOME 是否留在本任务；其余为实现细节），草稿分支 `docs/m2-t49-settings-page-task`，实现分支建议 `feat/m2-t49-settings-page`
+  - 任务单 `T-0049-settings-page.md` - Ready，草稿分支 `docs/m2-t49-settings-page-task`，实现分支建议 `feat/m2-t49-settings-page`
   - 注：存储层已由 T-0048 提供（`platform/settings` + `state/SettingsRepository`，键与默认值已定）。按 ADR-0008，`MoreMenu → Settings` 设置页**只读写全局层**；`EditorMenu`（T-0021）保持会话层、只改内存、**不得写 DataStore**。旧表述“把 M1 会话内设置改为读存储”已被 ADR-0008 取代：应实现“默认 → 全局 → 会话”的合并与两个入口的分层写入。
-  - 范围：`MoreMenu → Settings` 设置页：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）、换行符显示（LF/CRLF，T-0009 遗留）；实现 ADR-0008 的合并基础设施（全局 `Flow` + **按 `tabId` 的会话覆盖**）、设置页写全局；设置页显示全局值，并提示“当前标签有临时修改”（具体 UI 自定）。`EditorMenu` 的 per-tab 会话交互与验收归 **T-0066**；T-0049 不得先把会话覆盖实现成全局共享。
-  - 包含：智能 HOME 开关（T-0029 Q-T29-3 遗留，若 Q 批准进 M2）。
+  - 范围：`MoreMenu → Settings` 设置页：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）；实现 ADR-0008 的合并基础设施（全局 `Flow` + **按 `tabId` 的会话覆盖**）、设置页写全局；设置页显示全局值，并提示“当前标签有临时修改”（具体 UI 自定）。`EditorMenu` 的 per-tab 会话交互与验收归 **T-0066**；T-0049 不得先把会话覆盖实现成全局共享。
+  - 注：原范围里的“换行符显示（LF/CRLF）”与“智能 HOME 开关”已移出到 **T-0067**（2026-12-10）。
   - 验收：M2-A2 手动用例（**通过设置页改全局值** → 杀进程 → 重开）与 M2-A3 设置页 UI 测试通过；`EditorMenu` 修改重启后回到全局值且未写入 DataStore；改动即时生效且不重排整库（除字体/字号）。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
@@ -208,6 +208,18 @@ M1 欠账（并行，先跑基线）
   - ADR-0008 已修订（2026-12-09 20:25）：会话层改为**每标签一份**，`effective = merge(defaults, global, tabOverrides)`，切换标签按 ADR-0005 §3 应用目标标签的有效值；仍不持久化，重启回到全局层。实现按修订后的 §1/§3/§4 执行；如实现中发现要改变分层或重启语义，仍需人类批准。
   - 验收：两个标签分别设置不同字号/行号/软换行，来回切换互不串扰且布局/命中/折行正确；新标签与重启后的标签使用全局值；无覆盖的标签跟随全局值变化，有覆盖的标签不受影响；关闭标签后其覆盖被释放；无任何 DataStore/草稿/快照写入；Compose UI 测试覆盖 EditorMenu 与标签切换。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+- [ ] **T-0067 换行符显示与智能 HOME 设置**（依赖 T-0048（新增键）、T-0049（设置页）、T-0009、T-0029 Q-T29-3；M2）
+  - 来源：原 T-0049 范围中的“换行符显示（LF/CRLF）”与“智能 HOME 开关”，2026-12-10 按人类指示移出（T-0049 的 Q-T49-4 随之关闭）。
+  - 范围：
+    - 存储：`PersistedSettings` / `SettingsRepository` 新增 `show_line_endings`（Boolean，默认 `false`）与 `smart_home`（Boolean，默认 `false`，保持 M1 行为）；`platform/settings` 的键表与 README 同步；夹取/损坏回退沿用 T-0048。
+    - 智能 HOME：开启后第一次 `HOME` 跳到行内首个非空白字符；光标已在该处时第二次 `HOME` 跳到第 0 列。`Shift+HOME` 的扩展语义、全空白行、`\t`/软 Tab 缩进与 `Ctrl+HOME` 保持不变。
+    - 换行符显示：只读展示当前文件/每行使用的 LF 或 CRLF；不改变 `DocumentFormat` 的读写与保存语义（显式切换仍归 T-0054）。
+    - UI：设置页两个开关（复用 T-0049 的页面结构）；显示位置按 Q-T67-2。
+  - 不包含：LF/CRLF/BOM 的转换与“另存为”切换（T-0054）、自动缩进/`Shift+Tab`、`.editorconfig`、按语言的 HOME 行为。
+  - 待确认（建任务单时回答）：Q-T67-1 智能 HOME 的判定边界与是否需要新 FFI（推荐：Kotlin 用现有行文本前缀判断，不加 FFI）；Q-T67-2 换行符显示位（推荐：底栏/状态区只读显示当前文件 EOL，逐行标记留到后续）；Q-T67-3 两个键与 UI 是否同属一个任务（推荐同属）。
+  - 验收：`smart_home` 关闭时行为与 M1 完全一致；开启时多行/缩进/空白行/`Shift+HOME` 用例通过；`show_line_endings` 只影响显示，不改变文档字节、`version`、撤销栈与保存格式；两键重启后保留；设置页 UI 测试覆盖。
+  - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa（若新增 Rust 查询再加 rust-core、uniffi-bridge）
 
 ### 4.6 文件生命周期（roadmap §M2 “外部文件变化检测”）
 
