@@ -22,8 +22,12 @@ All notable changes are documented here. Format follows Keep a Changelog.
   restoring and closing tabs as a feature remains T-0066.
 - The settings page is an overlay above the editor (navigation-compose handles its two
   pages), so the editor keeps its content, caret and viewport while the page is open.
-  Back closes the page at its start destination; rotation keeps the page and its
-  values.
+  The covered editor also stops taking input, so a hardware keyboard or an IME cannot
+  edit the hidden document. Back closes the page at its start destination; rotation
+  keeps the page and its values.
+- The font-size and tab-width steppers add every tap up, even when they are tapped
+  faster than the stored value comes back; a rejected write falls back to the stored
+  value instead of staying on an optimistic one.
 
 ### T-0064 (configurable tab width and soft/hard tabs)
 - Tab display width is now configurable from 1 to 8 columns (default 4). Only existing

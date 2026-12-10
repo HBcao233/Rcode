@@ -24,6 +24,9 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
   不要改成用 `NavHost` 替换编辑器，否则 `AndroidView` 会离开 composition 并丢失滚动/焦点。
   设置页外层还必须有**不透明 `Surface` 背景**：`NavHost` 的页面切换是透明度渐隐，`Surface`
   的 alpha 会直接混到下面的编辑器上，没有背景就会在切换时看到编辑器。
+  覆盖层打开期间必须调 `MainViewModel.setEditorInputSuppressed(true)`（`DisposableEffect`，
+  关闭时 `false`）：编辑器虽在下层但仍会持焦点，硬件键盘/IME 会改到隐藏的文档；
+  `EditorView.setInputSuppressed` 释放时只恢复焦点、不弹键盘（Q-T15-3）。
   设置页只读写 `SettingsRepository` 的全局层；`EditorMenu` 的会话覆盖只存内存（ADR-0008）。
 - `Compose UI` 测试用的 `testTag` 常量集中在 `MainScreen.kt` / `TabStrip.kt` / `MoreMenu.kt` / `SettingsScreen.kt` 底部，
   `tab_<tabId>`、`tab_close_<tabId>`、`tab_dirty_<tabId>`、`tab_new`、`tab_strip`、

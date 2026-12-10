@@ -187,10 +187,10 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 - [x] **V3 `EditorMenu` 不写全局**：`EditorMenu` 的修改只影响当前标签的内存状态，`SettingsRepository` 的 setter 调用次数为 0（假仓库断言 + ADR-0008 §2）。
 - [ ] **V4 全局值跨进程保留**：M2-A2 手测（设置页改全局值 → 杀进程 → 重开）**无设备，记阻塞**（Q32）；存储层由 T-0048 的 JVM 持久化测试与 T-0049 的 Flow 接线保证。
 - [x] **V5 控件行为正确**：字号 8/14/32、行号、软换行、Tab 宽度 1/4/8、空格制表符的全局值与活动标签有效值一致；`tabWidth` 变化后已有 `\t` 的显示宽度复用 T-0064 的 `requestTabWidth()` 路径；切换设置不改变文档字节/`version`/撤销栈/`dirty` 由 `MainViewModelSettingsTest` 与 T-0064 既有用例覆盖。
-- [x] **V6 入口与页面生命周期**：`MoreMenu → Settings` 覆盖层、系统返回/关闭、旋转保持页面与值均已实现，`SettingsPageInstrumentedTest` 覆盖；**设备执行记阻塞**（Q32）。编辑器始终留在 composition 下层，不重建 `AndroidView`。
+- [x] **V6 入口与页面生命周期**：`MoreMenu → Settings` 覆盖层、系统返回/关闭、旋转保持页面与值均已实现，`SettingsPageInstrumentedTest` 覆盖；覆盖期间 `MainViewModel.setEditorInputSuppressed(true)` 让下层 `EditorView` 放弃焦点并屏蔽硬件键/IME（见交接记录“审查修复”）；**设备执行记阻塞**（Q32）。编辑器始终留在 composition 下层，不重建 `AndroidView`。
 - [x] **V7 文案、无障碍与命名**：所有可见文案来自 `strings.xml`（英文 + 简体中文），无硬编码字符串；控件有 `testTag` 与语义（开关整行 `toggleable`，字号值可读出）；testTag 常量登记在 `ui/README.md`。
 - [x] **V8 UI 测试**：`SettingsPageInstrumentedTest` 已新增且 `:app:compileDebugAndroidTestKotlin` 通过；**有设备时执行记阻塞**；既有 Compose 测试编译不回归。
-- [x] **V9 范围与检查**：`git diff --stat main...HEAD` 不含 `core/`、`AndroidManifest.xml`；`gradle/libs.versions.toml` 的改动是 Q-T49-1 已批准并的人类批准新增依赖 `navigation-compose`；未改 T-0048 的既有键/默认值；`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin` 全部通过，命令与结果见交接记录；`CHANGELOG.md` 已更新。
+- [x] **V9 范围与检查**：`git diff --stat main...HEAD` 不含 `core/`、`AndroidManifest.xml`（原先夹带的 `rcode-ffi::ping` 契约变更已拆到 `feat/ffi-ping-version-display`，见交接记录）；`gradle/libs.versions.toml` 的改动是 Q-T49-1 已批准并的人类批准新增依赖 `navigation-compose`；未改 T-0048 的既有键/默认值；`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin` 全部通过，命令与结果见交接记录；`CHANGELOG.md` 已更新。
 - [x] **V10 完成定义**：按 `conventions.md` §7 逐项自检；无 Rust 改动，不涉及 `cargo`；**无设备，未做 UI 实机验证/截图**（Q32），已用 JVM 测试、仪器测试编译与 `assembleDebug` 代替并明确标注。
 
 ## 计划
@@ -245,3 +245,20 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
   2. T-0066 直接复用 `SettingsMerge` / `TabSettingsOverrides`，补齐切换/新建/恢复/关闭标签的时序、UI 与验收；不要重复实现合并。
   3. 有设备后执行 `SettingsPageInstrumentedTest` 与 M2-A2 手测，再关闭 V4/V6/V8/V10 的阻塞项。
   4. T-0068 在 T-0066 之前或同时修复，避免设备测试被过时断言干扰。
+
+- 日期：2026-12-10 14:10（第二次审查与修复，deepseek-v4p1-flash-1017 <high>）
+- 分支：`feat/m2-t49-settings-page`
+- P1（范围）：人类提交 `14d77c9`（`MoreMenu`/About 的版本展示 + `rcode-ffi::ping` 改为返回裸版本号）已整条移到新分支 **`feat/ffi-ping-version-display`**（基于 `5b4d6dd`），本分支重置到 `5b4d6dd`，因此 `main...HEAD` 重新不含 `core/`。待 T-0049 合入 `main` 后由人类手动合入该分支；合入时注意它与 `MoreMenu.kt` / `SettingsScreen.kt` 有交叉，且必须同步 `CorePingInstrumentedTest`（仍断言 `"rcode-core 0.1.0"`）、`CoreBridge.kt` 与 `rcode-ffi/src/lib.rs:39` 的 KDoc，并补 `cargo` 检查。
+- 本轮修复（按审查意见）：
+  - **P2 覆盖层焦点**：新增 `EditorViewport.setInputSuppressed()`（默认空实现）与 `MainViewModel.setEditorInputSuppressed()`；`SettingsRoute` 用 `DisposableEffect` 在打开时抑制、在关闭时释放。`EditorView` 抑制时 `clearFocus()`、屏蔽 `handleHardwareKey` 与 `showKeyboard()`，`onAttachedToWindow` 的 `post{ requestFocus(); showKeyboard() }` 也加守卫（旋转后不会把焦点/IME 抢回覆盖层）。释放时先 `requestFocus()` 再落标志，`onFocusChanged` 不会弹键盘（Q-T15-3）；`attachEditorViewport` 会用 VM 里的标志重新抑制新建的视图。
+  - **`A±` 基准**：`decrease/increaseTextSize` 的基准由异步合并值改为 `persistedSettings`，与合并输入同源。
+  - **步进丢步**：新增 `stepGlobalTextSizeSp()` / `stepGlobalTabWidth()`（页面改调步进），`MainViewModel` 用 `pendingTextSizeSp` / `pendingTabWidth` 记录未回显的写入；全局 `Flow` 回显后清空，写入失败时按值清除。页面仍只显示 Flow 值（不做乐观展示）。
+  - **重复安装**：`requestWrapColumns` / `requestTabWidth` 增加按 `tabId`+值的 in-flight 去重（`pendingWrapRequest` / `pendingTabWidthRequest`），合并与编辑器视图在同一帧的重复请求不再启动第二次 Rust 重建；失败/完成后清除，重试路径仍可重新登记。
+  - **全局 Flow 终止**：`observeSettings` 改成 `while` 循环重新收集，并在收集结束后隔 1 s 重读，避免 T-0048 的 `catch` 发一次默认值后流程结束导致设置页永久冻结。
+  - **测试**：`MainViewModelSettingsTest` 新增 5 例（Edit 菜单基于全局值、字号/Tab 宽度连点累加、写入失败后 pending 复位、设置页不产生会话覆盖），假仓库改为记录写入值并可模拟失败；`TabSettingsOverridesTest` 的 “emits every change” 改为真实收集 `StateFlow` 并断言 4 次快照（原先只读了一次 `.value`）。
+  - **文档**：`SettingsMerge.merge` 的 `defaults` 参数 KDoc 改为“全局层未发出时整体作为基线”；`ui/README.md`、`architecture.md` §3.6、`CHANGELOG.md` 补充覆盖层输入抑制与步进行为。
+- 测试结果（本机，2026-12-10）：
+  - `./gradlew --offline :app:testDebugUnitTest :app:ktlintCheck` → 成功；`:app:testDebugUnitTest` **508 个 testcase，0 failures / 0 errors**（503 + 新增 5）。
+  - `./gradlew --offline :app:ktlintCheck :app:assembleDebug :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL`（58 tasks）。
+  - `git diff --stat main...HEAD` 已不含 `core/`；设备用例仍为**仅编译**（Q32）。
+- 仍阻塞：V4 / V6 的实机验证（含新增的焦点抑制：硬件键盘、IME、旋转）仍需设备；`SettingsPageInstrumentedTest` 未加焦点断言（无法在无设备环境验证）。
