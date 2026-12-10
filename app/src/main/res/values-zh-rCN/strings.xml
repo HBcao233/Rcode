@@ -114,7 +114,7 @@
     <string name="settings_theme_summary">应用主题、对比度和自定义颜色</string>
     <string name="settings_section_about">关于 Rcode</string>
     <string name="settings_about">关于</string>
-    <string name="settings_about_summary">版本信息</string>
+    <string name="settings_about_summary">版本号 %1$s</string>
     <string name="settings_section_maintenance">维护</string>
     <string name="settings_backup">备份 &amp; 恢复</string>
     <string name="settings_backup_summary">导出或恢复设置</string>

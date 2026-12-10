@@ -43,7 +43,7 @@ fn init_logging() {
 pub fn ping() -> String {
     init_logging();
     tracing::debug!(version = CORE_VERSION, "ping");
-    format!("rcode-core {CORE_VERSION}")
+    CORE_VERSION.to_string()
 }
 
 #[cfg(test)]
@@ -52,6 +52,6 @@ mod tests {
 
     #[test]
     fn ping_contains_version() {
-        assert_eq!(ping(), format!("rcode-core {}", env!("CARGO_PKG_VERSION")));
+        assert_eq!(ping(), env!("CARGO_PKG_VERSION"));
     }
 }

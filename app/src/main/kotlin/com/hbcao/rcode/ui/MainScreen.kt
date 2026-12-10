@@ -81,7 +81,6 @@ import com.hbcao.rcode.state.CloseTabAction
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.DraftRecoveryFailure
 import com.hbcao.rcode.state.DraftRecoveryState
-import com.hbcao.rcode.state.MainUiState
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.OpenFailure
 import com.hbcao.rcode.state.OpenRequest
@@ -123,7 +122,6 @@ fun MainScreen(
     /** T-0049: opens the settings overlay; the editor stays composed underneath. */
     onOpenSettings: () -> Unit = {},
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
     val documentState by viewModel.documentState.collectAsStateWithLifecycle()
     val openRequest by viewModel.openRequest.collectAsStateWithLifecycle()
     val openError by viewModel.openError.collectAsStateWithLifecycle()
@@ -144,7 +142,6 @@ fun MainScreen(
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val closeRequest by viewModel.closeRequest.collectAsStateWithLifecycle()
     val memoryPressure by viewModel.memoryPressure.collectAsStateWithLifecycle()
-    val coreStatus = coreStatusText(state)
     val editorColors = editorColors()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -289,7 +286,6 @@ fun MainScreen(
                             onSoftWrapChange = viewModel::setSoftWrap,
                         )
                         MoreMenuButton(
-                            coreStatus = coreStatus,
                             saveEnabled = !isSaving,
                             onNewTab = {
                                 newFileName = ""
@@ -726,14 +722,6 @@ private fun encodingName(kind: UnsupportedEncodingKind): String =
         UnsupportedEncodingKind.Utf32Le -> "UTF-32 LE"
         UnsupportedEncodingKind.Utf32Be -> "UTF-32 BE"
         is UnsupportedEncodingKind.Binary -> "binary"
-    }
-
-@Composable
-private fun coreStatusText(state: MainUiState): String =
-    when (state) {
-        MainUiState.Loading -> ""
-        is MainUiState.Ready -> state.coreVersion
-        is MainUiState.Error -> stringResource(R.string.editor_core_error, state.message)
     }
 
 @Composable

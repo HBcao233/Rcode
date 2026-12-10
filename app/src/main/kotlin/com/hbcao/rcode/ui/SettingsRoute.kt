@@ -9,10 +9,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.hbcao.rcode.R
+import com.hbcao.rcode.state.MainUiState
 import com.hbcao.rcode.state.MainViewModel
 
 /** Duration of the settings page cross-fade; the navigation default (700 ms) felt slow. */
@@ -42,6 +45,8 @@ fun SettingsRoute(
     viewModel: MainViewModel,
     onClose: () -> Unit,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val coreStatus = coreStatusText(state)
     val settings by viewModel.persistedSettings.collectAsStateWithLifecycle()
     val sessionOverrides by viewModel.activeTabSettingsOverrides.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -64,6 +69,7 @@ fun SettingsRoute(
     ) {
         composable(SettingsRoutes.HOME) {
             SettingsHomeScreen(
+                coreStatus = coreStatus,
                 onBack = onClose,
                 onOpenEditorSettings = {
                     navController.navigate(SettingsRoutes.EDITOR) { launchSingleTop = true }
@@ -95,3 +101,11 @@ fun SettingsRoute(
         }
     }
 }
+
+@Composable
+private fun coreStatusText(state: MainUiState): String =
+    when (state) {
+        MainUiState.Loading -> ""
+        is MainUiState.Ready -> state.coreVersion
+        is MainUiState.Error -> stringResource(R.string.editor_core_error, state.message)
+    }

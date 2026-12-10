@@ -5,14 +5,12 @@ import android.graphics.Rect
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +25,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.hbcao.rcode.R
 import com.hbcao.rcode.editor.ImeVisibility
 import com.hbcao.rcode.icons.Apps
@@ -49,7 +46,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun MoreMenuButton(
-    coreStatus: String,
     saveEnabled: Boolean,
     onNewTab: () -> Unit,
     onSave: () -> Unit,
@@ -214,19 +210,6 @@ fun MoreMenuButton(
             trailingIcon = { Icon(ExitToApp, contentDescription = null) },
             modifier = Modifier.testTag(MORE_MENU_EXIT_TAG),
         )
-
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = coreStatus,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, // rgb(73, 69, 79)
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            },
-            onClick = {},
-            modifier = Modifier.testTag(MORE_MENU_CORE_STATUS_TAG),
-        )
     }
 }
 
@@ -257,7 +240,6 @@ const val MORE_MENU_PROCESSES_TAG: String = "more_menu_processes"
 const val MORE_MENU_SETTINGS_TAG: String = "more_menu_settings"
 const val MORE_MENU_HELP_TAG: String = "more_menu_help"
 const val MORE_MENU_EXIT_TAG: String = "more_menu_exit"
-const val MORE_MENU_CORE_STATUS_TAG: String = "more_menu_core_status"
 const val MORE_MENU_NEW_FILE_DIALOG_TAG: String = "more_menu_new_file_dialog"
 const val MORE_MENU_NEW_FILE_INPUT_TAG: String = "more_menu_new_file_input"
 const val MORE_MENU_NEW_FILE_CONFIRM_TAG: String = "more_menu_new_file_confirm"

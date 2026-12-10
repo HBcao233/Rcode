@@ -68,6 +68,7 @@ private val SETTINGS_SECTION_SPACING = 20.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsHomeScreen(
+    coreStatus: String,
     onBack: () -> Unit,
     onOpenEditorSettings: () -> Unit,
 ) {
@@ -91,9 +92,10 @@ fun SettingsHomeScreen(
         )
 
         SettingsSectionHeader(stringResource(R.string.settings_section_about))
-        SettingsPlaceholderRow(
+        SettingsNavigationRow(
             title = stringResource(R.string.settings_about),
-            summary = stringResource(R.string.settings_about_summary),
+            summary = stringResource(R.string.settings_about_summary, coreStatus),
+            onClick = {},
         )
 
         SettingsSectionHeader(stringResource(R.string.settings_section_maintenance))
@@ -340,7 +342,11 @@ private fun SettingsNavigationRow(
                 .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsRowText(title = title, summary = summary, enabled = true)
+        SettingsRowText(
+            title = title,
+            summary = summary,
+            enabled = true,
+        )
     }
 }
 
