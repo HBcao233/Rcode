@@ -122,10 +122,11 @@ fun SettingsHomeScreen(
  * @param settings global values from `SettingsRepository.settings`.
  * @param hasSessionOverrides whether the active tab overrides at least one key; the
  *   hint is informational in T-0049 (clearing belongs to T-0066).
- * @param onFontSizeChange global font size, already one step changed by the caller.
+ * @param onFontSizeStep one step of the font-size stepper (+1 / -1); the view model
+ *   applies it to the stored global value so fast taps cannot drop a step.
  * @param onLineNumbersChange global line-number visibility.
  * @param onSoftWrapChange global soft-wrap flag.
- * @param onTabWidthChange global tab width step.
+ * @param onTabWidthStep one step of the tab-width stepper, same rules as the font size.
  * @param onSoftTabsChange global Tab-key policy.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,10 +135,10 @@ fun EditorSettingsScreen(
     settings: PersistedSettings,
     hasSessionOverrides: Boolean,
     onBack: () -> Unit,
-    onFontSizeChange: (Int) -> Unit,
+    onFontSizeStep: (Int) -> Unit,
     onLineNumbersChange: (Boolean) -> Unit,
     onSoftWrapChange: (Boolean) -> Unit,
-    onTabWidthChange: (Int) -> Unit,
+    onTabWidthStep: (Int) -> Unit,
     onSoftTabsChange: (Boolean) -> Unit,
 ) {
     SettingsScaffold(title = stringResource(R.string.settings_editor_title), onBack = onBack) {
@@ -168,8 +169,8 @@ fun EditorSettingsScreen(
             valueFontSize = settings.textSizeSp,
             decreaseEnabled = settings.textSizeSp > EditorViewSettings.MIN_TEXT_SIZE_SP,
             increaseEnabled = settings.textSizeSp < EditorViewSettings.MAX_TEXT_SIZE_SP,
-            onDecrease = { onFontSizeChange(settings.textSizeSp - 1) },
-            onIncrease = { onFontSizeChange(settings.textSizeSp + 1) },
+            onDecrease = { onFontSizeStep(-1) },
+            onIncrease = { onFontSizeStep(+1) },
             decreaseLabel = stringResource(R.string.settings_font_decrease),
             increaseLabel = stringResource(R.string.settings_font_increase),
             decreaseText = stringResource(R.string.settings_font_decrease_label),
@@ -205,8 +206,8 @@ fun EditorSettingsScreen(
             valueFontSize = null,
             decreaseEnabled = settings.tabWidth > PersistedSettings.MIN_TAB_WIDTH,
             increaseEnabled = settings.tabWidth < PersistedSettings.MAX_TAB_WIDTH,
-            onDecrease = { onTabWidthChange(settings.tabWidth - 1) },
-            onIncrease = { onTabWidthChange(settings.tabWidth + 1) },
+            onDecrease = { onTabWidthStep(-1) },
+            onIncrease = { onTabWidthStep(+1) },
             decreaseLabel = stringResource(R.string.settings_tab_width_decrease),
             increaseLabel = stringResource(R.string.settings_tab_width_increase),
             decreaseText = stringResource(R.string.settings_decrease_label),

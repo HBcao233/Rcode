@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,6 +46,13 @@ fun SettingsRoute(
     val sessionOverrides by viewModel.activeTabSettingsOverrides.collectAsStateWithLifecycle()
     val navController = rememberNavController()
 
+    // The editor stays composed under this page, so it must stop taking input: a
+    // hardware keyboard or an IME could otherwise edit the hidden document (V6).
+    DisposableEffect(viewModel) {
+        viewModel.setEditorInputSuppressed(true)
+        onDispose { viewModel.setEditorInputSuppressed(false) }
+    }
+
     NavHost(
         navController = navController,
         startDestination = SettingsRoutes.HOME,
@@ -67,10 +75,10 @@ fun SettingsRoute(
                 settings = settings,
                 hasSessionOverrides = !sessionOverrides.isEmpty,
                 onBack = { navController.popBackStack() },
-                onFontSizeChange = viewModel::setGlobalTextSizeSp,
+                onFontSizeStep = viewModel::stepGlobalTextSizeSp,
                 onLineNumbersChange = viewModel::setGlobalLineNumbers,
                 onSoftWrapChange = viewModel::setGlobalSoftWrap,
-                onTabWidthChange = viewModel::setGlobalTabWidth,
+                onTabWidthStep = viewModel::stepGlobalTabWidth,
                 onSoftTabsChange = viewModel::setGlobalSoftTabs,
             )
         }

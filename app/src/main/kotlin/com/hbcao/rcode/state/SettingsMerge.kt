@@ -4,7 +4,7 @@ package com.hbcao.rcode.state
  * Pure merge of the settings layers (ADR-0008 §1/§3, T-0049).
  *
  * `effective = merge(defaults, global, tabOverrides)`: a non-null session override
- * wins, otherwise the global value is used, otherwise the code default. The function is
+ * wins, otherwise the global value is used, otherwise the code defaults. The function is
  * total: out-of-range numbers and unknown font families are normalized with the
  * [PersistedSettings] rules, so a corrupt or hand-written value can never reach the
  * editor.
@@ -18,7 +18,9 @@ object SettingsMerge {
     /**
      * Resolves the effective settings of one tab.
      *
-     * @param defaults code defaults; only their missing fields are used.
+     * @param defaults code defaults, used as the whole base while the global layer has
+     *   not emitted yet (`global == null`); `PersistedSettings` has a value for every
+     *   key, so there is no per-field fallback below it.
      * @param global global layer, or `null` while storage has not emitted yet.
      * @param overrides session layer of the tab, or `null`/empty when it has none.
      */

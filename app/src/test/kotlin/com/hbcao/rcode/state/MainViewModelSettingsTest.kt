@@ -49,6 +49,15 @@ class MainViewModelSettingsTest {
         /** Setter call counts by key name; T-0049 must write one key per action. */
         val writes: MutableMap<String, Int> = mutableMapOf()
 
+        /** Values of the font-size writes, in order (step-collapsing regressions). */
+        val writtenTextSizes: MutableList<Int> = mutableListOf()
+
+        /** Values of the tab-width writes, in order. */
+        val writtenTabWidths: MutableList<Int> = mutableListOf()
+
+        /** Makes every setter throw, to pin the pending-step reset on failure. */
+        var failWrites: Boolean = false
+
         val totalWrites: Int get() = writes.values.sum()
 
         fun emit(settings: PersistedSettings) {
@@ -56,10 +65,14 @@ class MainViewModelSettingsTest {
         }
 
         private fun record(key: String) {
+            if (failWrites) throw IllegalStateException("settings write failed: $key")
             writes[key] = (writes[key] ?: 0) + 1
         }
 
-        override suspend fun setTextSizeSp(textSizeSp: Int) = record("textSizeSp")
+        override suspend fun setTextSizeSp(textSizeSp: Int) {
+            record("textSizeSp")
+            writtenTextSizes += textSizeSp
+        }
 
         override suspend fun setLineNumbers(enabled: Boolean) = record("lineNumbers")
 
@@ -67,7 +80,10 @@ class MainViewModelSettingsTest {
 
         override suspend fun setFontFamily(fontFamily: String) = record("fontFamily")
 
-        override suspend fun setTabWidth(tabWidth: Int) = record("tabWidth")
+        override suspend fun setTabWidth(tabWidth: Int) {
+            record("tabWidth")
+            writtenTabWidths += tabWidth
+        }
 
         override suspend fun setSoftTabs(enabled: Boolean) = record("softTabs")
 
@@ -168,6 +184,97 @@ class MainViewModelSettingsTest {
             settingsRepository = repository,
         )
     }
+
+    @Test
+    fun `the Edit menu font step rebases on the stored global value`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 20))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.decreaseTextSize()
+            advanceUntilIdle()
+
+            // The base is the stored global value (20), not the code default (14).
+            assertEquals(19, viewModel.editorViewSettings.value.textSizeSp)
+            assertEquals(19, viewModel.activeTabSettingsOverrides.value.textSizeSp)
+            assertEquals(0, repository.totalWrites)
+        }
+
+    @Test
+    fun `two fast font size steps add up instead of collapsing`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 14))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            // The fake does not echo, like a DataStore write that has not round-tripped
+            // yet; both taps must reach the store as separate values.
+            viewModel.stepGlobalTextSizeSp(+1)
+            viewModel.stepGlobalTextSizeSp(+1)
+            advanceUntilIdle()
+
+            assertEquals(listOf(15, 16), repository.writtenTextSizes)
+
+            // Once the stored value is visible again, the stepper rebases on it.
+            repository.emit(PersistedSettings(textSizeSp = 16))
+            advanceUntilIdle()
+            viewModel.stepGlobalTextSizeSp(+1)
+            advanceUntilIdle()
+
+            assertEquals(17, repository.writtenTextSizes.last())
+        }
+
+    @Test
+    fun `two fast tab width steps add up instead of collapsing`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(tabWidth = 4))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.stepGlobalTabWidth(+1)
+            viewModel.stepGlobalTabWidth(+1)
+            advanceUntilIdle()
+
+            assertEquals(listOf(5, 6), repository.writtenTabWidths)
+        }
+
+    @Test
+    fun `a failed global write drops the pending step so the next one rebases`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 14))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            repository.failWrites = true
+            viewModel.stepGlobalTextSizeSp(+1) // 15, rejected by the store
+            advanceUntilIdle()
+
+            repository.failWrites = false
+            viewModel.stepGlobalTextSizeSp(+1)
+            advanceUntilIdle()
+
+            // The stored value is still 14, so the next step is 15 again (not 16).
+            assertEquals(listOf(15), repository.writtenTextSizes)
+        }
+
+    @Test
+    fun `the settings page never creates a session override`() =
+        runTest {
+            val repository = FakeSettingsRepository()
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.stepGlobalTextSizeSp(+1)
+            viewModel.stepGlobalTabWidth(+1)
+            viewModel.setGlobalLineNumbers(false)
+            viewModel.setGlobalSoftWrap(true)
+            viewModel.setGlobalSoftTabs(false)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.activeTabSettingsOverrides.value.isEmpty)
+            assertEquals(5, repository.totalWrites)
+        }
 
     @Test
     fun `the settings page sees the global value while the tab keeps its override`() =

@@ -681,6 +681,8 @@ class EditorView(
         event: KeyEvent,
         viaIme: Boolean,
     ): Boolean {
+        // T-0049: a covering page owns the input; never edit the hidden document.
+        if (inputSuppressed) return false
         reportHardwareModifiers(event)
         val command = EditorKeyCommands.commandFor(strokeOf(event))
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1182,6 +1184,37 @@ class EditorView(
      */
     private var keyboardOpenAtWindowFocusLoss = false
 
+    /**
+     * `true` while another page (the T-0049 settings overlay) covers the editor.
+     *
+     * Focus is dropped so hardware keys cannot edit the hidden document, and the IME
+     * stays closed even when the window gives focus back. Taps cannot reach the view
+     * meanwhile: the overlay consumes them.
+     */
+    private var inputSuppressed = false
+
+    /**
+     * Drops or returns keyboard input for a covering page (T-0049, ADR-0008 §2).
+     *
+     * Releasing the flag restores focus without opening the IME: the settings page is
+     * entered from the More menu, which hid the keyboard on purpose (Q-T15-3); the next
+     * tap on the text brings it back.
+     */
+    override fun setInputSuppressed(suppressed: Boolean) {
+        if (suppressed == inputSuppressed) return
+        if (!suppressed) {
+            // Keep the flag set across `requestFocus`, so `onFocusChanged` cannot pop
+            // the IME over the editor the user is coming back to.
+            if (!isFocused) requestFocus()
+            inputSuppressed = false
+            return
+        }
+        inputSuppressed = true
+        if (isFocused) clearFocus()
+        dismissSelectionMenu()
+        resetHardwareModifiers()
+    }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (hasWindowFocus) {
@@ -1205,6 +1238,8 @@ class EditorView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         post {
+            // A re-created view (rotation) must not steal focus back from the overlay.
+            if (inputSuppressed) return@post
             if (!isFocused) requestFocus()
             showKeyboard()
         }
@@ -1219,7 +1254,7 @@ class EditorView(
     }
 
     private fun showKeyboard() {
-        if (!isFocused) return
+        if (inputSuppressed || !isFocused) return
         keyboardShowCount += 1
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
         manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)

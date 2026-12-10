@@ -1,7 +1,12 @@
 package com.hbcao.rcode.state
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,6 +17,7 @@ import org.junit.Test
  * isolation, the normalization, and the "clear one key / clear a tab" rules that
  * T-0066 exposes in the UI.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class TabSettingsOverridesTest {
     @Test
     fun `a tab without changes has no overrides`() {
@@ -107,19 +113,29 @@ class TabSettingsOverridesTest {
     }
 
     @Test
-    fun `the override flow emits every change`() {
-        val overrides = TabSettingsOverrides()
-        val seen = mutableListOf<Map<Long, SettingsOverrides>>()
+    fun `the override flow emits every change`() =
+        runTest {
+            val overrides = TabSettingsOverrides()
+            val emissions = mutableListOf<Map<Long, SettingsOverrides>>()
+            // A real collector: the view model re-merges once per emission, so the flow
+            // must publish each intermediate state, not only the last one.
+            val job =
+                launch(UnconfinedTestDispatcher(testScheduler)) {
+                    overrides.overrides.collect { emissions += it }
+                }
 
-        overrides.setTextSizeSp(1L, 16)
-        overrides.setLineNumbers(1L, false)
-        overrides.clear(1L, SettingsOverrideKey.TEXT_SIZE_SP)
+            overrides.setTextSizeSp(1L, 16)
+            overrides.setLineNumbers(1L, false)
+            overrides.clear(1L, SettingsOverrideKey.TEXT_SIZE_SP)
 
-        seen += overrides.overrides.value
+            job.cancel()
 
-        assertEquals(1, seen.size)
-        assertEquals(setOf(1L), seen.single().keys)
-        assertEquals(false, seen.single().getValue(1L).lineNumbers)
-        assertEquals(null, seen.single().getValue(1L).textSizeSp)
-    }
+            // The current value plus one emission per change.
+            assertEquals(4, emissions.size)
+            assertTrue(emissions.first().isEmpty())
+            assertEquals(16, emissions[1].getValue(1L).textSizeSp)
+            assertEquals(setOf(1L), emissions.last().keys)
+            assertNull(emissions.last().getValue(1L).textSizeSp)
+            assertFalse(emissions.last().getValue(1L).lineNumbers!!)
+        }
 }

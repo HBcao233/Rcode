@@ -47,6 +47,18 @@ interface EditorViewport {
     ) = Unit
 
     /**
+     * Suspends keyboard and hardware-key input while another page covers the editor
+     * (T-0049).
+     *
+     * The settings overlay keeps the editor in the composition, so without this the
+     * hidden `EditorView` would still hold Android focus and hardware shortcuts
+     * (`Ctrl+S`, `Ctrl+Z`, `Tab`, arrows) would edit the document behind the page.
+     * Releasing the flag returns focus but does **not** reopen the IME: the page is
+     * entered from a menu that hid it (Q-T15-3). Fakes may keep the no-op default.
+     */
+    fun setInputSuppressed(suppressed: Boolean) = Unit
+
+    /**
      * Binds the view to [newSession] / [documentId] and restores the viewport to
      * ([scrollX], [scrollY]) clamped to the new content; `restartInput` runs last.
      *

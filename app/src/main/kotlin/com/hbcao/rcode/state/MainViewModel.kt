@@ -208,6 +208,17 @@ class MainViewModel(
             overrides[tabId] ?: SettingsOverrides()
         }.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsOverrides())
 
+    /**
+     * Value of the last global font-size write the Flow has not echoed yet (T-0049).
+     *
+     * Without it a stepper tapped faster than the DataStore round trip would base every
+     * tap on the same displayed value and drop the extra steps.
+     */
+    private var pendingTextSizeSp: Int? = null
+
+    /** Same as [pendingTextSizeSp], for the global tab width. */
+    private var pendingTabWidth: Int? = null
+
     /** Document the next in-place save writes to; `null` until a file is opened (T-0013). */
     val currentDocument: SavableDocument? get() = activeDocument.document
 
@@ -342,6 +353,21 @@ class MainViewModel(
      */
     private var viewport: EditorViewport? = null
 
+    /**
+     * `true` while the settings overlay covers the editor (T-0049).
+     *
+     * Kept here so a re-created editor view (rotation with the page open) is suppressed
+     * again in [attachEditorViewport] before it can take focus.
+     */
+    private var editorInputSuppressed: Boolean = false
+
+    /**
+     * Width installs that are in flight, keyed by tab, so the merge and the editor
+     * view cannot start the same rebuild twice in one frame (T-0049).
+     */
+    private var pendingWrapRequest: Pair<Long, Int>? = null
+    private var pendingTabWidthRequest: Pair<Long, Int>? = null
+
     /** Debounced low-frequency memory check while editing (ADR-0005 §6). */
     private var memoryCheckJob: Job? = null
 
@@ -381,8 +407,19 @@ class MainViewModel(
     private fun observeSettings() {
         settingsRepository?.let { repository ->
             viewModelScope.launch {
-                repository.settings.collect { stored ->
-                    _persistedSettings.value = stored
+                while (true) {
+                    repository.settings.collect { stored ->
+                        _persistedSettings.value = stored
+                        // A write this session made is now visible, so the steppers
+                        // rebase on it instead of on their own pending value.
+                        pendingTextSizeSp = null
+                        pendingTabWidth = null
+                    }
+                    // T-0048's repository emits the defaults once and then completes
+                    // when a read failed; without a re-collect the page would stay
+                    // frozen on those defaults for the rest of the process.
+                    logger("settings: global flow ended, re-reading", null)
+                    delay(SETTINGS_REREAD_DELAY_MS)
                 }
             }
         }
@@ -419,6 +456,18 @@ class MainViewModel(
         _editorViewSettings.value = next
         if (previous.softWrap && !next.softWrap) requestWrapColumns(0)
         if (next.tabWidth != activeDocument.installedTabWidth) requestTabWidth(next.tabWidth)
+    }
+
+    /**
+     * T-0049: covers or uncovers the editor with the settings page.
+     *
+     * The overlay keeps the editor in the composition, so its `EditorView` must stop
+     * taking keyboard input; otherwise a hardware keyboard or an IME could edit the
+     * hidden document while the page is open (V6).
+     */
+    fun setEditorInputSuppressed(suppressed: Boolean) {
+        editorInputSuppressed = suppressed
+        viewport?.setInputSuppressed(suppressed)
     }
 
     /** Creates the per-tab autosave controller after the session was installed. */
@@ -635,14 +684,16 @@ class MainViewModel(
     /** `A−` in the Edit menu: one point smaller, clamped at 8 sp (Q-T21-1). */
     fun decreaseTextSize() {
         val tabId = activeTabId.value
-        val current = tabSettingsOverrides.of(tabId).textSizeSp ?: _editorViewSettings.value.textSizeSp
+        // Without an override the base is the **stored** global value, not the merged
+        // state: the merge is asynchronous and may still hold the previous value.
+        val current = tabSettingsOverrides.of(tabId).textSizeSp ?: _persistedSettings.value.textSizeSp
         tabSettingsOverrides.setTextSizeSp(tabId, current - 1)
     }
 
     /** `A+` in the Edit menu: one point larger, clamped at 32 sp. */
     fun increaseTextSize() {
         val tabId = activeTabId.value
-        val current = tabSettingsOverrides.of(tabId).textSizeSp ?: _editorViewSettings.value.textSizeSp
+        val current = tabSettingsOverrides.of(tabId).textSizeSp ?: _persistedSettings.value.textSizeSp
         tabSettingsOverrides.setTextSizeSp(tabId, current + 1)
     }
 
@@ -679,8 +730,27 @@ class MainViewModel(
      * through the repository; the page always displays the stored Flow value, so a
      * failed write leaves the old value visible instead of an optimistic wrong one.
      * None of these touch the session overrides.
+     *
+     * `pending*` remembers the value of the last write the Flow has not echoed yet, so a
+     * stepper that is tapped faster than the DataStore round trip still adds every step
+     * instead of writing the same value twice (see [stepGlobalTextSizeSp]).
      */
-    fun setGlobalTextSizeSp(textSizeSp: Int) = writeSettings { it.setTextSizeSp(textSizeSp) }
+    fun setGlobalTextSizeSp(textSizeSp: Int) {
+        val normalized = PersistedSettings.normalizeTextSize(textSizeSp.toFloat())
+        pendingTextSizeSp = normalized
+        writeSettings(onFailure = { clearPendingTextSize(normalized) }) { it.setTextSizeSp(normalized) }
+    }
+
+    /**
+     * Settings page: one step of the font-size stepper (T-0049).
+     *
+     * The base is the stored global value, or the value of a write that is still in
+     * flight; the page keeps displaying the Flow value either way.
+     */
+    fun stepGlobalTextSizeSp(delta: Int) {
+        val base = pendingTextSizeSp ?: _persistedSettings.value.textSizeSp
+        setGlobalTextSizeSp(base + delta)
+    }
 
     /** Settings page: stores the global line-number visibility. */
     fun setGlobalLineNumbers(enabled: Boolean) = writeSettings { it.setLineNumbers(enabled) }
@@ -689,13 +759,34 @@ class MainViewModel(
     fun setGlobalSoftWrap(enabled: Boolean) = writeSettings { it.setSoftWrap(enabled) }
 
     /** Settings page: stores the global tab width (T-0064 owns the behaviour). */
-    fun setGlobalTabWidth(tabWidth: Int) = writeSettings { it.setTabWidth(tabWidth) }
+    fun setGlobalTabWidth(tabWidth: Int) {
+        val normalized = PersistedSettings.normalizeTabWidth(tabWidth)
+        pendingTabWidth = normalized
+        writeSettings(onFailure = { clearPendingTabWidth(normalized) }) { it.setTabWidth(normalized) }
+    }
+
+    /** Settings page: one step of the tab-width stepper, same rules as the font size. */
+    fun stepGlobalTabWidth(delta: Int) {
+        val base = pendingTabWidth ?: _persistedSettings.value.tabWidth
+        setGlobalTabWidth(base + delta)
+    }
 
     /** Settings page: stores the global Tab-key policy (T-0064 owns the behaviour). */
     fun setGlobalSoftTabs(enabled: Boolean) = writeSettings { it.setSoftTabs(enabled) }
 
+    private fun clearPendingTextSize(value: Int) {
+        if (pendingTextSizeSp == value) pendingTextSizeSp = null
+    }
+
+    private fun clearPendingTabWidth(value: Int) {
+        if (pendingTabWidth == value) pendingTabWidth = null
+    }
+
     /** Runs one repository write off the UI thread; failures are logged, never fatal. */
-    private fun writeSettings(write: suspend (SettingsRepository) -> Unit) {
+    private fun writeSettings(
+        onFailure: () -> Unit = {},
+        write: suspend (SettingsRepository) -> Unit,
+    ) {
         val repository = settingsRepository ?: return
         viewModelScope.launch {
             try {
@@ -704,6 +795,9 @@ class MainViewModel(
                 throw e
             } catch (e: Exception) {
                 logger("settings: write failed", e)
+                // The stored value did not change, so drop the pending step value; the
+                // next tap rebases on the Flow value instead of the failed one.
+                onFailure()
             }
         }
     }
@@ -723,6 +817,10 @@ class MainViewModel(
         val requested = if (_editorViewSettings.value.softWrap) columnsPerRow.coerceAtLeast(0) else 0
         val tab = activeDocument
         if (requested == tab.installedWrapColumns && !_editorViewSettings.value.wrapBuilding) return
+        // T-0049: turning soft wrap off reaches this method twice (merge + editor view);
+        // an equal in-flight request makes the second call a no-op.
+        if (pendingWrapRequest == tab.tabId to requested) return
+        pendingWrapRequest = tab.tabId to requested
         _editorViewSettings.update { it.withWrapBuilding(true) }
         viewModelScope.launch {
             val result =
@@ -732,11 +830,13 @@ class MainViewModel(
                     }
                 } catch (error: RuntimeException) {
                     logger("setWrapColumns($requested) failed", error)
+                    clearPendingWrap(tab.tabId, requested)
                     if (activeDocument === tab) {
                         _editorViewSettings.update { it.withWrapBuilding(false) }
                     }
                     return@launch
                 }
+            clearPendingWrap(tab.tabId, requested)
             tab.installedWrapColumns = result.installedColumnsPerRow
             if (activeDocument === tab) {
                 _editorViewSettings.update {
@@ -749,6 +849,13 @@ class MainViewModel(
                 }
             }
         }
+    }
+
+    private fun clearPendingWrap(
+        tabId: Long,
+        requested: Int,
+    ) {
+        if (pendingWrapRequest == tabId to requested) pendingWrapRequest = null
     }
 
     /**
@@ -770,6 +877,9 @@ class MainViewModel(
         val requested = EditorViewSettings.normalizeTabWidth(tabWidth)
         val tab = activeDocument
         if (requested == tab.installedTabWidth) return
+        // T-0049: the merge and the tab-activation path may ask for the same width.
+        if (pendingTabWidthRequest == tab.tabId to requested) return
+        pendingTabWidthRequest = tab.tabId to requested
         viewModelScope.launch {
             val result =
                 try {
@@ -778,8 +888,10 @@ class MainViewModel(
                     }
                 } catch (error: RuntimeException) {
                     logger("setTabWidth($requested) failed", error)
+                    clearPendingTabWidthRequest(tab.tabId, requested)
                     return@launch
                 }
+            clearPendingTabWidthRequest(tab.tabId, requested)
             tab.installedTabWidth = result.installedTabWidth
             if (activeDocument !== tab) return@launch
             _editorViewSettings.update { it.withInstalledTabWidth(result.installedTabWidth) }
@@ -788,6 +900,13 @@ class MainViewModel(
                 requestTabWidth(requested)
             }
         }
+    }
+
+    private fun clearPendingTabWidthRequest(
+        tabId: Long,
+        requested: Int,
+    ) {
+        if (pendingTabWidthRequest == tabId to requested) pendingTabWidthRequest = null
     }
 
     // endregion
@@ -1114,6 +1233,9 @@ class MainViewModel(
      */
     fun attachEditorViewport(viewport: EditorViewport) {
         this.viewport = viewport
+        // T-0049: a re-created view (rotation with the settings page open) must not
+        // steal focus back from the overlay; `onAttachedToWindow` also checks the flag.
+        viewport.setInputSuppressed(editorInputSuppressed)
         val tab = activeDocument
         prepareActiveVisualSettings(tab)
         viewport.applyInstalledVisualState(tab.installedTabWidth, tab.installedWrapColumns)
@@ -2160,6 +2282,9 @@ class MainViewModel(
 
         /** Q-T34-6: wait this long before retrying a rebuild whose version moved on. */
         private const val WRAP_RETRY_DELAY_MS = 500L
+
+        /** Pause before re-reading the global settings after their Flow ended (T-0049). */
+        private const val SETTINGS_REREAD_DELAY_MS = 1_000L
 
         /** ADR-0005 §6: low-frequency memory check while editing. */
         private const val MEMORY_CHECK_DELAY_MS = 2_000L
