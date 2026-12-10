@@ -82,9 +82,17 @@ class DocumentSession(
      * Tab width the Rust visual index of this tab is currently built with (T-0064).
      * A new session starts at the Rust default; a background tab keeps the width of its
      * last activation until the activation path installs the current setting.
+     *
+     * Main thread only: written by `MainViewModel` after an install result and read by
+     * the activation path, both on the main dispatcher. Do not write it from
+     * `workDispatcher`.
      */
     var installedTabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
-    /** `columns_per_row` installed in this tab's Rust index; `0` means wrap off. */
+    /**
+     * `columns_per_row` installed in this tab's Rust index; `0` means wrap off.
+     *
+     * Main thread only, for the same reason as [installedTabWidth].
+     */
     var installedWrapColumns: Int = 0,
 ) {
     /** Serialises `open`/save-as/close/history trimming of this tab (ADR-0005 §7). */

@@ -147,19 +147,6 @@ internal class LaidOutLine(
         /** `\t` as a code point, compared per code point during hit testing. */
         private const val TAB_CODE_POINT = '\t'.code
 
-        /** Layout of an empty line; shared because it is immutable. */
-        val EMPTY =
-            LaidOutLine(
-                index = 0,
-                startByte = 0,
-                text = "",
-                displayText = "",
-                xOffsets = FloatArray(1),
-                width = 0f,
-                truncated = false,
-                hasTabs = false,
-            )
-
         /** Empty line with the real index/offset of [line]. */
         fun empty(
             line: EditorLineSlice,

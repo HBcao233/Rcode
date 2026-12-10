@@ -662,6 +662,10 @@ class MainViewModel(
      * disagree with the Rust index. The background call is `O(1)` while soft wrap is
      * off and `O(document)` otherwise; failure leaves the old index active and the
      * caller retries with the same value when idle.
+     *
+     * This is the only entry that installs a width: T-0049 must call it after a
+     * session-level override changes `EditorViewSettings.tabWidth`, otherwise the new
+     * value would only change what the Tab key inserts.
      */
     fun requestTabWidth(tabWidth: Int) {
         val requested = EditorViewSettings.normalizeTabWidth(tabWidth)
