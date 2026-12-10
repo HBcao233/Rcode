@@ -28,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -250,7 +251,7 @@ private fun SettingsScaffold(
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Surface(modifier = Modifier.fillMaxSize().testTag(SETTINGS_ROOT_TAG)) {
+    Surface(modifier = Modifier.fillMaxSize().blockTouchesBehind().testTag(SETTINGS_ROOT_TAG)) {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -497,6 +498,22 @@ private fun SettingsStepperRow(
 
 /** Opacity of a disabled placeholder row. */
 private const val DISABLED_ALPHA = 0.38f
+
+/**
+ * Keeps taps on empty page space from reaching the editor composed underneath.
+ *
+ * The overlay root has no click semantics of its own (that would be announced by
+ * TalkBack); it only participates in hit testing and consumes what the page content
+ * did not handle. Child gestures run in the Main pass before the parent sees them.
+ */
+private fun Modifier.blockTouchesBehind(): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent().changes.forEach { it.consume() }
+            }
+        }
+    }
 
 /** testTags for the T-0049 settings page (Compose UI tests; language independent). */
 const val SETTINGS_ROOT_TAG: String = "settings_root"

@@ -7,8 +7,15 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.hbcao.rcode.bridge.UniffiCoreBridge
@@ -23,6 +30,7 @@ import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.ui.MainScreen
+import com.hbcao.rcode.ui.SettingsRoute
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -56,9 +64,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface {
-                    // T-0062: the menu's "Exit" is the same exit as the double-Back
-                    // path (Q-T62-5); `onStop` still flushes the snapshot and draft.
-                    MainScreen(viewModel = viewModel, onExit = { finish() })
+                    // T-0049: the settings page is an overlay, so the editor stays
+                    // composed underneath and keeps its viewport and caret (V6).
+                    var showSettings by rememberSaveable { mutableStateOf(false) }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // T-0062: the menu's "Exit" is the same exit as the double-Back
+                        // path (Q-T62-5); `onStop` still flushes the snapshot and draft.
+                        MainScreen(
+                            viewModel = viewModel,
+                            onExit = { finish() },
+                            onOpenSettings = { showSettings = true },
+                        )
+                        if (showSettings) {
+                            SettingsRoute(
+                                viewModel = viewModel,
+                                onClose = { showSettings = false },
+                            )
+                        }
+                    }
                 }
             }
         }

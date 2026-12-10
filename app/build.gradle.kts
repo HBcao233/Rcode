@@ -113,6 +113,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     // T-0048: persisted settings (Q23 approved datastore-preferences).
     implementation(libs.androidx.datastore.preferences)
+    // T-0049: settings page navigation (Q-T49-1 approved navigation-compose).
+    implementation(libs.androidx.navigation.compose)
     // Android build of JNA (aar), required by UniFFI Kotlin bindings.
     implementation("${libs.jna.get().module}:${libs.versions.jna.get()}@aar")
 

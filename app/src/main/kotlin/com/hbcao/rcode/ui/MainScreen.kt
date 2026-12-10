@@ -120,6 +120,8 @@ const val IME_HIDE_POLL_MILLIS = 16L
 fun MainScreen(
     viewModel: MainViewModel,
     onExit: () -> Unit = {},
+    /** T-0049: opens the settings overlay; the editor stays composed underneath. */
+    onOpenSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val documentState by viewModel.documentState.collectAsStateWithLifecycle()
@@ -302,6 +304,7 @@ fun MainScreen(
                             closeEnabled = tabStripEnabled,
                             onCloseFile = { viewModel.requestCloseTab(activeTabId) },
                             onExit = onExit,
+                            onSettings = onOpenSettings,
                         )
                     },
                     expandedHeight = 48.dp,
