@@ -1,0 +1,515 @@
+package com.hbcao.rcode.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hbcao.rcode.R
+import com.hbcao.rcode.icons.KeyboardArrowLeft
+import com.hbcao.rcode.icons.Search
+import com.hbcao.rcode.state.EditorViewSettings
+import com.hbcao.rcode.state.PersistedSettings
+
+/** 48 dp minimum touch target for every settings row. */
+private val SETTINGS_ROW_MIN_HEIGHT = 48.dp
+
+/** Vertical padding inside a settings row. */
+private val SETTINGS_ROW_VERTICAL_PADDING = 10.dp
+
+/** Horizontal padding of the page and its rows. */
+private val SETTINGS_PAGE_PADDING = 16.dp
+
+/** Gap between the section headers and the rows. */
+private val SETTINGS_SECTION_SPACING = 20.dp
+
+/**
+ * T-0049: settings landing page (Q-T49-7).
+ *
+ * Only the editor settings destination is functional in M2. The other rows are
+ * visibly disabled placeholders for later tasks (theme: T-0050, settings backup and
+ * `settings.toml` editing: M3, reset defaults: follow-up) so the page shows no
+ * interaction that would silently do nothing.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsHomeScreen(
+    onBack: () -> Unit,
+    onOpenEditorSettings: () -> Unit,
+) {
+    SettingsScaffold(title = stringResource(R.string.settings_title), onBack = onBack) {
+        SettingsSectionHeader(stringResource(R.string.settings_section_core))
+        SettingsNavigationRow(
+            title = stringResource(R.string.settings_editor_settings),
+            summary = stringResource(R.string.settings_editor_settings_summary),
+            onClick = onOpenEditorSettings,
+            modifier = Modifier.testTag(SETTINGS_HOME_EDITOR_TAG),
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_app_settings),
+            summary = stringResource(R.string.settings_app_settings_summary),
+        )
+
+        SettingsSectionHeader(stringResource(R.string.settings_section_custom))
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_theme),
+            summary = stringResource(R.string.settings_theme_summary),
+        )
+
+        SettingsSectionHeader(stringResource(R.string.settings_section_about))
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_about),
+            summary = stringResource(R.string.settings_about_summary),
+        )
+
+        SettingsSectionHeader(stringResource(R.string.settings_section_maintenance))
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_backup),
+            summary = stringResource(R.string.settings_backup_summary),
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_edit_toml),
+            summary = stringResource(R.string.settings_edit_toml_summary),
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_reset),
+            summary = stringResource(R.string.settings_reset_summary),
+        )
+    }
+}
+
+/**
+ * T-0049: the editor settings page (Q-T49-7).
+ *
+ * The page is bound to the **global** layer (ADR-0008 §2): [settings] is never the
+ * effective value of the active tab. When [hasSessionOverrides] is true, the page
+ * shows the temporary-change hint but still edits the global values.
+ *
+ * @param settings global values from `SettingsRepository.settings`.
+ * @param hasSessionOverrides whether the active tab overrides at least one key; the
+ *   hint is informational in T-0049 (clearing belongs to T-0066).
+ * @param onFontSizeChange global font size, already one step changed by the caller.
+ * @param onLineNumbersChange global line-number visibility.
+ * @param onSoftWrapChange global soft-wrap flag.
+ * @param onTabWidthChange global tab width step.
+ * @param onSoftTabsChange global Tab-key policy.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorSettingsScreen(
+    settings: PersistedSettings,
+    hasSessionOverrides: Boolean,
+    onBack: () -> Unit,
+    onFontSizeChange: (Int) -> Unit,
+    onLineNumbersChange: (Boolean) -> Unit,
+    onSoftWrapChange: (Boolean) -> Unit,
+    onTabWidthChange: (Int) -> Unit,
+    onSoftTabsChange: (Boolean) -> Unit,
+) {
+    SettingsScaffold(title = stringResource(R.string.settings_editor_title), onBack = onBack) {
+        if (hasSessionOverrides) {
+            Text(
+                text = stringResource(R.string.settings_temporary_overrides),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING)
+                        .testTag(SETTINGS_TEMPORARY_OVERRIDES_TAG),
+            )
+        }
+
+        SettingsSectionHeader(stringResource(R.string.settings_group_text_layout))
+        SettingsValueRow(
+            title = stringResource(R.string.settings_font),
+            summary = stringResource(R.string.settings_font_monospace),
+            detail = stringResource(R.string.settings_font_monospace_note),
+            modifier = Modifier.testTag(SETTINGS_FONT_ROW_TAG),
+        )
+        SettingsStepperRow(
+            title = stringResource(R.string.editor_settings_font_size),
+            value = stringResource(R.string.editor_settings_font_size_value, settings.textSizeSp),
+            valueFontSize = settings.textSizeSp,
+            decreaseEnabled = settings.textSizeSp > EditorViewSettings.MIN_TEXT_SIZE_SP,
+            increaseEnabled = settings.textSizeSp < EditorViewSettings.MAX_TEXT_SIZE_SP,
+            onDecrease = { onFontSizeChange(settings.textSizeSp - 1) },
+            onIncrease = { onFontSizeChange(settings.textSizeSp + 1) },
+            decreaseLabel = stringResource(R.string.editor_settings_font_decrease),
+            increaseLabel = stringResource(R.string.editor_settings_font_increase),
+            decreaseText = stringResource(R.string.editor_settings_font_decrease_label),
+            increaseText = stringResource(R.string.editor_settings_font_increase_label),
+            decreaseTag = SETTINGS_FONT_DECREASE_TAG,
+            valueTag = SETTINGS_FONT_VALUE_TAG,
+            increaseTag = SETTINGS_FONT_INCREASE_TAG,
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_line_height),
+            summary = stringResource(R.string.settings_line_height_summary),
+        )
+        SettingsSwitchRow(
+            title = stringResource(R.string.editor_settings_soft_wrap),
+            checked = settings.softWrap,
+            onCheckedChange = onSoftWrapChange,
+            modifier = Modifier.testTag(SETTINGS_SOFT_WRAP_TAG),
+        )
+
+        SettingsSectionHeader(stringResource(R.string.settings_group_editing))
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_soft_tabs),
+            summary = stringResource(R.string.settings_soft_tabs_summary),
+            checked = settings.softTabs,
+            onCheckedChange = onSoftTabsChange,
+            modifier = Modifier.testTag(SETTINGS_SOFT_TABS_TAG),
+        )
+        SettingsStepperRow(
+            title = stringResource(R.string.settings_tab_width),
+            summary = stringResource(R.string.settings_tab_width_summary),
+            value = settings.tabWidth.toString(),
+            valueFontSize = null,
+            decreaseEnabled = settings.tabWidth > PersistedSettings.MIN_TAB_WIDTH,
+            increaseEnabled = settings.tabWidth < PersistedSettings.MAX_TAB_WIDTH,
+            onDecrease = { onTabWidthChange(settings.tabWidth - 1) },
+            onIncrease = { onTabWidthChange(settings.tabWidth + 1) },
+            decreaseLabel = stringResource(R.string.settings_tab_width_decrease),
+            increaseLabel = stringResource(R.string.settings_tab_width_increase),
+            decreaseText = stringResource(R.string.editor_settings_font_decrease_label),
+            increaseText = stringResource(R.string.editor_settings_font_increase_label),
+            decreaseTag = SETTINGS_TAB_WIDTH_DECREASE_TAG,
+            valueTag = SETTINGS_TAB_WIDTH_VALUE_TAG,
+            increaseTag = SETTINGS_TAB_WIDTH_INCREASE_TAG,
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_format_on_save),
+            summary = stringResource(R.string.settings_format_on_save_summary),
+        )
+
+        SettingsSectionHeader(stringResource(R.string.settings_group_markers))
+        SettingsSwitchRow(
+            title = stringResource(R.string.editor_settings_line_numbers),
+            summary = stringResource(R.string.settings_line_numbers_summary),
+            checked = settings.lineNumbers,
+            onCheckedChange = onLineNumbersChange,
+            modifier = Modifier.testTag(SETTINGS_LINE_NUMBERS_TAG),
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_relative_line_numbers),
+            summary = stringResource(R.string.settings_relative_line_numbers_summary),
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_show_whitespace),
+            summary = stringResource(R.string.settings_show_whitespace_summary),
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_indent_guides),
+            summary = stringResource(R.string.settings_indent_guides_summary),
+        )
+        SettingsPlaceholderRow(
+            title = stringResource(R.string.settings_rainbow_brackets),
+            summary = stringResource(R.string.settings_rainbow_brackets_summary),
+        )
+    }
+}
+
+/** Shared page frame: status-bar inset, 48 dp app bar and a scrolling body. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(modifier = Modifier.fillMaxSize().testTag(SETTINGS_ROOT_TAG)) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag(SETTINGS_BACK_TAG),
+                        ) {
+                            Icon(
+                                imageVector = KeyboardArrowLeft,
+                                contentDescription = stringResource(R.string.settings_back),
+                            )
+                        }
+                    },
+                    actions = {
+                        // Q-T49-7: search is reserved for a later task; the disabled
+                        // button shows the planned placement without a dead interaction.
+                        IconButton(onClick = {}, enabled = false) {
+                            Icon(
+                                imageVector = Search,
+                                contentDescription = stringResource(R.string.settings_search),
+                            )
+                        }
+                    },
+                    expandedHeight = 48.dp,
+                    windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
+                )
+            },
+        ) { innerPadding ->
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = SETTINGS_PAGE_PADDING),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+/** Group title; the first header of a page gets no extra top gap. */
+@Composable
+private fun SettingsSectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = SETTINGS_SECTION_SPACING, bottom = 4.dp),
+    )
+}
+
+/** A row that opens another settings page; [onClick] must be reachable by TalkBack. */
+@Composable
+private fun SettingsNavigationRow(
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+                .clickable(onClick = onClick)
+                .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsRowText(title = title, summary = summary, enabled = true)
+    }
+}
+
+/** A reserved row: visible, but disabled so it cannot pretend to work (Q-T49-7). */
+@Composable
+private fun SettingsPlaceholderRow(
+    title: String,
+    summary: String,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+                .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsRowText(title = title, summary = summary, enabled = false)
+    }
+}
+
+/** A read-only row (font family in M2, Q-T49-2). */
+@Composable
+private fun SettingsValueRow(
+    title: String,
+    summary: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+                .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsRowText(title = title, summary = "$summary · $detail", enabled = true)
+    }
+}
+
+@Composable
+private fun SettingsRowText(
+    title: String,
+    summary: String,
+    enabled: Boolean,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color =
+                if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
+                },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (summary.isNotEmpty()) {
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else DISABLED_ALPHA),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A labeled switch; the whole row toggles and carries the switch semantics. */
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    summary: String = "",
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+                .toggleable(
+                    value = checked,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                ).padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            SettingsRowText(title = title, summary = summary, enabled = true)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+        )
+    }
+}
+
+/** `A− value A+` stepper row (reused by the font size and the tab width). */
+@Composable
+private fun SettingsStepperRow(
+    title: String,
+    value: String,
+    valueFontSize: Int?,
+    decreaseEnabled: Boolean,
+    increaseEnabled: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    decreaseLabel: String,
+    increaseLabel: String,
+    decreaseText: String,
+    increaseText: String,
+    decreaseTag: String,
+    valueTag: String,
+    increaseTag: String,
+    summary: String = "",
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+                .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING),
+    ) {
+        SettingsRowText(title = title, summary = summary, enabled = true)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TextButton(
+                onClick = onDecrease,
+                enabled = decreaseEnabled,
+                modifier =
+                    Modifier
+                        .testTag(decreaseTag)
+                        .semantics { contentDescription = decreaseLabel },
+            ) {
+                Text(decreaseText)
+            }
+            Text(
+                text = value,
+                fontSize = valueFontSize?.sp ?: MaterialTheme.typography.bodyLarge.fontSize,
+                modifier =
+                    Modifier
+                        .testTag(valueTag)
+                        .padding(horizontal = 8.dp),
+            )
+            TextButton(
+                onClick = onIncrease,
+                enabled = increaseEnabled,
+                modifier =
+                    Modifier
+                        .testTag(increaseTag)
+                        .semantics { contentDescription = increaseLabel },
+            ) {
+                Text(increaseText)
+            }
+        }
+    }
+}
+
+/** Opacity of a disabled placeholder row. */
+private const val DISABLED_ALPHA = 0.38f
+
+/** testTags for the T-0049 settings page (Compose UI tests; language independent). */
+const val SETTINGS_ROOT_TAG: String = "settings_root"
+const val SETTINGS_BACK_TAG: String = "settings_back"
+const val SETTINGS_HOME_EDITOR_TAG: String = "settings_home_editor"
+const val SETTINGS_TEMPORARY_OVERRIDES_TAG: String = "settings_temporary_overrides"
+const val SETTINGS_FONT_ROW_TAG: String = "settings_font_row"
+const val SETTINGS_FONT_DECREASE_TAG: String = "settings_font_decrease"
+const val SETTINGS_FONT_VALUE_TAG: String = "settings_font_value"
+const val SETTINGS_FONT_INCREASE_TAG: String = "settings_font_increase"
+const val SETTINGS_SOFT_WRAP_TAG: String = "settings_soft_wrap"
+const val SETTINGS_SOFT_TABS_TAG: String = "settings_soft_tabs"
+const val SETTINGS_TAB_WIDTH_DECREASE_TAG: String = "settings_tab_width_decrease"
+const val SETTINGS_TAB_WIDTH_VALUE_TAG: String = "settings_tab_width_value"
+const val SETTINGS_TAB_WIDTH_INCREASE_TAG: String = "settings_tab_width_increase"
+const val SETTINGS_LINE_NUMBERS_TAG: String = "settings_line_numbers"

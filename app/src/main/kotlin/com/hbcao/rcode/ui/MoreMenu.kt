@@ -59,6 +59,8 @@ fun MoreMenuButton(
     closeEnabled: Boolean,
     onCloseFile: () -> Unit,
     onExit: () -> Unit,
+    /** T-0049: opens the settings page; the default keeps older call sites/tests. */
+    onSettings: () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var menuPending by remember { mutableStateOf(false) }
@@ -187,7 +189,10 @@ fun MoreMenuButton(
 
         DropdownMenuItem(
             text = { Text(stringResource(R.string.menu_settings)) },
-            onClick = { showMenu = false },
+            onClick = {
+                showMenu = false
+                onSettings()
+            },
             trailingIcon = { Icon(Settings, contentDescription = null) },
             modifier = Modifier.testTag(MORE_MENU_SETTINGS_TAG),
         )
