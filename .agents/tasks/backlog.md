@@ -188,8 +188,8 @@ M1 欠账（并行，先跑基线）
   - 验收：`tab_width`（1..8）与 `soft_tabs` 生效并在重启后保留（全局层手测与 T-0049 衔接）；软换行开启时折行位置、光标、选区命中与 tab 宽度一致（Rust/Kotlin 对拍用例）；设为非 4 时不出现错位或缓存残留；**切换设置后已有 `\t`/空格字节不变、无新撤销组**，插入的空格不随之后的 `tab_width` 合并；ADR-0007 已批准且 ADR-0003 未被修改；M2-A2 的 Tab 项可判定。
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
-- [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
-  - 任务单 `T-0049-settings-page.md` - Review（无设备项阻塞，见任务单）
+- [x] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
+  - 任务单 `T-0049-settings-page.md` - Done
   - 实现分支 `feat/m2-t49-settings-page`
   - 已交付：`SettingsMerge`（默认 → 全局 → 会话，保留运行时字段）、`TabSettingsOverrides`（按 `tabId`、只存内存）、`MainViewModel` 全键接线（设置页写全局、`EditorMenu` 写活动标签覆盖）、设置页与 `navigation-compose` 覆盖层（编辑器不重建）、JVM/仪器测试与文档。
   - 注：存储层已由 T-0048 提供（`platform/settings` + `state/SettingsRepository`，键与默认值已定）。按 ADR-0008，`MoreMenu → Settings` 设置页**只读写全局层**；`EditorMenu`（T-0021）保持会话层、只改内存、**不得写 DataStore**。旧表述“把 M1 会话内设置改为读存储”已被 ADR-0008 取代：应实现“默认 → 全局 → 会话”的合并与两个入口的分层写入。

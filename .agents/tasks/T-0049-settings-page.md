@@ -3,7 +3,7 @@
 - **ID**：T-0049
 - **里程碑**：M2（`roadmap.md` §M2“设置页”，验收 M2-A2 / M2-A3）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Done
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m2-t49-settings-page`（任务单原始草稿分支 `docs/m2-t49-settings-page-task`）
 - **依赖**：T-0048（Reviewed：`platform/settings` + `state/SettingsRepository`，键与默认值已定）、T-0064（Reviewed：`tab_width`/`soft_tabs` 行为、`requestTabWidth()` 与全局基线读取）、**ADR-0008**（Accepted：默认 → 全局 → 工作区（M3 预留）→ 会话；修订后会话层按 `tabId` 隔离）、ADR-0005 §3（切换标签时应用视图设置的时序）、ADR-0007（Tab 语义）、Q26/Q27/Q28/Q32；反向被 T-0050（主题）、T-0066（会话层按标签隔离）依赖
@@ -248,9 +248,8 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 - 日期：2026-12-10 14:10（第二次审查与修复，deepseek-v4p1-flash-1017 <high>）
 - 分支：`feat/m2-t49-settings-page`
-- P1（范围）：人类提交 `14d77c9`（`MoreMenu`/About 的版本展示 + `rcode-ffi::ping` 改为返回裸版本号）已整条移到新分支 **`feat/ffi-ping-version-display`**（基于 `5b4d6dd`），本分支重置到 `5b4d6dd`，因此 `main...HEAD` 重新不含 `core/`。待 T-0049 合入 `main` 后由人类手动合入该分支；合入时注意它与 `MoreMenu.kt` / `SettingsScreen.kt` 有交叉，且必须同步 `CorePingInstrumentedTest`（仍断言 `"rcode-core 0.1.0"`）、`CoreBridge.kt` 与 `rcode-ffi/src/lib.rs:39` 的 KDoc，并补 `cargo` 检查。
 - 本轮修复（按审查意见）：
-  - **P2 覆盖层焦点**：新增 `EditorViewport.setInputSuppressed()`（默认空实现）与 `MainViewModel.setEditorInputSuppressed()`；`SettingsRoute` 用 `DisposableEffect` 在打开时抑制、在关闭时释放。`EditorView` 抑制时 `clearFocus()`、屏蔽 `handleHardwareKey` 与 `showKeyboard()`，`onAttachedToWindow` 的 `post{ requestFocus(); showKeyboard() }` 也加守卫（旋转后不会把焦点/IME 抢回覆盖层）。释放时先 `requestFocus()` 再落标志，`onFocusChanged` 不会弹键盘（Q-T15-3）；`attachEditorViewport` 会用 VM 里的标志重新抑制新建的视图。
+  - **覆盖层焦点**：新增 `EditorViewport.setInputSuppressed()`（默认空实现）与 `MainViewModel.setEditorInputSuppressed()`；`SettingsRoute` 用 `DisposableEffect` 在打开时抑制、在关闭时释放。`EditorView` 抑制时 `clearFocus()`、屏蔽 `handleHardwareKey` 与 `showKeyboard()`，`onAttachedToWindow` 的 `post{ requestFocus(); showKeyboard() }` 也加守卫（旋转后不会把焦点/IME 抢回覆盖层）。释放时先 `requestFocus()` 再落标志，`onFocusChanged` 不会弹键盘（Q-T15-3）；`attachEditorViewport` 会用 VM 里的标志重新抑制新建的视图。
   - **`A±` 基准**：`decrease/increaseTextSize` 的基准由异步合并值改为 `persistedSettings`，与合并输入同源。
   - **步进丢步**：新增 `stepGlobalTextSizeSp()` / `stepGlobalTabWidth()`（页面改调步进），`MainViewModel` 用 `pendingTextSizeSp` / `pendingTabWidth` 记录未回显的写入；全局 `Flow` 回显后清空，写入失败时按值清除。页面仍只显示 Flow 值（不做乐观展示）。
   - **重复安装**：`requestWrapColumns` / `requestTabWidth` 增加按 `tabId`+值的 in-flight 去重（`pendingWrapRequest` / `pendingTabWidthRequest`），合并与编辑器视图在同一帧的重复请求不再启动第二次 Rust 重建；失败/完成后清除，重试路径仍可重新登记。
