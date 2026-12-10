@@ -76,10 +76,16 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { showSettings = true },
                         )
                         if (showSettings) {
-                            SettingsRoute(
-                                viewModel = viewModel,
-                                onClose = { showSettings = false },
-                            )
+                            // T-0049: an opaque backdrop is essential. The settings
+                            // NavHost fades between its two pages; without this Surface
+                            // the semi-transparent page would blend with the editor
+                            // underneath and reveal it during the transition.
+                            Surface(modifier = Modifier.fillMaxSize()) {
+                                SettingsRoute(
+                                    viewModel = viewModel,
+                                    onClose = { showSettings = false },
+                                )
+                            }
                         }
                     }
                 }

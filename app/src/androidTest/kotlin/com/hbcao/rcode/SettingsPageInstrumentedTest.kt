@@ -196,7 +196,7 @@ class SettingsPageInstrumentedTest {
         return node.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString(separator = "") { it.text }
     }
 
-    private fun sizeText(sizeSp: Int): String = composeRule.activity.getString(R.string.editor_settings_font_size_value, sizeSp)
+    private fun sizeText(sizeSp: Int): String = composeRule.activity.getString(R.string.settings_font_size_value, sizeSp)
 
     private companion object {
         /** More than enough for a DataStore round trip on a slow emulator. */

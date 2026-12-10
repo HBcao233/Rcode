@@ -117,5 +117,5 @@ class EditorSettingsMenuTest {
         composeRule.waitForIdle()
     }
 
-    private fun sizeText(sizeSp: Int): String = composeRule.activity.getString(R.string.editor_settings_font_size_value, sizeSp)
+    private fun sizeText(sizeSp: Int): String = composeRule.activity.getString(R.string.settings_font_size_value, sizeSp)
 }
