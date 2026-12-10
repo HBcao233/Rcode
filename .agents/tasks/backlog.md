@@ -189,6 +189,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
 - [ ] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
+  - 任务单 `T-0049-settings-page.md` - **待确认**（Q-T49-4：换行符显示/智能 HOME 是否留在本任务；其余为实现细节），草稿分支 `docs/m2-t49-settings-page-task`，实现分支建议 `feat/m2-t49-settings-page`
   - 注：存储层已由 T-0048 提供（`platform/settings` + `state/SettingsRepository`，键与默认值已定）。按 ADR-0008，`MoreMenu → Settings` 设置页**只读写全局层**；`EditorMenu`（T-0021）保持会话层、只改内存、**不得写 DataStore**。旧表述“把 M1 会话内设置改为读存储”已被 ADR-0008 取代：应实现“默认 → 全局 → 会话”的合并与两个入口的分层写入。
   - 范围：`MoreMenu → Settings` 设置页：字号滑杆/步进、字体（若 Q27 决定支持）、行号与软换行开关、Tab 设置（消费 T-0064 的行为）、换行符显示（LF/CRLF，T-0009 遗留）；实现 ADR-0008 的合并基础设施（全局 `Flow` + **按 `tabId` 的会话覆盖**）、设置页写全局；设置页显示全局值，并提示“当前标签有临时修改”（具体 UI 自定）。`EditorMenu` 的 per-tab 会话交互与验收归 **T-0066**；T-0049 不得先把会话覆盖实现成全局共享。
   - 包含：智能 HOME 开关（T-0029 Q-T29-3 遗留，若 Q 批准进 M2）。
