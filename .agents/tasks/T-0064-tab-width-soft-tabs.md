@@ -3,8 +3,8 @@
 - **ID**：T-0064
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Review
-- **负责人**：deepseek-v4p1-flash-1017 (high)
+- **状态**：Reviewed
+- **负责人**：deepseek-v4p1-flash-1017 (max)
 - **分支**：`feat/m2-t64-tab-width-soft-tabs`（任务单分支 `docs/m2-t64-tab-width-soft-tabs-task`）
 - **依赖**：T-0048（`tab_width` / `soft_tabs` 键、默认值 4 / `true`、范围 1..8 已落地）；**ADR-0007**（新增，取代 ADR-0003 §1 的 `tab = 4` 条款，见 Q-T64-1）；**ADR-0008**（设置分层：默认 → 全局 → 工作区（M3 预留）→ 会话；本任务只消费全局基线）；T-0037 / T-0038（每标签一个 `EditorSession`、标签切换时序）；ADR-0005 §3（视图设置只立即应用活动标签，后台标签激活时安装）；反向被 T-0049 依赖
 - **涉及模块**：`core/crates/rcode-buffer`（`wrap`、`VisualIndex`）、`core/crates/rcode-ffi`（`EditorSession` 新方法）、`app/editor`、`app/state`、`app/ui/MainScreen`、`platform/settings`（只读消费，不改存储层）
