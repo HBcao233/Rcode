@@ -7,6 +7,8 @@ import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
 import com.hbcao.rcode.platform.draft.DraftWriteResult
+import com.hbcao.rcode.platform.session.SessionSnapshot
+import com.hbcao.rcode.platform.session.SessionSnapshotStore
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -100,6 +102,24 @@ class MainViewModelSettingsTest {
         override suspend fun deleteExpired(nowMillis: Long) = Unit
     }
 
+    /** Counts snapshot calls, so a session-only change cannot touch the tab snapshot. */
+    private class CountingSnapshotStore : SessionSnapshotStore {
+        var reads: Int = 0
+            private set
+        var writes: Int = 0
+            private set
+
+        override suspend fun read(): SessionSnapshot? {
+            reads++
+            return null
+        }
+
+        override suspend fun write(snapshot: SessionSnapshot): Boolean {
+            writes++
+            return true
+        }
+    }
+
     private class Factory(
         private val initial: FakeEditorSession,
     ) : EditorSessionFactory {
@@ -133,6 +153,7 @@ class MainViewModelSettingsTest {
         repository: FakeSettingsRepository?,
         factory: Factory = Factory(FakeEditorSession()),
         draftStore: DraftStore? = null,
+        snapshotStore: SessionSnapshotStore? = null,
     ): MainViewModel {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         return MainViewModel(
@@ -143,6 +164,7 @@ class MainViewModelSettingsTest {
             workDispatcher = dispatcher,
             ioDispatcher = dispatcher,
             draftStore = draftStore,
+            snapshotStore = snapshotStore,
             settingsRepository = repository,
         )
     }
@@ -279,11 +301,15 @@ class MainViewModelSettingsTest {
         runTest {
             val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 18, lineNumbers = true))
             val drafts = CountingDraftStore()
-            val viewModel = newViewModel(repository, draftStore = drafts)
+            val snapshots = CountingSnapshotStore()
+            val viewModel = newViewModel(repository, draftStore = drafts, snapshotStore = snapshots)
             advanceUntilIdle()
-            // Startup recovery may read the draft store; only changes after it matter.
+            // Startup recovery may read the stores and schedule one snapshot; only
+            // changes after it matter.
             val readsAfterStartup = drafts.reads
             val writesAfterStartup = drafts.writes
+            val snapshotReadsAfterStartup = snapshots.reads
+            val snapshotWritesAfterStartup = snapshots.writes
 
             viewModel.decreaseTextSize()
             viewModel.increaseTextSize()
@@ -295,6 +321,8 @@ class MainViewModelSettingsTest {
             assertEquals(writesAfterStartup, drafts.writes)
             assertEquals(readsAfterStartup, drafts.reads)
             assertEquals(0, drafts.deletes)
+            assertEquals(snapshotReadsAfterStartup, snapshots.reads)
+            assertEquals(snapshotWritesAfterStartup, snapshots.writes)
         }
 
     @Test
