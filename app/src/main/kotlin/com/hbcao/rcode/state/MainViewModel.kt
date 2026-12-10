@@ -40,10 +40,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -87,9 +89,10 @@ class MainViewModel(
      */
     private val snapshotStore: SessionSnapshotStore? = null,
     /**
-     * Persisted settings (T-0048). T-0064 reads only `tab_width` / `soft_tabs` as the
-     * global baseline and never calls a setter; `null` keeps the in-memory defaults,
-     * which is what most JVM tests use. T-0049 owns the settings UI and session merge.
+     * Persisted settings (T-0048). T-0049 reads the whole global layer and merges it
+     * with the active tab's in-memory overrides; the editor still never calls a setter,
+     * only the settings page does. `null` keeps the in-memory defaults, which is what
+     * most JVM tests use.
      */
     private val settingsRepository: SettingsRepository? = null,
 ) : ViewModel() {
@@ -173,12 +176,37 @@ class MainViewModel(
     val editHistoryState: StateFlow<EditHistoryState> = _editHistoryState.asStateFlow()
 
     /**
-     * Session-only editor view settings (T-0021, Q-T21-5): font size and line numbers.
-     * They survive rotation with this view model and reset when the process dies, like
-     * Q8 asks; nothing is persisted.
+     * Effective editor view settings of the active tab (T-0021, T-0049).
+     *
+     * They are the merge of the code defaults, the global layer and the active tab's
+     * in-memory overrides (ADR-0008 §1/§3); the runtime visual-index fields
+     * (`wrapColumns`, `wrapBuilding`, `installedTabWidth`) are preserved by the merge.
+     * Rotation keeps them with this view model, a process restart falls back to the
+     * global layer.
      */
     private val _editorViewSettings = MutableStateFlow(EditorViewSettings())
     val editorViewSettings: StateFlow<EditorViewSettings> = _editorViewSettings.asStateFlow()
+
+    /**
+     * Per-tab session overrides (ADR-0008 §1/§2, T-0049). The `Edit` menu writes here;
+     * the settings page never does. The container is memory-only and keyed by `tabId`.
+     */
+    private val tabSettingsOverrides = TabSettingsOverrides()
+
+    /**
+     * Global settings as stored (T-0048/T-0049): what the settings page shows and edits.
+     *
+     * It never contains a session override, so opening the page cannot accidentally
+     * write a temporary `Edit`-menu value back to DataStore (ADR-0008 §2).
+     */
+    private val _persistedSettings = MutableStateFlow(PersistedSettings())
+    val persistedSettings: StateFlow<PersistedSettings> = _persistedSettings.asStateFlow()
+
+    /** Session overrides of the active tab; the settings page shows its temporary hint. */
+    val activeTabSettingsOverrides: StateFlow<SettingsOverrides> =
+        combine(documentHost.activeTabId, tabSettingsOverrides.overrides) { tabId, overrides ->
+            overrides[tabId] ?: SettingsOverrides()
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsOverrides())
 
     /** Document the next in-place save writes to; `null` until a file is opened (T-0013). */
     val currentDocument: SavableDocument? get() = activeDocument.document
@@ -332,7 +360,7 @@ class MainViewModel(
         refreshEditHistory()
         documentHost.refresh()
         memoryPressureController.check()
-        observeTabSettings()
+        observeSettings()
         // V1/V5 (T-0023/T-0039): once the core version is on its way, restore the saved
         // tab set (or the newest draft on first upgrade) off the main thread; startup
         // never waits for the draft I/O.
@@ -342,28 +370,55 @@ class MainViewModel(
     }
 
     /**
-     * Reads the global `tab_width` / `soft_tabs` baseline (T-0064, ADR-0007, ADR-0008).
+     * Wires the settings layers (ADR-0008 §1/§3, T-0049).
      *
-     * Only these two keys are consumed here; every other persisted setting stays for
-     * T-0049. The editor never writes back, so a session-only change made through a
-     * menu cannot become a global setting by accident.
+     * The global layer arrives asynchronously from DataStore; the session layer is a
+     * per-tab in-memory map. The merge is recomputed for the **active** tab, so a
+     * session change and a global change both become the effective
+     * [editorViewSettings]. The editor never writes the repository: only the settings
+     * page does (ADR-0008 §2).
      */
-    private fun observeTabSettings() {
-        val repository = settingsRepository ?: return
-        viewModelScope.launch {
-            repository.settings
-                .map { it.tabWidth to it.softTabs }
-                .distinctUntilChanged()
-                .collect { (tabWidth, softTabs) ->
-                    val normalized = EditorViewSettings.normalizeTabWidth(tabWidth)
-                    _editorViewSettings.update {
-                        it.withTabWidth(normalized).withSoftTabs(softTabs)
-                    }
-                    if (normalized != activeDocument.installedTabWidth) {
-                        requestTabWidth(normalized)
-                    }
+    private fun observeSettings() {
+        settingsRepository?.let { repository ->
+            viewModelScope.launch {
+                repository.settings.collect { stored ->
+                    _persistedSettings.value = stored
                 }
+            }
         }
+        viewModelScope.launch {
+            combine(
+                _persistedSettings,
+                tabSettingsOverrides.overrides,
+                documentHost.activeTabId,
+            ) { global, overrides, tabId ->
+                SettingsMerge.merge(
+                    defaults = PersistedSettings(),
+                    global = global,
+                    overrides = overrides[tabId],
+                )
+            }.distinctUntilChanged()
+                .collect { merged -> applyEffectiveSettings(merged) }
+        }
+    }
+
+    /**
+     * Projects [merged] onto the active tab's settings (T-0049, ADR-0008 §3).
+     *
+     * The runtime visual-index fields are kept by [SettingsMerge.applyTo]. A soft-wrap
+     * change that turns wrapping off releases the Rust row index even when no editor
+     * view is attached (JVM tests, background tabs); a tab-width change goes through
+     * [requestTabWidth] so existing `\t` characters are laid out with the new width
+     * (ADR-0007 §5). Turning soft wrap on waits for the attached view to report its
+     * display width, exactly like [setSoftWrap] did before T-0049.
+     */
+    private fun applyEffectiveSettings(merged: PersistedSettings) {
+        val previous = _editorViewSettings.value
+        val next = SettingsMerge.applyTo(previous, merged)
+        if (next == previous) return
+        _editorViewSettings.value = next
+        if (previous.softWrap && !next.softWrap) requestWrapColumns(0)
+        if (next.tabWidth != activeDocument.installedTabWidth) requestTabWidth(next.tabWidth)
     }
 
     /** Creates the per-tab autosave controller after the session was installed. */
@@ -575,41 +630,85 @@ class MainViewModel(
 
     // endregion
 
-    // region editor view settings (T-0021)
+    // region editor view settings (T-0021 / T-0049)
 
     /** `A−` in the Edit menu: one point smaller, clamped at 8 sp (Q-T21-1). */
     fun decreaseTextSize() {
-        _editorViewSettings.update { it.decreasedTextSize() }
+        val tabId = activeTabId.value
+        val current = tabSettingsOverrides.of(tabId).textSizeSp ?: _editorViewSettings.value.textSizeSp
+        tabSettingsOverrides.setTextSizeSp(tabId, current - 1)
     }
 
     /** `A+` in the Edit menu: one point larger, clamped at 32 sp. */
     fun increaseTextSize() {
-        _editorViewSettings.update { it.increasedTextSize() }
-    }
-
-    /** Sets the font size from an arbitrary value; normalized by [EditorViewSettings]. */
-    fun setTextSizeSp(textSizeSp: Float) {
-        _editorViewSettings.update { it.withTextSize(textSizeSp) }
-    }
-
-    /** Shows or hides the line-number gutter (Q-T21-2). */
-    fun setLineNumbersVisible(visible: Boolean) {
-        _editorViewSettings.update { it.withLineNumbers(visible) }
+        val tabId = activeTabId.value
+        val current = tabSettingsOverrides.of(tabId).textSizeSp ?: _editorViewSettings.value.textSizeSp
+        tabSettingsOverrides.setTextSizeSp(tabId, current + 1)
     }
 
     /**
-     * Turns soft wrap on or off (T-0034, Q7).
+     * Session layer: sets the font size of the active tab only (ADR-0008 §2).
+     * The settings page uses [setGlobalTextSizeSp] instead.
+     */
+    fun setTextSizeSp(textSizeSp: Float) {
+        tabSettingsOverrides.setTextSizeSp(activeTabId.value, PersistedSettings.normalizeTextSize(textSizeSp))
+    }
+
+    /** Session layer: shows or hides the line-number gutter of the active tab (Q-T21-2). */
+    fun setLineNumbersVisible(visible: Boolean) {
+        tabSettingsOverrides.setLineNumbers(activeTabId.value, visible)
+    }
+
+    /**
+     * Session layer: turns soft wrap of the active tab on or off (T-0034, Q7).
      *
-     * Turning it off installs `columns_per_row = 0` synchronously in a background
-     * coroutine. Turning it on waits for the editor view to report the display width
-     * (it owns the `Paint` metrics) through [requestWrapColumns], which then rebuilds
-     * the Rust visual index off the UI thread (ADR-0003 §5).
+     * Turning it off releases the Rust row index in [applyEffectiveSettings]; turning
+     * it on waits for the editor view to report the display width (ADR-0003 §5), exactly
+     * like the pre-T-0049 path.
      */
     fun setSoftWrap(enabled: Boolean) {
-        val wasEnabled = _editorViewSettings.value.softWrap
-        _editorViewSettings.update { it.withSoftWrap(enabled) }
-        if (wasEnabled && !enabled) requestWrapColumns(0)
+        tabSettingsOverrides.setSoftWrap(activeTabId.value, enabled)
     }
+
+    // endregion
+
+    // region settings page (T-0049)
+
+    /**
+     * Settings-page writes (ADR-0008 §2). Each call changes exactly one **global** key
+     * through the repository; the page always displays the stored Flow value, so a
+     * failed write leaves the old value visible instead of an optimistic wrong one.
+     * None of these touch the session overrides.
+     */
+    fun setGlobalTextSizeSp(textSizeSp: Int) = writeSettings { it.setTextSizeSp(textSizeSp) }
+
+    /** Settings page: stores the global line-number visibility. */
+    fun setGlobalLineNumbers(enabled: Boolean) = writeSettings { it.setLineNumbers(enabled) }
+
+    /** Settings page: stores the global soft-wrap flag. */
+    fun setGlobalSoftWrap(enabled: Boolean) = writeSettings { it.setSoftWrap(enabled) }
+
+    /** Settings page: stores the global tab width (T-0064 owns the behaviour). */
+    fun setGlobalTabWidth(tabWidth: Int) = writeSettings { it.setTabWidth(tabWidth) }
+
+    /** Settings page: stores the global Tab-key policy (T-0064 owns the behaviour). */
+    fun setGlobalSoftTabs(enabled: Boolean) = writeSettings { it.setSoftTabs(enabled) }
+
+    /** Runs one repository write off the UI thread; failures are logged, never fatal. */
+    private fun writeSettings(write: suspend (SettingsRepository) -> Unit) {
+        val repository = settingsRepository ?: return
+        viewModelScope.launch {
+            try {
+                write(repository)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("settings: write failed", e)
+            }
+        }
+    }
+
+    // endregion
 
     /**
      * Rebuilds the visual index for [columnsPerRow] on the background dispatcher and
@@ -1122,6 +1221,9 @@ class MainViewModel(
         // the cancelled pass exits (ADR-0005 §4). The draft is deleted below, so the
         // autosave timer is cancelled instead of being allowed to rewrite it.
         tab.draftAutosave?.pause()
+        // T-0049: session overrides die with the tab (ADR-0008 §1); T-0066 owns the
+        // switch/restore UI acceptance for them.
+        tabSettingsOverrides.clear(tabId)
         closingSessions += tab.session
         syntaxHighlight.onDocumentClosed(tab.session)
         val draftTabId = tab.tabId

@@ -1,0 +1,324 @@
+package com.hbcao.rcode.state
+
+import com.hbcao.rcode.bridge.CoreBridge
+import com.hbcao.rcode.editor.EditorSessionApi
+import com.hbcao.rcode.editor.FakeEditorSession
+import com.hbcao.rcode.platform.draft.DraftMetadata
+import com.hbcao.rcode.platform.draft.DraftRecord
+import com.hbcao.rcode.platform.draft.DraftStore
+import com.hbcao.rcode.platform.draft.DraftWriteResult
+import com.hbcao.rcode.state.session.EditorSessionFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * T-0049: the settings page's global layer and the active tab's session merge.
+ *
+ * The fake repository counts every setter per key, so the tests can prove that the
+ * page writes exactly one global key per action, and that the `Edit`-menu path never
+ * writes storage or the draft store (ADR-0008 §2).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModelSettingsTest {
+    private class FakeBridge : CoreBridge {
+        override fun ping(): String = "rcode-core 0.1.0"
+    }
+
+    private class FakeSettingsRepository(
+        initial: PersistedSettings = PersistedSettings(),
+    ) : SettingsRepository {
+        val state = MutableStateFlow(initial)
+        override val settings: Flow<PersistedSettings> get() = state
+
+        /** Setter call counts by key name; T-0049 must write one key per action. */
+        val writes: MutableMap<String, Int> = mutableMapOf()
+
+        val totalWrites: Int get() = writes.values.sum()
+
+        fun emit(settings: PersistedSettings) {
+            state.value = settings
+        }
+
+        private fun record(key: String) {
+            writes[key] = (writes[key] ?: 0) + 1
+        }
+
+        override suspend fun setTextSizeSp(textSizeSp: Int) = record("textSizeSp")
+
+        override suspend fun setLineNumbers(enabled: Boolean) = record("lineNumbers")
+
+        override suspend fun setSoftWrap(enabled: Boolean) = record("softWrap")
+
+        override suspend fun setFontFamily(fontFamily: String) = record("fontFamily")
+
+        override suspend fun setTabWidth(tabWidth: Int) = record("tabWidth")
+
+        override suspend fun setSoftTabs(enabled: Boolean) = record("softTabs")
+
+        override suspend fun setThemeMode(mode: ThemeMode) = record("themeMode")
+    }
+
+    /** Counts every call, so a session-only change cannot touch the draft store. */
+    private class CountingDraftStore : DraftStore {
+        var writes: Int = 0
+            private set
+        var reads: Int = 0
+            private set
+        var deletes: Int = 0
+            private set
+
+        override suspend fun write(record: DraftRecord): DraftWriteResult {
+            writes++
+            return DraftWriteResult.Skipped(record.documentVersion)
+        }
+
+        override suspend fun read(tabId: Long): DraftRecord? {
+            reads++
+            return null
+        }
+
+        override suspend fun list(): List<DraftMetadata> = emptyList()
+
+        override suspend fun delete(tabId: Long) {
+            deletes++
+        }
+
+        override suspend fun deleteExpired(nowMillis: Long) = Unit
+    }
+
+    private class Factory(
+        private val initial: FakeEditorSession,
+    ) : EditorSessionFactory {
+        val created = mutableListOf<FakeEditorSession>()
+        private var handedOutInitial = false
+
+        override fun create(): EditorSessionApi {
+            val session =
+                if (!handedOutInitial) {
+                    handedOutInitial = true
+                    initial
+                } else {
+                    FakeEditorSession()
+                }
+            created += session
+            return session
+        }
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun TestScope.newViewModel(
+        repository: FakeSettingsRepository?,
+        factory: Factory = Factory(FakeEditorSession()),
+        draftStore: DraftStore? = null,
+    ): MainViewModel {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        return MainViewModel(
+            bridge = FakeBridge(),
+            sessionFactory = factory,
+            documentIo = FakeDocumentIo(),
+            documentSaver = FakeDocumentSaver(),
+            workDispatcher = dispatcher,
+            ioDispatcher = dispatcher,
+            draftStore = draftStore,
+            settingsRepository = repository,
+        )
+    }
+
+    @Test
+    fun `the settings page sees the global value while the tab keeps its override`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 20, lineNumbers = false))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            // The Edit menu changes the active tab's session value only.
+            viewModel.setTextSizeSp(12f)
+            viewModel.setLineNumbersVisible(true)
+            advanceUntilIdle()
+
+            assertEquals(12, viewModel.editorViewSettings.value.textSizeSp)
+            assertTrue(viewModel.editorViewSettings.value.lineNumbers)
+            assertEquals(20, viewModel.persistedSettings.value.textSizeSp)
+            assertFalse(viewModel.persistedSettings.value.lineNumbers)
+            assertEquals(12, viewModel.activeTabSettingsOverrides.value.textSizeSp)
+            assertEquals(true, viewModel.activeTabSettingsOverrides.value.lineNumbers)
+            assertEquals(0, repository.totalWrites)
+        }
+
+    @Test
+    fun `each settings page action writes exactly one global key`() =
+        runTest {
+            val repository = FakeSettingsRepository()
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.setGlobalTextSizeSp(20)
+            viewModel.setGlobalLineNumbers(false)
+            viewModel.setGlobalSoftWrap(true)
+            viewModel.setGlobalTabWidth(6)
+            viewModel.setGlobalSoftTabs(false)
+            advanceUntilIdle()
+
+            assertEquals(1, repository.writes["textSizeSp"])
+            assertEquals(1, repository.writes["lineNumbers"])
+            assertEquals(1, repository.writes["softWrap"])
+            assertEquals(1, repository.writes["tabWidth"])
+            assertEquals(1, repository.writes["softTabs"])
+            assertEquals(5, repository.totalWrites)
+            assertEquals(null, repository.writes["fontFamily"])
+            assertEquals(null, repository.writes["themeMode"])
+        }
+
+    @Test
+    fun `a global write waits for the flow instead of changing the value optimistically`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 14))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.setGlobalTextSizeSp(28)
+            advanceUntilIdle()
+            // The fake does not emit after a write, so the displayed value is still the
+            // stored one; the page must not show an unconfirmed value.
+            assertEquals(14, viewModel.persistedSettings.value.textSizeSp)
+            assertEquals(14, viewModel.editorViewSettings.value.textSizeSp)
+
+            repository.emit(PersistedSettings(textSizeSp = 28))
+            advanceUntilIdle()
+            assertEquals(28, viewModel.persistedSettings.value.textSizeSp)
+            assertEquals(28, viewModel.editorViewSettings.value.textSizeSp)
+        }
+
+    @Test
+    fun `keys without an override follow the global flow while overridden keys do not`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 14, lineNumbers = true, softWrap = false))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.setTextSizeSp(22f)
+            advanceUntilIdle()
+
+            repository.emit(PersistedSettings(textSizeSp = 18, lineNumbers = false, softWrap = true))
+            advanceUntilIdle()
+
+            val effective = viewModel.editorViewSettings.value
+            assertEquals(22, effective.textSizeSp)
+            assertFalse(effective.lineNumbers)
+            assertTrue(effective.softWrap)
+            // The page still reads the global layer, not the override.
+            assertEquals(18, viewModel.persistedSettings.value.textSizeSp)
+        }
+
+    @Test
+    fun `tab width changes install once and are idempotent`() =
+        runTest {
+            val repository = FakeSettingsRepository()
+            val factory = Factory(FakeEditorSession())
+            val viewModel = newViewModel(repository, factory)
+            advanceUntilIdle()
+            val session = factory.created.first()
+            assertEquals(emptyList<Int>(), session.setTabWidthCalls)
+
+            repository.emit(PersistedSettings(tabWidth = 6))
+            advanceUntilIdle()
+            assertEquals(listOf(6), session.setTabWidthCalls)
+            assertEquals(6, viewModel.editorViewSettings.value.tabWidth)
+            assertEquals(6, viewModel.editorViewSettings.value.installedTabWidth)
+
+            // A duplicate emission must not start another install.
+            repository.emit(PersistedSettings(tabWidth = 6))
+            advanceUntilIdle()
+            assertEquals(listOf(6), session.setTabWidthCalls)
+        }
+
+    @Test
+    fun `turning soft wrap off goes through the wrap column path`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(softWrap = true))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.requestWrapColumns(40)
+            advanceUntilIdle()
+            assertEquals(40, viewModel.editorViewSettings.value.wrapColumns)
+            assertTrue(viewModel.editorViewSettings.value.softWrap)
+
+            repository.emit(PersistedSettings(softWrap = false))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.editorViewSettings.value.softWrap)
+            assertEquals(0, viewModel.editorViewSettings.value.wrapColumns)
+        }
+
+    @Test
+    fun `the Edit menu path never writes the repository the draft store or the snapshot`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 18, lineNumbers = true))
+            val drafts = CountingDraftStore()
+            val viewModel = newViewModel(repository, draftStore = drafts)
+            advanceUntilIdle()
+            // Startup recovery may read the draft store; only changes after it matter.
+            val readsAfterStartup = drafts.reads
+            val writesAfterStartup = drafts.writes
+
+            viewModel.decreaseTextSize()
+            viewModel.increaseTextSize()
+            viewModel.setLineNumbersVisible(false)
+            viewModel.setSoftWrap(true)
+            advanceUntilIdle()
+
+            assertEquals(0, repository.totalWrites)
+            assertEquals(writesAfterStartup, drafts.writes)
+            assertEquals(readsAfterStartup, drafts.reads)
+            assertEquals(0, drafts.deletes)
+        }
+
+    @Test
+    fun `closing a tab releases its session overrides`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(textSizeSp = 16))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+            val firstTab = viewModel.activeTabId.value
+
+            viewModel.newTab()
+            advanceUntilIdle()
+            val secondTab = viewModel.activeTabId.value
+            viewModel.decreaseTextSize()
+            advanceUntilIdle()
+            assertEquals(15, viewModel.editorViewSettings.value.textSizeSp)
+            assertEquals(15, viewModel.activeTabSettingsOverrides.value.textSizeSp)
+
+            viewModel.requestCloseTab(secondTab)
+            advanceUntilIdle()
+
+            assertEquals(firstTab, viewModel.activeTabId.value)
+            assertTrue(viewModel.activeTabSettingsOverrides.value.isEmpty)
+            assertEquals(16, viewModel.editorViewSettings.value.textSizeSp)
+            assertEquals(0, repository.totalWrites)
+        }
+}
