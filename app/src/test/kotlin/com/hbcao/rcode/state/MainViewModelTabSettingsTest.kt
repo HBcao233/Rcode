@@ -243,6 +243,28 @@ class MainViewModelTabSettingsTest {
         }
 
     @Test
+    fun `an incomplete tab install keeps the old width and retries when idle`() =
+        runTest {
+            val repository = FakeSettingsRepository()
+            val factory = Factory(FakeEditorSession())
+            val viewModel = newViewModel(repository, factory)
+            advanceUntilIdle()
+            val session = factory.created.first()
+            // The first Rust rebuild reports `complete = false` (text moved on).
+            session.failNextTabWidth = true
+
+            repository.emit(PersistedSettings(tabWidth = 6))
+            advanceUntilIdle()
+
+            // The failed attempt installed nothing; the idle retry then succeeded.
+            assertEquals(listOf(6, 6), session.setTabWidthCalls)
+            assertEquals(6, session.tabWidth)
+            assertEquals(6, viewModel.editorViewSettings.value.installedTabWidth)
+            assertEquals(6, viewModel.editorViewSettings.value.tabWidth)
+            assertEquals(0, repository.writeCalls)
+        }
+
+    @Test
     fun `without a repository the defaults stay and no session is touched`() =
         runTest {
             val factory = Factory(FakeEditorSession())

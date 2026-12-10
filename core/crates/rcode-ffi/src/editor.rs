@@ -734,6 +734,22 @@ struct Doc {
     highlight: Option<HighlightCache>,
 }
 
+/// `true` when a visual-index rebuild that started from `(version, generation)` may
+/// still be installed (ADR-0007 §5).
+///
+/// Both [`EditorSession::set_wrap_columns`] and [`EditorSession::set_tab_width`]
+/// rebuild without the lock, so by the time they reacquire it either a text edit
+/// (`version`) or another visual-setting install (`visual_generation`) may have moved
+/// on. In that case the rebuilt index was built from stale inputs and must be dropped.
+fn visual_install_is_current(
+    version: u64,
+    current_version: u64,
+    generation: u64,
+    current_generation: u64,
+) -> bool {
+    version == current_version && generation == current_generation
+}
+
 impl Doc {
     fn new() -> Self {
         Self {
@@ -1762,7 +1778,12 @@ impl EditorSession {
             rebuilt.rebuild(&snapshot);
             drop(snapshot);
             let mut doc = self.lock();
-            if doc.buffer.version() != version || doc.visual_generation != generation {
+            if !visual_install_is_current(
+                version,
+                doc.buffer.version(),
+                generation,
+                doc.visual_generation,
+            ) {
                 // Typing or another visual-setting change happened during the rebuild.
                 continue;
             }
@@ -1825,7 +1846,12 @@ impl EditorSession {
             rebuilt.rebuild(&snapshot);
             drop(snapshot);
             let mut doc = self.lock();
-            if doc.buffer.version() != version || doc.visual_generation != generation {
+            if !visual_install_is_current(
+                version,
+                doc.buffer.version(),
+                generation,
+                doc.visual_generation,
+            ) {
                 // Typing or another visual-setting change happened during the rebuild.
                 continue;
             }
@@ -2309,6 +2335,64 @@ mod tests {
         assert!(session.set_wrap_columns(8).complete);
         assert_eq!(session.visual_row_count(), 1);
         assert_eq!(session.viewport(0, 1).lines[0].display_columns, 8);
+    }
+
+    #[test]
+    fn a_rebuild_is_discarded_when_the_text_or_a_visual_install_moves_on() {
+        assert!(visual_install_is_current(7, 7, 3, 3));
+        // Typing during the rebuild.
+        assert!(!visual_install_is_current(7, 8, 3, 3));
+        // Another set_wrap_columns / set_tab_width installed first.
+        assert!(!visual_install_is_current(7, 7, 3, 4));
+        // Both moved on.
+        assert!(!visual_install_is_current(7, 8, 3, 4));
+    }
+
+    #[test]
+    fn a_tab_width_rebuild_loses_to_typing_and_reports_incomplete() {
+        // Line 0 never changes, so its display width measures the *installed* tab
+        // width even while the rest of the document grows.
+        let mut text = String::from("\t\t\t\t\n");
+        text.push_str(&"\t\t\t\t\n".repeat(5_000));
+        let session = session_with(&text);
+        assert!(session.set_wrap_columns(80).complete);
+        let before = session.viewport(0, 1).lines[0].display_columns;
+        assert_eq!(before, 16);
+
+        // Keep the version moving for the whole call, so every rebuild attempt is
+        // invalidated between its snapshot and its install. The writer signals that it
+        // is already running before the rebuild starts, so the race cannot be missed.
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = {
+            let session = Arc::clone(&session);
+            let stop = Arc::clone(&stop);
+            let started = Arc::clone(&started);
+            std::thread::spawn(move || {
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    // A paired insert/delete keeps the document size (and so the final
+                    // rebuild) stable while every edit still bumps the version.
+                    session.insert_text("\n".to_string());
+                    session.delete_backward();
+                }
+            })
+        };
+        while !started.load(std::sync::atomic::Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        let result = session.set_tab_width(8);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(writer.join().is_ok(), "the typing thread panicked");
+
+        // No attempt could install: the old width is still the one in effect.
+        assert!(!result.complete);
+        assert_eq!(result.installed_tab_width, 4);
+        assert_eq!(session.viewport(0, 1).lines[0].display_columns, before);
+
+        // The caller retries when idle and that install succeeds.
+        assert!(session.set_tab_width(8).complete);
+        assert_eq!(session.viewport(0, 1).lines[0].display_columns, 32);
     }
 
     #[test]

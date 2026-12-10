@@ -411,7 +411,7 @@ class FakeEditorSession(
                     index = index,
                     startByte = Utf8Offsets.utf8Length(document.substring(0, start)),
                     text = document.substring(start, end),
-                    displayColumns = if (wrapColumns > 0) document.substring(start, end).length else 0,
+                    displayColumns = if (wrapColumns > 0) fakeDisplayColumns(document.substring(start, end), tabWidth) else 0,
                     visualRows =
                         if (wrapColumns <= 0) {
                             1
@@ -496,6 +496,12 @@ class FakeEditorSession(
     /** Every width passed to [setTabWidth], in order (T-0064 test hook). */
     val setTabWidthCalls: MutableList<Int> = mutableListOf()
 
+    /**
+     * When `true`, the next [setTabWidth] reports `complete = false` and installs
+     * nothing, like a Rust rebuild that lost to typing (T-0064 test hook).
+     */
+    var failNextTabWidth: Boolean = false
+
     override fun setWrapColumns(columnsPerRow: Int): WrapUpdateResult {
         wrapColumns = columnsPerRow.coerceAtLeast(0)
         return WrapUpdateResult(
@@ -506,13 +512,37 @@ class FakeEditorSession(
     }
 
     override fun setTabWidth(tabWidth: Int): TabUpdateResult {
-        this.tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
-        setTabWidthCalls += this.tabWidth
+        val normalized = EditorViewSettings.normalizeTabWidth(tabWidth)
+        setTabWidthCalls += normalized
+        if (failNextTabWidth) {
+            failNextTabWidth = false
+            return TabUpdateResult(
+                installedTabWidth = this.tabWidth,
+                version = documentVersion,
+                complete = false,
+            )
+        }
+        this.tabWidth = normalized
         return TabUpdateResult(
-            installedTabWidth = this.tabWidth,
+            installedTabWidth = normalized,
             version = documentVersion,
             complete = true,
         )
+    }
+
+    /** Columns of [text] on the fake's grid: a tab is [tabWidth] columns, else one. */
+    private fun fakeDisplayColumns(
+        text: String,
+        tabWidth: Int,
+    ): Int {
+        var columns = 0
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            columns += if (codePoint == '\t'.code) tabWidth else 1
+            index += Character.charCount(codePoint)
+        }
+        return columns
     }
 
     override fun visualRowCount(): Int = rowsPerLine().sum()
