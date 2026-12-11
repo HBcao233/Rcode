@@ -6,13 +6,15 @@ import com.hbcao.rcode.editor.HighlightKind
 /**
  * Colours of the 18 syntax categories plus the default text colour (T-0020).
  *
- * M1 uses one light palette with no font styles: bold and italic for Markdown
- * emphasis are M2. Every field is a plain ARGB `Int` so the custom editor view can
- * hand it to a `Paint` without allocation. [colorFor] is exhaustive over
- * [HighlightKind], so adding a category fails compilation until a colour exists.
+ * M1 used one light palette with no font styles; T-0050 adds the dark palette and
+ * `ThemePalettes.kt` owns both (bold/italic Markdown styles are T-0072, not this
+ * task). Every field is a plain ARGB `Int` so the custom editor view can hand it to a
+ * `Paint` without allocation. [colorFor] is exhaustive over [HighlightKind], so adding
+ * a category fails compilation until a colour exists.
  *
  * [fallback] is the document's normal text colour; [other] defaults to it so
- * "highlighted, but with no better category" looks like plain text.
+ * "highlighted, but with no better category" looks like plain text. The default value
+ * of [fallback] is the light palette's text colour; the dark palette passes its own.
  */
 @Immutable
 data class SyntaxColors(
