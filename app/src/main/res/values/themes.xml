@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      T-0050 / Q-T50-4: platform theme for the cold-start window only. Compose's
+      RcodeTheme supplies every surface after the first frame; inheriting the light
+      platform theme keeps the launch window light when the system is in light mode.
+      values-night/themes.xml overrides it with the dark parent so a dark system never
+      flashes a white window.
+    -->
+    <style name="RcodeTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>

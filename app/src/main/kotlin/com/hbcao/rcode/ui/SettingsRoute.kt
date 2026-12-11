@@ -21,10 +21,11 @@ import com.hbcao.rcode.state.MainViewModel
 /** Duration of the settings page cross-fade; the navigation default (700 ms) felt slow. */
 private const val SETTINGS_TRANSITION_MILLIS = 300
 
-/** Routes of the T-0049 settings overlay; no arguments, so plain string routes are enough. */
+/** Routes of the T-0049/T-0050 settings overlay; no arguments, so plain strings suffice. */
 private object SettingsRoutes {
     const val HOME: String = "settings"
     const val EDITOR: String = "settings/editor"
+    const val THEME: String = "settings/theme"
 }
 
 /**
@@ -74,6 +75,9 @@ fun SettingsRoute(
                 onOpenEditorSettings = {
                     navController.navigate(SettingsRoutes.EDITOR) { launchSingleTop = true }
                 },
+                onOpenTheme = {
+                    navController.navigate(SettingsRoutes.THEME) { launchSingleTop = true }
+                },
             )
         }
         composable(SettingsRoutes.EDITOR) {
@@ -86,6 +90,13 @@ fun SettingsRoute(
                 onSoftWrapChange = viewModel::setGlobalSoftWrap,
                 onTabWidthStep = viewModel::stepGlobalTabWidth,
                 onSoftTabsChange = viewModel::setGlobalSoftTabs,
+            )
+        }
+        composable(SettingsRoutes.THEME) {
+            ThemeSettingsScreen(
+                settings = settings,
+                onBack = { navController.popBackStack() },
+                onThemeModeChange = viewModel::setGlobalThemeMode,
             )
         }
     }

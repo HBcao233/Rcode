@@ -952,6 +952,15 @@ class MainViewModel(
     /** Settings page: stores the global Tab-key policy (T-0064 owns the behaviour). */
     fun setGlobalSoftTabs(enabled: Boolean) = writeSettings { it.setSoftTabs(enabled) }
 
+    /**
+     * Settings page: stores the global theme selection (T-0050).
+     *
+     * Only this key is written, and only to the global layer (ADR-0008 §2): the theme
+     * has no per-tab override, and the editor applies it from the Flow, so nothing is
+     * changed optimistically here.
+     */
+    fun setGlobalThemeMode(mode: ThemeMode) = writeSettings { it.setThemeMode(mode) }
+
     private fun clearPendingTextSize(value: Int) {
         if (pendingTextSizeSp == value) pendingTextSizeSp = null
     }

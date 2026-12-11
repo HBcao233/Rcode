@@ -113,7 +113,7 @@
     <string name="settings_editor_settings_summary">字体、Tab 和编辑器显示</string>
     <string name="settings_section_custom">自定义</string>
     <string name="settings_theme">主题</string>
-    <string name="settings_theme_summary">应用主题、对比度和自定义颜色</string>
+    <string name="settings_theme_summary">浅色、深色或跟随系统</string>
     <string name="settings_section_about">关于 Rcode</string>
     <string name="settings_about">关于</string>
     <string name="settings_about_summary">版本号 %1$s</string>
@@ -163,4 +163,13 @@
     <string name="settings_rainbow_brackets">彩虹括号</string>
     <string name="settings_rainbow_brackets_summary">按嵌套深度为括号着色。</string>
     <string name="settings_temporary_overrides">当前标签有来自“编辑”菜单的临时修改；此页面修改的是全局设置。</string>
+    <string name="settings_theme_title">主题</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_system_summary">跟随系统的深浅色设置。</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_light_summary">始终使用浅色配色。</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_theme_dark_summary">始终使用深色配色。</string>
+    <string name="settings_theme_custom">自定义颜色</string>
+    <string name="settings_theme_custom_summary">自行选择颜色与对比度。</string>
 </resources>

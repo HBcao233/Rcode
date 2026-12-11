@@ -7,17 +7,21 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hbcao.rcode.bridge.UniffiCoreBridge
 import com.hbcao.rcode.bridge.UniffiEditorSession
 import com.hbcao.rcode.platform.CrashLog
@@ -31,6 +35,8 @@ import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.ui.MainScreen
 import com.hbcao.rcode.ui.SettingsRoute
+import com.hbcao.rcode.ui.theme.RcodeTheme
+import com.hbcao.rcode.ui.theme.resolveDarkTheme
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -62,7 +68,22 @@ class MainActivity : ComponentActivity() {
         // Q-T22-6: a single Back shows the hint, a second one within two seconds exits.
         onBackPressedDispatcher.addCallback(this, exitOnBack)
         setContent {
-            MaterialTheme {
+            // T-0050: the stored theme mode drives the palette; `SYSTEM` follows the
+            // `uiMode` configuration, so a system light/dark switch recomposes without
+            // rebuilding the editor (the palette is applied by `EditorView.setColors`).
+            val settings by viewModel.persistedSettings.collectAsStateWithLifecycle()
+            val darkTheme = resolveDarkTheme(settings.themeMode, isSystemInDarkTheme())
+            RcodeTheme(darkTheme = darkTheme) {
+                val view = LocalView.current
+                if (!view.isInEditMode) {
+                    // targetSdk 36 draws edge to edge; only the icon polarity is ours.
+                    SideEffect {
+                        WindowInsetsControllerCompat(window, view).apply {
+                            isAppearanceLightStatusBars = !darkTheme
+                            isAppearanceLightNavigationBars = !darkTheme
+                        }
+                    }
+                }
                 Surface {
                     // T-0049: the settings page is an overlay, so the editor stays
                     // composed underneath and keeps its viewport and caret (V6).
@@ -77,7 +98,7 @@ class MainActivity : ComponentActivity() {
                         )
                         if (showSettings) {
                             // T-0049: an opaque backdrop is essential. The settings
-                            // NavHost fades between its two pages; without this Surface
+                            // NavHost fades between its pages; without this Surface
                             // the semi-transparent page would blend with the editor
                             // underneath and reveal it during the transition.
                             Surface(modifier = Modifier.fillMaxSize()) {

@@ -55,6 +55,9 @@ class MainViewModelSettingsTest {
         /** Values of the tab-width writes, in order. */
         val writtenTabWidths: MutableList<Int> = mutableListOf()
 
+        /** Values of the theme writes, in order (T-0050). */
+        val writtenThemeModes: MutableList<ThemeMode> = mutableListOf()
+
         /** Makes every setter throw, to pin the pending-step reset on failure. */
         var failWrites: Boolean = false
 
@@ -87,7 +90,10 @@ class MainViewModelSettingsTest {
 
         override suspend fun setSoftTabs(enabled: Boolean) = record("softTabs")
 
-        override suspend fun setThemeMode(mode: ThemeMode) = record("themeMode")
+        override suspend fun setThemeMode(mode: ThemeMode) {
+            record("themeMode")
+            writtenThemeModes += mode
+        }
     }
 
     /** Counts every call, so a session-only change cannot touch the draft store. */
@@ -319,6 +325,40 @@ class MainViewModelSettingsTest {
             assertEquals(5, repository.totalWrites)
             assertEquals(null, repository.writes["fontFamily"])
             assertEquals(null, repository.writes["themeMode"])
+        }
+
+    @Test
+    fun `the theme page writes only the global theme key`() =
+        runTest {
+            val repository = FakeSettingsRepository()
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+
+            viewModel.setGlobalThemeMode(ThemeMode.DARK)
+            viewModel.setGlobalThemeMode(ThemeMode.LIGHT)
+            advanceUntilIdle()
+
+            // T-0050: one key only, never a session override (the theme has none).
+            assertEquals(listOf(ThemeMode.DARK, ThemeMode.LIGHT), repository.writtenThemeModes)
+            assertEquals(2, repository.totalWrites)
+            assertTrue(viewModel.activeTabSettingsOverrides.value.isEmpty)
+        }
+
+    @Test
+    fun `the stored theme reaches persistedSettings without touching the editor projection`() =
+        runTest {
+            val repository = FakeSettingsRepository()
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+            val editorSettingsBefore = viewModel.editorViewSettings.value
+
+            repository.emit(PersistedSettings(themeMode = ThemeMode.DARK))
+            advanceUntilIdle()
+
+            // The theme is applied by the Compose theme layer, not by EditorViewSettings.
+            assertEquals(ThemeMode.DARK, viewModel.persistedSettings.value.themeMode)
+            assertEquals(editorSettingsBefore, viewModel.editorViewSettings.value)
+            assertEquals(0, repository.totalWrites)
         }
 
     @Test

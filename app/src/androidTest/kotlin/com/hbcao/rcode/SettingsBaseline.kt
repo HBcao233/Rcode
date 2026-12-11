@@ -9,6 +9,7 @@ import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
 import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.state.PersistedSettings
 import com.hbcao.rcode.state.SettingsRepository
+import com.hbcao.rcode.state.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -48,18 +49,22 @@ object SettingsBaseline {
             repository.setSoftWrap(PersistedSettings.DEFAULT_SOFT_WRAP)
             repository.setTabWidth(PersistedSettings.DEFAULT_TAB_WIDTH)
             repository.setSoftTabs(PersistedSettings.DEFAULT_SOFT_TABS)
+            // T-0050: the theme lives in the same global layer and changes every surface,
+            // so a test that asserts on a palette must not inherit the previous one.
+            repository.setThemeMode(PersistedSettings().themeMode)
             withTimeout(TIMEOUT_MILLIS) { repository.settings.first { hasDefaultValues(it) } }
         }
         return repository
     }
 
-    /** `true` while the five keys [resetGlobalSettings] writes all hold their default. */
+    /** `true` while the six keys [resetGlobalSettings] writes all hold their default. */
     private fun hasDefaultValues(settings: PersistedSettings): Boolean =
         settings.textSizeSp == PersistedSettings.DEFAULT_TEXT_SIZE_SP &&
             settings.lineNumbers == PersistedSettings.DEFAULT_LINE_NUMBERS &&
             settings.softWrap == PersistedSettings.DEFAULT_SOFT_WRAP &&
             settings.tabWidth == PersistedSettings.DEFAULT_TAB_WIDTH &&
-            settings.softTabs == PersistedSettings.DEFAULT_SOFT_TABS
+            settings.softTabs == PersistedSettings.DEFAULT_SOFT_TABS &&
+            settings.themeMode == ThemeMode.DEFAULT
 
     /**
      * Text of the single node with [tag], or `null` while it is not composed or carries
@@ -78,6 +83,25 @@ object SettingsBaseline {
                 ?: return null
         if (SemanticsProperties.Text !in config) return null
         return config[SemanticsProperties.Text].joinToString(separator = "") { it.text }
+    }
+
+    /**
+     * Selected state of the selectable node with [tag], or `null` while it is not
+     * composed or carries no selection semantics (T-0050 theme radio rows).
+     */
+    fun isSelected(
+        nodes: SemanticsNodeInteractionsProvider,
+        tag: String,
+    ): Boolean? {
+        val config =
+            nodes
+                .onAllNodesWithTag(tag)
+                .fetchSemanticsNodes()
+                .firstOrNull()
+                ?.config
+                ?: return null
+        if (SemanticsProperties.Selected !in config) return null
+        return config[SemanticsProperties.Selected]
     }
 
     /**
