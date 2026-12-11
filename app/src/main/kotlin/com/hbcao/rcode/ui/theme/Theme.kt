@@ -26,18 +26,17 @@ fun resolveDarkTheme(
         ThemeMode.DARK -> true
     }
 
-fun colorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme) RcodeDarkColorScheme else RcodeLightColorScheme
+fun resolveColorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme) RcodeDarkColorScheme else RcodeLightColorScheme
 
 /**
  * T-0050: the app theme.
  *
- * [darkTheme] selects one of the two hand-written palettes (Q28: no dynamic colour, no
- * theme import). The Material scheme and the two editor palettes are always switched
- * together, so a page can never end up with light surfaces and a dark canvas. The
- * palette values live in `ThemePalettes.kt`; this file only wires them into Compose.
+ * The Material scheme and the two editor palettes are always switched together,
+ * so a page can never end up with light surfaces and a dark canvas.
  */
 @Composable
 fun RcodeTheme(
+    colorScheme: ColorScheme,
     darkTheme: Boolean,
     content: @Composable () -> Unit,
 ) {
@@ -48,7 +47,7 @@ fun RcodeTheme(
         LocalActionBarColors provides actionBarColors,
     ) {
         MaterialTheme(
-            colorScheme = colorScheme(darkTheme),
+            colorScheme = colorScheme,
             content = content,
         )
     }

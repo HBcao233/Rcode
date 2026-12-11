@@ -25,6 +25,7 @@ import com.hbcao.rcode.platform.draft.NoOpDraftStore
 import com.hbcao.rcode.platform.session.SessionSnapshot
 import com.hbcao.rcode.platform.session.SessionSnapshotStore
 import com.hbcao.rcode.platform.session.SessionTab
+import com.hbcao.rcode.platform.settings.ThemeLaunchHint
 import com.hbcao.rcode.state.session.DocumentSession
 import com.hbcao.rcode.state.session.DocumentSessionHost
 import com.hbcao.rcode.state.session.EditorSessionFactory
@@ -97,6 +98,18 @@ class MainViewModel(
      * most JVM tests use.
      */
     private val settingsRepository: SettingsRepository? = null,
+    /**
+     * Synchronous mirror of `theme_mode` for the first frame (T-0050). `null` in most
+     * JVM tests; the activity injects a file-backed hint so a dark setting does not
+     * flash the light palette before DataStore emits.
+     */
+    private val themeLaunchHint: ThemeLaunchHint? = null,
+    /**
+     * Theme mode read from [themeLaunchHint] before the settings Flow arrives.
+     * It only seeds [persistedSettings]; the Flow overwrites it (and fixes a stale
+     * hint) as soon as DataStore answers.
+     */
+    initialThemeMode: ThemeMode = ThemeMode.DEFAULT,
 ) : ViewModel() {
     /** Tabs in display order and the active one (ADR-0005 §1); T-0038 renders them. */
     private val documentHost = DocumentSessionHost(sessionFactory, logger = logger)
@@ -217,7 +230,7 @@ class MainViewModel(
      * It never contains a session override, so opening the page cannot accidentally
      * write a temporary `Edit`-menu value back to DataStore (ADR-0008 §2).
      */
-    private val _persistedSettings = MutableStateFlow(PersistedSettings())
+    private val _persistedSettings = MutableStateFlow(PersistedSettings(themeMode = initialThemeMode))
     val persistedSettings: StateFlow<PersistedSettings> = _persistedSettings.asStateFlow()
 
     /** Session overrides of the active tab; the settings page shows its temporary hint. */
@@ -434,6 +447,9 @@ class MainViewModel(
                 while (true) {
                     repository.settings.collect { stored ->
                         _persistedSettings.value = stored
+                        // T-0050: keep the first-frame hint in sync with the source of truth,
+                        // so the next cold start does not flash the wrong palette.
+                        themeLaunchHint?.write(stored.themeMode)
                         // A write this session made is now visible, so the steppers
                         // rebase on it instead of on their own pending value.
                         pendingTextSizeSp = null

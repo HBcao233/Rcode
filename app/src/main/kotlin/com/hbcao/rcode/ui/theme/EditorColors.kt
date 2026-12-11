@@ -84,10 +84,7 @@ val LightEditorColors: EditorColors =
     )
 
 /**
- * Dark editor palette (Q-T50-3).
- *
- * Every syntax colour is re-picked for `#211F26` instead of reusing the light values:
- * the light tints would fall under 4.5:1 on a dark canvas.
+ * Dark editor palette, One-Dark.
  */
 val DarkEditorColors: EditorColors =
     EditorColors(

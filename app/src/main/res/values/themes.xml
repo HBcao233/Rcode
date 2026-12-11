@@ -1,11 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      T-0050 / Q-T50-4: platform theme for the cold-start window only. Compose's
-      RcodeTheme supplies every surface after the first frame; inheriting the light
-      platform theme keeps the launch window light when the system is in light mode.
-      values-night/themes.xml overrides it with the dark parent so a dark system never
-      flashes a white window.
+      platform theme for the cold-start window only. Compose's
+      RcodeTheme supplies every surface after the first frame.
+
+      `RcodeTheme` follows the system light/dark setting.
+    
+      `RcodeTheme.Light` and `RcodeTheme.Dark` are the explicit variants MainActivity selects from the
+      synchronously-read theme hint, so a "dark" setting never flashes a white window
+      on a light system (and the other way round). Both variants are declared in
+      values/ and values-night/ so they resolve the same way in either configuration.
     -->
-    <style name="RcodeTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="RcodeTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FEF7FF</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="RcodeTheme.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FEF7FF</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="RcodeTheme.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#23272A</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

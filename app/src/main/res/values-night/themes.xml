@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- T-0050 / Q-T50-4: dark cold-start window (see values/themes.xml). -->
-    <style name="RcodeTheme" parent="@android:style/Theme.Material.NoActionBar" />
+    <!-- T-0050 / Q-T50-4: the system-dark variants (see values/themes.xml). -->
+    <style name="RcodeTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#23272A</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="RcodeTheme.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FEF7FF</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="RcodeTheme.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#23272A</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

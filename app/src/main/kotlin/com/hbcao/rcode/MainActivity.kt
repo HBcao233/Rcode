@@ -1,6 +1,7 @@
 package com.hbcao.rcode
 
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -33,17 +34,25 @@ import com.hbcao.rcode.platform.draft.FileDraftStore
 import com.hbcao.rcode.platform.session.FileSessionSnapshotStore
 import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
 import com.hbcao.rcode.platform.settings.SettingsDataStore
+import com.hbcao.rcode.platform.settings.ThemeLaunchHint
 import com.hbcao.rcode.state.MainViewModel
+import com.hbcao.rcode.state.ThemeMode
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.ui.MainScreen
 import com.hbcao.rcode.ui.settings.SettingsRoute
 import com.hbcao.rcode.ui.theme.RcodeTheme
-import com.hbcao.rcode.ui.theme.colorScheme
+import com.hbcao.rcode.ui.theme.resolveColorScheme
 import com.hbcao.rcode.ui.theme.resolveDarkTheme
 import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: MainViewModel
+
+    /** T-0050: first-frame theme (see [ThemeLaunchHint]), read before Compose starts. */
+    private var initialThemeMode: ThemeMode = ThemeMode.DEFAULT
+
+    /** T-0050: synchronous mirror of the stored theme mode, written by the view model. */
+    private lateinit var themeLaunchHint: ThemeLaunchHint
 
     /** Timestamp of the first Back press that showed the exit hint (Q-T22-6). */
     private var lastBackPressedAt = 0L
@@ -63,35 +72,46 @@ class MainActivity : ComponentActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // read the small theme mirror synchronously once per process, before
+        // the first composition; the settings Flow keeps it in sync afterwards.
+        themeLaunchHint = ThemeLaunchHint(this)
+        initialThemeMode = themeLaunchHint.read()
+
+        // For API < 31, override the manifest theme before super.onCreate()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            setTheme(launchThemeStyle(initialThemeMode))
+        }
+
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         // Debug only: writes uncaught exceptions where a file manager or Termux can
         // read them, so manual testing works without adb (see CrashLog).
         CrashLog.install(this)
-        viewModel = mainViewModel()
+
         // Q-T22-6: a single Back shows the hint, a second one within two seconds exits.
         onBackPressedDispatcher.addCallback(this, exitOnBack)
 
+        viewModel = mainViewModel()
         setContent {
             // T-0050: the stored theme mode drives the palette; `SYSTEM` follows the
             // `uiMode` configuration, so a system light/dark switch recomposes without
             // rebuilding the editor (the palette is applied by `EditorView.setColors`).
             val settings by viewModel.persistedSettings.collectAsStateWithLifecycle()
             val darkTheme = resolveDarkTheme(settings.themeMode, isSystemInDarkTheme())
-            val colorScheme = colorScheme(darkTheme)
+            val colorScheme = resolveColorScheme(darkTheme)
             var showSettings by rememberSaveable { mutableStateOf(false) }
 
-            RcodeTheme(darkTheme = darkTheme) {
+            RcodeTheme(colorScheme = colorScheme, darkTheme = darkTheme) {
                 val view = LocalView.current
                 if (!view.isInEditMode) {
-                    // targetSdk 36 draws edge to edge; only the icon polarity is ours.
                     SideEffect {
                         // 修改 Window 底层背景色，防止输入法收起动画期间露白
                         window.setBackgroundDrawable(
                             ColorDrawable(colorScheme.background.toArgb()),
                         )
 
+                        // the icon polarity.
                         WindowInsetsControllerCompat(window, view).apply {
                             isAppearanceLightStatusBars = !darkTheme
                             isAppearanceLightNavigationBars = !darkTheme
@@ -160,8 +180,18 @@ class MainActivity : ComponentActivity() {
             // T-0064: read the global `tab_width` / `soft_tabs` baseline. The editor
             // never writes here; T-0049 adds the settings page and session overrides.
             settingsRepository = DataStoreSettingsRepository(SettingsDataStore.get(applicationContext, ::log), ::log),
+            themeLaunchHint = themeLaunchHint,
+            initialThemeMode = initialThemeMode,
             logger = ::log,
         )
+
+    /** Platform style of the launch window: it must match the first Compose frame. */
+    private fun launchThemeStyle(mode: ThemeMode): Int =
+        when (mode) {
+            ThemeMode.SYSTEM -> R.style.RcodeTheme
+            ThemeMode.LIGHT -> R.style.RcodeTheme_Light
+            ThemeMode.DARK -> R.style.RcodeTheme_Dark
+        }
 
     private fun log(
         message: String,
