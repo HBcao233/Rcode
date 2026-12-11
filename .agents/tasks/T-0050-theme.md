@@ -3,8 +3,8 @@
 - **ID**：T-0050
 - **里程碑**：M2（`roadmap.md` §M2“主题”，验收 M2-A2）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
+- **状态**：In Progress
+- **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m2-t50-theme`（已创建，尚无提交）
 - **依赖**：T-0048（Reviewed：`theme_mode` 键已存在，默认 `system`）、T-0049（Done：设置页、`SettingsRoute`、`persistedSettings` Flow、`SettingsMerge` 已含 `themeMode`）、Q28（浅/深两套手写色板 + 跟随系统；不做 VS Code 主题导入）、ADR-0008（主题遵守默认 → 全局 → 会话分层）、T-0020（“对比度待人类确认”遗留）、T-0031 / T-0035（选区、光标、手柄、行号槽在深色下的可见性）；反向被后续“自定义颜色/主题导入”（未排期，需新 ADR）依赖
 - **涉及模块**：`ui/theme`（两套色板 + 主题解析 + Material 配色）、`ui`（`MainActivity`、`MainScreen`、`SettingsScreen`、`SettingsRoute`、`strings.xml` × 2）、`state`（`MainViewModel` 新增主题写入）、`editor`（`EditorView` 颜色更新入口）、`res`（平台主题 `values/`、`values-night/`、`AndroidManifest.xml` 的 `android:theme`）、测试、文档；**不改 Rust / FFI / 存储格式**
@@ -162,7 +162,7 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 ## 计划
 
-（实现 agent 填写，3–7 步；以下为草案）
+（草案见下，2026-12-11 由 deepseek-v4p1-flash-1017 <high> 领取后按此执行）
 
 1. 纯逻辑：新增 `ui/theme/ThemePalettes.kt` + `resolveDarkTheme`；先写 `ThemePalettesTest` / `ThemeContrastTest` / `ThemeResolutionTest` 红测。
 2. Compose 主题：新增 `ui/theme/Theme.kt`（`RcodeTheme` + `LocalEditorColors` / `LocalActionBarColors`），`MainActivity` 接 `persistedSettings.themeMode` + `isSystemInDarkTheme()`。
@@ -187,3 +187,11 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 - 下一步建议：
   1. 实现 agent 按“计划”顺序做，先让 `ThemePalettesTest` 红测再写色板；`EditorView.setColors()` 的幂等与“不触发 Rust”要有测试或明确断言。
   2. 有设备后补 M2-A2 主题项手测、深色截图与系统栏/冷启动验证，再关闭 V5/V7/V8 的设备阻塞项。
+
+### 领取
+
+- 日期：2026-12-11（接手）
+- 负责人：deepseek-v4p1-flash-1017 <high>
+- 分支：`feat/m2-t50-theme`（已存在，领取时无提交、工作区干净）
+- 状态：Ready → In Progress；`backlog.md` 同步。
+- 说明：Q-T50-0 – Q-T50-8 均已裁决，无待确认项；按“计划”1–7 执行。
