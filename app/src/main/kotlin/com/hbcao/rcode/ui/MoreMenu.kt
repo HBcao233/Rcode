@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenu
@@ -11,6 +12,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,8 +100,11 @@ fun MoreMenuButton(
 
     DropdownMenu(
         expanded = showMenu,
-        onDismissRequest = { showMenu = false }, // 点击外部/菜单外区域时收起
-        modifier = Modifier.width(IntrinsicSize.Max), // 菜单宽度适配内容
+        onDismissRequest = { showMenu = false },
+        modifier =
+            Modifier
+                .width(IntrinsicSize.Max)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         DropdownMenuItem(
             text = { Text(stringResource(R.string.menu_new_file)) },

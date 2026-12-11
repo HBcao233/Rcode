@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -307,6 +308,14 @@ fun MainScreen(
         topBar = {
             Column {
                 TopAppBar(
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                     title = {
                         Column {
                             DocumentTitle(
@@ -359,6 +368,7 @@ fun MainScreen(
                     expandedHeight = 48.dp,
                     windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
                 )
+
                 // T-0038 / Q-T38-1: the strip is always visible below the app bar and
                 // above the editor; it is part of the top bar, so `innerPadding` keeps
                 // the editor content out from under it.

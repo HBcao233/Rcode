@@ -1,5 +1,6 @@
 package com.hbcao.rcode
 
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -7,8 +8,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.SideEffect
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
@@ -34,8 +36,9 @@ import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import com.hbcao.rcode.ui.MainScreen
-import com.hbcao.rcode.ui.SettingsRoute
+import com.hbcao.rcode.ui.settings.SettingsRoute
 import com.hbcao.rcode.ui.theme.RcodeTheme
+import com.hbcao.rcode.ui.theme.colorScheme
 import com.hbcao.rcode.ui.theme.resolveDarkTheme
 import java.io.File
 
@@ -61,53 +64,61 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
         // Debug only: writes uncaught exceptions where a file manager or Termux can
         // read them, so manual testing works without adb (see CrashLog).
         CrashLog.install(this)
         viewModel = mainViewModel()
         // Q-T22-6: a single Back shows the hint, a second one within two seconds exits.
         onBackPressedDispatcher.addCallback(this, exitOnBack)
+
         setContent {
             // T-0050: the stored theme mode drives the palette; `SYSTEM` follows the
             // `uiMode` configuration, so a system light/dark switch recomposes without
             // rebuilding the editor (the palette is applied by `EditorView.setColors`).
             val settings by viewModel.persistedSettings.collectAsStateWithLifecycle()
             val darkTheme = resolveDarkTheme(settings.themeMode, isSystemInDarkTheme())
+            val colorScheme = colorScheme(darkTheme)
+            var showSettings by rememberSaveable { mutableStateOf(false) }
+
             RcodeTheme(darkTheme = darkTheme) {
                 val view = LocalView.current
                 if (!view.isInEditMode) {
                     // targetSdk 36 draws edge to edge; only the icon polarity is ours.
                     SideEffect {
+                        // 修改 Window 底层背景色，防止输入法收起动画期间露白
+                        window.setBackgroundDrawable(
+                            ColorDrawable(colorScheme.background.toArgb()),
+                        )
+
                         WindowInsetsControllerCompat(window, view).apply {
                             isAppearanceLightStatusBars = !darkTheme
                             isAppearanceLightNavigationBars = !darkTheme
                         }
                     }
                 }
+
                 Surface {
-                    // T-0049: the settings page is an overlay, so the editor stays
-                    // composed underneath and keeps its viewport and caret (V6).
-                    var showSettings by rememberSaveable { mutableStateOf(false) }
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        // T-0062: the menu's "Exit" is the same exit as the double-Back
-                        // path (Q-T62-5); `onStop` still flushes the snapshot and draft.
-                        MainScreen(
+                    MainScreen(
+                        viewModel = viewModel,
+                        onExit = { finish() },
+                        onOpenSettings = { showSettings = true },
+                    )
+                }
+
+                // the settings page is an overlay, so the editor stays
+                // composed underneath and keeps its viewport and caret (V6).
+                if (showSettings) {
+                    // T-0049: an opaque backdrop is essential. The settings
+                    // NavHost fades between its pages; without this Surface
+                    // the semi-transparent page would blend with the editor
+                    // underneath and reveal it during the transition.
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        SettingsRoute(
                             viewModel = viewModel,
-                            onExit = { finish() },
-                            onOpenSettings = { showSettings = true },
+                            onClose = { showSettings = false },
                         )
-                        if (showSettings) {
-                            // T-0049: an opaque backdrop is essential. The settings
-                            // NavHost fades between its pages; without this Surface
-                            // the semi-transparent page would blend with the editor
-                            // underneath and reveal it during the transition.
-                            Surface(modifier = Modifier.fillMaxSize()) {
-                                SettingsRoute(
-                                    viewModel = viewModel,
-                                    onClose = { showSettings = false },
-                                )
-                            }
-                        }
                     }
                 }
             }

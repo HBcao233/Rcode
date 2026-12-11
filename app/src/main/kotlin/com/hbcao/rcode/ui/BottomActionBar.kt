@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -411,7 +410,7 @@ private fun ActionBarButton(
         when {
             !item.enabled -> colors.disabled
             item.active || momentarilyTinted -> colors.selected
-            else -> LocalContentColor.current
+            else -> colors.text
         }
     Box(
         modifier =

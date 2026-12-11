@@ -2,6 +2,7 @@ package com.hbcao.rcode.ui.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 @Immutable
 data class ActionBarColors(
     val background: Color,
+    val text: Color,
     val selected: Color,
     val disabled: Color,
     val dirtyDot: Color,
@@ -28,3 +30,33 @@ data class ActionBarColors(
 /** The action-bar palette of the active theme (T-0050). */
 @Composable
 fun actionBarColors(): ActionBarColors = LocalActionBarColors.current
+
+/** Colors of the bottom bar and the toggle highlights (T-0050). */
+val LocalActionBarColors = staticCompositionLocalOf { LightActionBarColors }
+
+/**
+ * Light bottom-bar palette (T-0028): a brighter blue than the M3 primary so the
+ * selected toggle reads on the white bar (3.55:1), and a darker amber for the dirty
+ * dot so it reaches 3:1 as well.
+ */
+val LightActionBarColors: ActionBarColors =
+    ActionBarColors(
+        background = Color(0xFFFFFFFF),
+        text = Color(0xFF0F172A),
+        selected = Color(0xFF4285f4),
+        disabled = Color(0x611D1B20),
+        dirtyDot = Color(0xFFB26A00),
+    )
+
+/**
+ * Dark bottom-bar palette: a light blue for the selected toggle and the warm amber of
+ * Q-T28-5, both far above 3:1 on the near-black bar.
+ */
+val DarkActionBarColors: ActionBarColors =
+    ActionBarColors(
+        background = Color(0xFF23272A),
+        text = Color(0xFFF5F5F5),
+        selected = Color(0xFF4386F1),
+        disabled = Color(0x61F5F5F5),
+        dirtyDot = Color(0xFFFCD90D),
+    )

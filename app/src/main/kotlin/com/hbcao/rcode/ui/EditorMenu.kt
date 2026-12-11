@@ -1,5 +1,6 @@
 package com.hbcao.rcode.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,7 +75,10 @@ fun EditorMenuButton(
     DropdownMenu(
         expanded = showMenu,
         onDismissRequest = { showMenu = false },
-        modifier = Modifier.width(IntrinsicSize.Max),
+        modifier =
+            Modifier
+                .width(IntrinsicSize.Max)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         DropdownMenuItem(
             text = { Text(stringResource(R.string.settings_line_numbers)) },

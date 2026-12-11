@@ -1,4 +1,4 @@
-package com.hbcao.rcode.ui
+package com.hbcao.rcode.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween

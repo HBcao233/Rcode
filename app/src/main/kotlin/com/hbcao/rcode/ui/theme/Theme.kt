@@ -1,12 +1,32 @@
 package com.hbcao.rcode.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.hbcao.rcode.state.ThemeMode
+
+/**
+ * Decides whether the dark palette is active (Q28, Q-T50-3).
+ *
+ * [ThemeMode.SYSTEM] follows [systemInDarkTheme] (the `uiMode` configuration);
+ * [ThemeMode.LIGHT] and [ThemeMode.DARK] override it. The result is a pure function so
+ * the JVM tests can cover every combination without an Android configuration.
+ */
+fun resolveDarkTheme(
+    mode: ThemeMode,
+    systemInDarkTheme: Boolean,
+): Boolean =
+    when (mode) {
+        ThemeMode.SYSTEM -> systemInDarkTheme
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+fun colorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme) RcodeDarkColorScheme else RcodeLightColorScheme
 
 /**
  * T-0050: the app theme.
@@ -28,23 +48,11 @@ fun RcodeTheme(
         LocalActionBarColors provides actionBarColors,
     ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) RcodeDarkColorScheme else RcodeLightColorScheme,
+            colorScheme = colorScheme(darkTheme),
             content = content,
         )
     }
 }
-
-/**
- * Colors of the editor canvas (T-0050).
- *
- * The default is the light palette so a preview or a test that composes the editor
- * without [RcodeTheme] still gets the M1 look. Production always provides this through
- * [RcodeTheme]; `MainScreen` only reads it and hands it to `EditorView`.
- */
-val LocalEditorColors = staticCompositionLocalOf { LightEditorColors }
-
-/** Colors of the bottom bar and the toggle highlights (T-0050). */
-val LocalActionBarColors = staticCompositionLocalOf { LightActionBarColors }
 
 /**
  * Light Material scheme (M3 baseline light values, written out on purpose).
@@ -89,18 +97,18 @@ private val RcodeLightColorScheme =
  */
 private val RcodeDarkColorScheme =
     darkColorScheme(
-        primary = Color(0xFFD0BCFF),
+        primary = Color(0xFF3973D4),
         onPrimary = Color(0xFF381E72),
         primaryContainer = Color(0xFF4F378B),
         onPrimaryContainer = Color(0xFFEADDFF),
         secondary = Color(0xFFCCC2DC),
         onSecondary = Color(0xFF332D41),
-        secondaryContainer = Color(0xFF4A4458),
-        onSecondaryContainer = Color(0xFFE8DEF8),
-        background = Color(0xFF141218),
-        onBackground = Color(0xFFE6E1E5),
-        surface = Color(0xFF141218),
-        onSurface = Color(0xFFE6E1E5),
+        secondaryContainer = Color(0xFF1B1F22),
+        onSecondaryContainer = Color(0xFFF5F5F5),
+        background = Color(0xFF23272A),
+        onBackground = Color(0xFFF5F5F5),
+        surface = Color(0xFF282C35),
+        onSurface = Color(0xFFF5F5F5),
         surfaceVariant = Color(0xFF49454F),
         onSurfaceVariant = Color(0xFFCAC4D0),
         surfaceContainerLowest = Color(0xFF0F0D13),
