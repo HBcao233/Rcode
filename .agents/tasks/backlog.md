@@ -270,9 +270,10 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：testing-qa
 
 - [ ] **T-0068 修复 `EditorSettingsMenuTest` 对行号默认值的过时断言**
+  - 任务单 `T-0068-editor-settings-menu-test.md` - Review（2026-12-11；设备执行阻塞 Q32）
+  - 分支 `chore/t68-editor-settings-menu-test`
   - 背景：`0337fb6` 把 `EditorViewSettings.lineNumbers` 的默认值改为 `true`，但 `EditorSettingsMenuTest` 仍假设默认关闭（`lineNumbersCheckboxFollowsTheSetting` 初始断言 `assertIsOff`，`settingsSurviveARecreation` 点击后断言 `assertIsOn`）。无设备（Q32）时只编译、不执行，所以一直未暴露；T-0049 的设置页接线后行号默认仍为 `true`，该测试在真机上会失败。
-  - 范围：只改测试断言与注释，不改默认值或产品行为；确认 `PersistedSettings.DEFAULT_LINE_NUMBERS` 与 `EditorViewSettings` 默认一致。
-  - 验收：有设备时 `EditorSettingsMenuTest` 全部通过；`ktlintCheck` 与 `compileDebugAndroidTestKotlin` 通过。
+  - 实现：只改测试断言与注释；`@Before` 重置全局 DataStore 并等待默认值送到菜单（T-0049 起菜单基线含持久层，消除对上一个测试类残留值的依赖）；`PersistedSettingsTest` 新增两层默认值一致的断言；修正 `EditorViewSettings` 的过时 KDoc。不改默认值或产品行为。
   - 相关 skill：testing-qa、kotlin-compose-ui
 
 ## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）

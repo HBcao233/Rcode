@@ -13,7 +13,8 @@ import kotlin.math.roundToInt
  *
  * @property textSizeSp body text size in sp, whole points between
  *   [MIN_TEXT_SIZE_SP] and [MAX_TEXT_SIZE_SP] (Q8, Q-T21-1).
- * @property lineNumbers whether the line-number gutter is shown (default off).
+ * @property lineNumbers whether the line-number gutter is shown (default on; the
+ *   persisted [PersistedSettings.DEFAULT_LINE_NUMBERS] follows this value).
  * @property softWrap whether long lines are wrapped (Q7: default off).
  * @property wrapColumns display columns per wrapped row the Rust document index is
  *   built with; `0` while soft wrap is off (ADR-0003 §5).

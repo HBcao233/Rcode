@@ -10,6 +10,8 @@ class PersistedSettingsTest {
         val settings = PersistedSettings()
 
         assertEquals(EditorViewSettings.DEFAULT_TEXT_SIZE_SP, settings.textSizeSp)
+        // T-0068: the session default and `DEFAULT_LINE_NUMBERS` must not drift apart.
+        assertEquals(EditorViewSettings().lineNumbers, settings.lineNumbers)
         assertEquals(true, settings.lineNumbers)
         assertEquals(false, settings.softWrap)
         assertEquals("monospace", settings.fontFamily)
