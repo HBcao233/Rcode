@@ -58,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -99,8 +98,7 @@ import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.state.UnavailableDocument
 import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
-import com.hbcao.rcode.ui.theme.EditorColors
-import com.hbcao.rcode.ui.theme.SyntaxColors
+import com.hbcao.rcode.ui.theme.LocalEditorColors
 import com.hbcao.rcode.ui.theme.actionBarColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -154,7 +152,8 @@ fun MainScreen(
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val closeRequest by viewModel.closeRequest.collectAsStateWithLifecycle()
     val memoryPressure by viewModel.memoryPressure.collectAsStateWithLifecycle()
-    val editorColors = editorColors()
+    // T-0050: the palette of the active theme; `EditorView.setColors` applies it.
+    val editorColors = LocalEditorColors.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -440,6 +439,9 @@ fun MainScreen(
                 }
             },
             update = { view ->
+                // T-0050: switching light/dark repaints in place; the view keeps its
+                // document, selection, viewport and IME state.
+                view.setColors(editorColors)
                 // T-0038: the session/document binding happens in `attachEditorViewport`
                 // and on a tab switch, never per recomposition (that would reset the
                 // restored viewport).
@@ -831,27 +833,6 @@ private fun encodingName(kind: UnsupportedEncodingKind): String =
         UnsupportedEncodingKind.Utf32Be -> "UTF-32 BE"
         is UnsupportedEncodingKind.Binary -> "binary"
     }
-
-@Composable
-private fun editorColors(): EditorColors {
-    val scheme = MaterialTheme.colorScheme
-    return EditorColors(
-        background = scheme.surfaceContainer.toArgb(), // rgb(243, 237, 247)
-        text = scheme.onBackground.toArgb(), // rgb(29, 27, 32)
-        caret = scheme.primary.toArgb(), // rgb(103, 80, 164)
-        composingUnderline = scheme.primary.toArgb(), // rgb(103, 80, 164)
-        // T-0031 Q-T31-3: theme primary at 28% opacity, readable on both themes.
-        selection = (scheme.primary.toArgb() and 0x00FFFFFF) or (SELECTION_ALPHA shl 24),
-        // T-0021 Q-T21-3: line numbers are de-emphasised against the code.
-        lineNumber = scheme.onSurfaceVariant.toArgb(),
-        // T-0020 Q-T20-8: M1's only theme is the light one; keep the fallback in sync
-        // with the body text so unstyled ranges match the surrounding code.
-        syntax = SyntaxColors(fallback = scheme.onBackground.toArgb()),
-    )
-}
-
-/** 28% alpha for the selection highlight (Q-T31-3 window is 24%–32%). */
-private const val SELECTION_ALPHA = 72
 
 /** Holds the editor view for the bottom-bar callbacks; not observable state. */
 private class EditorViewHolder {

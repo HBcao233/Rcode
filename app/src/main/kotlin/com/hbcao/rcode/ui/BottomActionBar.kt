@@ -102,8 +102,7 @@ fun BottomActionBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
-        // rgb(255, 255, 255)
+                .background(colors.background),
     ) {
         ActionBarRow(items = row1Items, colors = colors)
         ActionBarRow(items = row2Items, colors = colors)

@@ -67,7 +67,8 @@ import kotlin.math.roundToInt
 class EditorView(
     context: Context,
     session: EditorSessionApi,
-    private val colors: EditorColors,
+    /** Active palette; replaced by [setColors] when the theme changes (T-0050). */
+    private var colors: EditorColors,
     /** Receives the new document version after every edit, open or undo/redo. */
     private val onVersionChanged: (Long) -> Unit = {},
     /** Ctrl+S from a hardware keyboard (T-0013, Q-T13-1). */
@@ -183,11 +184,11 @@ class EditorView(
     /** Line-number strings for the drawn rows, generated off the draw path (U10). */
     private val lineNumberLabels = LineNumberLabels()
 
-    /** Drawn scrollbar thumb; semi-transparent so it does not hide code underneath. */
+    /** Drawn scrollbar thumb; the palette supplies its alpha so it stays visible. */
     private val scrollBarPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = (colors.text and 0x00FFFFFF) or (SCROLLBAR_ALPHA shl 24)
+            color = colors.scrollbar
         }
     private val scrollBarThickness: Float = dp(SCROLLBAR_THICKNESS_DP)
     private val scrollBarTouchWidth: Float = dp(SCROLLBAR_TOUCH_WIDTH_DP)
@@ -3364,6 +3365,32 @@ class EditorView(
     }
 
     /**
+     * Applies a new palette in place (T-0050).
+     *
+     * Switching the theme must not rebuild the view: a new `EditorView` would lose the
+     * viewport and the IME composing state. Colours do not affect font metrics, line
+     * layout, the document or the highlight spans, so this only repaints: the paints are
+     * recoloured, the background is reset and the view invalidates. It never calls the
+     * session and never changes the document version, selection or scroll position.
+     * A no-op when the palette is unchanged, so `AndroidView.update` can call it freely.
+     */
+    fun setColors(colors: EditorColors) {
+        if (colors == this.colors) return
+        this.colors = colors
+        textPaint.color = colors.text
+        gutterPaint.color = colors.lineNumber
+        caretPaint.color = colors.caret
+        composingPaint.color = colors.composingUnderline
+        selectionPaint.color = colors.selection
+        handlePaint.color = colors.caret
+        scrollBarPaint.color = colors.scrollbar
+        syntaxPaints = createSyntaxPaints()
+        setBackgroundColor(colors.background)
+        // Layout keys contain the font, not the colours, so the caches stay valid.
+        invalidate()
+    }
+
+    /**
      * Drops every cached line layout and redraws; T-0021 calls this after a font change.
      *
      * The cache key already contains the [FontConfig], so a new font would also miss;
@@ -3625,6 +3652,9 @@ class EditorView(
         invalidate()
     }
 
+    /** Test hook (T-0050): the palette currently applied to the view. */
+    internal fun colorsForTest(): EditorColors = colors
+
     /** Test hook (T-0020): runs painted by the last `onDraw`. */
     internal fun drawnRunCountForTest(): Int = drawnRunCount
 
@@ -3738,7 +3768,6 @@ class EditorView(
         const val SCROLLBAR_TOUCH_WIDTH_DP = 24f
         const val SCROLLBAR_MIN_LENGTH_DP = 24f
         const val SCROLLBAR_INSET_DP = 2f
-        const val SCROLLBAR_ALPHA = 96
 
         const val SCROLLBAR_NONE = 0
         const val SCROLLBAR_VERTICAL = 1
