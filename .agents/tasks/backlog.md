@@ -253,6 +253,8 @@ M1 欠账（并行，先跑基线）
   - 不包含：外部文件变化检测（T-0051）；工作区树授权（T-0041）。
   - 相关 skill：kotlin-compose-ui、testing-qa
 
+- [x] **T-0071 长按标题复制文件名/路径** - Done
+
 - [x] **T-0070 持久化 SAF 授权在重启后丢失（取授权时机、校验与降级）**
   - 任务单：`T-0070-persisted-saf-grant.md` - Done
   - 分支 `fix/t70-persisted-saf-grant`

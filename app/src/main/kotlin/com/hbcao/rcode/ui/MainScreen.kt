@@ -8,8 +8,10 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,8 +57,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -278,6 +285,24 @@ fun MainScreen(
     var showNewFileDialog by rememberSaveable { mutableStateOf(false) }
     var newFileName by rememberSaveable { mutableStateOf("") }
 
+    val clipboard = LocalClipboard.current
+
+    val copyFilename = {
+        scope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("label", documentState.fileName)))
+            Toast.makeText(context, "已复制文件名", Toast.LENGTH_SHORT).show()
+        }
+        Unit
+    }
+    val copyPath = copyPath@{
+        val path = documentState.path ?: return@copyPath
+        scope.launch {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("label", path)))
+            Toast.makeText(context, "已复制路径", Toast.LENGTH_SHORT).show()
+        }
+        Unit
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -285,12 +310,16 @@ fun MainScreen(
                 TopAppBar(
                     title = {
                         Column {
-                            DocumentTitle(documentState)
+                            DocumentTitle(
+                                documentState,
+                                onLongClick = copyFilename,
+                            )
                             DocumentSubtitle(
                                 openRequest = openRequest,
                                 saveRequest = saveRequest,
                                 draftRecovery = draftRecovery,
                                 documentState = documentState,
+                                onLongClick = copyPath,
                             )
                         }
                     },
@@ -617,14 +646,21 @@ private fun OpenRequestDialogs(
 }
 
 @Composable
-private fun DocumentTitle(documentState: DocumentUiState) {
-    Text(
-        text = documentState.fileName,
-        style = MaterialTheme.typography.titleMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag(DOCUMENT_TITLE_TAG),
-    )
+private fun DocumentTitle(
+    documentState: DocumentUiState,
+    onLongClick: () -> Unit = {},
+) {
+    LongPressTextButton(
+        onLongClick = onLongClick,
+    ) {
+        Text(
+            text = documentState.fileName,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag(DOCUMENT_TITLE_TAG),
+        )
+    }
 }
 
 @Composable
@@ -633,6 +669,7 @@ private fun DocumentSubtitle(
     saveRequest: SaveRequest?,
     draftRecovery: DraftRecoveryState,
     documentState: DocumentUiState,
+    onLongClick: () -> Unit = {},
 ) {
     val style = MaterialTheme.typography.bodySmall
     when {
@@ -662,8 +699,58 @@ private fun DocumentSubtitle(
                     path = documentState.path ?: "",
                     style = style,
                     modifier = Modifier.weight(1f, fill = false),
+                    onLongClick = onLongClick,
                 )
             }
+    }
+}
+
+/** Front-ellipsized document location: long paths keep their end (the file name). */
+@Composable
+private fun PathText(
+    path: String,
+    style: TextStyle,
+    onLongClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    LongPressTextButton(
+        onLongClick = onLongClick,
+    ) {
+        Text(
+            text = path,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.StartEllipsis,
+            modifier = modifier,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LongPressTextButton(
+    onClick: () -> Unit = {},
+    onLongClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    // 长按时添加震动反馈
+    val haptics = LocalHapticFeedback.current
+
+    Box(
+        modifier =
+            modifier
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    },
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
 }
 
@@ -714,22 +801,6 @@ private fun saveFailureText(failure: SaveFailure): String? =
         is SaveFailure.BackupLost -> null
         SaveFailure.Internal -> stringResource(R.string.editor_save_failed_internal)
     }
-
-/** Front-ellipsized document location: long paths keep their end (the file name). */
-@Composable
-private fun PathText(
-    path: String,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text = path,
-        style = style,
-        maxLines = 1,
-        overflow = TextOverflow.StartEllipsis,
-        modifier = modifier,
-    )
-}
 
 @Composable
 private fun openFailureText(
