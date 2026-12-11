@@ -32,13 +32,10 @@ internal enum class PersistedGrant {
 
     /** `true` only for [READ_WRITE]: saving in place needs both flags (T-0010 reads the backup). */
     val canWrite: Boolean get() = this == READ_WRITE
-
-    /** `true` when the grant outlives the process and a reboot. */
-    val persisted: Boolean get() = this != NONE
 }
 
 /** One entry of `ContentResolver.persistedUriPermissions`, as far as the policy cares. */
-internal class HeldGrant(
+internal data class HeldGrant(
     val uri: String,
     val read: Boolean,
     val write: Boolean,
@@ -89,10 +86,9 @@ internal object PersistedGrantPolicy {
      * Flag combinations to try, in order.
      *
      * Read+write first because it is the only one that allows saving in place; read only
-     * falls back for pickers/providers that grant no write; write only exists for
-     * providers that answer the write request but not the read one.
+     * falls back for pickers/providers that grant no write.
      */
-    val ATTEMPTS: List<Int> = listOf(GRANT_READ or GRANT_WRITE, GRANT_READ, GRANT_WRITE)
+    val ATTEMPTS: List<Int> = listOf(GRANT_READ or GRANT_WRITE, GRANT_READ)
 
     /**
      * Persists the grant of [uri] through [api] and returns what was actually obtained.
@@ -116,23 +112,23 @@ internal object PersistedGrantPolicy {
     }
 
     /**
-     * Flags to release after [PersistedGrantPolicy.take] was followed by a failed read.
+     * Flag sets to hand to `releasePersistableUriPermission` for [uri], in order.
      *
-     * Returns an empty list — meaning "release nothing" — when no grant was persisted,
-     * when [heldBefore] already listed the URI (an earlier tab or an earlier session owns
-     * that grant, and releasing it would break the live tab), or when the grants cannot be
-     * listed at all. The caller tries the flags in [ATTEMPTS] order and stops at the first
-     * success; `releasePersistableUriPermission` throws for a flag set that is not held.
+     * `releasePersistableUriPermission` throws for a flag set that is not held, so the
+     * snapshot is asked first: one exact flag set when [held] lists the grant (a read-only
+     * grant must not be released as read+write), [ATTEMPTS] when the grants cannot be
+     * listed at all (best effort, the platform rejects what it does not hold), and an empty
+     * list when the snapshot says there is nothing to release, which keeps a normal tab
+     * close from throwing and logging once per attempt.
      */
-    fun releaseAfterFailure(
-        grant: PersistedGrant,
-        heldBefore: List<HeldGrant>?,
+    fun releaseFlags(
+        held: List<HeldGrant>?,
         uri: String,
     ): List<Int> {
-        if (!grant.persisted) return emptyList()
-        if (heldBefore == null) return emptyList()
-        if (heldBefore.any { it.uri == uri }) return emptyList()
-        return ATTEMPTS
+        if (held == null) return ATTEMPTS
+        val entry = held.firstOrNull { it.uri == uri } ?: return emptyList()
+        val flags = (if (entry.read) GRANT_READ else 0) or (if (entry.write) GRANT_WRITE else 0)
+        return if (flags == 0) emptyList() else listOf(flags)
     }
 
     private fun takeFlags(

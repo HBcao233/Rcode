@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * T-0070: the fallback chain, the verification against `persistedUriPermissions`, and the
- * "release only what this call created" rule, all without a device.
+ * exact flags a release hands to the platform, all without a device.
  */
 class PersistedGrantPolicyTest {
     @Test
@@ -18,7 +18,6 @@ class PersistedGrantPolicyTest {
 
         assertEquals(PersistedGrant.READ_WRITE, grant)
         assertTrue(grant.canWrite)
-        assertTrue(grant.persisted)
         assertEquals(listOf(URI to (GRANT_READ or GRANT_WRITE)), api.takes)
     }
 
@@ -31,21 +30,20 @@ class PersistedGrantPolicyTest {
 
         assertEquals(PersistedGrant.READ_ONLY, grant)
         assertFalse(grant.canWrite)
-        assertTrue(grant.persisted)
         assertEquals(listOf(URI to (GRANT_READ or GRANT_WRITE), URI to GRANT_READ), api.takes)
     }
 
     @Test
-    fun aWriteOnlyGrantIsNotEnoughToSaveInPlace() {
-        // Saving in place needs read as well (T-0010 reads the backup), so the take is
-        // persisted but reported as unusable.
+    fun aWriteOnlyProviderPersistsNothing() {
+        // Saving in place needs read as well (T-0010 reads the backup), so a write-only
+        // grant is never requested: persisting it would only take a slot in urigrants.xml.
         val api = FakeGrantApi(granted = setOf(GRANT_WRITE))
 
         val grant = PersistedGrantPolicy.take(api, URI)
 
         assertEquals(PersistedGrant.NONE, grant)
         assertFalse(grant.canWrite)
-        assertEquals(listOf(URI to (GRANT_READ or GRANT_WRITE), URI to GRANT_READ, URI to GRANT_WRITE), api.takes)
+        assertEquals(listOf(URI to (GRANT_READ or GRANT_WRITE), URI to GRANT_READ), api.takes)
     }
 
     @Test
@@ -55,8 +53,7 @@ class PersistedGrantPolicyTest {
         val grant = PersistedGrantPolicy.take(api, URI)
 
         assertEquals(PersistedGrant.NONE, grant)
-        assertFalse(grant.persisted)
-        assertEquals(3, api.takes.size)
+        assertEquals(2, api.takes.size)
     }
 
     @Test
@@ -84,37 +81,33 @@ class PersistedGrantPolicyTest {
     }
 
     @Test
-    fun aFreshGrantIsReleasedWhenTheReadFails() {
+    fun aReleaseAsksThePlatformForTheExactFlagsItListed() {
+        // Releasing a flag set that is not held throws, so a read-only grant must not be
+        // released as read+write: one call with exactly what the snapshot lists.
         assertEquals(
-            PersistedGrantPolicy.ATTEMPTS,
-            PersistedGrantPolicy.releaseAfterFailure(PersistedGrant.READ_ONLY, emptyList(), URI),
+            listOf(GRANT_READ or GRANT_WRITE),
+            PersistedGrantPolicy.releaseFlags(listOf(HeldGrant(URI, read = true, write = true)), URI),
+        )
+        assertEquals(
+            listOf(GRANT_READ),
+            PersistedGrantPolicy.releaseFlags(listOf(HeldGrant(URI, read = true, write = false)), URI),
         )
     }
 
     @Test
-    fun aGrantAnEarlierOpenHeldIsKept() {
-        val held = listOf(HeldGrant(URI, read = true, write = false))
-
+    fun aUriWithoutAListedGrantNeedsNoRelease() {
+        // Closing a tab this app never persisted (a `file://` open, a lost grant) must not
+        // produce one throwing platform call per attempt.
+        assertEquals(emptyList<Int>(), PersistedGrantPolicy.releaseFlags(emptyList(), URI))
         assertEquals(
             emptyList<Int>(),
-            PersistedGrantPolicy.releaseAfterFailure(PersistedGrant.READ_ONLY, held, URI),
+            PersistedGrantPolicy.releaseFlags(listOf(HeldGrant("content://test/other", read = true, write = true)), URI),
         )
     }
 
     @Test
-    fun anUnverifiableResolverKeepsEveryGrant() {
-        assertEquals(
-            emptyList<Int>(),
-            PersistedGrantPolicy.releaseAfterFailure(PersistedGrant.READ_WRITE, null, URI),
-        )
-    }
-
-    @Test
-    fun aTransientOnlyTakeLeavesNothingToRelease() {
-        assertEquals(
-            emptyList<Int>(),
-            PersistedGrantPolicy.releaseAfterFailure(PersistedGrant.NONE, emptyList(), URI),
-        )
+    fun anUnverifiableSnapshotFallsBackToTheAttemptChain() {
+        assertEquals(PersistedGrantPolicy.ATTEMPTS, PersistedGrantPolicy.releaseFlags(null, URI))
     }
 
     /** [UriGrantApi] fake that records the attempts and models the platform's grants. */

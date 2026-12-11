@@ -73,9 +73,10 @@ internal fun documentPath(
  * only still opens, with [ReadDocument.canWrite] `false`.
  *
  * T-0070: the grant is taken **before** the bytes are read and verified in
- * `persistedUriPermissions` ([PersistedGrantPolicy]), so a document that never loads
- * leaves no grant behind and a provider that refuses a persistent grant is reported
- * instead of being mistaken for a read-only one.
+ * `persistedUriPermissions` ([PersistedGrantPolicy]), so a provider that refuses a
+ * persistent grant is reported instead of being mistaken for a read-only one. This class
+ * never releases a grant on its own: the caller owns its lifetime ([release]) because only
+ * it knows whether another tab still needs the same URI (ADR-0005 §2).
  */
 class ContentResolverDocumentIo(
     private val resolver: ContentResolver,
@@ -85,19 +86,12 @@ class ContentResolverDocumentIo(
 
     override suspend fun open(key: DocumentKey): ReadDocument {
         val uri = Uri.parse(key.uri)
-        // T-0070: persist the picker's grant before reading. The read is the part that
-        // can fail (size limit, provider hiccup) and it must not be the reason a grant
-        // the next process needs was never taken.
-        val heldBefore = grants.held()
+        // T-0070: persist the picker's grant before reading, not after. The read is the
+        // part that can fail (size limit, provider hiccup) and it must not be the reason
+        // a grant the next process needs was never taken. A failed read leaves the grant
+        // to the caller, which knows whether a tab still holds the URI.
         val grant = persistGrant(key)
-        val bytes =
-            try {
-                readCapped(uri)
-            } catch (e: Exception) {
-                // A document that never opened must not leak the grant this call created.
-                releaseGrantAfterFailure(uri, grant, heldBefore)
-                throw e
-            }
+        val bytes = readCapped(uri)
         return ReadDocument(
             key = key,
             displayName = displayName(uri),
@@ -127,11 +121,18 @@ class ContentResolverDocumentIo(
         )
     }
 
+    /**
+     * Drops the persisted grant of [key]; a no-op when there is none.
+     *
+     * ADR-0005 §2: the caller releases only when this was the last tab using the URI, so
+     * this method never has to decide whether the grant is still needed. The flags come
+     * from the platform's own list ([PersistedGrantPolicy.releaseFlags]) instead of a
+     * "read+write then read" chain, because releasing a flag set that is not held throws.
+     */
     override suspend fun release(key: DocumentKey) {
         val uri = Uri.parse(key.uri)
-        // `releasePersistableUriPermission` throws for a flag set that is not held, hence
-        // the same fallback chain the take uses (T-0070).
-        for (flags in PersistedGrantPolicy.ATTEMPTS) {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return
+        for (flags in PersistedGrantPolicy.releaseFlags(grants.held(), key.uri)) {
             if (releasePermission(uri, flags)) return
         }
     }
@@ -267,24 +268,7 @@ class ContentResolverDocumentIo(
         when (grant) {
             PersistedGrant.READ_WRITE -> Log.i(LOG_TAG, "persisted read/write grant for ${key.uri}")
             PersistedGrant.READ_ONLY -> Log.i(LOG_TAG, "persisted read-only grant for ${key.uri}")
-            PersistedGrant.NONE ->
-                Log.w(
-                    LOG_TAG,
-                    "no persisted grant for ${key.uri}: no persistable permission was granted, " +
-                        "so only the picker's transient grant is held and the document cannot " +
-                        "be reopened after a reboot",
-                )
-        }
-    }
-
-    /** Drops the grant a failed open created; never one an earlier tab or session needs. */
-    private fun releaseGrantAfterFailure(
-        uri: Uri,
-        grant: PersistedGrant,
-        heldBefore: List<HeldGrant>?,
-    ) {
-        for (flags in PersistedGrantPolicy.releaseAfterFailure(grant, heldBefore, uri.toString())) {
-            if (releasePermission(uri, flags)) return
+            PersistedGrant.NONE -> Log.w(LOG_TAG, "no persisted grant for ${key.uri}")
         }
     }
 
@@ -320,7 +304,7 @@ private class ResolverGrantApi(
     }
 
     /**
-     * T-0069: the only authoritative list of grants that survive the process.
+     * T-0069/T-0070: the only authoritative list of grants that survive the process.
      *
      * A resolver that refuses the query reports `null`, never an empty list, so callers
      * can tell "no grants" from "cannot ask" and stay best effort in the second case.

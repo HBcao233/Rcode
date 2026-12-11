@@ -13,6 +13,7 @@ import com.hbcao.rcode.platform.document.DocumentIo
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.DocumentReadException
 import com.hbcao.rcode.platform.document.DocumentSaver
+import com.hbcao.rcode.platform.document.ReadDocument
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.document.SaveResult
 import com.hbcao.rcode.platform.document.WritableDocument
@@ -694,12 +695,9 @@ class MainViewModel(
     ) {
         val document =
             try {
-                withContext(ioDispatcher) { documentIo.open(key) }
-            } catch (e: CancellationException) {
-                throw e
+                readDocument(key)
             } catch (e: DocumentReadException) {
                 logger("relink: reading ${key.uri} for tab=${tab.tabId} failed", e)
-                releaseUnheldDocument(key)
                 markUnavailable(tab, tab.displayName, readFailure(e))
                 return
             }
@@ -1108,7 +1106,7 @@ class MainViewModel(
             val readStarted = System.nanoTime()
             val document =
                 try {
-                    withContext(ioDispatcher) { documentIo.open(key) }
+                    readDocument(key)
                 } catch (e: DocumentReadException) {
                     publishFailure(readFailure(e), e)
                     return
@@ -1119,7 +1117,7 @@ class MainViewModel(
                 _openRequest.value =
                     OpenRequest.ConfirmLargeFile(document.displayName, document.bytes.size.toLong())
                 if (!awaitConfirmation()) {
-                    releaseQuietly(key)
+                    releaseUnheldDocument(key)
                     return
                 }
             }
@@ -1140,7 +1138,7 @@ class MainViewModel(
                     withContext(workDispatcher) { session.open(document.bytes) }
                 } catch (e: DocumentOpenException) {
                     publishFailure(openFailure(e), e)
-                    releaseQuietly(key)
+                    releaseUnheldDocument(key)
                     return
                 }
             val openNanos = System.nanoTime() - openStarted
@@ -1229,7 +1227,7 @@ class MainViewModel(
         }
     }
 
-    /** Releases one grant taken for a failed open; never touches a live tab's grant. */
+    /** Releases the persisted grant of [key]; the caller has already decided that it is unused. */
     private suspend fun releaseQuietly(key: DocumentKey) {
         try {
             // A cancelled open must still drop the grant it took.
@@ -1635,7 +1633,27 @@ class MainViewModel(
     }
 
     /**
-     * Drops a grant taken by a failed relink read, unless a live tab still needs it.
+     * Reads [key] off the main thread (T-0070).
+     *
+     * `DocumentIo.open` persists the SAF grant **before** it reads, so a read that fails or
+     * is cancelled has to drop that grant again; otherwise every failed open would leave a
+     * grant in `urigrants.xml`, where each app has a limited number of slots. This is the
+     * single place that owns that rule: [releaseUnheldDocument] keeps the grant of a URI a
+     * tab still holds, so a restored tab (which already refers to its own key) and a live
+     * tab of another document are never touched. Cancellation goes through the same path:
+     * [releaseQuietly] runs under `NonCancellable`, so a cancelled open still releases its
+     * grant before the exception is rethrown unchanged.
+     */
+    private suspend fun readDocument(key: DocumentKey): ReadDocument =
+        try {
+            withContext(ioDispatcher) { documentIo.open(key) }
+        } catch (e: Exception) {
+            releaseUnheldDocument(key)
+            throw e
+        }
+
+    /**
+     * Drops a grant taken by a failed or cancelled read, unless a live tab still needs it.
      *
      * Releasing unconditionally would revoke the persistent permission of a URI another
      * tab holds (T-0069), and the tab would lose its file for good.
@@ -1899,9 +1917,7 @@ class MainViewModel(
 
         val document =
             try {
-                withContext(ioDispatcher) { documentIo.open(key) }
-            } catch (e: CancellationException) {
-                throw e
+                readDocument(key)
             } catch (e: DocumentReadException) {
                 // Q-T39-3: keep the tab with empty content and report the failure.
                 logger("session: reading tab=${tab.tabId} failed", e)

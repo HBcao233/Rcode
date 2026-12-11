@@ -254,15 +254,14 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：kotlin-compose-ui、testing-qa
 
 - [ ] **T-0070 持久化 SAF 授权在重启后丢失（取授权时机、校验与降级）** - Review
-  - 任务单：`T-0070-persisted-saf-grant.md` - Review
-  - 分支 `fix/t70-persisted-saf-grant`
+  - 任务单：`T-0070-persisted-saf-grant.md`；分支 `fix/t70-persisted-saf-grant`（审查轮次 1 已过，待真机验证）
   - 背景：Android 7.0（API 24）真机，debug 包通过 `ACTION_OPEN_DOCUMENT` 打开的文件在设备重启后授权消失。
     `open()` 把 `takePersistableUriPermission` 放在 `readCapped` **之后**（读失败就永不持久化），
     且两处 `SecurityException` 只 `Log.i` 吞掉，没有任何 `persistedUriPermissions` 校验，于是
     “provider 不给持久授权、只剩 transient grant”（撑过进程死亡、撑不过重启）与“只读文件”无法区分。
   - 范围：`platform/document`（新增 `PersistedGrantPolicy`；`ContentResolverDocumentIo` 改为先取授权再读、
-    读失败只释放本次新建的授权、回退链 `READ|WRITE → READ → WRITE`、三种结果落日志；
-    `holdsReadGrant` 复用同一份快照）；JVM 单测；`CHANGELOG.md`。
+    回退链 `READ|WRITE → READ`、`release` 用精确 flags、三种结果落日志；`holdsReadGrant` 复用同一份快照）；
+    `state/MainViewModel`（`readDocument` 在读失败/取消时释放未被标签持有的授权）；JVM 单测；`CHANGELOG.md`。
   - 不包含：`DocumentIo` 公共接口与 UI 改动；T-0069 的恢复横幅流程只做保持性验证。
   - 验收：V1–V5 见任务单；真机“重启前后授权是否仍在”的判定阻塞（无设备 / 无法 adb 自己连自己）。
   - 相关 skill：testing-qa

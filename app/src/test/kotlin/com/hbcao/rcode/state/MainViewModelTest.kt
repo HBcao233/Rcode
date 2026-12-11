@@ -229,7 +229,8 @@ class MainViewModelTest {
                     DocumentReadException.TooLarge(64L * 1024 * 1024) to OpenFailure.TooLarge(64L * 1024 * 1024),
                     DocumentReadException.Io("gone.txt", java.io.IOException("disk")) to OpenFailure.ReadFailed,
                 )
-            for ((exception, expected) in failures) {
+            for ((index, failure) in failures.withIndex()) {
+                val (exception, expected) = failure
                 io.failure = exception
 
                 viewModel.openDocument(failing)
@@ -238,10 +239,16 @@ class MainViewModelTest {
                 assertEquals(expected, viewModel.openError.value)
                 assertEquals(opened, viewModel.documentState.value)
                 assertEquals("alpha", viewModel.editorSession.text())
+                assertEquals(
+                    "T-0070: a failed read must not leave the grant it took behind",
+                    List(index + 1) { failing },
+                    io.released,
+                )
 
                 viewModel.dismissOpenError()
                 assertNull(viewModel.openError.value)
             }
+            assertEquals("each retry released exactly one grant", failures.size, io.released.size)
         }
 
     @Test
@@ -416,6 +423,7 @@ class MainViewModelTest {
             assertNull(viewModel.openError.value)
             assertNull(viewModel.openRequest.value)
             assertEquals(blankDocumentState(), viewModel.documentState.value)
+            assertEquals("the stripped grant of the cancelled read is dropped", listOf(key), io.released)
         }
 
     @Test

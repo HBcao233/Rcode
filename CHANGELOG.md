@@ -11,9 +11,13 @@ All notable changes are documented here. Format follows Keep a Changelog.
   on API 24 in particular) used to look exactly like a read-only file: editing worked
   until the app process died, then the file could not be reopened — after a device
   restart the grant was always gone. It is now reported as its own case in logcat.
-- A file that cannot be opened (too large, revoked, provider error) no longer leaves the
-  grant it just took behind; a grant an already open tab holds is never released.
-- The fallback chain when persisting the grant is read+write → read → write.
+- A failed or cancelled open drops the grant it just took again, so the app does not
+  accumulate unused entries in its persisted-grant list; a grant an open tab holds (or a
+  restored tab that still refers to its file) is never released, and closing a tab only
+  asks the platform for the flags it actually lists.
+- The fallback chain when persisting the grant is read+write → read. A write-only grant is
+  never requested: saving in place needs reading the file back, so such a grant would only
+  take a slot in the persisted-grant list.
 
 ### Fix: lost SAF grant on a restored tab, and the discard-close crash
 - A tab restored from the session snapshot whose file can no longer be read (usually a

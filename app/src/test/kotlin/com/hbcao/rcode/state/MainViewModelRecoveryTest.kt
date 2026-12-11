@@ -640,6 +640,10 @@ class MainViewModelRecoveryTest {
             assertEquals("the tab is kept, with empty content", 1, viewModel.tabs.value.size)
             assertEquals("", viewModel.editorSession.text())
             assertFalse(viewModel.dirty.value)
+            assertTrue(
+                "T-0070: the tab still refers to its key, so the failed read keeps its grant",
+                io.released.isEmpty(),
+            )
 
             // The user picks the same file again: the tab gets its content back in place.
             io.failure = null

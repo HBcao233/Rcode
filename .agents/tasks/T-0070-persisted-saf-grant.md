@@ -33,13 +33,18 @@
 - `platform/document/PersistedGrantPolicy.kt`（新增）：纯 Kotlin 的取授权/校验/回退决策，
   不依赖 `ContentResolver`，可在 JVM 单测覆盖。
 - `platform/document/ContentResolverDocumentIo.kt`：
-  - 取授权移到读取之前；读取失败时**只释放本次新建的授权**（先前已持有则不释放），
-    避免 read 失败后 grant 泄漏到 `urigrants.xml`（每个 app 有数量上限）。
+  - 取授权移到读取之前；读完就结束，IO 层不再自行释放（是否保留授权由持有标签决定）。
   - 取完立即用 `persistedUriPermissions` 校验，并区分三种结果（读写 / 只读 / 未持久化），
     写进 logcat 诊断。
-  - 回退链补齐 `READ|WRITE → READ → WRITE`。
+  - 回退链为 `READ|WRITE → READ`；不请求 write-only（保存需要读回原文做备份，T-0010），
+    避免把用不上的授权写进 `urigrants.xml`。
+  - `release` 用 `persistedUriPermissions` 里的精确 flags 释放，不再靠“读写→读”抛异常试探。
   - `holdsReadGrant` 复用同一份 `persistedUriPermissions` 快照读取逻辑。
-- 单测 `platform/document/PersistedGrantPolicyTest.kt`（JVM）。
+- `state/MainViewModel.kt`（T-0070 复审后）：新增 `readDocument` 作为唯一的读入口，
+  读失败或协程被取消时释放未被标签持有的授权（`releaseUnheldDocument` 复用 T-0069 的
+  引用计数守卫），使“取授权在读取之前”不会留下孤儿授权。
+- 单测 `platform/document/PersistedGrantPolicyTest.kt`（JVM）与 `MainViewModelTest` /
+  `MainViewModelRecoveryTest` 的授予/释放断言。
 - `CHANGELOG.md`、`tasks/backlog.md`、本任务单。
 
 ### 不包含
@@ -57,12 +62,14 @@
 - 单元测试：`PersistedGrantPolicyTest`（JVM，假 `UriGrantApi`）覆盖
   - 读写授权成功且被列出 → `READ_WRITE`
   - 只给读 → 回退 → `READ_ONLY`
-  - 只给写 → 回退 → `NONE`（保存需要读回原文做备份，T-0010）
+  - 只给写 → 两次都抛 → `NONE`（保存需要读回原文做备份，T-0010；不请求 write-only）
   - provider 不给持久授权（每次都抛） → `NONE`，且只尝试一次完整回退链
   - 取授权“成功”但 `persistedUriPermissions` 里没有 → `NONE`（transient-only 判定）
   - `persistedUriPermissions` 拒绝查询（返回 null）→ 按取到的 flags 降级，不误判为失败
-  - `releaseAfterFailure`：本次新建 → 返回释放链；先前已持有 → 不释放；
-    查询不可用 → 不释放；`NONE` → 不释放
+  - `releaseFlags`：精确 flags；快照里没有该 URI → 空；查询不可用 → 回退链
+- 单元测试：`MainViewModelTest` / `MainViewModelRecoveryTest`
+  - 读失败（`DocumentReadException` 四种）与取消读各释放一次该 key 的授权
+  - 恢复中的标签（自身持有该 key）读失败时**不**释放，另一个标签持有的 key 也不释放
 - 仪器测试：`ContentResolverDocumentIoInstrumentedTest` 既有用例必须仍然通过/编译
   （`file://` 无持久授权 → `canWrite=false`）。**无设备（Q32），不执行。**
 - 手动验证（阻塞，见下）：真机 API 24 上打开 `/sdcard` 文本文件 → 强停后重开
@@ -77,25 +84,26 @@
 
 ## 验收标准
 
-- [x] **V1** 取授权发生在读取之前：`open()` 中 `persistGrant`（内部 `PersistedGrantPolicy.take`）在
-      `readCapped` 之前；读取抛异常时按 `releaseAfterFailure` 的规则释放（只释放本次新建的）。
+- [x] **V1** 取授权发生在读取之前：`open()` 中 `persistGrant`（内部 `PersistedGrantPolicy.take`）
+      在 `readCapped` 之前；读取失败或取消时由 `MainViewModel.readDocument` 释放
+      **未被任何标签持有**的授权（`releaseUnheldDocument`）。
 - [x] **V2** 取完以后用 `persistedUriPermissions` 校验，三种结果分别落一条日志
       （`persisted read/write grant` / `persisted read-only grant` / `no persisted grant`）；
       `canWrite` 只在**校验过的**读写授权下为 `true`。
-- [x] **V3** 回退链为 `READ|WRITE → READ → WRITE`（`PersistedGrantPolicy.ATTEMPTS`），任一成功即停。
+- [x] **V3** 回退链为 `READ|WRITE → READ`（`PersistedGrantPolicy.ATTEMPTS`），任一成功即停；
+      write-only 既不尝试也不持久化。
 - [x] **V4** T-0069 的恢复行为不变：`holdsReadGrant` 为 `false` 时走
       `markUnavailable(..., PermissionDenied)` + 横幅，不读 provider（`MainViewModel` 未改动）。
-- [x] **V5** `PersistedGrantPolicyTest` 10/10 绿；`:app:ktlintCheck`、`:app:testDebugUnitTest`（523）、
-      `:app:compileDebugAndroidTestKotlin`、`:app:assembleDebug` 通过。
+- [x] **V5** `PersistedGrantPolicyTest` 9/9 绿；`:app:ktlintCheck`、`:app:testDebugUnitTest`（522）、
+      `:app:compileDebugAndroidTestKotlin` 通过。
 
 ### 实际运行的命令与结果
 
 ```
-./gradlew :app:testDebugUnitTest --rerun-tasks      → BUILD SUCCESSFUL; 523 tests, 0 failures, 0 errors
-./gradlew :app:ktlintCheck --rerun-tasks            → BUILD SUCCESSFUL
-./gradlew :app:compileDebugAndroidTestKotlin        → BUILD SUCCESSFUL
-./gradlew :app:assembleDebug                        → BUILD SUCCESSFUL
+./gradlew :app:testDebugUnitTest :app:ktlintCheck --offline   → BUILD SUCCESSFUL; 522 tests, 0 failures, 0 errors
+./gradlew :app:compileDebugAndroidTestKotlin --offline        → BUILD SUCCESSFUL
 ```
+（`assembleDebug` 在首轮实现时已通过，复审只改 Kotlin，未重跑。）
 
 ## 计划
 
@@ -109,19 +117,44 @@
 
 - **无设备（Q32）**：真机上“重启前后授权是否还在”的判定无法由 agent 执行；
   V1–V5 之外的手动用例标记为阻塞。人类需在 API 24 真机上按“手动验证”执行一次。
-- 遗留（不在本任务范围）：`MainViewModel.runOpen` 的 `DocumentReadException` 分支
-  `publishFailure` 后直接 `return`，没有 `releaseQuietly(key)`；若该 URI 已在另一个
-  标签中打开，失败路径上的释放会误伤那个标签的授权。属 T-0069 遗留，另开任务处理。
+- 原先记录的遗留（`runOpen` 的 `DocumentReadException` 分支不释放授权）已随复审修好：
+  释放统一在 `MainViewModel.readDocument` 里做，并且用 `releaseUnheldDocument` 的引用计数
+  守卫，不会误伤另一个标签持有的授权。
 
 ## 交接记录
+
+### 审查轮次 1（2026-12-11，独立会话）
+
+发现与处理：
+
+- **阻塞 0 条。** 方向正确，DoD 代码/测试/ktlint/CHANGELOG 均达标。
+- 建议 1（write-only 被折叠成 `NONE`，日志与释放都不对）：实现方改为**不请求 write-only**
+  （`ATTEMPTS` 去掉 `GRANT_WRITE`），从构造上消除该状态；对应单测改为
+  `aWriteOnlyProviderPersistsNothing`。
+- 建议 2（`NONE` 的日志把“平台接受了却没列出”与“provider 不给授权”说成一件事）：
+  logcat 文案改为同时说明两种可能；未引入新的枚举值，避免扩大策略返回值。
+- 建议 3（取消读会留下孤儿授权，且取授权提前后窗口变大）：新增
+  `MainViewModel.readDocument`，读失败/取消时 `releaseUnheldDocument`；
+  `MainViewModelTest` 的“取消读”用例断言释放。
+- 建议 4（IO 层与 ViewModel 两套释放判据互相矛盾 + 释放链靠抛异常试探）：
+  IO 层不再自行释放，`open()` 只负责取授权；`release()` 改用 `persistedUriPermissions`
+  里的精确 flags（`PersistedGrantPolicy.releaseFlags`），删除 `releaseAfterFailure`。
+  `runOpen` 的两处失败释放改走 `releaseUnheldDocument`，与 relink 一致。
+- 建议 5：`HeldGrant` 改 `data class`；`file://` 不再做无用的 `persistedUriPermissions`
+  查询（`release()` 提前返回，`open()` 里 `persistGrant` 先判 scheme）；`open()` 里那个
+  `catch (Exception)` 随释放逻辑一起消失。
+
+### 实现轮次（2026-12-10）
 
 - 日期：2026-12-10
 - 分支与提交：`fix/t70-persisted-saf-grant`，基于 `3ad0566`（T-0069 未合并提交）
 - 已完成：
   - `platform/document/PersistedGrantPolicy.kt`（新增，纯 Kotlin，可 JVM 单测）
   - `platform/document/ContentResolverDocumentIo.kt`：先取授权再读、`persistGrant`（`content://` 才走授权 API）、
-    校验 + 三态日志、读失败只释放本次新建的授权、回退链补齐、`holdsReadGrant` 复用同一快照
-  - `platform/document/PersistedGrantPolicyTest.kt`（10 个用例）
+    校验 + 三态日志、回退链 `READ|WRITE → READ`、`holdsReadGrant` 复用同一快照、
+    `release` 用精确 flags
+  - `platform/document/PersistedGrantPolicyTest.kt`（9 个用例）
+  - `state/MainViewModel.kt`：`readDocument` 统一在读失败/取消时释放未被标签持有的授权
   - `CHANGELOG.md`、`tasks/backlog.md`、本任务单
 - 未完成：真机手动验证（阻塞，无设备且无法 adb 自己连自己）。人类需要在 API 24 真机上确认：
   1. 打开 `/sdcard` 文本文件后看 logcat `rcode-document` 是 `persisted read/write grant` 还是
