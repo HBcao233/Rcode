@@ -35,7 +35,7 @@ M1 欠账（并行，先跑基线）
 
 设置/主题主线（可与上面并行，但尽早落地，其它任务要用它持久化）
   ADR-0008 设置分层（默认 → 全局 → 工作区(M3) → 会话）
-  T-0048 设置存储（DataStore，全局层）──► T-0049 设置页 UI ──► T-0050 主题（浅/深 + 跟随系统）
+  T-0048 设置存储（DataStore，全局层）──► T-0049 设置页 UI ──► T-0050 主题（浅/深 + 跟随系统）──► T-0072 Markdown 字体属性
   T-0048 ──► T-0064 Tab 宽度与软/硬 Tab ──► T-0049 的 Tab 控件
   T-0049 ──► T-0066 EditorMenu 会话层按标签隔离（ADR-0008 已修订）
   T-0049 ──► M2-A2 验收
@@ -200,11 +200,20 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
 - [ ] **T-0050 主题：浅色/深色 + 跟随系统**（依赖 T-0048、T-0049、Q28）
-  - 任务单 `.agents/tasks/T-0050-theme.md` - 待确认（2026-12-11 起草，Q-T50-1 / Q-T50-6 待裁决）
+  - 任务单 `.agents/tasks/T-0050-theme.md` - 待确认（2026-12-11 起草，Q-T50-6 待裁决；Q-T50-1 已裁决：Markdown 字体属性拆到 T-0072）
   - 范围：`ui/theme` 增加浅/深两套 `EditorColors` + `SyntaxColors`（18 类目全覆盖）+ `ActionBarColors`；`MaterialTheme` 由设置驱动并支持“跟随系统”；状态栏/导航栏配色；对比度检查（T-0020 遗留“对比度待人类确认”在此一次性确认）。
-  - 包含：深色下选区/手柄/光标/脏点/行号槽的可见性（T-0035、T-0031 遗留样式）；Markdown 粗体/斜体等字体属性**仅当** Q28 批准，否则不做。
+  - 包含：深色下选区/手柄/光标/脏点/行号槽的可见性（T-0035、T-0031 遗留样式）。Markdown 粗体/斜体等字体属性已拆到 **T-0072**（2026-12-11，Q-T50-1）。
   - 验收：切换主题无需重启即生效；两套色板的高亮类别均有定义（单测断言无缺项）；深色下 M1 手选用例复测通过。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
+
+- [ ] **T-0072 Markdown 字体属性（粗体/斜体/删除线）**（依赖 T-0050、ADR-0004 修订、Q28）
+  - 来源：Q28 的“Markdown 粗体/斜体/删除线/下划线进 M2”。2026-12-11 按人类裁决从 T-0050 拆出（T-0050 的 Q-T50-1）。
+  - 背景：`rcode-syntax` 把 `text.emphasis`（斜体）与 `text.strong`（粗体）都映射到 `Category::MarkupEmphasis`（ADR-0004 §4 已记录的粒度损失）；`rcode-ffi` 的 `HighlightSpan` 只有 `start_byte`/`end_byte`/`kind`，没有样式位；Kotlin 侧 `HighlightKind` 18 类穷举、`SyntaxColors.colorFor` 穷举，样式只能另开通道。
+  - 范围：为高亮 span 增加字体样式（粗/斜/删除线/下划线位集），或在受控前提下扩展类目；Rust `Category`/`rcode-ffi` 的 `HighlightSpan` 新字段、Kotlin `HighlightKind` 映射与 `SyntaxHighlightRuns` 的 run 字段、`EditorView` 绘制（`Paint.isFakeBoldText` / `textSkewX` / `paintFlags` 删除线）；Markdown 查询映射（`emphasis`/`strong`/`strikethrough`）；`insta` 快照与 Rust↔Kotlin 对拍用例；ADR-0004 修订（新增决策，需人类批准 Accepted）。
+  - 不包含：主题色板与主题切换（T-0050）；代码语言的字体属性（M2 只做 Markdown）；打包斜体/粗体字体文件（Q27：M2 只有系统 `monospace`）；自定义主题/样式导入。
+  - 待确认（建任务单时回答）：Q-T72-1 FFI 形状（推荐：保留冻结的 18 类目，给 `HighlightSpan` 增加 `style` 位集，避免类目爆炸与快照大改）；Q-T72-2 删除线/下划线的来源（Markdown 无原生下划线语法；推荐只做 `strikethrough` + `emphasis`/`strong`，下划线不做，需人类确认）；Q-T72-3 粗/斜用合成样式还是真实字体（推荐合成：`isFakeBoldText` + `textSkewX`，零体积、无字体打包）。
+  - 验收：Markdown 粗/斜（/删除线）按语法渲染，浅/深主题下样式与颜色都正确；代码语言与纯文本样式不变；span 快照与 Rust/Kotlin 对拍通过；关闭高亮或切换到未支持语言时无残留样式；滚动/测量不回归（按 T-0025 的帧指标口径复核）。
+  - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
 - [ ] **T-0066 EditorMenu 会话层设置按标签隔离**（依赖 T-0049、T-0064（若 Tab 提供会话控件）、ADR-0008（已修订））
   - 范围：`EditorMenu` 的会话临时设置从 `MainViewModel` 全局一份改为**每个标签一份**；当前标签的修改只影响该标签，切换标签时按“全局层 + 该标签的会话覆盖”重新合并有效值（字号、行号、软换行；Tab 的会话控件同理）；新建/恢复的标签无覆盖时使用全局值；关闭标签时释放其覆盖；`EditorMenu` 显示当前标签的有效值。仍**不持久化**：进程重启全部回到全局值，不写入 DataStore/草稿/会话快照。切换标签时按 ADR-0005 §3 的时序应用目标标签的字号/行号/软换行并重算 `EditorView` 几何与折行索引。

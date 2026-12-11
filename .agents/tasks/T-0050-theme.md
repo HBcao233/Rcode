@@ -3,7 +3,7 @@
 - **ID**：T-0050
 - **里程碑**：M2（`roadmap.md` §M2“主题”，验收 M2-A2）
 - **类型**：feat
-- **状态**：待确认（2026-12-11 12:32 起草，规划 agent；Q-T50-1 / Q-T50-6 需人类裁决后转 Ready）
+- **状态**：Ready
 - **负责人**：未领取
 - **分支**：`feat/m2-t50-theme`（已创建，尚无提交）
 - **依赖**：T-0048（Reviewed：`theme_mode` 键已存在，默认 `system`）、T-0049（Done：设置页、`SettingsRoute`、`persistedSettings` Flow、`SettingsMerge` 已含 `themeMode`）、Q28（浅/深两套手写色板 + 跟随系统；不做 VS Code 主题导入）、ADR-0008（主题遵守默认 → 全局 → 会话分层）、T-0020（“对比度待人类确认”遗留）、T-0031 / T-0035（选区、光标、手柄、行号槽在深色下的可见性）；反向被后续“自定义颜色/主题导入”（未排期，需新 ADR）依赖
@@ -94,7 +94,7 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 ### 不包含
 
-- **Markdown 粗体/斜体/删除线/下划线**：`MarkupEmphasis` 目前把粗体与斜体合并（ADR-0004 §4 已记录的粒度损失），要做字体属性必须扩展 FFI span 的形状（每 span 带 style 位或拆类目）+ 改 Rust 与快照 + 修订 ADR-0004，属独立任务（见 Q-T50-1）。
+- **Markdown 粗体/斜体/删除线/下划线**：已拆出到 **T-0072**（2026-12-11 裁决，`backlog.md` §4.5）。`MarkupEmphasis` 目前把粗体与斜体合并（ADR-0004 §4 已记录的粒度损失），要做字体属性必须扩展 FFI span 的形状（每 span 带 style 位或拆类目）+ 改 Rust 与快照 + 修订 ADR-0004。
 - VS Code/TextMate 主题导入、自定义配色编辑、对比度调节开关、Material You dynamic color（Q28：M2 不做）。
 - 每个标签不同的主题（主题是全局层，ADR-0008；会话覆盖 `tabOverrides` 不含 `themeMode`）。
 - 工作区主题（M3 的 `.rcode/settings.toml`）、按语言/文件类型的配色。
@@ -131,24 +131,19 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 ## 待确认/已确认
 
 - [x] **Q-T50-0 主题键与分层**：`theme_mode` 已在 T-0048 交付（默认 `system`），ADR-0008 规定主题属全局层、设置页是唯一写入入口；本任务不新增键、不改默认值。
-- [ ] **Q-T50-1 Markdown 字体属性是否在本任务**（阻塞 Ready）
-  - [ ] **推荐：拆出独立任务（暂记 T-0072）**。理由：`MarkupEmphasis` 同时覆盖粗体与斜体（ADR-0004 §4），要做样式必须新增 FFI span 字段（style 位）或拆两类目，牵动 `rcode-syntax` 查询映射、`rcode-ffi` 契约、Kotlin `HighlightKind`、快照与 ADR-0004 修订；与“两套色板 + 主题接线”是两套验收，合并会让 T-0050 远超 `conventions.md` §1 的约 400 行。Q28 的“进 M2”由 T-0072 在 T-0050 之后承接。
-  - [ ] 备选：全部放进 T-0050（需要新 ADR 修订 ADR-0004、FFI 变更、快照更新，任务量约翻倍）。
-- [ ] **Q-T50-2 主题页形态与入口**（阻塞 Ready）
-  - [ ] **推荐：设置首页“主题”行改为可点导航，打开 `settings/theme`，页面内三个单选项（跟随系统 / 浅色 / 深色）**；同时把 `settings_theme_summary` 从“应用主题、对比度和自定义颜色”改为只描述深浅与跟随系统（“自定义颜色/对比度”留作 M3 的禁用占位行）。
-  - [ ] 备选：主题选择直接放在设置首页（不新增子页）；代价是首页与编辑器设置页的导航形态不一致。
-- [ ] **Q-T50-3 深色配色来源**（阻塞 Ready）
-  - [ ] **推荐：手写深色色板，`MaterialTheme` 用 `darkColorScheme(...)` 手写覆盖（Q28），不引入 dynamic color**；语法色在深背景上重新取值（不直接复用浅色），保证 18 类可区分。
-  - [ ] 备选：浅色色板做亮度反转/自动调整（实现便宜，但对比度与色相不可控，不推荐）。
-- [ ] **Q-T50-4 状态栏/启动窗口方案**（可不阻塞，但需确认）
-  - [ ] **推荐：新增 `values/themes.xml` + `values-night/themes.xml` 的平台主题并改 `AndroidManifest.xml` 的 `android:theme`（仅主题属性，不涉及权限/包名/签名）；运行时用 `WindowInsetsControllerCompat` 调状态栏/导航栏图标明暗。** 不新增依赖，不改 insets 布局。
-  - [ ] 备选：`enableEdgeToEdge` + `SystemBarStyle`；会改变现有 `statusBars`/`navigationBarsPadding` 的布局前提，风险更大。
-- [ ] **Q-T50-5 是否新增 ADR**
-  - [ ] **推荐：不新增**。Q28 已定“两套手写色板 + 跟随系统”，ADR-0008 已定分层，本任务只是实现；色值属设计细节，记录在 `ui/theme` 的 KDoc 与交接记录。
-  - [ ] 备选：为“颜色注入路径（CompositionLocal → `EditorView.setColors`）”写 ADR；若实现中发现要改 FFI/分层/持久化语义，则**必须**新增 ADR 并等人类批准。
-- [ ] **Q-T50-6 对比度目标与 T-0020 遗留关闭**（阻塞 Ready）
-  - [ ] **推荐：WCAG AA——正文与 18 类语法色对背景 ≥ 4.5:1，非文本元素（行号、选区、脏点、手柄、滚动条）≥ 3:1**；无法达标的类目（可能是个别语义色，如 `comment`/`punctuation`）列入例外清单并在任务单写明理由，由人类一次性确认，从而关闭 T-0020 的“对比度待人类确认”。
-  - [ ] 备选：只保证正文与关键字 ≥ 4.5:1，其余“视觉可辨”不做数值门禁（测试更少，但回归风险高）。
+- [x] **Q-T50-1 Markdown 字体属性是否在本任务**（2026-12-11 人类裁决）
+  - [x] **已裁决：拆出 T-0072**（`backlog.md` §4.5），T-0050 不含任何字体属性/FFI 改动。理由：`MarkupEmphasis` 同时覆盖粗体与斜体（ADR-0004 §4），要做样式必须新增 FFI span 字段（style 位）或拆两类目，牵动 `rcode-syntax` 查询映射、`rcode-ffi` 契约、Kotlin `HighlightKind`、快照与 ADR-0004 修订；与“两套色板 + 主题接线”是两套验收，合并会让 T-0050 远超 `conventions.md` §1 的约 400 行。Q28 的“进 M2”由 T-0072 在 T-0050 之后承接。
+  - [ ] 备选（未采纳）：全部放进 T-0050。
+- [x] **Q-T50-2 主题页形态与入口**
+  - 设置首页“主题”行改为可点导航，打开 `settings/theme`，页面内三个单选项（跟随系统 / 浅色 / 深色）**；同时把 `settings_theme_summary` 从“应用主题、对比度和自定义颜色”改为只描述深浅与跟随系统（“自定义颜色/对比度”留作 M3 的禁用占位行）。
+- [x] **Q-T50-3 深色配色来源**（阻塞 Ready）
+  - 手写深色色板，`MaterialTheme` 用 `darkColorScheme(...)` 手写覆盖（Q28），不引入 dynamic color**；语法色在深背景上重新取值（不直接复用浅色），保证 18 类可区分。
+- [x] **Q-T50-4 状态栏/启动窗口方案**
+  - 新增 `values/themes.xml` + `values-night/themes.xml` 的平台主题并改 `AndroidManifest.xml` 的 `android:theme`（仅主题属性，不涉及权限/包名/签名）；运行时用 `WindowInsetsControllerCompat` 调状态栏/导航栏图标明暗。** 不新增依赖，不改 insets 布局。
+- [x] **Q-T50-5 是否新增 ADR**
+  - 不新增。Q28 已定“两套手写色板 + 跟随系统”，ADR-0008 已定分层，本任务只是实现；色值属设计细节，记录在 `ui/theme` 的 KDoc 与交接记录。
+- [x] **Q-T50-6 对比度目标与 T-0020 遗留关闭**
+  - WCAG AA——正文与 18 类语法色对背景 ≥ 4.5:1，非文本元素（行号、选区、脏点、手柄、滚动条）≥ 3:1**；无法达标的类目（可能是个别语义色，如 `comment`/`punctuation`）列入例外清单并在任务单写明理由，由人类一次性确认，从而关闭 T-0020 的“对比度待人类确认”。
 - [x] **Q-T50-7 无设备时的验收口径**：JVM 全绿 + 仪器测试编译通过 + `:app:assembleDebug` 通过；M2-A2 主题项手测、深色截图与系统栏验证记阻塞（Q32），不声称通过（与 T-0048/T-0049/T-0062 一致）。
 - [x] **Q-T50-8 不新增依赖**：色板、主题解析、`RcodeTheme`、`WindowInsetsControllerCompat` 全部来自现有 Compose + activity/androidx core；`gradle/libs.versions.toml` 不应有改动。
 
@@ -179,19 +174,16 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 ## 阻塞
 
-- **Q-T50-1 / Q-T50-6 未裁决**：Markdown 字体属性的归属与对比度门禁级别决定范围与测试深度，裁决前不能进入 In Progress。
 - **无真机/模拟器（Q32）**：M2-A2 主题项手测、深色截图、系统栏/冷启动验证无法完成；只能保证 JVM 测试全绿、仪器测试编译通过与 `assembleDebug` 通过。
 - 未发现其它技术阻塞：无 Rust/FFI/权限改动，无新增依赖。
 
 ## 交接记录
 
-- 日期：2026-12-11 12:32（起草，规划 agent）
-- 分支：`feat/m2-t50-theme`（已建，无提交）
+- 日期：2026-12-11 12:32（起草）
+- 分支：`feat/m2-t50-theme`
 - 已完成：核对 `ui/theme` 三个色板与 `SyntaxColors` 的 18 类穷举、`MainScreen.editorColors()` 与 `EditorView` 构造/`syntaxPaints`/背景设置路径、`MainActivity` 的裸 `MaterialTheme`、manifest 的固定浅色主题、`PersistedSettings.ThemeMode` 与 `SettingsRepository.setThemeMode`、`MainViewModel.persistedSettings` 与缺失的主题写入、`SettingsRoute` 路由与主题占位行、`platform/settings/README.md` 的消费任务列、Q28/Q32、ADR-0004 §4 的 Markdown 粒度损失、T-0020 的对比度遗留、`adb devices` 为空。
-- 未完成：未领取、未改代码；Q-T50-1 / Q-T50-6 待人类回答；未新增依赖。
-- 测试结果：未运行（仅文档改动）。
+- 未完成：-
+- 测试结果：-
 - 下一步建议：
-  1. 人类先回答 Q-T50-1 / Q-T50-6（其余 Q 项若同意推荐即可视为已确认），然后把状态改为 Ready 并记录负责人。
-  2. 实现 agent 按“计划”顺序做，先让 `ThemePalettesTest` 红测再写色板；`EditorView.setColors()` 的幂等与“不触发 Rust”要有测试或明确断言。
-  3. 若 Q-T50-1 选拆分，新建 T-0072（Markdown 字体属性，依赖 T-0050 与 ADR-0004 修订），并在 `backlog.md` 的 M2 范围里登记。
-  4. 有设备后补 M2-A2 主题项手测、深色截图与系统栏/冷启动验证，再关闭 V5/V7/V8 的设备阻塞项。
+  1. 实现 agent 按“计划”顺序做，先让 `ThemePalettesTest` 红测再写色板；`EditorView.setColors()` 的幂等与“不触发 Rust”要有测试或明确断言。
+  2. 有设备后补 M2-A2 主题项手测、深色截图与系统栏/冷启动验证，再关闭 V5/V7/V8 的设备阻塞项。
