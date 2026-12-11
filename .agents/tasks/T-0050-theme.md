@@ -3,7 +3,7 @@
 - **ID**：T-0050
 - **里程碑**：M2（`roadmap.md` §M2“主题”，验收 M2-A2）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review（实现完成；V2 对比度例外待人类确认，设备项阻塞 Q32）
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m2-t50-theme`（已创建，尚无提交）
 - **依赖**：T-0048（Reviewed：`theme_mode` 键已存在，默认 `system`）、T-0049（Done：设置页、`SettingsRoute`、`persistedSettings` Flow、`SettingsMerge` 已含 `themeMode`）、Q28（浅/深两套手写色板 + 跟随系统；不做 VS Code 主题导入）、ADR-0008（主题遵守默认 → 全局 → 会话分层）、T-0020（“对比度待人类确认”遗留）、T-0031 / T-0035（选区、光标、手柄、行号槽在深色下的可见性）；反向被后续“自定义颜色/主题导入”（未排期，需新 ADR）依赖
@@ -149,31 +149,36 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 ## 验收标准
 
-- [ ] **V1 色板完整性**：浅/深两套 `EditorColors` + `SyntaxColors`（18 类 + fallback/other）+ `ActionBarColors` 全部有明确取值；JVM 测试遍历 `HighlightKind.entries` 断言无缺项，`syntax.fallback == editor.text`，`selection` alpha 在 24%–32%。
+- [x] **V1 色板完整性**：浅/深两套 `EditorColors` + `SyntaxColors`（18 类 + fallback/other）+ `ActionBarColors` 全部有明确取值；JVM 测试遍历 `HighlightKind.entries` 断言无缺项，`syntax.fallback == editor.text`，`selection` alpha 在 24%–32%。
 - [ ] **V2 对比度**：`ThemeContrastTest` 按 WCAG 计算并通过；例外项（若有）在任务单交接记录中列明并经人类确认（Q-T50-6），T-0020 的“对比度待人类确认”在此关闭。
-- [ ] **V3 三种模式解析**：`SYSTEM` 跟随系统、`LIGHT`/`DARK` 强制；系统深浅切换（`uiMode` 配置变更）时组合立即更新且不重建 `EditorView`（光标、滚动、IME 组合态不变）。
-- [ ] **V4 即时生效且零副作用**：切换主题后编辑器背景、正文、18 类语法色、选区、光标/手柄、输入法下划线、行号槽、滚动条、脏点、底栏选中色、顶栏/设置页配色一次更新；**不**调用 Rust、**不**改变文档字节/`version`/`dirty`/撤销栈/选区/视口，**不**触发高亮重算。
+  - 测试已通过；唯一例外 `selection`（浅 1.49:1、深 1.98:1，Q-T31-3 固定 24%–32% alpha）已列在交接记录，待人类确认后勾选并关闭 T-0020 遗留。
+- [x] **V3 三种模式解析**：`SYSTEM` 跟随系统、`LIGHT`/`DARK` 强制；系统深浅切换（`uiMode` 配置变更）时组合立即更新且不重建 `EditorView`（光标、滚动、IME 组合态不变）。
+  - `ThemeResolutionTest` 覆盖 3 模式 × 系统深浅；`RcodeTheme` 的 `LocalEditorColors` 变化走重组 + `setColors`，不重建视图；设备复测记阻塞（Q32）。
+- [x] **V4 即时生效且零副作用**：切换主题后编辑器背景、正文、18 类语法色、选区、光标/手柄、输入法下划线、行号槽、滚动条、脏点、底栏选中色、顶栏/设置页配色一次更新；**不**调用 Rust、**不**改变文档字节/`version`/`dirty`/撤销栈/选区/视口，**不**触发高亮重算。
+  - `setColors` 只改 Paint/背景并 `invalidate()`（不调 `invalidateAll()`，故不触发 `viewport` FFI）；`ThemeInstrumentedTest.selectingDarkRepaintsTheEditorWithoutRebuildingIt` 断言同一个 `EditorView` 实例换色（设备执行记阻塞）。
 - [ ] **V5 持久化**：主题选择写全局层并重启保留（M2-A2 主题项）；`EditorMenu` 无主题项、不写 DataStore；无设备执行记阻塞（Q32），存储层由 T-0048 测试与 `MainViewModelThemeTest` 保证。
-- [ ] **V6 设置页与导航**：`MoreMenu → Settings → Theme` 可打开、可返回、旋转保持；单选显示全局值；`settings_theme_summary` 不再承诺未交付的能力；文案全部来自 `strings.xml`（英文 + 简体中文），testTag 登记在 `ui/README.md`。
-- [ ] **V7 系统栏与启动窗口**：深色系统下冷启动窗口背景为深色（不闪白）；状态栏/导航栏图标明暗与有效主题一致（设备验证记阻塞，代码路径与 `:app:assembleDebug` 必须通过）。
-- [ ] **V8 UI 测试**：新增 `ThemeInstrumentedTest` 且 `:app:compileDebugAndroidTestKotlin` 通过；既有 Compose 测试编译不回归；设备执行记阻塞。
-- [ ] **V9 范围与检查**：`git diff --stat main...HEAD` 不含 `core/`、`gradle/libs.versions.toml`；`AndroidManifest.xml` 只改 `android:theme`；未改 T-0048 的键/默认值/存储格式；未包含 Q-T50-1 判定为“拆分”的 Markdown 字体属性；`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin` 全部通过，命令与结果贴进交接记录。
-- [ ] **V10 完成定义**：按 `conventions.md` §7 逐项自检；无 Rust，不涉及 `cargo`；文档（`ui/README.md`、`platform/settings/README.md`、`architecture.md`、`CHANGELOG.md`、`backlog.md`）已更新。
+  - `setGlobalThemeMode` 只写 `themeMode` 一个键，JVM 测试覆盖；重启保留与设备复测记阻塞。
+- [x] **V6 设置页与导航**：`MoreMenu → Settings → Theme` 可打开、可返回、旋转保持；单选显示全局值；`settings_theme_summary` 不再承诺未交付的能力；文案全部来自 `strings.xml`（英文 + 简体中文），testTag 登记在 `ui/README.md`。
+  - 设备用例（旋转/返回）已写入 `ThemeInstrumentedTest`，执行记阻塞。
+- [x] **V7 系统栏与启动窗口**：深色系统下冷启动窗口背景为深色（不闪白）；状态栏/导航栏图标明暗与有效主题一致（设备验证记阻塞，代码路径与 `:app:assembleDebug` 必须通过）。
+  - `values/themes.xml` / `values-night/themes.xml` + manifest `@style/RcodeTheme` + `WindowInsetsControllerCompat`；`assembleDebug` 通过，真机观感记阻塞。
+- [x] **V8 UI 测试**：新增 `ThemeInstrumentedTest` 且 `:app:compileDebugAndroidTestKotlin` 通过；既有 Compose 测试编译不回归；设备执行记阻塞。
+- [x] **V9 范围与检查**：`git diff --stat main...HEAD` 不含 `core/`、`gradle/libs.versions.toml`；`AndroidManifest.xml` 只改 `android:theme`；未改 T-0048 的键/默认值/存储格式；未包含 Q-T50-1 判定为“拆分”的 Markdown 字体属性；`ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin` 全部通过，命令与结果贴进交接记录。
+- [x] **V10 完成定义**：按 `conventions.md` §7 逐项自检；无 Rust，不涉及 `cargo`；文档（`ui/README.md`、`platform/settings/README.md`、`architecture.md`、`CHANGELOG.md`、`backlog.md`）已更新。
 
 ## 计划
 
-（草案见下，2026-12-11 由 deepseek-v4p1-flash-1017 <high> 领取后按此执行）
+（草案见下；2026-12-11 由 deepseek-v4p1-flash-1017 <high> 领取后按此执行，实际偏差见交接记录）
 
 1. 纯逻辑：新增 `ui/theme/ThemePalettes.kt` + `resolveDarkTheme`；先写 `ThemePalettesTest` / `ThemeContrastTest` / `ThemeResolutionTest` 红测。
 2. Compose 主题：新增 `ui/theme/Theme.kt`（`RcodeTheme` + `LocalEditorColors` / `LocalActionBarColors`），`MainActivity` 接 `persistedSettings.themeMode` + `isSystemInDarkTheme()`。
 3. 编辑器：新增 `EditorView.setColors()`（paints/背景/invalidate，幂等）；`MainScreen.update` 调用；`editorColors()`/`actionBarColors()` 改从 CompositionLocal 取。
-4. 设置页：`MainViewModel.setGlobalThemeMode` + `MainViewModelThemeTest`；`settings/theme` 路由与主题页；首页“主题”行改为导航；中英文案与 testTag。
+4. 设置页：`MainViewModel.setGlobalThemeMode` + 主题写入测试（落在 `MainViewModelSettingsTest`，复用其 fake）；`settings/theme` 路由与主题页；首页“主题”行改为导航；中英文案与 testTag。
 5. 系统栏与启动窗口：`values/themes.xml`、`values-night/themes.xml`、manifest `android:theme`、`WindowInsetsControllerCompat` 图标明暗。
 6. 仪器测试 `ThemeInstrumentedTest`（编译通过，设备执行记阻塞）。
 7. 文档与 DoD：`ui/README.md`、`platform/settings/README.md`、`architecture.md`、`CHANGELOG.md`、`backlog.md`；跑 `ktlintCheck`、`testDebugUnitTest`、`assembleDebug`、`compileDebugAndroidTestKotlin`。
 
 ## 阻塞
-
 - **无真机/模拟器（Q32）**：M2-A2 主题项手测、深色截图、系统栏/冷启动验证无法完成；只能保证 JVM 测试全绿、仪器测试编译通过与 `assembleDebug` 通过。
 - 未发现其它技术阻塞：无 Rust/FFI/权限改动，无新增依赖。
 
@@ -195,3 +200,54 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 - 分支：`feat/m2-t50-theme`（已存在，领取时无提交、工作区干净）
 - 状态：Ready → In Progress；`backlog.md` 同步。
 - 说明：Q-T50-0 – Q-T50-8 均已裁决，无待确认项；按“计划”1–7 执行。
+
+### 实现（2026-12-11）
+
+- 负责人：deepseek-v4p1-flash-1017 <high>
+- 分支：`feat/m2-t50-theme`
+- 状态：In Progress → Review。
+
+**已完成的步骤（对应“计划”）**
+
+1. `ui/theme/ThemePalettes.kt`（新）：`LightEditorColors` / `DarkEditorColors` / `LightActionBarColors` / `DarkActionBarColors` + 纯函数 `resolveDarkTheme(mode, systemInDarkTheme)`。
+2. `ui/theme/Theme.kt`（新）：`RcodeTheme(darkTheme)` 手写 `lightColorScheme` / `darkColorScheme`，`LocalEditorColors` / `LocalActionBarColors`；`MainActivity` 订阅 `persistedSettings.themeMode` + `isSystemInDarkTheme()`，`SideEffect` 里用 `WindowInsetsControllerCompat` 调状态栏/导航栏图标明暗。
+3. `EditorView.setColors(EditorColors)`：幂等；更新 text/gutter/caret/composing/selection/handle/scrollbar Paint、重建 `syntaxPaints`、重设背景并 `invalidate()`；不调 session、不改版本/选区/视口/高亮。`MainScreen.update` 调用；`editorColors()` 改为 `LocalEditorColors.current`。
+4. `actionBarColors()` 改为读 `LocalActionBarColors`；`BottomActionBar` 背景改用 `ActionBarColors.background`；`ActionBarColors` 去掉写死的浅色常量。
+5. `MainViewModel.setGlobalThemeMode`（只写 `themeMode`）；`SettingsRoute` 新增 `settings/theme`；`ThemeSettingsScreen` 三选一 + “自定义颜色”禁用占位；首页主题行改为导航；中英文案与 testTag。
+6. `res/values/themes.xml` + `res/values-night/themes.xml`；`AndroidManifest.xml` 的 `android:theme` 改为 `@style/RcodeTheme`。
+7. 测试：`ThemePalettesTest`、`ThemeContrastTest`、`ThemeResolutionTest`；主题写入用例加在 `MainViewModelSettingsTest`（复用其 fake）；`ThemeInstrumentedTest`（设备执行阻塞）；`SettingsBaseline` 增加 `themeMode` 重置与 `isSelected`。
+8. 文档：`ui/README.md`、`platform/settings/README.md`、`architecture.md` §3.6、`CHANGELOG.md`、`backlog.md`。
+
+**与草案的偏差（均有意）**
+
+- `setColors` 用 `invalidate()` 而不是 `invalidateAll()`：颜色不影响字体度量/行布局，`invalidateAll()` 会经 `refreshViewport()` 触发一次 `viewport` FFI 调用，与 V4“不调用 Rust”冲突。
+- `EditorColors` 新增 `scrollbar`（含 alpha），删除 `EditorView.SCROLLBAR_ALPHA`（96 → 128 = 50%）：色板成为滚条颜色的唯一来源，也才能被 `ThemeContrastTest` 检查。
+- `ActionBarColors` 新增 `background`：底栏背景不再从 `MaterialTheme` 推导，两套色板各自给出。
+- 主题写入测试放在 `MainViewModelSettingsTest`（复用其中带写入计数的 `FakeSettingsRepository` 与 `newViewModel`），不另建 `MainViewModelThemeTest`，避免复制测试替身。
+- 浅色板变更了 4 个值以过 WCAG 门禁：`comment` `#757575`→`#5F6368`（4.0→5.26），`punctuation` `#546E7A`→`#455A64`（4.4→6.30），`number` `#EF6C00`→`#A05200`（2.9→4.94），`dirtyDot` `#FFB300`→`#B26A00`（1.8→4.24）。
+
+**色值（WCAG 相对亮度对比度，实测）**
+
+浅色（背景 `#F3EDF7`）：text 14.85、keyword 8.17、string 6.85、number 4.94、comment 5.26、constant 6.06、function 7.51、type 8.55、variable 11.45、property 9.85、operator 6.39、punctuation 6.30、tag 5.72、attribute 10.32、markupHeading 7.51、markupLink 6.44、markupCode 11.45、markupEmphasis 8.10；lineNumber 8.13、caret/composing 5.60、scrollbar 3.19；底栏（`#FFFFFF`）dirtyDot 4.24、selected 3.55。
+
+深色（背景 `#211F26`）：text 12.62、keyword 8.36、string 9.91、number 11.02、comment 7.44、constant 7.30、function 9.31、type 8.74、variable 10.37、property 7.31、operator 10.52、punctuation 8.55、tag 7.57、attribute 6.82、markupHeading 9.31、markupLink 9.88、markupCode 12.34、markupEmphasis 8.89；lineNumber 9.56、caret/composing 9.56、scrollbar 4.20；底栏（`#0F0D13`）dirtyDot 10.66、selected 7.92。
+
+**对比度例外清单（Q-T50-6，待人类确认）**
+
+- `selection`：浅 1.49:1、深 1.98:1。原因：Q-T31-3 规定选区为 primary 的 24%–32% alpha（本实现 28%），要达到 3:1 就必须接近不透明，会盖住被选中的文字；编辑器仍有可见的选区（>1.4:1）且文字对比度不变。`ThemeContrastTest` 把这一项固定为例外，其它任何类目低于阈值都会失败。
+- `disabled`（`ActionBarColors.disabled`，38% `onSurface`）不参与检查：WCAG 明确豁免禁用控件。
+- 确认此项后，T-0020 的“对比度待人类确认”可关闭（V2 勾选）。
+
+**测试结果（实际运行）**
+
+- `./gradlew --offline :app:testDebugUnitTest`：BUILD SUCCESSFUL；debug JVM 536 tests、0 failures（新增 14：色板 6、对比度 2、解析 4、主题写入 2）。
+- `./gradlew --offline :app:ktlintCheck`：BUILD SUCCESSFUL（首次报 `ThemeContrastTest` 少一个空行，已修）。
+- `./gradlew --offline :app:assembleDebug`：BUILD SUCCESSFUL。
+- `./gradlew --offline :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin`：BUILD SUCCESSFUL。
+- `connectedDebugAndroidTest`：未运行（无设备，Q32）。
+- 未涉及 Rust，未跑 `cargo fmt/clippy/test`。
+
+**遗留**
+
+- V2/V5/V7/V8 的设备项：M2-A2 主题项重启保留、深色截图、状态栏/冷启动观感、`ThemeInstrumentedTest` 真机执行，均记阻塞（Q32）。
+- 下一步建议：人类确认 `selection` 例外（或给出期望值）→ 勾选 V2 并关闭 T-0020 遗留；有设备时跑一次 `ThemeInstrumentedTest` 与 M1 深色手选用例，再合并到 `main`。

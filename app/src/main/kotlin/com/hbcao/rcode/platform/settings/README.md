@@ -7,7 +7,8 @@
 本文件保存的是**全局层**。按 ADR-0008，设置优先级为“默认（代码）→ 全局（本模块）
 → 工作区（M3 预留 `.rcode/settings.toml`）→ 会话（内存）”：`MoreMenu → Settings`
 设置页只读写全局层；`EditorMenu` 的修改是会话临时值，**不得**调用本模块的 setter
-或写入 DataStore。
+或写入 DataStore。其中 `theme_mode` 是全局层专属键：没有工作区或会话覆盖（ADR-0008），
+唯一写入入口是设置页的“主题”页（`MainViewModel.setGlobalThemeMode`）。
 
 | 类型 | 职责 |
 |---|---|
@@ -38,7 +39,7 @@
 | `font_family` | String | `"monospace"` | 仅 `monospace`，其它回退默认 | T-0049 |
 | `tab_width` | Int | 4 | 1..8 | T-0064 |
 | `soft_tabs` | Boolean | `true` | — | T-0064 |
-| `theme_mode` | String | `"system"` | `system` / `light` / `dark`，其它回退 `system` | T-0050 |
+| `theme_mode` | String | `"system"` | `system` / `light` / `dark`，其它回退 `system` | T-0050（已接线） |
 | `settings_version` | Int | 1 | 保留给未来迁移 | — |
 
 `tab_width` 只影响已有 `\t` 的显示宽度和 `soft_tabs` 插入的空格数；一个空格始终
@@ -68,3 +69,7 @@ val repository: SettingsRepository =
 T-0064 在 `MainActivity` 注入这一实例，`MainViewModel` 只读收集 `tab_width` / `soft_tabs` 作为全局基线，并在活动标签激活时安装到 Rust 视觉索引；**不调用任何 setter**。
 
 T-0049 已把全部键接入：`MainViewModel` 收集 `settings` 作为全局层，按 ADR-0008 与当前标签的内存覆盖合并成 `EditorViewSettings`。**唯一**写本模块的入口是 `MoreMenu → Settings` 设置页（`MainViewModel.setGlobal*`，一次只调用一个 setter）；`EditorMenu` 的会话临时值只写 `state/TabSettingsOverrides`，不调用本模块、不写草稿或会话快照。设置页始终显示本 Flow 的值，写入失败只记日志，不做乐观更新。
+
+`theme_mode` 由 `MainActivity` 直接订阅：`RcodeTheme(resolveDarkTheme(themeMode, isSystemInDarkTheme()))`
+同时切换 Material scheme 与 `ui/theme/ThemePalettes.kt` 的浅/深色板，`EditorView.setColors`
+负责重涂编辑器；它不经过 `EditorViewSettings`/`SettingsMerge`，因此也没有按标签的主题覆盖。

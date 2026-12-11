@@ -1,4 +1,4 @@
-# ui — Compose 界面层（M1 / T-0038 / T-0049）
+# ui — Compose 界面层（M1 / T-0038 / T-0049 / T-0050）
 
 职责：把 `state/` 的 `StateFlow` 投影成 Compose 界面。这里不做文本 I/O、语法解析或
 Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由 `AndroidView` 包裹。
@@ -8,10 +8,10 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
 | `MainScreen.kt` | 主页面：`TopAppBar` + 标签栏 + 编辑器 + 底栏；打开/保存/崩溃日志对话框、脏标签三选对话框、200 MiB 软提示与“管理标签” sheet。 |
 | `TabStrip.kt` | 44 dp 高的横向可滚动标签栏（T-0038）：脏点、活动指示、关闭按钮、尾部 `+`、`testTag` 与无障碍语义。 |
 | `MoreMenu.kt` | 右上角“更多选项”菜单（T-0062）：创建新文件（命名对话框）、保存、另存为、打开、关闭文件、`Settings`（T-0049 打开设置覆盖层）、退出；未接线项只收起菜单。文案全部来自资源文件。 |
-| `SettingsScreen.kt` | 设置页内容（T-0049）：设置首页的分组与预留禁用行、编辑器设置页（字号/行号/软换行/Tab 宽度/空格制表符）；只绑定全局层，显示“当前标签有临时修改”提示；testTag 常量在文件底部。 |
-| `SettingsRoute.kt` | 设置覆盖层与 `navigation-compose` 路由（T-0049）：只有 `settings` / `settings/editor` 两页，编辑器始终留在 composition 下层；`Back` 在首页关闭覆盖层，在子页返回首页。 |
+| `SettingsScreen.kt` | 设置页内容（T-0049/T-0050）：设置首页的分组与预留禁用行、编辑器设置页（字号/行号/软换行/Tab 宽度/空格制表符）、主题页（跟随系统/浅色/深色三选一）；只绑定全局层，显示“当前标签有临时修改”提示；testTag 常量在文件底部。 |
+| `SettingsRoute.kt` | 设置覆盖层与 `navigation-compose` 路由（T-0049/T-0050）：`settings` / `settings/editor` / `settings/theme` 三页，编辑器始终留在 composition 下层；`Back` 在首页关闭覆盖层，在子页返回首页。 |
 | `ActionBarFeedback.kt` / `ActionBarHoldRepeat.kt` | 底栏按钮的视觉反馈与长按重复（T-0028/T-0032/T-0033）。 |
-| `theme/` | `EditorColors`、`SyntaxColors`、`ActionBarColors`；颜色只从这里取，页面里不硬编码。 |
+| `theme/` | `EditorColors`、`SyntaxColors`、`ActionBarColors`、`ThemePalettes`（浅/深两套手写色板 + `resolveDarkTheme`）、`Theme`（`RcodeTheme` + `LocalEditorColors` / `LocalActionBarColors`）；颜色只从这里取，页面里不硬编码。 |
 
 ## 约定
 
@@ -28,6 +28,12 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
   关闭时 `false`）：编辑器虽在下层但仍会持焦点，硬件键盘/IME 会改到隐藏的文档；
   `EditorView.setInputSuppressed` 释放时只恢复焦点、不弹键盘（Q-T15-3）。
   设置页只读写 `SettingsRepository` 的全局层；`EditorMenu` 的会话覆盖只存内存（ADR-0008）。
+- 主题（T-0050）：`MainActivity` 订阅 `persistedSettings.themeMode` + `isSystemInDarkTheme()`，用
+  `RcodeTheme(darkTheme)` 一次性切换 Material scheme 与两套 `EditorColors`/`ActionBarColors`；
+  `MainScreen` 从 `LocalEditorColors` 取值并在 `AndroidView.update` 调 `EditorView.setColors`。
+  换主题**不得**重建 `EditorView`（会丢视口与 IME 组合态），`setColors` 只改 Paint/背景并
+  `invalidate()`：不调 session、不改文档版本/选区/滚动、不重算高亮。新增颜色只能加到
+  `ThemePalettes.kt` 的浅/深两份，并在 `ThemePalettesTest` / `ThemeContrastTest` 中过门禁。
 - `Compose UI` 测试用的 `testTag` 常量集中在 `MainScreen.kt` / `TabStrip.kt` / `MoreMenu.kt` / `SettingsScreen.kt` 底部，
   `tab_<tabId>`、`tab_close_<tabId>`、`tab_dirty_<tabId>`、`tab_new`、`tab_strip`、
   `tabs_manage_list`、`manage_tab_<tabId>`、`manage_close_<tabId>`、
@@ -37,5 +43,7 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
   `settings_temporary_overrides`、`settings_font_row` / `_decrease` / `_value` / `_increase`、
   `settings_soft_wrap`、`settings_soft_tabs`、`settings_tab_width_decrease` / `_value` / `_increase`、
   `settings_line_numbers`、`settings_rainbow_brackets`。开关的 `testTag` 在整行（`toggleable`）上，断言用默认合并树。
+- 主题页（T-0050）的 testTag：`settings_home_theme`、`settings_theme_system` / `_light` / `_dark`
+  （整行 `selectable`，语义 `Selected`）、`settings_theme_custom`（禁用占位）。
 - 命名新建（T-0062）只设置标签名，不创建 SAF 文档：`documentKey` 保持 `null`，保存仍走
   M1 的另存为流程；名称在 `MainViewModel.newTab` 里 trim 并夹取到快照/草稿的 4 KiB 上限。

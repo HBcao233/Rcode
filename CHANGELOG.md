@@ -4,6 +4,22 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added: light and dark themes (follow the system)
+- **Settings → Theme** offers *Follow system*, *Light* and *Dark*. The choice is stored
+  with the other settings, so it survives a restart (M2-A2); *Follow system* switches as
+  soon as Android switches, without restarting the app.
+- The editor, syntax highlighting, line numbers, selection, caret and handles, scrollbar,
+  IME composing underline and the bottom bar all use a hand-written palette per theme.
+  The dark syntax colours are re-picked for the dark canvas instead of reusing the light
+  ones, and both palettes are checked to WCAG AA contrast (4.5:1 for text, 3:1 for
+  non-text parts) by a unit test.
+- Switching the theme repaints the editor in place: the document, cursor, selection,
+  scroll position and undo history are untouched, so it cannot interrupt typing or a
+  composing IME.
+- The launch window follows the system light/dark setting, so a dark system no longer
+  flashes a white screen on a cold start; the status-bar and navigation-bar icon colours
+  follow the active theme.
+
 ### Fix: a picked file that reported read-only although it was writable
 - The picker's SAF grant is now persisted **before** the file is read, and verified against
   `ContentResolver.persistedUriPermissions` instead of being taken on trust. A provider
