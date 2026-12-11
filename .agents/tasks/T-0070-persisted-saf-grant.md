@@ -3,7 +3,7 @@
 - **ID**：T-0070
 - **里程碑**：M2（维护 / fix）
 - **类型**：fix
-- **状态**：Review
+- **状态**：Done
 - **负责人**：pi agent (2026-12-10)
 - **分支**：`fix/t70-persisted-saf-grant`（基于 `3ad0566`，即 T-0069 的未合并提交）
 - **涉及模块**：platform / document

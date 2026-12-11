@@ -253,8 +253,9 @@ M1 欠账（并行，先跑基线）
   - 不包含：外部文件变化检测（T-0051）；工作区树授权（T-0041）。
   - 相关 skill：kotlin-compose-ui、testing-qa
 
-- [ ] **T-0070 持久化 SAF 授权在重启后丢失（取授权时机、校验与降级）** - Review
-  - 任务单：`T-0070-persisted-saf-grant.md`；分支 `fix/t70-persisted-saf-grant`（审查轮次 1 已过，待真机验证）
+- [x] **T-0070 持久化 SAF 授权在重启后丢失（取授权时机、校验与降级）**
+  - 任务单：`T-0070-persisted-saf-grant.md` - Done
+  - 分支 `fix/t70-persisted-saf-grant`
   - 背景：Android 7.0（API 24）真机，debug 包通过 `ACTION_OPEN_DOCUMENT` 打开的文件在设备重启后授权消失。
     `open()` 把 `takePersistableUriPermission` 放在 `readCapped` **之后**（读失败就永不持久化），
     且两处 `SecurityException` 只 `Log.i` 吞掉，没有任何 `persistedUriPermissions` 校验，于是
