@@ -3,7 +3,7 @@
 - **ID**：T-0068
 - **里程碑**：M2
 - **类型**：chore（测试修复）
-- **状态**：Review（设备执行阻塞，见“阻塞”）
+- **状态**：Reviewed by HBcao（设备执行阻塞，见“阻塞”）
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`chore/t68-editor-settings-menu-test`
 - **涉及模块**：`app/src/androidTest`（`EditorSettingsMenuTest`）、`app/src/test`（`PersistedSettingsTest`）、`state/EditorViewSettings` 的注释
