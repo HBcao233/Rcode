@@ -4,6 +4,14 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fix: dark theme no longer flashes light on a cold start, and the snackbar follows it
+- Selecting **Dark** while the system is light used to show the light theme until the
+  saved setting finished loading. The theme is now mirrored to a one-line startup hint
+  that is read before the first frame, and the launch window uses an explicit dark
+  theme, so the app opens dark in one step.
+- The snackbar in the dark theme stays dark now. It was using Material's "inverse"
+  surface, which is light in a dark theme; it now uses the theme's own surface.
+
 ### Added: light and dark themes (follow the system)
 - **Settings → Theme** offers *Follow system*, *Light* and *Dark*. The choice is stored
   with the other settings, so it survives a restart (M2-A2); *Follow system* switches as

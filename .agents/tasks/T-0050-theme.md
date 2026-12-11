@@ -251,3 +251,15 @@ M2-A2 要求“所有设置（字号、字体、行号、软换行、Tab、主�
 
 - V2/V5/V7/V8 的设备项：M2-A2 主题项重启保留、深色截图、状态栏/冷启动观感、`ThemeInstrumentedTest` 真机执行，均记阻塞（Q32）。
 - 下一步建议：人类确认 `selection` 例外（或给出期望值）→ 勾选 V2 并关闭 T-0020 遗留；有设备时跑一次 `ThemeInstrumentedTest` 与 M1 深色手选用例，再合并到 `main`。
+
+### 审查反馈修复（2026-12-11，第二轮）
+
+- 基线：`df9c476 feat(ui): modify dark theme colors; improve settings ui`（HBcao）把设置页拆到 `ui/settings/`、换成 One-Dark 风格深色板，并加了 `ActionBarColors.text`。该提交使 `ThemePalettesTest` / `ThemeContrastTest` 3 例失败（`syntax.fallback != text`、`string` 写成 7 位十六进制 `0xFF98C79` 导致 alpha=0x0F、`comment` 2.32:1、`variable` 4.38:1）。
+- 修复：`fallback = text = #ABB2BF`；`string = #98C379`；`punctuation = #949DA8`（不与 fallback 重复）；`comment = #8F98A3`（4.79:1）；`variable`/`property = #E67E86`（5.13:1）。深色背景保持 `#282C34`。
+- 缺陷 1“深色设置冷启动先闪浅色”：根因是 `theme_mode` 只能异步从 DataStore 读到，第一帧用 `SYSTEM` 默认值，平台窗口背景也只跟随系统。新增 `platform/settings/ThemeLaunchHint`（`filesDir/theme_mode.txt`，设置 Flow 异步镜像）+ `MainViewModel(initialThemeMode, themeLaunchHint)` + `MainActivity` 在 `setContent` 前同步 `read()` 并 `setTheme(RcodeTheme_Light/Dark)`；`values(-night)/themes.xml` 增加显式 Light/Dark 样式。提示文件仅是提示，缺失/损坏回退 `system`，不改变 DataStore 键或格式。
+- 缺陷 2“深色下 Snackbar 仍是浅色”：M3 默认用 `inverseSurface`（深色主题下是浅色）。`MainScreen` 的 `SnackbarHost` 改为显式传 `surfaceContainerHighest` / `onSurface` / `primary`。
+- 同步：`ui/README.md`（新目录结构、主题提示、Snackbar 约定）、`platform/settings/README.md`（提示文件）、本记录；`SettingsPageInstrumentedTest` / `ThemeInstrumentedTest` 的 testTag import 改为 `ui.settings.*`。
+- 新增测试：`ThemeLaunchHintTest`（缺失/损坏回退、写入读回、无残留临时文件）、`MainViewModelSettingsTest` 的“提示种子”与“Flow 回写提示”两例；`ThemeContrastTest` 纳入 `ActionBarColors.text`。
+- 测试结果（实际运行，第二轮）：`./gradlew --offline :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin`：BUILD SUCCESSFUL；debug JVM **541 tests、0 failures**（新增 5：提示 3 + ViewModel 2）。
+- 深色对比度（新背景 `#282C34`）：text/fallback 6.57、keyword 4.75、string 6.94、number/constant 5.68、comment 4.79、function 5.92、type 8.10、variable/property 5.13、operator 5.91、punctuation 5.10、tag 6.51、attribute 8.03、markupHeading 8.00、markupLink 8.49、markupCode 10.60、markupEmphasis 7.64；lineNumber 3.71、caret 4.33、scrollbar 3.92；`selection` 1.51（仍为例外）；底栏 `#23272A`：text 13.81、selected 4.24、dirtyDot 10.80。
+- 设备项仍阻塞：真机验证要重点看“深色设置 + 系统浅色”的冷启动是否不再闪白、Snackbar 是否随主题变深。

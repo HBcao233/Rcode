@@ -49,6 +49,19 @@
 读取时逐键独立回退：缺键、类型不匹配（例如 Int 键里存了字符串）、未知枚举都不会
 抛异常，只让该键回到默认值；已存储的数字仍会再夹取一次。
 
+## 主题冷启动提示（T-0050）
+
+`theme_mode` 必须以第一帧就正确，否则选“深色”冷启动会先闪一下浅色。DataStore 只能以
+`Flow` 读取，而本模块禁止主线程 `first()`，所以设置 Flow 会把 `theme_mode` 镜像到一个
+单行文件 `filesDir/theme_mode.txt`（`ThemeLaunchHint`）：
+
+- `MainActivity.newMainViewModel()` 在 `setContent` 前同步 `read()`（几字节，一次/进程），
+  据此选 `RcodeTheme_Light` / `RcodeTheme_Dark` 平台主题，并作为
+  `MainViewModel.initialThemeMode` 的第一帧值。
+- 设置 Flow 每次发射后由 `MainViewModel` 异步回写（临时文件 + rename）。
+- 它**不是**事实源：缺失、不可读或未知值一律回退 `system`，DataStore 到达后纠正；
+  删除该文件只会多一次首帧颜色回落，不会丢设置。
+
 ## 损坏与线程
 
 - 文件损坏时 `SettingsDataStore` 安装的 `ReplaceFileCorruptionHandler` 记录一条
