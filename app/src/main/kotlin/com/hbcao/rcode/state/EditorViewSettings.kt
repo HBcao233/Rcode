@@ -13,8 +13,8 @@ import kotlin.math.roundToInt
  *
  * @property textSizeSp body text size in sp, whole points between
  *   [MIN_TEXT_SIZE_SP] and [MAX_TEXT_SIZE_SP] (Q8, Q-T21-1).
- * @property lineNumbers whether the line-number gutter is shown (default on; the
- *   persisted [PersistedSettings.DEFAULT_LINE_NUMBERS] follows this value).
+ * @property lineNumbers whether the line-number gutter is shown ([DEFAULT_LINE_NUMBERS]);
+ *   the persisted `PersistedSettings.DEFAULT_LINE_NUMBERS` uses the same constant.
  * @property softWrap whether long lines are wrapped (Q7: default off).
  * @property wrapColumns display columns per wrapped row the Rust document index is
  *   built with; `0` while soft wrap is off (ADR-0003 §5).
@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 @Immutable
 data class EditorViewSettings(
     val textSizeSp: Int = DEFAULT_TEXT_SIZE_SP,
-    val lineNumbers: Boolean = true,
+    val lineNumbers: Boolean = DEFAULT_LINE_NUMBERS,
     val softWrap: Boolean = false,
     val wrapColumns: Int = 0,
     val wrapBuilding: Boolean = false,
@@ -94,6 +94,9 @@ data class EditorViewSettings(
     companion object {
         /** Q8: default body text size in sp. */
         const val DEFAULT_TEXT_SIZE_SP = 14
+
+        /** Q8 / T-0068: the line-number gutter is shown by default; the persisted layer follows it. */
+        const val DEFAULT_LINE_NUMBERS = true
 
         /** Q8 lower bound; the `A−` menu item is disabled here. */
         const val MIN_TEXT_SIZE_SP = 8

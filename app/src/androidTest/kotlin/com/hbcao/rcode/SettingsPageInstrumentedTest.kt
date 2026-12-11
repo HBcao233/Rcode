@@ -12,8 +12,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
-import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.state.PersistedSettings
 import com.hbcao.rcode.state.SettingsRepository
 import com.hbcao.rcode.ui.EDIT_MENU_BUTTON_TAG
@@ -31,12 +29,10 @@ import com.hbcao.rcode.ui.SETTINGS_SOFT_WRAP_TAG
 import com.hbcao.rcode.ui.SETTINGS_TAB_WIDTH_INCREASE_TAG
 import com.hbcao.rcode.ui.SETTINGS_TAB_WIDTH_VALUE_TAG
 import com.hbcao.rcode.ui.SETTINGS_TEMPORARY_OVERRIDES_TAG
-import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.TimeUnit
 
 /**
  * T-0049 on a device: `MoreMenu -> Settings`, the editor settings page and the
@@ -58,19 +54,7 @@ class SettingsPageInstrumentedTest {
 
     @Before
     fun resetGlobalSettings() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
-        repository =
-            DataStoreSettingsRepository(
-                SettingsDataStore.get(context, { _, _ -> }),
-                { _, _ -> },
-            )
-        runBlocking {
-            repository.setTextSizeSp(PersistedSettings.DEFAULT_TEXT_SIZE_SP)
-            repository.setLineNumbers(PersistedSettings.DEFAULT_LINE_NUMBERS)
-            repository.setSoftWrap(PersistedSettings.DEFAULT_SOFT_WRAP)
-            repository.setTabWidth(PersistedSettings.DEFAULT_TAB_WIDTH)
-            repository.setSoftTabs(PersistedSettings.DEFAULT_SOFT_TABS)
-        }
+        repository = SettingsBaseline.resetGlobalSettings()
     }
 
     @Test
@@ -191,15 +175,12 @@ class SettingsPageInstrumentedTest {
         }
     }
 
-    private fun valueOf(tag: String): String? {
-        val node = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull() ?: return null
-        return node.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString(separator = "") { it.text }
-    }
+    private fun valueOf(tag: String): String? = SettingsBaseline.nodeText(composeRule, tag)
 
     private fun sizeText(sizeSp: Int): String = composeRule.activity.getString(R.string.settings_font_size_value, sizeSp)
 
     private companion object {
-        /** More than enough for a DataStore round trip on a slow emulator. */
-        val TIMEOUT_MILLIS: Long = TimeUnit.SECONDS.toMillis(10)
+        /** Shared with the other settings test classes, see [SettingsBaseline]. */
+        val TIMEOUT_MILLIS: Long = SettingsBaseline.TIMEOUT_MILLIS
     }
 }

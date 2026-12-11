@@ -1,23 +1,17 @@
 package com.hbcao.rcode
 
 import android.view.KeyEvent
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
-import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.state.PersistedSettings
-import com.hbcao.rcode.state.SettingsRepository
 import com.hbcao.rcode.ui.EDIT_MENU_BUTTON_TAG
 import com.hbcao.rcode.ui.FONT_DECREASE_TAG
 import com.hbcao.rcode.ui.FONT_INCREASE_TAG
@@ -25,12 +19,10 @@ import com.hbcao.rcode.ui.FONT_VALUE_TAG
 import com.hbcao.rcode.ui.LINE_NUMBERS_CHECKBOX_TAG
 import com.hbcao.rcode.ui.LINE_NUMBERS_ITEM_TAG
 import com.hbcao.rcode.ui.SOFT_WRAP_CHECKBOX_TAG
-import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.TimeUnit
 
 /**
  * T-0021 U1 / U3 / U4: the `Edit` settings menu of the real screen.
@@ -42,7 +34,7 @@ import java.util.concurrent.TimeUnit
  * T-0068: since T-0049 the menu shows the merged global + session settings, so the
  * DataStore file is part of the baseline. It survives between test cases (and a previous
  * `SettingsPageInstrumentedTest` leaves non-default values behind), therefore every test
- * resets the global layer before it starts.
+ * resets the global layer through [SettingsBaseline] before it starts.
  */
 @RunWith(AndroidJUnit4::class)
 class EditorSettingsMenuTest {
@@ -51,19 +43,7 @@ class EditorSettingsMenuTest {
 
     @Before
     fun resetGlobalSettings() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
-        val repository: SettingsRepository =
-            DataStoreSettingsRepository(
-                SettingsDataStore.get(context, { _, _ -> }),
-                { _, _ -> },
-            )
-        runBlocking {
-            repository.setTextSizeSp(PersistedSettings.DEFAULT_TEXT_SIZE_SP)
-            repository.setLineNumbers(PersistedSettings.DEFAULT_LINE_NUMBERS)
-            repository.setSoftWrap(PersistedSettings.DEFAULT_SOFT_WRAP)
-            repository.setTabWidth(PersistedSettings.DEFAULT_TAB_WIDTH)
-            repository.setSoftTabs(PersistedSettings.DEFAULT_SOFT_TABS)
-        }
+        SettingsBaseline.resetGlobalSettings()
     }
 
     @Test
@@ -161,31 +141,18 @@ class EditorSettingsMenuTest {
      * T-0068: [resetGlobalSettings] runs after the activity created its view model, so the
      * DataStore flow delivers the defaults asynchronously. Wait until the menu shows them
      * before a test asserts a default or steps away from the baseline.
+     *
+     * Must only be called while the session layer of the tab has no override: a session
+     * value wins over the global one (ADR-0008 §1), so an override would keep the menu
+     * off the defaults and this wait would time out.
      */
     private fun waitForDefaultSettings() {
-        composeRule.waitUntil(TIMEOUT_MILLIS) {
-            textOf(FONT_VALUE_TAG) == sizeText(PersistedSettings.DEFAULT_TEXT_SIZE_SP) &&
-                checkboxState(LINE_NUMBERS_CHECKBOX_TAG) == PersistedSettings.DEFAULT_LINE_NUMBERS &&
-                checkboxState(SOFT_WRAP_CHECKBOX_TAG) == PersistedSettings.DEFAULT_SOFT_WRAP
+        composeRule.waitUntil(SettingsBaseline.TIMEOUT_MILLIS) {
+            SettingsBaseline.nodeText(composeRule, FONT_VALUE_TAG) == sizeText(PersistedSettings.DEFAULT_TEXT_SIZE_SP) &&
+                SettingsBaseline.isToggleOn(composeRule, LINE_NUMBERS_CHECKBOX_TAG) == PersistedSettings.DEFAULT_LINE_NUMBERS &&
+                SettingsBaseline.isToggleOn(composeRule, SOFT_WRAP_CHECKBOX_TAG) == PersistedSettings.DEFAULT_SOFT_WRAP
         }
     }
 
-    /** Text of the single node with [tag], or `null` while it is not composed. */
-    private fun textOf(tag: String): String? {
-        val node = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull() ?: return null
-        return node.config[SemanticsProperties.Text].joinToString(separator = "") { it.text }
-    }
-
-    /** Checked state of the checkbox with [tag], or `null` while it is not composed. */
-    private fun checkboxState(tag: String): Boolean? {
-        val node = composeRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() ?: return null
-        return node.config[SemanticsProperties.ToggleableState] == ToggleableState.On
-    }
-
     private fun sizeText(sizeSp: Int): String = composeRule.activity.getString(R.string.settings_font_size_value, sizeSp)
-
-    private companion object {
-        /** More than enough for a DataStore round trip on a slow emulator. */
-        val TIMEOUT_MILLIS: Long = TimeUnit.SECONDS.toMillis(10)
-    }
 }

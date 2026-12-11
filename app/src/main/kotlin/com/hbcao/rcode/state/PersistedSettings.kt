@@ -14,8 +14,8 @@ import androidx.compose.runtime.Immutable
  *
  * @property textSizeSp body text size in sp, whole points between
  *   [EditorViewSettings.MIN_TEXT_SIZE_SP] and [EditorViewSettings.MAX_TEXT_SIZE_SP].
- * @property lineNumbers whether the line-number gutter is shown (default on, the
- *   current [EditorViewSettings] default).
+ * @property lineNumbers whether the line-number gutter is shown (default on, the same
+ *   [EditorViewSettings.DEFAULT_LINE_NUMBERS] the session layer uses).
  * @property softWrap whether long lines are wrapped (Q7: default off).
  * @property fontFamily font family id; M2 only ships [DEFAULT_FONT_FAMILY] (Q27).
  * @property tabWidth display columns per tab character, 1..8 (T-0064 applies it).
@@ -57,8 +57,8 @@ data class PersistedSettings(
         /** Same default as the session-only settings ([EditorViewSettings]). */
         const val DEFAULT_TEXT_SIZE_SP = EditorViewSettings.DEFAULT_TEXT_SIZE_SP
 
-        /** Current [EditorViewSettings] default; the old "default off" comment is stale. */
-        const val DEFAULT_LINE_NUMBERS = true
+        /** T-0068: the session default, so the two layers cannot drift apart. */
+        const val DEFAULT_LINE_NUMBERS = EditorViewSettings.DEFAULT_LINE_NUMBERS
 
         /** Q7: soft wrap is off by default. */
         const val DEFAULT_SOFT_WRAP = false
