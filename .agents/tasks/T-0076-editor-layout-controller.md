@@ -3,9 +3,9 @@
 - **ID**：T-0076
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-12 起草；Q-T76-1 需人类先确认，其余可按推荐执行）
+- **状态**：Ready
 - **负责人**：deepseek-v4p1-flash-1017 <high>
-- **分支**：`refactor/t76-editor-layout`（基于 `f844c47`，即 T-0075 审查后修订；任务单与本任务实现同一分支）
+- **分支**：`refactor/t76-editor-layout`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`（新增 `EditorLayoutController.kt`、改 `EditorView.kt`）
 - **相关 skill**：editor-rendering、perf-benchmark、testing-qa
 
@@ -96,25 +96,20 @@ T-0074（字段分组）与 T-0075（`EditorViewHost` 接缝）已完成并审�
 
 ## 待确认（已确认）
 
-- [ ] **Q-T76-1 边界：`refreshViewport` 与滚动相邻函数归属**：
+- [x] **Q-T76-1 边界：`refreshViewport` 与滚动相邻函数归属**：
   - 推荐（本任务单按此写）：`refreshViewport`、`clampScrollOffsets`、`revealCaretHorizontally`、`contentHeight` 留在 `EditorView`，随 **T-0079** 搬；`textOriginX`/`textAreaWidthPx`/`computeLayoutWindowPx`/`relayoutIfWindowChanged`/`ensureVisibleLinesLaidOut` 进本控制器（它们是排版输入与重排版，不改 `scrollX/scrollY`）。为此给控制器两个窄回调：`clampScrollOffsets`、`onCaretGeometryChanged`。
   - 理由：`refreshViewport` 33 行里有 8 行是“把光标滚进视野 + 夹取 + 水平露出”，把这段搬进布局控制器会让 T-0079 再从布局控制器里拆一次，等于两次搬家；回调保持今天的语句顺序不变，是“无行为变化”最省证据的做法。
   - 备选：把上述 4 个函数一并搬入（`refreshViewport` 变成控制器方法），控制器变大、T-0079 再从它手里拿走滚动，但本任务无需任何回调；若选备选，`backlog.md` 的 T-0079 范围需相应改为“从 `EditorLayoutController` 抽出”。
   - 影响：只影响 T-0079 的分工与 `EditorView.kt` 的最终行数（推荐方案下 T-0079 多搬 33+18+14+1 行）。
-- [ ] **Q-T76-2 `documentId` 的来源**：
-  - 推荐：构造参数 `documentId: () -> Long`。`showDocument`/`rebindSession` 只改 `EditorView` 的私有字段，lambda 每次读最新值，`layoutCache` 的缓存键不会拿到过期 id。
-  - 备选：`EditorLayoutState.documentId` 字段（T-0084 再搬走），代价是让 T-0074 的“只存状态、无行为”持有者承载文档身份，并多一条写入路径。
-  - 不放进 `EditorViewHost`（延续 Q-T75-5：文档身份属 T-0084 的绑定器）。
-- [ ] **Q-T76-3 `dp` 的使用**：
+- [x] **Q-T76-2 `documentId` 的来源**：
+  - 构造参数 `documentId: () -> Long`。`showDocument`/`rebindSession` 只改 `EditorView` 的私有字段，lambda 每次读最新值，`layoutCache` 的缓存键不会拿到过期 id。
+- [x] **Q-T76-3 `dp` 的使用**：
   - 背景：`EditorViewConstants.dp` 是 `View` 扩展，控制器只有 `EditorViewHost`；`composingUnderlinesFor` 需要 `dp(1f)`。
-  - 推荐：在 `EditorViewConstants.kt` 增加纯函数重载 `internal fun dp(value: Float, density: Float): Float`，让 `View.dp` 变成一行 `= dp(value, resources.displayMetrics.density)`，控制器用 `dp(1f, host.density)`。零行为变化，与 `createHandlePath(halfSize, …)` 的先例一致。
-  - 备选：给 `EditorViewHost` 加 `fun dp(value: Float): Float`。会让 T-0075 的接口在下一个任务里立刻改动，且把单位转换塞进接缝，不推荐。
-- [ ] **Q-T76-4 类可见性与 `this` 的传入时机**：
-  - 推荐：`internal class EditorLayoutController`；`EditorView` 字段初始化用 `EditorLayoutController(this, paint, layout, { documentId }, { clampScrollOffsets() }, { snapshot -> … })`。`this` 只在方法调用时被读（控制器不保存别的引用、不在构造期回调），无逃逸；KDoc 写明这一约束。
-  - 备选：`by lazy { … }` 或 `init {}` 末尾再创建。后者会改变 `EditorView` 构造函数的完成时序（`init` 里已有 `isFocusable` 等语句），风险大于收益。
-- [ ] **Q-T76-5 是否新增 JVM 测试**：
-  - 推荐：**不新增**。沿用 T-0075 的做法，用“测试清单与结果不变”作回归证据；被搬函数的纯逻辑已由 `EditorLineLayoutCacheTest`/`LineLayoutBuilderTest`/`LineNumberLabelsTest`/`SoftWrapTest` 覆盖，控制器内的 FFI 取窗只有事件级行为，假 host 测试会重复仪器测试的断言。
-  - 备选：新增 `EditorLayoutControllerTest`（假 `EditorViewHost` + 假 `EditorSessionApi`），只断言 `visibleRowsFor` 的边界与 `loadViewport` 的窗口参数；需要先决定假实现放哪个包，属额外范围。
+  - 在 `EditorViewConstants.kt` 增加纯函数重载 `internal fun dp(value: Float, density: Float): Float`，让 `View.dp` 变成一行 `= dp(value, resources.displayMetrics.density)`，控制器用 `dp(1f, host.density)`。零行为变化，与 `createHandlePath(halfSize, …)` 的先例一致。
+- [x] **Q-T76-4 类可见性与 `this` 的传入时机**：
+  - `internal class EditorLayoutController`；`EditorView` 字段初始化用 `EditorLayoutController(this, paint, layout, { documentId }, { clampScrollOffsets() }, { snapshot -> … })`。`this` 只在方法调用时被读（控制器不保存别的引用、不在构造期回调），无逃逸；KDoc 写明这一约束。
+- [x] **Q-T76-5 是否新增 JVM 测试**：
+  - **不新增**。沿用 T-0075 的做法，用“测试清单与结果不变”作回归证据；被搬函数的纯逻辑已由 `EditorLineLayoutCacheTest`/`LineLayoutBuilderTest`/`LineNumberLabelsTest`/`SoftWrapTest` 覆盖，控制器内的 FFI 取窗只有事件级行为，假 host 测试会重复仪器测试的断言。
 
 ## 验收标准
 
@@ -143,13 +138,12 @@ T-0074（字段分组）与 T-0075（`EditorViewHost` 接缝）已完成并审�
 ## 阻塞
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只要求 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-- **Q-T76-1 待人类确认**：决定 `refreshViewport`/滚动相邻函数的归属，以及是否需要两个回调。确认前可以按“推荐”实施，若人类选备选，搬移清单与 T-0079 的分工需同步修正。
 
 ## 交接记录
 
 - 日期：2026-12-12（起草）
-- 分支：`refactor/t76-editor-layout`（基于 `f844c47`）
-- 已完成：范围、搬移清单（含当前行号）、边界问题 Q-T76-1～5、验收标准 V1–V10
-- 未完成：Q-T76-1 确认；实现与验证
+- 分支：`refactor/t76-editor-layout`
+- 已完成：-
+- 未完成：实现与验证
 - 测试结果：未运行
-- 下一步建议：人类先回答 Q-T76-1；实现 agent 按“计划”执行。完成后由独立会话审查 `git diff -w` 是否只有调用点改名与函数体删除，以及 `EditorView.kt` 的行数/函数计数指标是否成立。
+- 下一步建议：实现 agent 按“计划”执行。完成后由独立会话审查 `git diff -w` 是否只有调用点改名与函数体删除，以及 `EditorView.kt` 的行数/函数计数指标是否成立。

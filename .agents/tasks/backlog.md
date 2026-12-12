@@ -331,6 +331,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：kotlin-compose-ui、editor-rendering
 
 - [ ] **T-0076 布局控制器 `EditorLayoutController`**（依赖 T-0075）
+  - 任务单：`T-0076-editor-layout-controller.md` - Ready
   - 范围：搬 `refreshViewport`、`loadViewport`、`layoutAllRows`、`segmentsFrom`/`segmentOf`/`segmentSlice`、`rowForLineSegment`、`caretRow`、`updateCaretGeometry`、`visibleRowsFor`、`ensureCacheCapacity`、`updateGutterWidth`、`refreshLineLabels`、`rowAt`/`rowForLine`/`rowTop`/`rowCount`/`firstVisibleRow`、`sliceForLine`、`layoutAt`、`segmentLayout`、`firstLine`；`layoutCache`/`laidOutRows` 等的读写全部经状态持有者。
   - 验收：`EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapInstrumentedTest`、`SyntaxHighlightInstrumentedTest`。
   - 相关 skill：editor-rendering、perf-benchmark
