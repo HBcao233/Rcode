@@ -3,7 +3,7 @@
 - **ID**：T-0050
 - **里程碑**：M2（`roadmap.md` §M2“主题”，验收 M2-A2）
 - **类型**：feat
-- **状态**：Review（实现完成，设备项阻塞 Q32）
+- **状态**：Reviewed by HBcao（实现完成，设备项阻塞 Q32）
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`feat/m2-t50-theme`（已创建，尚无提交）
 - **依赖**：T-0048（Reviewed：`theme_mode` 键已存在，默认 `system`）、T-0049（Done：设置页、`SettingsRoute`、`persistedSettings` Flow、`SettingsMerge` 已含 `themeMode`）、Q28（浅/深两套手写色板 + 跟随系统；不做 VS Code 主题导入）、ADR-0008（主题遵守默认 → 全局 → 会话分层）、T-0031 / T-0035（选区、光标、手柄、行号槽在深色下的可见性）；反向被后续“自定义颜色/主题导入”（未排期，需新 ADR）依赖
