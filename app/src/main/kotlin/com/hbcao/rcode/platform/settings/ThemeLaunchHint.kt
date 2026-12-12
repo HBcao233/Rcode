@@ -38,9 +38,6 @@ class ThemeLaunchHint(
 
     /**
      * Mirrors [mode] for the next cold start.
-     *
-     * Written to a sibling temporary file and renamed, so a process death mid-write
-     * cannot leave a half-written mode; a failed mirror only costs the launch hint.
      */
     fun write(mode: ThemeMode) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {

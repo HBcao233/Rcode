@@ -10,7 +10,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.hbcao.rcode.editor.EditorView
+import com.hbcao.rcode.platform.settings.ThemeLaunchHint
 import com.hbcao.rcode.state.SettingsRepository
 import com.hbcao.rcode.state.ThemeMode
 import com.hbcao.rcode.ui.MORE_MENU_BUTTON_TAG
@@ -92,6 +94,25 @@ class ThemeInstrumentedTest {
         runBlocking {
             withTimeout(TIMEOUT_MILLIS) { repository.settings.first { it.themeMode == ThemeMode.DARK } }
         }
+    }
+
+    @Test
+    fun aStoredThemeAlsoRefreshesTheLaunchHint() {
+        openThemeSettings()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        composeRule.onNodeWithTag(SETTINGS_THEME_DARK_TAG).performClick()
+        // T-0086: the view model mirrors every stored mode into the hint, so the next
+        // cold start paints DARK before DataStore answers (T-0050).
+        composeRule.waitUntil(TIMEOUT_MILLIS) { ThemeLaunchHint(context).read() == ThemeMode.DARK }
+
+        // A stale hint is corrected by the source of truth: a mode stored elsewhere (or
+        // before this process started) must reach the mirror as well.
+        composeRule.onNodeWithTag(SETTINGS_THEME_LIGHT_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) { ThemeLaunchHint(context).read() == ThemeMode.LIGHT }
+
+        // The mirror is process-wide; leave the default for the next test class.
+        ThemeLaunchHint(context).write(ThemeMode.SYSTEM)
     }
 
     @Test

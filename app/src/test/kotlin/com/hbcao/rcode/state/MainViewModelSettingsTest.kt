@@ -9,7 +9,6 @@ import com.hbcao.rcode.platform.draft.DraftStore
 import com.hbcao.rcode.platform.draft.DraftWriteResult
 import com.hbcao.rcode.platform.session.SessionSnapshot
 import com.hbcao.rcode.platform.session.SessionSnapshotStore
-import com.hbcao.rcode.platform.settings.ThemeLaunchHint
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,7 +26,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 /**
  * T-0049: the settings page's global layer and the active tab's session merge.
@@ -178,7 +176,6 @@ class MainViewModelSettingsTest {
         factory: Factory = Factory(FakeEditorSession()),
         draftStore: DraftStore? = null,
         snapshotStore: SessionSnapshotStore? = null,
-        themeLaunchHint: ThemeLaunchHint? = null,
         initialThemeMode: ThemeMode = ThemeMode.DEFAULT,
     ): MainViewModel {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
@@ -192,7 +189,6 @@ class MainViewModelSettingsTest {
             draftStore = draftStore,
             snapshotStore = snapshotStore,
             settingsRepository = repository,
-            themeLaunchHint = themeLaunchHint,
             initialThemeMode = initialThemeMode,
         )
     }
@@ -376,25 +372,6 @@ class MainViewModelSettingsTest {
             advanceUntilIdle()
 
             assertEquals(ThemeMode.DARK, viewModel.persistedSettings.value.themeMode)
-        }
-
-    @Test
-    fun `the settings flow refreshes the launch hint`() =
-        runTest {
-            val hintFile = File.createTempFile("rcode-theme-hint", ".txt").also { it.delete() }
-            val hint = ThemeLaunchHint(hintFile, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
-            val repository = FakeSettingsRepository(PersistedSettings(themeMode = ThemeMode.DARK))
-            val viewModel = newViewModel(repository, themeLaunchHint = hint)
-            advanceUntilIdle()
-
-            assertEquals(ThemeMode.DARK, viewModel.persistedSettings.value.themeMode)
-            assertEquals(ThemeMode.DARK, ThemeLaunchHint(hintFile).read())
-
-            // A stale hint is corrected by the source of truth, so the next cold start
-            // sees the right mode even after a settings change from elsewhere.
-            repository.emit(PersistedSettings(themeMode = ThemeMode.LIGHT))
-            advanceUntilIdle()
-            assertEquals(ThemeMode.LIGHT, ThemeLaunchHint(hintFile).read())
         }
 
     @Test
