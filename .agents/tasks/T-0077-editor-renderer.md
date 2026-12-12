@@ -3,8 +3,7 @@
 - **ID**：T-0077
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-12 起草；Q-T77-1…Q-T77-5 已给推荐，
-  待人类确认后开工）
+- **状态**：Ready
 - **负责人**：（未领取）
 - **分支**：`refactor/t77-editor-renderer`（实现分支；本任务单提交在
   `docs/m2-t77-editor-renderer-task`）
@@ -161,44 +160,32 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
 
 ## 待确认/已确认
 
-- [ ] **Q-T77-1 滚动条 thumb 的传递方式**：
-  - 推荐：`EditorView` 注入两个 lambda
+- [x] **Q-T77-1 滚动条 thumb 的传递方式**：
+  - `EditorView` 注入两个 lambda
     （`verticalThumb` / `horizontalThumb`），`drawScrollBars` 留在渲染器。
     理由：thumb 是滚动几何（依赖 `contentHeight`/`maxScroll*`/`scrollX/Y`），
     归 T-0079；渲染器只消费结果，语句顺序与今天一致，是“无行为变化”
     最省证据的做法。
-  - 备选 A：把两个 thumb 函数一并搬进渲染器（会把 `maxScroll*` 与
-    `contentHeight` 的归属提前拆分，T-0079 再搬一次）。
-  - 备选 B：`drawScrollBars` 推迟到 T-0079（与 `backlog.md` §4.8 的
-    T-0077 范围行冲突，需同步改文档）。
-- [ ] **Q-T77-2 `applyHighlightedVersion` 的归属与公共入口**：
-  - 推荐：方法体进渲染器，`EditorView` 保留 1 行委派（公共 API，
+- [x] **Q-T77-2 `applyHighlightedVersion` 的归属与公共入口**：
+  - 方法体进渲染器，`EditorView` 保留 1 行委派（公共 API，
     `MainScreen.kt:478` 调用，签名不变）。T-0084 的清单里没有它，因此在
     T-0084 之后这个委派仍会存在；本任务在 KDoc 中写明，`backlog.md`
     §4.8 的 T-0084 行在实现时补一句“`applyHighlightedVersion` 的公共
     委派留在视图，归 T-0085 收尾”。
-  - 备选：方法体留 `EditorView`（绘制相关的 run 重建继续占用视图类，
-    与本任务“绘制全部搬出”的目标不符）。
-- [ ] **Q-T77-3 `isRowDrawn` 与绘制窗口公式**：
-  - 推荐：留在 `EditorView` 原样（只服务 `visibleTextAt` 与
+- [x] **Q-T77-3 `isRowDrawn` 与绘制窗口公式**：
+  - 留在 `EditorView` 原样（只服务 `visibleTextAt` 与
     `visibleRowTextAt` 两个 test hook，T-0085 随 test hook 归位）。
-  - 备选：渲染器暴露 `lastDrawnRange` 供 hook 复用（会新增可变状态，
-    且把测试专用语义塞进渲染器）。
-- [ ] **Q-T77-4 是否新增 JVM 测试**：
+- [x] **Q-T77-4 是否新增 JVM 测试**：
   - **不新增**。理由：`draw` 需要 `android.graphics.Canvas`，项目没有
     Robolectric（`app/build.gradle.kts` 无该依赖，新增属依赖审批）；
     `applyHighlightedVersion` 的版本门控与 run 重建已由
     `SyntaxHighlightInstrumentedTest` 事件级覆盖；假 host JVM 测试按
     T-0076 审查建议留给 T-0085 或单独 `chore`。
-  - 备选：用 `LineMeasurer` 假实现 + `FakeEditorSession` 补
-    `applyHighlightedVersion` 的纯 JVM 用例（要先写一个 20+ 成员的假
-    host，改动量接近本任务主体，建议单独立项）。
-- [ ] **Q-T77-5 渲染器如何取几何**：
-  - 推荐：直接注入 `EditorLayoutController`，只允许调用
+- [x] **Q-T77-5 渲染器如何取几何**：
+  - 直接注入 `EditorLayoutController`，只允许调用
     `firstVisibleRow`/`rowTop`/`textOriginX`/`textAreaWidthPx` 这类只读查询；
     禁止调用 `updateVisibleRows`/`loadViewport`/`relayoutIfWindowChanged`/
     `ensureVisibleLinesLaidOut` 等会改状态或走 FFI 的成员。
-  - 备选：注入 4 个函数类型（回调更多、KDoc 更难写清所有权）。
 
 ## 验收标准
 
@@ -275,9 +262,9 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
 - 日期：2026-12-12 21:19（起草）
 - 分支：`docs/m2-t77-editor-renderer-task`（基于 `4402487`）
 - 已完成：任务单起草；`backlog.md` §4.8 的 T-0077 行事实修正
-- 未完成：Q-T77-1…Q-T77-5 待人类确认；实现与验证
+- 未完成：实现与验证
 - 测试结果：未运行
-- 下一步建议：人类确认 Q-T77-1/Q-T77-2 后，实现 agent 在
+- 下一步建议：实现 agent 在
   `refactor/t77-editor-renderer` 上按“计划”执行；完成后由独立会话审查
   `git diff -w` 是否只有调用点替换与函数体删除，以及 V3 的行数与函数
   计数是否成立。
