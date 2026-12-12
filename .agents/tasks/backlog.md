@@ -322,6 +322,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：testing-qa、editor-rendering
 
 - [ ] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）
+  - 任务单：`T-0075-editor-view-host.md` - Ready
   - 范围：定义 `EditorViewHost`（尺寸/内边距/焦点/`isAttachedToWindow`/`context`/`density`/`post*`/`invalidate*`/`requestFocus`/`clearFocus`/`getWindowVisibleDisplayFrame`/`showKeyboard`/`session`/`inputHandler` + `onVersionChanged`、`onSaveRequested`、`onEditorInteraction`、`onHardwareModifiersChanged`、`onHardwareActionChanged`、`onWrapColumnsRequested`）；`EditorView` 实现它，公开构造参数与 `EditorViewport` 保持不变（`MainScreen` 不改）。
   - 验收：`MainScreen`/`MainViewModel`/12 个 androidTest 无需改动；`:app:assembleDebug` 通过。
   - 相关 skill：kotlin-compose-ui、editor-rendering

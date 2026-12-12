@@ -3,9 +3,9 @@
 - **ID**：T-0075
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-12 15:55 起草；待人类确认 Q-T75-1/3/4，其余可按推荐执行）
+- **状态**：Ready
 - **负责人**：deepseek-v4p1-flash-1017 <high>
-- **分支**：`refactor/t75-editor-host`（从 `main` 的 `64e9ba0` 切出，单独提交）
+- **分支**：`refactor/t75-editor-host`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`（新增 `EditorViewHost.kt`、改 `EditorView.kt`）
 - **相关 skill**：editor-rendering、kotlin-compose-ui
 
@@ -71,16 +71,20 @@ T-0074 已把 `EditorView` 的 103 个字段按 5 组搬进 `EditorViewState.kt`
 
 ## 待确认/已确认
 
-- [ ] **Q-T75-1 接口可见性**：推荐 `public interface EditorViewHost`，与 `EditorViewport`（已 public）同构。
+- [x] **Q-T75-1 接口可见性**：
+  - `public interface EditorViewHost`，与 `EditorViewport`（已 public）同构。
   - 理由：`EditorView` 是 public 类，Kotlin 对 “public 类实现 internal 接口” 报 `ExposedSuperInterface`（public class exposes its internal supertype）；`:app` 是应用模块、不对外发布，扩大公开面没有实际代价。
-  - 备选：接口 `internal` + `EditorView` 内部持有一个适配对象（`internal val host: EditorViewHost = object : EditorViewHost { … }`），公开面零变化，但多一层间接、且 T-0085 的“override 只做委派”会变成“override 委派到 host 再委派到实现”。
   - 实施时以编译结果为准：若该诊断在此 Kotlin 版本上不成立，可改为 `internal` 且不写适配对象，并在任务单记录。
-- [ ] **Q-T75-2 与 `View` final getter 冲突的成员命名**：推荐只对**必须改名**的三个用接口自有名字（`widthPx`/`heightPx`/`viewContext`），其余保持与 `View` 同名（`invalidate`/`post*`/`requestFocus`/`clearFocus`/`performClick`/`getWindowVisibleDisplayFrame`/`isFocused`/`hasWindowFocus`/`isAttachedToWindow`），这样 `EditorView` 多数成员无需写委派。
+- [x] **Q-T75-2 与 `View` final getter 冲突的成员命名**：
+  - 只对**必须改名**的三个用接口自有名字（`widthPx`/`heightPx`/`viewContext`），其余保持与 `View` 同名（`invalidate`/`post*`/`requestFocus`/`clearFocus`/`performClick`/`getWindowVisibleDisplayFrame`/`isFocused`/`hasWindowFocus`/`isAttachedToWindow`），这样 `EditorView` 多数成员无需写委派。
   - 若编译器要求显式 `override`，就写 1 行委派，**不要**为了少写几行而给所有成员统一加 `editor` 前缀（会让 T-0076 之后的代码可读性变差）。
-- [ ] **Q-T75-3 `session`/`inputHandler` 的可写性**：推荐 `var`（`rebindSession`/`showDocument` 会替换两者；T-0084 的 `EditorDocumentBinder` 需要写）。备选：只读 `val` + `fun replaceSession(...)`/`fun replaceInputHandler(...)`；代价是多两个只有一行的方法。
+- [x] **Q-T75-3 `session`/`inputHandler` 的可写性**：
+  - `var`（`rebindSession`/`showDocument` 会替换两者；T-0084 的 `EditorDocumentBinder` 需要写）。
   - 约束：写入仍然只经过 `rebindSession`/`showDocument` 现有路径，本任务不新增写入点，也不改换绑时序。
-- [ ] **Q-T75-4 后续控制器仍需的 `View`**：推荐**不**把 `View` 放进接口。T-0081 需要的 `SelectionMenu(anchor = view)` 由 `EditorView` 在构造控制器时直接传 `this` 作为独立参数（局部例外，写在 T-0081 任务单里），`Toast`/`ViewConfiguration` 走 `viewContext`，IME 走 `showKeyboard()`。备选：接口加 `val anchorView: View`，简单但等于放弃接缝。
-- [ ] **Q-T75-5 是否顺带把 `documentId` 放进接口**：推荐**否**。`documentId` 属于文档绑定（T-0084），本任务只收敛“视图原语 + 会话句柄 + 回调”，避免提前决定绑定器的形状。
+- [x] **Q-T75-4 后续控制器仍需的 `View`**：
+  - **不**把 `View` 放进接口。T-0081 需要的 `SelectionMenu(anchor = view)` 由 `EditorView` 在构造控制器时直接传 `this` 作为独立参数（局部例外，写在 T-0081 任务单里），`Toast`/`ViewConfiguration` 走 `viewContext`，IME 走 `showKeyboard()`。
+- [ ] **Q-T75-5 是否顺带把 `documentId` 放进接口**：
+  - **否**。`documentId` 属于文档绑定（T-0084），本任务只收敛“视图原语 + 会话句柄 + 回调”，避免提前决定绑定器的形状。
 
 ## 验收标准
 
@@ -109,13 +113,12 @@ T-0074 已把 `EditorView` 的 103 个字段按 5 组搬进 `EditorViewState.kt`
 ## 阻塞
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只要求 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-- **Q-T75-1 / Q-T75-3 / Q-T75-4 待人类确认**：可按“推荐”实施；若人类选备选，实现范围会小幅变化（主要影响 `EditorView` 的委派行数与接口形状）。
 
 ## 交接记录
 
 - 日期：2026-12-12 15:55（起草）
-- 分支与提交：任务单在 `docs/m2-t75-editor-host-task`；实现分支计划 `refactor/t75-editor-host`（基于 `main` 的 `64e9ba0`）
-- 已完成：范围、接口成员清单、验收（V1–V10）与 5 个待确认项
-- 未完成：实现与验证（状态仍为 Ready）
-- 测试结果：未运行（本任务只起草文档）
-- 下一步建议：人类回答 Q-T75-1/3/4 后，由实现 agent 按“计划”执行；完成后由独立会话审查 `git diff -w` 是否只有委派、以及 V3/V4 的行数指标是否成立
+- 分支：实现分支计划 `refactor/t75-editor-host`
+- 已完成：-
+- 未完成：实现与验证
+- 测试结果：未运行
+- 下一步建议：由实现 agent 按“计划”执行；完成后由独立会话审查 `git diff -w` 是否只有委派、以及 V3/V4 的行数指标是否成立
