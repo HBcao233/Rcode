@@ -1,0 +1,155 @@
+# 任务：布局控制器 `EditorLayoutController`（重构 3/12）
+
+- **ID**：T-0076
+- **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
+- **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
+- **状态**：Ready（2026-12-12 起草；Q-T76-1 需人类先确认，其余可按推荐执行）
+- **负责人**：deepseek-v4p1-flash-1017 <high>
+- **分支**：`refactor/t76-editor-layout`（基于 `f844c47`，即 T-0075 审查后修订；任务单与本任务实现同一分支）
+- **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`（新增 `EditorLayoutController.kt`、改 `EditorView.kt`）
+- **相关 skill**：editor-rendering、perf-benchmark、testing-qa
+
+## 背景
+
+T-0074（字段分组）与 T-0075（`EditorViewHost` 接缝）已完成并审查。`EditorView.kt` 当前实测（`f844c47`）：**3414 行**、`private fun` **115** 个、`override fun` **28** 个、`internal fun …ForTest` **32** 个；视图原语与 6 个回调已收敛到 `EditorViewHost`，但**没有任何行为搬出视图类**。
+
+本任务搬第一个真正的控制器：viewport 取窗 + 行/段排版 + 光标与 gutter 几何 + 行号标签，共约 390 行（`refreshViewport` 以外）。这段代码是 `onDraw`、命中测试、滚动、选区、设置刷新五条链路的共同入口，也是 `EditorView.kt` 里最难按职责切分的一块：`layoutAllRows` 同时被缓存（`EditorLineLayoutCache`）、软换行（`SoftWrap`）、tab 列宽（ADR-0007）和语法 run（`SyntaxHighlightRuns`）影响，改动前必须先把它固定成一个可独立测试的单元。
+
+目标（`backlog.md` §4.8 终态）：`EditorView.kt` ≤ 300 行，只保留构造参数、状态组装、`EditorViewHost` 实现和只做委派的 `override`。本任务完成后 `EditorView.kt` 降到约 3050 行，后续 T-0077（渲染）、T-0078（命中测试）、T-0079（滚动）、T-0080（选区）都以本控制器的几何查询为输入。
+
+- 上游：`T-0075`（已完成、已审查，接缝可用）。
+- 约束（§4.8）：不改变任何用户可见行为；不改包名；不新增依赖；不动 Rust/FFI；不顺手修 T-0073；单分支单提交。
+- 控制器约定（T-0075 起）：构造函数只接收 `EditorViewHost`，**不接收** `View`/`EditorView`。
+
+## 范围
+
+### 包含
+
+1. 新增 `app/src/main/kotlin/com/hbcao/rcode/editor/EditorLayoutController.kt`，一个 `internal class`，无伴生对象、无顶层函数。KDoc 必须写明：
+   - **单位**：所有坐标是 content 坐标（未做 `scrollX`/`scrollY` 平移），像素值为原始 px；字节偏移是 UTF-8，字符串索引是 UTF-16（沿用 `EditorLineSlice` 的约定）。
+   - **线程**：全部成员只在主线程调用；`host.session` 的 FFI 调用是同步的，不得在后台线程读。
+   - **状态所有权**：`EditorPaintState`/`EditorLayoutState` 仍由 `EditorView` 创建并注入，控制器只读写、不 new、不替换；`session` 每次经 `host.session` 读取，不缓存跨换绑。
+   - **边界**：本文件不得 import `android.view.View` 或引用 `EditorView`。
+
+2. 推荐的构造签名（Q-T76-1/Q-T76-2/Q-T76-4 决定，先按此实现）：
+
+   ```kotlin
+   internal class EditorLayoutController(
+       private val host: EditorViewHost,
+       private val paint: EditorPaintState,
+       private val layout: EditorLayoutState,
+       private val documentId: () -> Long,
+       private val clampScrollOffsets: () -> Unit,
+       private val onCaretGeometryChanged: (EditorViewportSnapshot) -> Unit,
+   )
+   ```
+
+   `fontConfig`（原 `EditorView.kt:221` 的 `private val`，由 `paint.textPaint` 推出）改为控制器内的私有计算属性，表达式逐字不变。
+
+3. 搬入以下函数（编号为当前 `EditorView.kt` 行号，实现时以最新文件为准）：
+
+   | 组 | 函数 |
+   |---|---|
+   | viewport 取窗 | `updateVisibleRows`(2353)、`loadViewport`(2368) |
+   | 行/段排版 | `layoutAllRows`(2419)、`segmentsFrom`(2491)、`segmentOf`(2518)、`segmentSlice`(2539) |
+   | 光标与合成文本几何 | `caretRow`(2550)、`rowForLineSegment`(2558)、`caretRectFor`(2568)、`composingUnderlinesFor`(2587)、`updateCaretGeometry`(2613，几何部分)、`sliceForLine`(1430) |
+   | 行/窗口查询与重排版 | `visibleRowsFor`(2621)、`ensureCacheCapacity`(2624)、`rowCount`(3210)、`rowTop`(3213)、`firstVisibleRow`(3216)、`rowAt`(3219)、`rowForLine`(3222)、`segmentLayout`(3225)、`layoutAt`(3237)、`firstLine`(3200，`private val`)、`textOriginX`(1080)、`textAreaWidthPx`(1083)、`computeLayoutWindowPx`(1188)、`relayoutIfWindowChanged`(1129)、`ensureVisibleLinesLaidOut`(1137) |
+   | gutter 与行号 | `updateGutterWidth`(1092)、`refreshLineLabels`(1109) |
+
+   方法体逐字搬移（只改接收者与 `host.` 前缀），不重排语句、不改条件、不改注释。
+
+4. `updateCaretGeometry` 按职责拆成两半：
+   - 控制器：写 `layout.caretRect` / `layout.composingUnderlines`，然后调用 `onCaretGeometryChanged(snapshot)`；
+   - `EditorView` 的 lambda：`sel.selection = snapshot.selection`、`rebuildSelectionVisuals()`（两行，T-0080 再搬走）。
+   语句顺序与今天完全一致（几何在前、选区在后），`loadViewport` 末尾仍然触发一次。
+
+5. `loadViewport` 末尾的 `clampScrollOffsets()` 经构造参数回调调用（滚动逻辑属 T-0079，见 Q-T76-1），调用位置与今天相同（`updateCaretGeometry` 之后）。
+
+6. `EditorView` 侧只做机械替换：把 60 余处调用点改为 `layoutController.xxx(...)`，**不新增 `private fun` 委派**（与 T-0074 “只改字段引用路径”一致）；`firstVisibleLine`、`rowTopForTest`、`visibleRowsForTest`、`visualRowCountForTest`、`lineNumberLabelForTest`、`textOriginXPixels` 等 32 个 test hook 的签名与行为不变，内部改调控制器。
+
+7. `refreshViewport`(2320) 暂留 `EditorView`（见 Q-T76-1）：它写 `scrollY`、调用 `clampScrollOffsets`/`revealCaretHorizontally`，全部是滚动职责，随 T-0079 一起搬。
+
+8. 本任务单与 `backlog.md` 的进展记录（`backlog.md` 的 T-0076 条目在确认提交时补“任务单”行；若 Q-T76-1 选备选，同时修正 T-0076/T-0079 的范围分工）。
+
+### 不包含
+
+- 不搬绘制：`onDraw`、`drawLineNumbers`、`drawHandles`、`drawScrollBars`、`syntaxPaintFor`、`createSyntaxPaints`、`applyHighlightedVersion`、`ComposingUnderline`（T-0077）。
+- 不搬命中测试：`moveCaretTo`、`byteOffsetAt`、`byteAtRow`、`byteInRow`、`layoutForTap`、`rowUnderFinger`、`rowForDrag`、`byteForDrag`（T-0078）。
+- 不搬滚动：`scrollContentBy/To`、`maxScrollX/Y`、`contentHeight`、`clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、`restoreScroll`、滚动条（T-0079）；也不改 `EditorScrollGeometry`。
+- 不搬选区：`rebuildSelectionVisuals`、`selectionLayout`、`wrappedSelectionRows`、手柄几何（T-0080）。
+- 不改行为：三屏预取（`SCREENS_LAID_OUT`）、`MAX_VIEWPORT_LINES` 夹取、软换行的 `lineAtVisualRow` 取窗、`layoutCache` 的键与失效条件、`maxLineWidth` 累积规则、行号按逻辑行、`firstLine` 的两个分支、tab 展开与 `xOffsets`，全部逐字保持。
+- 不改 `EditorViewHost.kt`、`EditorViewport.kt`、`EditorViewState.kt`、`EditorViewConstants.kt`（`dp` 的纯函数重载除外，见 Q-T76-3）。
+- 不改 `MainScreen`/`MainViewModel`/`state/`/`platform/`/`ui/`；不改测试文件；不新增测试文件（Q-T76-5）。
+- 不新增依赖、不动 Rust/FFI、不做 `CHANGELOG.md`（无用户可见变化）、不新建 `editor/README.md`（T-0085）。
+
+## 测试方案
+
+- 编译与静态检查（必须全绿）：
+  - `./gradlew --offline :app:ktlintCheck`
+  - `./gradlew --offline :app:assembleDebug`
+  - `./gradlew --offline :app:testDebugUnitTest`
+  - `./gradlew --offline :app:compileDebugAndroidTestKotlin`（Q32：无设备，仪器测试只编译）
+- 回归证据（复用现有测试，不新增）：JVM `EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapTest`、`TabWidthParityTest`、`EditorScrollGeometryTest`；仪器 `SoftWrapInstrumentedTest`、`SyntaxHighlightInstrumentedTest`、`EditorRenderingInstrumentedTest`（后者只编译）。
+- 人工核对：`git diff -w` 逐 hunk 确认没有方法体改写（只允许新文件、调用点改名、`private fun` 删除、2 个 lambda 接线）。
+- 手动验证：无（无行为变化）；真机滚动/软换行抽查因 Q32 无法执行，只记录。
+- 基准：不跑。本任务不碰 `onDraw`，`onDraw` 的零 FFI/零分配性质属 T-0077 的验收；控制器不引入新的每帧分配（`layoutAllRows` 仍复用 `ArrayList`）。
+
+## 待确认（已确认）
+
+- [ ] **Q-T76-1 边界：`refreshViewport` 与滚动相邻函数归属**：
+  - 推荐（本任务单按此写）：`refreshViewport`、`clampScrollOffsets`、`revealCaretHorizontally`、`contentHeight` 留在 `EditorView`，随 **T-0079** 搬；`textOriginX`/`textAreaWidthPx`/`computeLayoutWindowPx`/`relayoutIfWindowChanged`/`ensureVisibleLinesLaidOut` 进本控制器（它们是排版输入与重排版，不改 `scrollX/scrollY`）。为此给控制器两个窄回调：`clampScrollOffsets`、`onCaretGeometryChanged`。
+  - 理由：`refreshViewport` 33 行里有 8 行是“把光标滚进视野 + 夹取 + 水平露出”，把这段搬进布局控制器会让 T-0079 再从布局控制器里拆一次，等于两次搬家；回调保持今天的语句顺序不变，是“无行为变化”最省证据的做法。
+  - 备选：把上述 4 个函数一并搬入（`refreshViewport` 变成控制器方法），控制器变大、T-0079 再从它手里拿走滚动，但本任务无需任何回调；若选备选，`backlog.md` 的 T-0079 范围需相应改为“从 `EditorLayoutController` 抽出”。
+  - 影响：只影响 T-0079 的分工与 `EditorView.kt` 的最终行数（推荐方案下 T-0079 多搬 33+18+14+1 行）。
+- [ ] **Q-T76-2 `documentId` 的来源**：
+  - 推荐：构造参数 `documentId: () -> Long`。`showDocument`/`rebindSession` 只改 `EditorView` 的私有字段，lambda 每次读最新值，`layoutCache` 的缓存键不会拿到过期 id。
+  - 备选：`EditorLayoutState.documentId` 字段（T-0084 再搬走），代价是让 T-0074 的“只存状态、无行为”持有者承载文档身份，并多一条写入路径。
+  - 不放进 `EditorViewHost`（延续 Q-T75-5：文档身份属 T-0084 的绑定器）。
+- [ ] **Q-T76-3 `dp` 的使用**：
+  - 背景：`EditorViewConstants.dp` 是 `View` 扩展，控制器只有 `EditorViewHost`；`composingUnderlinesFor` 需要 `dp(1f)`。
+  - 推荐：在 `EditorViewConstants.kt` 增加纯函数重载 `internal fun dp(value: Float, density: Float): Float`，让 `View.dp` 变成一行 `= dp(value, resources.displayMetrics.density)`，控制器用 `dp(1f, host.density)`。零行为变化，与 `createHandlePath(halfSize, …)` 的先例一致。
+  - 备选：给 `EditorViewHost` 加 `fun dp(value: Float): Float`。会让 T-0075 的接口在下一个任务里立刻改动，且把单位转换塞进接缝，不推荐。
+- [ ] **Q-T76-4 类可见性与 `this` 的传入时机**：
+  - 推荐：`internal class EditorLayoutController`；`EditorView` 字段初始化用 `EditorLayoutController(this, paint, layout, { documentId }, { clampScrollOffsets() }, { snapshot -> … })`。`this` 只在方法调用时被读（控制器不保存别的引用、不在构造期回调），无逃逸；KDoc 写明这一约束。
+  - 备选：`by lazy { … }` 或 `init {}` 末尾再创建。后者会改变 `EditorView` 构造函数的完成时序（`init` 里已有 `isFocusable` 等语句），风险大于收益。
+- [ ] **Q-T76-5 是否新增 JVM 测试**：
+  - 推荐：**不新增**。沿用 T-0075 的做法，用“测试清单与结果不变”作回归证据；被搬函数的纯逻辑已由 `EditorLineLayoutCacheTest`/`LineLayoutBuilderTest`/`LineNumberLabelsTest`/`SoftWrapTest` 覆盖，控制器内的 FFI 取窗只有事件级行为，假 host 测试会重复仪器测试的断言。
+  - 备选：新增 `EditorLayoutControllerTest`（假 `EditorViewHost` + 假 `EditorSessionApi`），只断言 `visibleRowsFor` 的边界与 `loadViewport` 的窗口参数；需要先决定假实现放哪个包，属额外范围。
+
+## 验收标准
+
+- [ ] **V1** 新增 `editor/EditorLayoutController.kt`：`internal class`，构造签名与范围 §2 一致；KDoc 含“单位/线程/状态所有权/不得 import `View`”四项；`rg -n 'import android.view.View|EditorView' EditorLayoutController.kt` 无结果（注释里出现 `EditorView` 不算，按实现时实际结果记录）。
+- [ ] **V2** 范围 §3 表中的每个函数在 `EditorView.kt` 中不再有实现体：`rg -n 'private fun (updateVisibleRows|loadViewport|layoutAllRows|segmentsFrom|segmentOf|segmentSlice|caretRow|rowForLineSegment|caretRectFor|composingUnderlinesFor|updateCaretGeometry|sliceForLine|visibleRowsFor|ensureCacheCapacity|rowCount|rowTop|firstVisibleRow|rowAt|rowForLine|segmentLayout|layoutAt|textOriginX|textAreaWidthPx|computeLayoutWindowPx|relayoutIfWindowChanged|ensureVisibleLinesLaidOut|updateGutterWidth|refreshLineLabels)\(' app/src/main/kotlin` 只在新文件中命中；`private val firstLine` 同样移除。
+- [ ] **V3** `EditorView.kt` 行数 ≤ **3150**（预期 3050±40）；`rg -c '^\s+private fun '` 从 **115** 降到 **84–88**（推荐边界下剩 86）；`override fun` 仍为 **28**；`internal fun …ForTest` 仍为 **32**。实测值写入交接记录。
+- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、调用点改名（`x(` → `layoutController.x(`）、函数体删除、2 个 lambda 接线、`EditorViewConstants.kt` 的 `dp` 重载（若 Q-T76-3 选推荐）。不存在条件/顺序/注释改写；`EditorViewState.kt`、`EditorViewHost.kt`、`EditorViewport.kt` 零改动。
+- [ ] **V5** `git diff --stat -- app/src/test app/src/androidTest app/src/main/kotlin/com/hbcao/rcode/ui app/src/main/kotlin/com/hbcao/rcode/state app/src/main/kotlin/com/hbcao/rcode/platform` 为空。
+- [ ] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` 全部通过，命令与结果摘要写入“交接记录”。
+- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、0 skipped（T-0075 结束时的基线），且 `EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapTest`、`TabWidthParityTest` 全绿。
+- [ ] **V8** 单个提交，信息形如 `refactor(editor): extract the EditorLayoutController (T-0076)`；`refactor/t76-editor-layout` 上；无 `CHANGELOG.md` 改动。
+- [ ] **V9** 行为不变点逐条核对并记录（`git diff -w` + 抽查运行）：三屏预取窗口、`MAX_VIEWPORT_LINES` 夹取、软换行 `lineAtVisualRow` 取窗、`viewport.version` 变化才回调 `onVersionChanged`、`layoutCache` 按 `(documentId, version, fontConfig, window, tabWidth)` 失效、`maxLineWidth` 复位与累积、行号标签按逻辑行、`firstLine` 两分支、`layoutFirstRow` 的 `startSegment` 修正。
+- [ ] **V10** Q32（无设备）在“阻塞”区记录：仪器测试未执行，只编译通过，不声称通过。
+
+## 计划
+
+（实现 agent 按需调整；以下是起草时的建议顺序）
+
+1. 读 `EditorView.kt` 的布局区（1072–1200、2320–2650、3200–3250）与 `EditorViewState.kt`/`EditorLineLayout.kt`，按 Q-T76-1 的结论确认搬移清单。
+2. 新建 `EditorLayoutController.kt`，先只搬纯查询（`rowCount`/`rowTop`/`firstVisibleRow`/`rowAt`/`rowForLine`/`segmentLayout`/`layoutAt`/`firstLine`/`visibleRowsFor`/`sliceForLine`），编译通过后改调用点。
+3. 搬 `updateGutterWidth`/`refreshLineLabels`/`textOriginX`/`textAreaWidthPx`/`computeLayoutWindowPx`/`relayoutIfWindowChanged`/`ensureVisibleLinesLaidOut`，编译。
+4. 搬 `updateVisibleRows`/`loadViewport`/`layoutAllRows`/`segmentsFrom`/`segmentOf`/`segmentSlice`/`caretRow`/`rowForLineSegment`/`caretRectFor`/`composingUnderlinesFor`/`updateCaretGeometry`，接上两个 lambda，编译。
+5. `git diff -w` 自查 hunk，核对 V2–V5 的指标与零行为变化清单（V9）。
+6. 跑 V6 的四条 gradle 命令；更新本任务单与 `backlog.md`，写交接记录并提交。
+
+## 阻塞
+
+- **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只要求 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
+- **Q-T76-1 待人类确认**：决定 `refreshViewport`/滚动相邻函数的归属，以及是否需要两个回调。确认前可以按“推荐”实施，若人类选备选，搬移清单与 T-0079 的分工需同步修正。
+
+## 交接记录
+
+- 日期：2026-12-12（起草）
+- 分支：`refactor/t76-editor-layout`（基于 `f844c47`）
+- 已完成：范围、搬移清单（含当前行号）、边界问题 Q-T76-1～5、验收标准 V1–V10
+- 未完成：Q-T76-1 确认；实现与验证
+- 测试结果：未运行
+- 下一步建议：人类先回答 Q-T76-1；实现 agent 按“计划”执行。完成后由独立会话审查 `git diff -w` 是否只有调用点改名与函数体删除，以及 `EditorView.kt` 的行数/函数计数指标是否成立。
