@@ -12,19 +12,19 @@
       values/ and values-night/ so they resolve the same way in either configuration.
     -->
     <style name="RcodeTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FEF7FF</item>
+        <item name="android:windowBackground">@drawable/bg_window_light</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <style name="RcodeTheme.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FEF7FF</item>
+        <item name="android:windowBackground">@drawable/bg_window_light</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <style name="RcodeTheme.Dark" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#23272A</item>
+        <item name="android:windowBackground">@drawable/bg_window_dark</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
