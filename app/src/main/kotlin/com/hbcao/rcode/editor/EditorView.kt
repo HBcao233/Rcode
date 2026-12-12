@@ -2938,7 +2938,7 @@ class EditorView(
      * worker (a tab close and the hand-over race on the FFI object).
      */
     override fun applyInstalledVisualState(
-        installedTabWidth: Int,
+        tabWidth: Int,
         wrapColumns: Int,
     ) {
         val columns = wrapColumns.coerceAtLeast(0)
@@ -2946,7 +2946,7 @@ class EditorView(
         layout.softWrapEnabled = columns > 0
         layout.requestedWrapColumns = columns
         if (!layout.softWrapEnabled) layout.scrollX = 0f
-        layout.tabWidth = EditorViewSettings.normalizeTabWidth(installedTabWidth)
+        layout.tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
     }
 
     // region tab hand-over (T-0038)
