@@ -4,14 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.InputType
 import android.util.Log
-import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -156,9 +154,9 @@ class EditorView(
     private val handleHalfSize: Float = handleSize / 2f
     private val handleGap: Float = dp(HANDLE_GAP_DP)
     private val handleTouchRadius: Float = dp(HANDLE_TOUCH_DP) / 2f
-    private val handlePathCenter: Path = createHandlePath(rotate = true, mirrored = false)
-    private val handlePathLeft: Path = createHandlePath(rotate = false, mirrored = true)
-    private val handlePathRight: Path = createHandlePath(rotate = false, mirrored = false)
+    private val handlePathCenter: Path = createHandlePath(handleHalfSize, rotate = true, mirrored = false)
+    private val handlePathLeft: Path = createHandlePath(handleHalfSize, rotate = false, mirrored = true)
+    private val handlePathRight: Path = createHandlePath(handleHalfSize, rotate = false, mirrored = false)
 
     private var lineHeight: Float = textPaint.fontSpacing
     private val caretWidth: Float = dp(2f)
@@ -3665,136 +3663,5 @@ class EditorView(
     internal fun highlightRunsForTest(lineIndex: Int): List<HighlightRun> =
         laidOutRows.firstOrNull { it.lineIndex == lineIndex }?.runs ?: emptyList()
 
-    /**
-     * Builds one 12 dp teardrop pointing up: a rounded square with three 50% corners
-     * and one square corner, rotated 45°; [mirrored] flips it horizontally for the
-     * right-hand selection handle (Q-T31-2).
-     */
-    private fun createHandlePath(
-        rotate: Boolean,
-        mirrored: Boolean,
-    ): Path {
-        val radii = FloatArray(8) { handleHalfSize }
-        // Top-left corner stays square: after the 45° rotation it is the tip.
-        radii[0] = 0f
-        radii[1] = 0f
-
-        val path = Path()
-        path.addRoundRect(
-            RectF(
-                -handleHalfSize,
-                -handleHalfSize,
-                handleHalfSize,
-                handleHalfSize,
-            ),
-            radii,
-            Path.Direction.CW,
-        )
-        val matrix = Matrix()
-        if (rotate) matrix.setRotate(45f)
-        if (mirrored) matrix.postScale(-1f, 1f)
-        path.transform(matrix)
-        return path
-    }
-
-    private class ComposingUnderline(
-        val startX: Float,
-        val endX: Float,
-        val y: Float,
-    )
-
-    /**
-     * One drawn row (T-0034): a segment of a logical line.
-     *
-     * With soft wrap off a row is the whole logical line (`segment == 0`), so every
-     * drawing and hit-testing path uses the same unit (ADR-0003 §7).
-     *
-     * @property row global visual row, used for `y` and for the number of the row.
-     * @property lineIndex logical line this row belongs to.
-     * @property segment zero-based wrapped segment inside that line.
-     * @property startUtf16 segment start in the line text (UTF-16).
-     * @property startByte document byte offset of [startUtf16].
-     * @property layout geometry of the segment text (tabs expanded, caret offsets).
-     */
-    private class SegmentRow(
-        val row: Int,
-        val lineIndex: Int,
-        val segment: Int,
-        val startUtf16: Int,
-        val endUtf16: Int,
-        val startByte: Int,
-        val layout: LaidOutLine,
-        /** Colour runs of [layout.displayText], rebuilt when highlight spans arrive. */
-        var runs: List<HighlightRun> = emptyList(),
-    )
-
     // endregion
-
-    private fun dp(value: Float): Float = value * resources.displayMetrics.density
-
-    private fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
-
-    private companion object {
-        /** Same minimum interval as `GestureDetector` (hidden `ViewConfiguration` value). */
-        const val DOUBLE_TAP_MIN_TIME_MS = 40L
-
-        /** Q-T21-3: line numbers are one point smaller than the body text. */
-        const val GUTTER_SIZE_STEP_SP = 1
-
-        /** Measured once per font size to size the gutter; monospace digits all match. */
-        const val GUTTER_DIGIT_SAMPLE = "0"
-
-        /** ADR-0003 §2: a monospace digit gives the advance of one display column. */
-        const val WRAP_COLUMN_SAMPLE = "0"
-
-        const val MAX_CONTEXT_UNITS = 65_536
-        const val LOG_TAG = "rcode-editor"
-        const val NANOS_PER_MILLI = 1_000_000L
-
-        /** Visible + one prefetch screen above and below (Q-T14-2). */
-        const val SCREENS_LAID_OUT = 3
-
-        /** Mirrors the Rust `viewport` clamp (T-0011) so one call never asks for more. */
-        const val MAX_VIEWPORT_LINES = 10_000
-
-        /** Q-T15-1: horizontal window grows in these steps while dragging. */
-        const val SCROLL_WINDOW_BUCKET_PX = 512f
-
-        /** Q-T15-1: a very long line is never measured past this window. */
-        const val MAX_LINE_LAYOUT_WINDOW_PX = 100_000f
-
-        /** Scrollbar geometry (issue 3): thin bar, wide invisible touch target. */
-        const val SCROLLBAR_THICKNESS_DP = 4f
-        const val SCROLLBAR_TOUCH_WIDTH_DP = 24f
-        const val SCROLLBAR_MIN_LENGTH_DP = 24f
-        const val SCROLLBAR_INSET_DP = 2f
-
-        const val SCROLLBAR_NONE = 0
-        const val SCROLLBAR_VERTICAL = 1
-        const val SCROLLBAR_HORIZONTAL = 2
-
-        /** Selection drag modes (T-0031). */
-        const val DRAG_NONE = 0
-        const val DRAG_CARET_HANDLE = 1
-        const val DRAG_HANDLE_START = 2
-        const val DRAG_HANDLE_END = 3
-        const val DRAG_LONG_PRESS = 4
-
-        /** Mouse drag-select (T-0030): press point is the anchor, edges auto-scroll. */
-        const val DRAG_MOUSE = 5
-
-        /** Q-T31-2: drawn teardrop size, touch target and gap under the line. */
-        const val HANDLE_SIZE_DP = 20f
-        const val HANDLE_TOUCH_DP = 32f
-        const val HANDLE_GAP_DP = 12f
-
-        /** Distance from a view edge where a dragged handle starts auto-scrolling. */
-        const val EDGE_SCROLL_DP = 24f
-
-        /** Gap between the selection and the floating menu. */
-        const val MENU_MARGIN_DP = 8f
-
-        /** Upper bound for converting an IME UTF-16 offset to bytes relative to the caret. */
-        const val MAX_SELECTION_UTF16_WINDOW = 1 shl 20
-    }
 }
