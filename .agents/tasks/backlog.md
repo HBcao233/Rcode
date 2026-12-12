@@ -286,6 +286,97 @@ M1 欠账（并行，先跑基线）
   - 实现：只改测试断言与注释；新增 `SettingsBaseline` 共享 helper，两个设置测试类统一“重置全局 DataStore + 等默认值 + 读语义节点”（T-0049 起菜单基线含持久层，消除对上一个测试类残留值的依赖）；`PersistedSettingsTest` 新增两层默认值一致的断言；`DEFAULT_LINE_NUMBERS` 收为 `EditorViewSettings` 的单一常量；修正过时 KDoc。不改默认值或产品行为。
   - 相关 skill：testing-qa、kotlin-compose-ui
 
+#### 4.8 编辑器视图解耦重构（T-0074–T-0085）
+
+- **背景**：`editor/EditorView.kt` 已 3800 行（103 个字段、119 个 `private fun`、21 个 `override`、32 个 test hook）。键盘/IME、鼠标、触摸、选区、滚动、布局、绘制、文档绑定全在一个类里：改任一条输入链路要通读全文件，`T-0073` 这类 IME 缺陷的定位成本也来自这里。
+- **终态**：`EditorView.kt` ≤ 300 行，只保留构造参数、状态持有者的组装、`EditorViewHost` 实现和 21 个 `override`（每个 1–3 行委派）。
+- **不做**：不改变任何用户可见行为；不重命名包（仍是 `com.hbcao.rcode.editor`）；不新增依赖；不动 Rust/FFI；不顺手修 `T-0073` 的 IME 缺陷。
+- **约束**：每个任务单独分支（`chore/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
+- **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
+- **目标结构**（最终文件，均在同包）：
+
+| 文件 | 职责 |
+|---|---|
+| `EditorView.kt` | 构造参数、状态组装、`EditorViewHost` 实现、只做委派的 override |
+| `EditorViewHost.kt` | 窄接口：View 原语（尺寸/内边距/焦点/attach/density/post/invalidate/IME 显示）+ session + 6 个对外回调 |
+| `EditorViewState.kt` | `EditorLayoutState` / `EditorSelectionInteractionState` / `EditorPaintState` / `EditorInputState`，只存状态、无行为 |
+| `EditorViewConstants.kt` | 常量、`dp`/`sp`、`createHandlePath(halfSize, rotate, mirrored)` 纯函数 |
+| `EditorLayoutController.kt` | `viewport` 取窗、行/段排版、布局缓存、光标与 gutter 几何、行号标签 |
+| `EditorRenderer.kt` | `onDraw`、行号、手柄、滚动条、语法 Paint、高亮版本应用 |
+| `EditorHitTester.kt` | 屏幕坐标 → UTF-8 字节（点击、拖动、长行加宽测量） |
+| `EditorScrollController.kt` | `scrollX/scrollY`、fling、滚动条拖动、夹取与“滚到光标” |
+| `EditorSelectionController.kt` | 长按/双击/选词/手柄拖动/边缘自动滚动/选区矩形与手柄中心 |
+| `EditorClipboardController.kt` | 复制/剪切/粘贴、浮动菜单的显示/隐藏/定位 |
+| `EditorPointerController.kt` | 触摸/鼠标/手势、焦点与窗口焦点、attach/detach、IME 可见性、输入抑制 |
+| `EditorKeyInputController.kt` | IME 桥（`commitText` 等）、硬件键分发与快捷键、底栏镜像回调 |
+| `EditorDocumentBinder.kt` | `onDocumentOpened`/`showDocument`/`rebindSession`/`restoreScroll`/组合提交 |
+| `EditorAppearance.kt` | `applySettings`、字号/行号/软换行/Tab/配色 |
+| `EditorViewTestHooks.kt` | 32 个 `internal fun …ForTest()`（签名不变，androidTest 直接调用） |
+
+- [ ] **T-0074 状态分组与常量抽取（重构 1/12，无行为变化）**（依赖：无；阻塞 T-0075–T-0085）
+  - 范围：新建 `EditorViewState.kt`，把 103 个字段按四组（layout / selectionInteraction / paint / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
+  - 不做：不抽方法、不改调用顺序、不动 `init {}` 与 `onSizeChanged` 的时序。
+  - 验收：`EditorView.kt` 减少约 400 行；`git diff -w` 显示改动只有字段路径；JVM 单测全绿。
+  - 相关 skill：testing-qa、editor-rendering
+
+- [ ] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）
+  - 范围：定义 `EditorViewHost`（尺寸/内边距/焦点/`isAttachedToWindow`/`context`/`density`/`post*`/`invalidate*`/`requestFocus`/`clearFocus`/`getWindowVisibleDisplayFrame`/`showKeyboard`/`session`/`inputHandler` + `onVersionChanged`、`onSaveRequested`、`onEditorInteraction`、`onHardwareModifiersChanged`、`onHardwareActionChanged`、`onWrapColumnsRequested`）；`EditorView` 实现它，公开构造参数与 `EditorViewport` 保持不变（`MainScreen` 不改）。
+  - 验收：`MainScreen`/`MainViewModel`/12 个 androidTest 无需改动；`:app:assembleDebug` 通过。
+  - 相关 skill：kotlin-compose-ui、editor-rendering
+
+- [ ] **T-0076 布局控制器 `EditorLayoutController`**（依赖 T-0075）
+  - 范围：搬 `refreshViewport`、`loadViewport`、`layoutAllRows`、`segmentsFrom`/`segmentOf`/`segmentSlice`、`rowForLineSegment`、`caretRow`、`updateCaretGeometry`、`visibleRowsFor`、`ensureCacheCapacity`、`updateGutterWidth`、`refreshLineLabels`、`rowAt`/`rowForLine`/`rowTop`/`rowCount`/`firstVisibleRow`、`sliceForLine`、`layoutAt`、`segmentLayout`、`firstLine`；`layoutCache`/`laidOutRows` 等的读写全部经状态持有者。
+  - 验收：`EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapInstrumentedTest`、`SyntaxHighlightInstrumentedTest`。
+  - 相关 skill：editor-rendering、perf-benchmark
+
+- [ ] **T-0077 渲染器 `EditorRenderer`**（依赖 T-0076）
+  - 范围：搬 `onDraw`、`drawLineNumbers`、`drawHandles`、`drawScrollBars`、`syntaxPaintFor`、`createSyntaxPaints`、`applyHighlightedVersion`、`ComposingUnderline`；`onDraw` 保持零 FFI、零分配。
+  - 验收：`EditorRenderingInstrumentedTest`、`SyntaxHighlightInstrumentedTest`；渲染前后 `drawnRunCount` 语义不变。
+  - 相关 skill：editor-rendering、perf-benchmark
+
+- [ ] **T-0078 命中测试 `EditorHitTester`**（依赖 T-0076）
+  - 范围：搬 `moveCaretTo`、`byteOffsetAt`、`byteAtRow`、`byteInRow`、`layoutForTap`、`rowUnderFinger`、`rowForDrag`、`byteForDrag`；长行加宽测量（Q-T15-4）语义不变。
+  - 验收：`EditorHitTestTest`、`LaidOutLineHitTest`、`EditorTouchInstrumentedTest`。
+  - 相关 skill：editor-rendering、testing-qa
+
+- [ ] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
+  - 范围：搬 `scrollContentBy`/`scrollContentTo`、`maxScrollX`/`maxScrollY`/`contentHeight`、`textAreaWidthPx`、`computeLayoutWindowPx`、`relayoutIfWindowChanged`、`ensureVisibleLinesLaidOut`、`clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、`restoreScroll`、滚动条（`vertical/horizontalScrollBarThumb`、`beginScrollBarDrag`、`dragScrollBarTo`、`handleScrollBarTouch`）。
+  - 验收：`EditorScrollGeometryTest`、`EditorScrollBarTest`、`EditorTouchInstrumentedTest`。
+  - 相关 skill：editor-rendering、perf-benchmark
+
+- [ ] **T-0080 选区控制器 `EditorSelectionController`**（依赖 T-0078、T-0079）
+  - 范围：搬 `handleLongPress`、`handleDoubleTap`、`selectWordAt`、`placeCaretOrExtend`、`handleAt`、`beginHandleDrag`、`trackSelectionDrag`、`applyDragTo`、`finishSelectionDrag`、边缘自动滚动（`edgeScrollRunnable` 等）、`rebuildSelectionVisuals`、`wrappedSelectionRows`、`rowOfByte`、`endpointLineIndex`、`selectionLayout`、`buildHandleCenters`、`endpointCenter`、`caretHandleCenter`、`refreshSelectionVisual`、`syncFromSession`、`selectionInLoadedWindow`、`notifySelectionChanged`、`selectionUtf16`、Shift 锚点状态。
+  - 验收：`EditorSelectionInstrumentedTest`、`EditorSelectionGeometryTest`、`EditorWrappedSelectionGeometryTest`、`SelectionHandleGeometryTest`。
+  - 相关 skill：editor-rendering、testing-qa
+
+- [ ] **T-0081 剪贴板与浮动菜单控制器 `EditorClipboardController`**（依赖 T-0080）
+  - 范围：搬 `copySelection`、`pasteFromClipboard`、`clipboardPlainText`、`clipboardManager`、`toast`、`showSelectionMenu`、`dismissSelectionMenu`、`hideSelectionMenuForScroll`、`showPendingSelectionMenu` 与菜单定位；1 MiB 上限与“截断不剪切”规则不变。
+  - 验收：`EditorSelectionInstrumentedTest` 的复制/剪切/粘贴用例、`SelectionMenuGeometryTest`。
+  - 相关 skill：testing-qa、editor-rendering
+
+- [ ] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
+  - 范围：搬 `onTouchEvent` 主体、`onGenericMotionEvent`、`performClick`、`gestureDetector`/`DoubleTapDetector` 接线、鼠标路径（`handleMouseEvent`、`beginMousePress`、`showContextMenuAt`、`isInsideSelection`、`isShiftHeld`）、`onFocusChanged`、`onWindowFocusChanged`、`onAttachedToWindow`、`onDetachedFromWindow`、`setInputSuppressed`、`showKeyboard`、`isKeyboardVisible`、`keyboardOpenAtWindowFocusLoss`。
+  - 验收：`EditorTouchInstrumentedTest`、`EditorMouseInstrumentedTest`、`ImeVisibilityTest`；手势优先级（手柄 > 滚动条 > GestureDetector）注释随代码迁移。
+  - 相关 skill：editor-rendering、testing-qa
+
+- [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**（依赖 T-0080、T-0081）
+  - 范围：搬 `onCreateInputConnection` 的 `EditorInfo` 填充、IME 桥（`commitText`/`setComposingText`/`finishComposingText`/`deleteSurroundingText*`/`textBefore/AfterCursor`/`selectedTextForIme`/`setSelectionFromIme`/`byteOffsetForUtf16`/`handleImeKeyEvent`）、`performEditorKey`、`isArrowKey`/`isEditorKey`、`handleHardwareKey`、`strokeOf`、`performKeyCommand`、`extendCaretBy`、`moveCaretToTarget`、`selectionAnchorForExtension`、`finishComposingForCaretMove`、硬件修饰键与底栏高亮镜像、底栏文本动作（`insertTextBarAction`/`insertTabBarAction`/`moveCaret*BarAction`/`undo/redoBarAction`/`finishBarAction`/`moveCaretVertically`/`tabText`）。
+  - 注意：`EditorInputConnection` 依赖的 11 个 `internal fun` 签名不得变化；`inputSuppressed` 语义（T-0049）保持不变。
+  - 验收：`EditorKeyboardInstrumentedTest`、`EditorKeyCommandsTest`、`BottomActionBarInstrumentedTest`、`EditorInputHandlerTest`。
+  - 相关 skill：editor-rendering、testing-qa
+
+- [ ] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
+  - 范围：搬 `onDocumentOpened`、`showDocument`、`rebindSession`、`applyInstalledVisualState`、`isComposing`/`commitComposition`/`abandonComposition`、`scrollOffsets`、`applySettings`、`setSoftTabs`、`setTabWidth`、`setSoftWrap`、`requestWrapColumnsIfNeeded`、`setInstalledWrapColumns`、`setTextSizeSp`、`setLineNumbersVisible`、`setColors`、`invalidateAll`、`setShiftSelecting`。
+  - 验收：`EditorTabSwitchInstrumentedTest`、`EditorSettingsInstrumentedTest`、`DocumentSessionsInstrumentedTest`、`EditorDocumentOpenInstrumentedTest`、`EditorViewSettingsTest`、`TabWidthParityTest`。
+  - 相关 skill：editor-rendering、testing-qa
+
+- [ ] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
+  - 范围：`EditorView.kt` 删除全部已迁出的 `private fun`，21 个 `override` 改成 1–3 行委派；32 个 test hook 搬到 `EditorViewTestHooks.kt`（签名不变）；新增 `editor/README.md`（职责、状态所有权、控制器边界、绘制约束）；核对 `EditorView.kt` ≤ 300 行、`wc -l` 与 `rg -c 'private fun'` 结果写入任务单。
+  - 验收：`./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 通过；instrumented 测试清单在设备可用时全跑、无设备时记 Q32；`EditorView` 不再出现布局/绘制/手势实现代码。
+  - 相关 skill：editor-rendering、testing-qa、task-handoff
+
+- [ ] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪贴”按钮不起作用**（**推迟**：依赖 T-0085 完成后再排期，届时在 `EditorKeyInputController`/`EditorInputConnection` 上定位 `performContextMenuAction` 路径）
+
 ## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）
 
 以下条目来自 M1 的遗留备注，价值明确但会增加 M2 范围；**批准前不排期、不建任务单**。
