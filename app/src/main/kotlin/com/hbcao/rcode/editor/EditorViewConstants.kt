@@ -73,7 +73,16 @@ internal const val MENU_MARGIN_DP = 8f
 internal const val MAX_SELECTION_UTF16_WINDOW = 1 shl 20
 
 /** Density-independent pixels to pixels for [this] view. */
-internal fun View.dp(value: Float): Float = value * resources.displayMetrics.density
+internal fun View.dp(value: Float): Float = dp(value, resources.displayMetrics.density)
+
+/**
+ * Pure form of [View.dp] for controllers that only have an [EditorViewHost] (T-0076,
+ * Q-T76-3). `px = dp * density`, the same expression as the `View` extension.
+ */
+internal fun dp(
+    value: Float,
+    density: Float,
+): Float = value * density
 
 /** Scale-independent pixels to pixels for [this] view. */
 internal fun View.sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)

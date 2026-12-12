@@ -3,8 +3,8 @@
 - **ID**：T-0076
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：deepseek-v4p1-flash-1017 <high>
+- **状态**：Review（2026-12-12 实现完成，待审查）
+- **负责人**：claude-haiku-5-5 <high>（提交 author）
 - **分支**：`refactor/t76-editor-layout`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`（新增 `EditorLayoutController.kt`、改 `EditorView.kt`）
 - **相关 skill**：editor-rendering、perf-benchmark、testing-qa
@@ -147,3 +147,24 @@ T-0074（字段分组）与 T-0075（`EditorViewHost` 接缝）已完成并审�
 - 未完成：实现与验证
 - 测试结果：未运行
 - 下一步建议：实现 agent 按“计划”执行。完成后由独立会话审查 `git diff -w` 是否只有调用点改名与函数体删除，以及 `EditorView.kt` 的行数/函数计数指标是否成立。
+
+### 实现记录（2026-12-12，claude-haiku-5-5 <high>）
+
+- 分支：`refactor/t76-editor-layout`（基于 `2a0c747`）
+- 实现：
+  - 新增 `editor/EditorLayoutController.kt`（475 行），构造签名与 §2 一致；KDoc 含单位/线程/状态所有权/边界四项。
+  - `EditorViewConstants.kt` 增加纯函数 `dp(value, density)`（Q-T76-3），`View.dp` 改为一行委派。
+  - `EditorView.kt`：删除 §3 表中全部函数体（含 `private val firstLine`、`fontConfig` 移入控制器）；约 100 处调用点改为 `layoutController.x(...)`；新增 `layoutController` 字段（两个 lambda：`clampScrollOffsets`、`onCaretGeometryChanged` 先写 `sel.selection` 再 `rebuildSelectionVisuals()`）。
+  - `refreshViewport`、`clampScrollOffsets`、`revealCaretHorizontally`、`contentHeight` 按 Q-T76-1 留在 `EditorView`。
+- 验收实测：
+  - V1：`rg -n 'import android.view.View|EditorView' EditorLayoutController.kt` 仅命中 KDoc 注释中的 `[EditorViewHost.session]` 等，无 `import android.view.View`。
+  - V2：`rg` 在 `app/src/main/kotlin` 中对 §3 函数的 `private fun` 声明无命中（仅新文件含实现）。
+  - V3：`EditorView.kt` 3011 行（≤3150）；`private fun` 87（84–88）；`override fun` 28；`ForTest` 32。
+  - V4：`git diff -w` 仅含字段/lambda 接线、调用点改名、函数体删除、`dp` 重载；`EditorViewState.kt`、`EditorViewHost.kt`、`EditorViewport.kt` 零改动。
+  - V5：`git diff --stat -- app/src/test app/src/androidTest app/src/main/kotlin/com/hbcao/rcode/ui app/src/main/kotlin/com/hbcao/rcode/state app/src/main/kotlin/com/hbcao/rcode/platform` 为空。
+  - V6：`./gradlew --offline :app:ktlintCheck :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL`（最终一次）。过程中 ktlint 报 2 类问题（未使用 `RectF` import、链式调用换行），已修复后重跑通过。
+  - V7：`testDebugUnitTest` 535 用例，failures 0、errors 0、skipped 0；`EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapTest`、`TabWidthParityTest` 均在报告中且通过。
+  - V9：三屏预取（`SCREENS_LAID_OUT`）、`MAX_VIEWPORT_LINES` 夹取、软换行 `lineAtVisualRow` 取窗、`reportedVersion` 变化才回调、`layoutCache.layoutFor(documentId(), version, fontConfig, …)` 键、`maxLineWidth` 复位与累积、行号按逻辑行、`firstLine` 两分支、`layoutFirstRow` 的 `startSegment` 修正：均为逐字搬移，经 `git diff -w` 核对未改写条件与顺序。
+- 阻塞：V10 / Q32，无设备，仪器测试只编译未执行（`compileDebugAndroidTestKotlin` 通过），不声称仪器测试通过。
+- 未完成：无（实现与本地验证完成，待独立审查）。
+- 下一步建议：独立审查会话核对 `git diff -w`（重点：`loadViewport`、`layoutAllRows`、`updateCaretGeometry` 的 lambda 接线顺序）；审查通过后进入 T-0077。
