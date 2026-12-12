@@ -313,7 +313,7 @@ M1 欠账（并行，先跑基线）
 | `EditorAppearance.kt` | `applySettings`、字号/行号/软换行/Tab/配色 |
 | `EditorViewTestHooks.kt` | 32 个 `internal fun …ForTest()`（签名不变，androidTest 直接调用） |
 
-- [ ] **T-0074 状态分组与常量抽取（重构 1/12，无行为变化）**（依赖：无；阻塞 T-0075–T-0085）
+- [x] **T-0074 状态分组与常量抽取（重构 1/12，无行为变化）** - Reviewed by HBcao
   - 范围：新建 `EditorViewState.kt`，把 103 个字段按 5 组（paint / layout / selectionInteraction / pointer / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
   - 不做：不抽方法、不改调用顺序、不动 `init {}` 与 `onSizeChanged` 的时序。
   - 验收：`EditorView.kt` 减少约 400 行；`git diff -w` 显示改动只有字段路径；JVM 单测全绿。
