@@ -3,7 +3,7 @@
 - **ID**：T-0075
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
+- **状态**：Review
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`refactor/t75-editor-host`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`（新增 `EditorViewHost.kt`、改 `EditorView.kt`）
@@ -40,6 +40,21 @@ T-0074 已把 `EditorView` 的 103 个字段按 5 组搬进 `EditorViewState.kt`
      `val onVersionChanged: (Long) -> Unit`、`val onSaveRequested: () -> Unit`、`val onEditorInteraction: () -> Unit`、
      `val onHardwareModifiersChanged: (ctrl: Boolean, shift: Boolean) -> Unit`、`val onHardwareActionChanged: (ActionBarItemId?) -> Unit`、
      `val onWrapColumnsRequested: (Int) -> Unit`
+
+   **实现时按编译器结果确定的签名（4 处偏差，2026-12-12）**：
+
+   - `val focused: Boolean` = `View.isFocused`；`val attachedToWindow: Boolean` = `View.isAttachedToWindow`。
+     不能叫 `isFocused`/`isAttachedToWindow`：`View.isFocused()`/`isAttachedToWindow()` 是 final 方法，
+     声明同名 Kotlin 属性会报 `Accidental override (isFocused()Z)`，而不声明又报
+     `Class 'EditorView' is not abstract and does not implement abstract members`（Kotlin 不把 final
+     Java getter 当作 Kotlin 接口属性的实现）。
+   - `requestFocus()`、`post(action)`、`postDelayed(action, delayMillis)`、`removeCallbacks(action)`
+     返回 **`Boolean`**：接口声明为 `Unit` 时编译器报 `'fun post(...): Boolean' ... clashes with
+     'fun post(...): Unit' ... return types are incompatible`。返回值即 `View` 同名方法的返回值。
+   - `hasWindowFocus` 保持与 `View` 同名（`View.hasWindowFocus()` 不是 Kotlin 合成属性，属性 getter 是
+     `getHasWindowFocus()`，不冲突），实现为 1 行 `get() = hasWindowFocus()`。
+   - 其余成员名字、类型、顺序与上文清单一致。这些偏差只影响 T-0076+ 的调用写法，不改变行为。
+   - `density` 与 `postDelayed` 目前在 `EditorView` 中没有直接调用点（`density` 由 `EditorPaintState` 的既有字段承担，`postDelayed` 尚无调用者）。按 V1 的成员清单保留，供 T-0076+ 的控制器使用；若审查要求严格按“当前调用点”裁剪，删除这两个成员不影响本任务其它部分。
 3. `EditorView` 实现 `EditorViewHost`：
    - 6 个构造函数参数由 `private val` 改为 `override val`（`MainScreen` 用命名实参调用，**不需要改**）。
    - `session`/`inputHandler`/`showKeyboard`/`widthPx`/`heightPx`/`padding*Px`/`density`/`viewContext` 写成 1 行委派（如 `override val widthPx: Int get() = width`），**不搬任何方法体**。
@@ -88,16 +103,21 @@ T-0074 已把 `EditorView` 的 103 个字段按 5 组搬进 `EditorViewState.kt`
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorViewHost.kt`，接口成员与上文清单一致（不多、不少）；KDoc 写明“唯一允许出现 `View` 原语的地方”、单位与主线程约束。
-- [ ] **V2** `EditorView` 声明 `: View(context), EditorViewport, EditorViewHost`；6 个回调参数改为 `override val`，**签名与默认值不变**；`MainScreen` 的 6 处命名实参调用零改动。
-- [ ] **V3** `git diff -w -- app/src/main/kotlin` 只包含：新文件、类声明行、可见性修饰符（`private val` → `override val`）、以及每个新成员的 1 行委派；`rg -c 'private fun'` 仍为 **115**，`rg -c 'override fun'` 为 **27 + 新增委派数**，32 个 `ForTest` hook 不变。
-- [ ] **V4** `EditorView.kt` 行数 ≤ **3460**（原 3378，允许 ≤ 约 80 行增长）；`EditorLayoutState`/`EditorPaintState` 等 5 个 holder 文件零改动。
-- [ ] **V5** `git diff --stat -- app/src/test app/src/androidTest app/src/main/kotlin/com/hbcao/rcode/ui app/src/main/kotlin/com/hbcao/rcode/state` 为空（主代码以外的 Kotlin 零改动）。
-- [ ] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` 全部通过，命令与结果摘要写入“交接记录”。
-- [ ] **V7** 现有 JVM 与仪器测试清单与 T-0074 结束时一致（不新增/不删除/不改写测试），`testDebugUnitTest` 无新增失败。
-- [ ] **V8** 单个提交，信息形如 `refactor(editor): add the EditorViewHost seam (T-0075)`；分支 `refactor/t75-editor-host`；无 `CHANGELOG.md` 改动。
-- [ ] **V9** 无行为变化：`onDraw` 仍零 FFI/零分配；`init {}`、`onSizeChanged`、`rebindSession` 的语句顺序未被调整。
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：仪器测试未执行，只编译通过。
+- [x] **V1** 新增 `editor/EditorViewHost.kt`，接口成员与上文清单一致（不多、不少）；KDoc 写明“唯一允许出现 `View` 原语的地方”、单位与主线程约束。
+  - 例外即上文“实现时按编译器结果确定的签名”的 4 处（`focused`/`attachedToWindow` 改名、`requestFocus`/`post`/`postDelayed`/`removeCallbacks` 返回 `Boolean`），由编译器强制，已在清单下逐条记录。
+- [x] **V2** `EditorView` 声明 `: View(context), EditorViewport, EditorViewHost`；6 个回调参数改为 `override val`，**签名与默认值不变**；`MainScreen` 的 6 处命名实参调用零改动。
+- [x] **V3** `git diff -w -- app/src/main/kotlin` 只包含：新文件、类声明行、可见性修饰符（`private val` → `override val`）、以及每个新成员的 1 行委派；`rg -c 'private fun'` 仍为 **115**，`rg -c 'override fun'` 为 **27 + 新增委派数**，32 个 `ForTest` hook 不变。
+  - 实测：`private fun` **115**、`override fun` **28**（27 + `override fun showKeyboard()`；原 `private fun showKeyboard()` 改名为 `openSoftKeyboard()` 后方法体未动，故 `private fun` 计数不变）、`ForTest` **32**。
+- [x] **V4** `EditorView.kt` 行数 ≤ **3460**（原 3378，允许 ≤ 约 80 行增长）；`EditorLayoutState`/`EditorPaintState` 等 5 个 holder 文件零改动。
+  - 实测：**3415** 行（+37）；`git status` 中 holder 文件与其余 `editor/` 文件均未修改。
+- [x] **V5** `git diff --stat -- app/src/test app/src/androidTest app/src/main/kotlin/com/hbcao/rcode/ui app/src/main/kotlin/com/hbcao/rcode/state` 为空（主代码以外的 Kotlin 零改动）。
+- [x] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` 全部通过，命令与结果摘要写入“交接记录”。
+- [x] **V7** 现有 JVM 与仪器测试清单与 T-0074 结束时一致（不新增/不删除/不改写测试），`testDebugUnitTest` 无新增失败。
+  - 实测：`testDebugUnitTest` 535 个用例、0 failures、0 errors、0 skipped；`git diff --stat -- app/src/test app/src/androidTest` 为空。
+- [x] **V8** 单个提交，信息形如 `refactor(editor): add the EditorViewHost seam (T-0075)`；分支 `refactor/t75-editor-host`；无 `CHANGELOG.md` 改动。
+- [x] **V9** 无行为变化：`onDraw` 仍零 FFI/零分配；`init {}`、`onSizeChanged`、`rebindSession` 的语句顺序未被调整。
+  - `git diff -w` 已逐 hunk 核对：只有类声明、6 个构造参数的 `private val` → `override val`、`session` 的可见性、新增的 1 行委派与 `showKeyboard` 的委派/改名。
+- [x] **V10** Q32（无设备）在“阻塞”区记录：仪器测试未执行，只编译通过。
 
 ## 计划
 
@@ -122,3 +142,21 @@ T-0074 已把 `EditorView` 的 103 个字段按 5 组搬进 `EditorViewState.kt`
 - 未完成：实现与验证
 - 测试结果：未运行
 - 下一步建议：由实现 agent 按“计划”执行；完成后由独立会话审查 `git diff -w` 是否只有委派、以及 V3/V4 的行数指标是否成立
+
+### 实现轮次（2026-12-12）
+
+- 分支：`refactor/t75-editor-host`，基于 `005a112`（T-0075 确认）；本分支唯一提交 `refactor(editor): add the EditorViewHost seam (T-0075)`
+- 已完成：
+  - 新增 `app/src/main/kotlin/com/hbcao/rcode/editor/EditorViewHost.kt`：`public interface EditorViewHost`，含尺寸/内边距/`density`/`viewContext`/焦点与 attach/重绘与 `post*`/`showKeyboard`/`getWindowVisibleDisplayFrame`/`performClick`/`session`/`inputHandler` + 6 个回调；KDoc 写明单位、仅主线程、`View` 不得越过接缝。
+  - `EditorView` 增加 `EditorViewHost` 超类型；6 个回调构造参数 `private val` → `override val`；`session` 改为 `override var`；新增 `inputHandler` 的 get/set 委派与尺寸/内边距/`density`/`viewContext`/`focused`/`hasWindowFocus`/`attachedToWindow` 的 1 行委派；`showKeyboard()` 改为 `override fun` 委派到原方法体（原 `private fun showKeyboard()` 改名为 `openSoftKeyboard()`，方法体未动）。
+  - 编译器强制的 4 处签名偏差（`focused`/`attachedToWindow` 改名、`requestFocus`/`post`/`postDelayed`/`removeCallbacks` 返回 `Boolean`）已按上文“实现时按编译器结果确定的签名”记录；`MainScreen` 零改动。
+  - 更新本任务单与 `backlog.md` 的进展记录。
+- 验证（命令与结果）：
+  - `./gradlew --offline :app:ktlintCheck` → `BUILD SUCCESSFUL`（26s）
+  - `./gradlew --offline :app:assembleDebug` → `BUILD SUCCESSFUL`
+  - `./gradlew --offline :app:testDebugUnitTest` → `BUILD SUCCESSFUL`，535 tests / 0 failures / 0 errors / 0 skipped
+  - `./gradlew --offline :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL`（Q32：无设备，未执行 `connectedDebugAndroidTest`，不声称仪器测试通过）
+  - 四项目标合并跑：`BUILD SUCCESSFUL in 30s`
+  - `git diff -w -- app/src/main/kotlin` 逐 hunk 核对通过；`EditorView.kt` 3415 行；`private fun` 115、`override fun` 28、`ForTest` 32；V5 的 `git diff --stat` 为空。
+- 未完成：独立会话审查（`git diff -w` 是否只有委派、V1 的 4 处签名偏差是否接受）。
+- 下一步建议：审查通过后按 `backlog.md` §4.8 顺序开始 T-0076 `EditorLayoutController`；T-0076+ 的控制器构造函数只接收 `EditorViewHost`，不接收 `View`/`EditorView`。

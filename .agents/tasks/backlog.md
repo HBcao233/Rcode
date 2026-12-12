@@ -322,9 +322,11 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：testing-qa、editor-rendering
 
 - [ ] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）
-  - 任务单：`T-0075-editor-view-host.md` - Ready
+  - 任务单：`T-0075-editor-view-host.md` - Review
   - 范围：定义 `EditorViewHost`（尺寸/内边距/焦点/`isAttachedToWindow`/`context`/`density`/`post*`/`invalidate*`/`requestFocus`/`clearFocus`/`getWindowVisibleDisplayFrame`/`showKeyboard`/`session`/`inputHandler` + `onVersionChanged`、`onSaveRequested`、`onEditorInteraction`、`onHardwareModifiersChanged`、`onHardwareActionChanged`、`onWrapColumnsRequested`）；`EditorView` 实现它，公开构造参数与 `EditorViewport` 保持不变（`MainScreen` 不改）。
   - 验收：`MainScreen`/`MainViewModel`/12 个 androidTest 无需改动；`:app:assembleDebug` 通过。
+  - 进展（2026-12-12）：分支 `refactor/t75-editor-host`。新增 `EditorViewHost.kt`；`EditorView` 实现该接口（6 个回调改 `override val`、`session`/`inputHandler` 及尺寸/内边距/`density`/`viewContext`/焦点/attach 均 1 行委派，`showKeyboard()` 委派到改名后的私有方法体）。`EditorView.kt` 3378→3415 行（`private fun` 115、`override fun` 28、`ForTest` 32）；`ktlintCheck`、`assembleDebug`、`testDebugUnitTest`（535 用例全绿）、`compileDebugAndroidTestKotlin` 均通过；`MainScreen` 与测试零改动。
+  - 编译器强制的 4 处签名偏差（`focused`/`attachedToWindow` 改名，`requestFocus`/`post`/`postDelayed`/`removeCallbacks` 返回 `Boolean`）已写入任务单；仪器测试按 Q32 只编译。
   - 相关 skill：kotlin-compose-ui、editor-rendering
 
 - [ ] **T-0076 布局控制器 `EditorLayoutController`**（依赖 T-0075）

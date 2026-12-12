@@ -65,21 +65,21 @@ class EditorView(
     /** Active palette; replaced by [setColors] when the theme changes (T-0050). */
     colors: EditorColors,
     /** Receives the new document version after every edit, open or undo/redo. */
-    private val onVersionChanged: (Long) -> Unit = {},
+    override val onVersionChanged: (Long) -> Unit = {},
     /** Ctrl+S from a hardware keyboard (T-0013, Q-T13-1). */
-    private val onSaveRequested: () -> Unit = {},
+    override val onSaveRequested: () -> Unit = {},
     /** IME or hardware-key input happened; the bottom bar releases Ctrl (Q-T28-7). */
-    private val onEditorInteraction: () -> Unit = {},
+    override val onEditorInteraction: () -> Unit = {},
     /**
      * Physical Ctrl/Shift went down or up; the bottom bar mirrors it visually
      * (Q-T29-5). Not called for touch toggles.
      */
-    private val onHardwareModifiersChanged: (ctrl: Boolean, shift: Boolean) -> Unit = { _, _ -> },
+    override val onHardwareModifiersChanged: (ctrl: Boolean, shift: Boolean) -> Unit = { _, _ -> },
     /**
      * A non-modifier hardware key that the bottom bar also has as a button went down
      * or up (T-0033); the bar lights that button. `null` means "released".
      */
-    private val onHardwareActionChanged: (ActionBarItemId?) -> Unit = {},
+    override val onHardwareActionChanged: (ActionBarItemId?) -> Unit = {},
     /**
      * Asks for a new soft-wrap width in display columns (T-0034, ADR-0003 §5).
      *
@@ -87,11 +87,12 @@ class EditorView(
      * receiver rebuilds the Rust index off the UI thread and publishes the installed
      * value back through [applySettings]. `0` turns wrapping off.
      */
-    private val onWrapColumnsRequested: (Int) -> Unit = {},
+    override val onWrapColumnsRequested: (Int) -> Unit = {},
 ) : View(context),
-    EditorViewport {
+    EditorViewport,
+    EditorViewHost {
     /** Editing session of the active tab; replaced by [rebindSession] on a tab switch. */
-    private var session: EditorSessionApi = session
+    override var session: EditorSessionApi = session
 
     /**
      * Per-view state (T-0074): paints and metrics, viewport/layout, selection
@@ -105,6 +106,40 @@ class EditorView(
     private val sel = EditorSelectionInteractionState()
     private val pointer = EditorPointerState(context)
     private val input = EditorInputState(session)
+
+    // region EditorViewHost (T-0075)
+
+    // One-line delegation to the `View` primitives; the seam's KDoc lives in
+    // `EditorViewHost.kt`. Nothing else may be added here: controllers use the host.
+    override val widthPx: Int get() = width
+
+    override val heightPx: Int get() = height
+
+    override val paddingLeftPx: Int get() = paddingLeft
+
+    override val paddingTopPx: Int get() = paddingTop
+
+    override val paddingRightPx: Int get() = paddingRight
+
+    override val paddingBottomPx: Int get() = paddingBottom
+
+    override val density: Float get() = resources.displayMetrics.density
+
+    override val viewContext: Context get() = getContext()
+
+    override val focused: Boolean get() = isFocused()
+
+    override val hasWindowFocus: Boolean get() = hasWindowFocus()
+
+    override val attachedToWindow: Boolean get() = isAttachedToWindow()
+
+    override var inputHandler: EditorInputHandler
+        get() = input.inputHandler
+        set(value) {
+            input.inputHandler = value
+        }
+
+    // endregion
 
     /** Document shown by this view; a change resets the viewport and drops layouts (T-0012). */
     private var documentId: Long = 0
@@ -974,7 +1009,9 @@ class EditorView(
         super.onDetachedFromWindow()
     }
 
-    private fun showKeyboard() {
+    override fun showKeyboard() = openSoftKeyboard()
+
+    private fun openSoftKeyboard() {
         if (input.inputSuppressed || !isFocused) return
         input.keyboardShowCount += 1
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
