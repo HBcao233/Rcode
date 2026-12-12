@@ -317,6 +317,7 @@ M1 欠账（并行，先跑基线）
   - 范围：新建 `EditorViewState.kt`，把 103 个字段按四组（layout / selectionInteraction / paint / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
   - 不做：不抽方法、不改调用顺序、不动 `init {}` 与 `onSizeChanged` 的时序。
   - 验收：`EditorView.kt` 减少约 400 行；`git diff -w` 显示改动只有字段路径；JVM 单测全绿。
+  - 进展（2026-12-12）：分支 `refactor/t74-editor-state`。常量/类型已在 `5de552b` 抽出；字段已按 5 个 holder 迁入 `EditorViewState.kt`（`EditorView.kt` 3800→3378 行，成员字段 103→18，618 处引用改名、92 个声明删除）。`ktlintCheck`、`compileDebugKotlin`、`compileDebugAndroidTestKotlin`、`assembleDebug` 均通过；`testDebugUnitTest` 被 main 既有编译错误阻塞（T-0086），该项未完成。
   - 相关 skill：testing-qa、editor-rendering
 
 - [ ] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）
