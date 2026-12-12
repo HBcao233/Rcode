@@ -293,6 +293,7 @@ M1 欠账（并行，先跑基线）
 - **不做**：不改变任何用户可见行为；不重命名包（仍是 `com.hbcao.rcode.editor`）；不新增依赖；不动 Rust/FFI；不顺手修 `T-0073` 的 IME 缺陷。
 - **约束**：每个任务单独分支（`refactor/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
 - **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
+- **测试欠账（T-0076 审查记录）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取）；T-0075/T-0076 按批准结论未新增测试。建议在 T-0085 或单独 `chore` 任务补 `EditorLayoutController` 的假 host 单测。
 - **目标结构**（最终文件，均在同包）：
 
 | 文件 | 职责 |
@@ -330,10 +331,10 @@ M1 欠账（并行，先跑基线）
   - 审查后修订（2026-12-12）：`session`/`inputHandler` 改为只读（`EditorView` 内部 `boundSession` 字段承担写入，唯一写入路径为 `rebindSession`）；`EditorViewHost` KDoc 的 `View` 边界改为约定并列出既有例外。`EditorView.kt` 3414 行，`private fun` 115、`override fun` 28、`ForTest` 32。
   - 相关 skill：kotlin-compose-ui、editor-rendering
 
-- [ ] **T-0076 布局控制器 `EditorLayoutController`**（依赖 T-0075）
-  - 任务单：`T-0076-editor-layout-controller.md` - Review（2026-12-12 实现完成，待独立审查；仪器测试按 Q32 只编译）
+- [x] **T-0076 布局控制器 `EditorLayoutController`**（依赖 T-0075）
+  - 任务单：`T-0076-editor-layout-controller.md` - Reviewed
   - 分支 `refactor/t76-editor-layout`
-  - 范围：搬 `refreshViewport`、`loadViewport`、`layoutAllRows`、`segmentsFrom`/`segmentOf`/`segmentSlice`、`rowForLineSegment`、`caretRow`、`updateCaretGeometry`、`visibleRowsFor`、`ensureCacheCapacity`、`updateGutterWidth`、`refreshLineLabels`、`rowAt`/`rowForLine`/`rowTop`/`rowCount`/`firstVisibleRow`、`sliceForLine`、`layoutAt`、`segmentLayout`、`firstLine`；`layoutCache`/`laidOutRows` 等的读写全部经状态持有者。
+  - 范围：搬 `loadViewport`、`layoutAllRows`、`segmentsFrom`/`segmentOf`/`segmentSlice`、`caretRow`/`rowForLineSegment`/`caretRectFor`/`composingUnderlinesFor`/`updateCaretGeometry`、`sliceForLine`、`layoutAt`/`segmentLayout`、`rowAt`/`rowForLine`/`rowTop`/`rowCount`/`firstVisibleRow`/`firstLine`/`visibleRowsFor`/`ensureCacheCapacity`/`updateVisibleRows`、`updateGutterWidth`/`refreshLineLabels`，以及排版输入与重排版 `textOriginX`/`textAreaWidthPx`/`computeLayoutWindowPx`/`relayoutIfWindowChanged`/`ensureVisibleLinesLaidOut`（Q-T76-1 推荐方案）；`refreshViewport`/`clampScrollOffsets`/`revealCaretHorizontally`/`contentHeight` 留在 `EditorView`、随 T-0079 搬；`layoutCache`/`laidOutRows` 等的读写全部经状态持有者。
   - 验收：`EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapInstrumentedTest`、`SyntaxHighlightInstrumentedTest`。
   - 相关 skill：editor-rendering、perf-benchmark
 
@@ -348,7 +349,8 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
-  - 范围：搬 `scrollContentBy`/`scrollContentTo`、`maxScrollX`/`maxScrollY`/`contentHeight`、`textAreaWidthPx`、`computeLayoutWindowPx`、`relayoutIfWindowChanged`、`ensureVisibleLinesLaidOut`、`clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、`restoreScroll`、滚动条（`vertical/horizontalScrollBarThumb`、`beginScrollBarDrag`、`dragScrollBarTo`、`handleScrollBarTouch`）。
+  - 范围：从 `EditorView` 搬 `scrollContentBy`/`scrollContentTo`、`maxScrollX`/`maxScrollY`/`contentHeight`、`refreshViewport`、`clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、`restoreScroll`、滚动条（`vertical/horizontalScrollBarThumb`、`beginScrollBarDrag`、`dragScrollBarTo`、`handleScrollBarTouch`）；从 `EditorLayoutController` 抽出 `textAreaWidthPx`/`computeLayoutWindowPx`/`relayoutIfWindowChanged`/`ensureVisibleLinesLaidOut`（T-0076 已搬入控制器，见 Q-T76-1）。
+  - 备注（T-0076 审查）：`onSizeChanged` 的宽度变化分支仍直接写 `layout.layoutCache`/`layoutWindowPx`/`maxLineWidth`/`visibleRows`；本任务一并收走，否则「layout 状态只由控制器写」不会成立。
   - 验收：`EditorScrollGeometryTest`、`EditorScrollBarTest`、`EditorTouchInstrumentedTest`。
   - 相关 skill：editor-rendering、perf-benchmark
 
