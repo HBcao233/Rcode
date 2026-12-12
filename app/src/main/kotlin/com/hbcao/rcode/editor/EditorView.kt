@@ -5,16 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.text.InputType
 import android.util.Log
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -66,7 +63,7 @@ class EditorView(
     context: Context,
     session: EditorSessionApi,
     /** Active palette; replaced by [setColors] when the theme changes (T-0050). */
-    private var colors: EditorColors,
+    colors: EditorColors,
     /** Receives the new document version after every edit, open or undo/redo. */
     private val onVersionChanged: (Long) -> Unit = {},
     /** Ctrl+S from a hardware keyboard (T-0013, Q-T13-1). */
@@ -95,243 +92,22 @@ class EditorView(
     EditorViewport {
     /** Editing session of the active tab; replaced by [rebindSession] on a tab switch. */
     private var session: EditorSessionApi = session
-    private var inputHandler = EditorInputHandler(session)
-
-    /** Session font size in sp; mirrored from [EditorViewSettings] (T-0021, Q-T21-1). */
-    private var textSizeSp: Int = EditorViewSettings.DEFAULT_TEXT_SIZE_SP
-
-    /** Whether the line-number gutter is drawn (Q-T21-2); default off. */
-    private var lineNumbersVisible: Boolean = false
-
-    private val textPaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.MONOSPACE
-            textSize = sp(textSizeSp.toFloat())
-            color = colors.text
-        }
 
     /**
-     * Line numbers: one point smaller than the body text (Q-T21-3), right aligned at
-     * the end of the gutter so no measurement is needed while drawing.
+     * Per-view state (T-0074): paints and metrics, viewport/layout, selection
+     * interaction, pointer gestures and IME/hardware-key flags.
+     *
+     * They are mutable holders only; the behaviour stays on this view until each
+     * controller is extracted (T-0076 onward), so no logic moved here.
      */
-    private val gutterPaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.MONOSPACE
-            textSize = sp((textSizeSp - GUTTER_SIZE_STEP_SP).toFloat())
-            color = colors.lineNumber
-            textAlign = Paint.Align.RIGHT
-        }
-
-    private val caretPaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = colors.caret
-        }
-
-    private val composingPaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1.5f)
-            color = colors.composingUnderline
-        }
-
-    /** Selection highlight; drawn under the text (Q-T31-3 supplies the alpha). */
-    private val selectionPaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = colors.selection
-        }
-
-    /** Handles use the theme primary, which [EditorColors.caret] resolves to. */
-    private val handlePaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = colors.caret
-        }
-
-    /** Q-T31-2: drawn size 12 dp; touch target 32 dp; small gap under the line. */
-    private val handleSize: Float = dp(HANDLE_SIZE_DP)
-    private val handleHalfSize: Float = handleSize / 2f
-    private val handleGap: Float = dp(HANDLE_GAP_DP)
-    private val handleTouchRadius: Float = dp(HANDLE_TOUCH_DP) / 2f
-    private val handlePathCenter: Path = createHandlePath(handleHalfSize, rotate = true, mirrored = false)
-    private val handlePathLeft: Path = createHandlePath(handleHalfSize, rotate = false, mirrored = true)
-    private val handlePathRight: Path = createHandlePath(handleHalfSize, rotate = false, mirrored = false)
-
-    private var lineHeight: Float = textPaint.fontSpacing
-    private val caretWidth: Float = dp(2f)
-    private val caretInset: Float = dp(1f)
-
-    /** Left and right padding inside the line-number gutter (T-0021). */
-    private val gutterPaddingStart: Float = dp(LineNumberGutter.PADDING_START_DP)
-    private val gutterPaddingEnd: Float = dp(LineNumberGutter.PADDING_END_DP)
-
-    /** Advance of one gutter digit; measured once per font size (Q-T21-3). */
-    private var gutterDigitWidth: Float = gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
-
-    /** Current gutter width in px; `0` when line numbers are off (Q-T21-2). */
-    private var gutterWidth: Float =
-        LineNumberGutter.widthPx(
-            lineCount = 1,
-            digitWidthPx = gutterDigitWidth,
-            paddingStartPx = gutterPaddingStart,
-            paddingEndPx = gutterPaddingEnd,
-            visible = false,
-        )
-
-    /** Line-number strings for the drawn rows, generated off the draw path (U10). */
-    private val lineNumberLabels = LineNumberLabels()
-
-    /** Drawn scrollbar thumb; the palette supplies its alpha so it stays visible. */
-    private val scrollBarPaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = colors.scrollbar
-        }
-    private val scrollBarThickness: Float = dp(SCROLLBAR_THICKNESS_DP)
-    private val scrollBarTouchWidth: Float = dp(SCROLLBAR_TOUCH_WIDTH_DP)
-    private val scrollBarMinLength: Float = dp(SCROLLBAR_MIN_LENGTH_DP)
-    private val scrollBarInset: Float = dp(SCROLLBAR_INSET_DP)
-    private val scrollBarRadius: Float = scrollBarThickness / 2f
-
-    /** Measures advances once per text range; shared by every line of this view. */
-    private val layoutBuilder = LineLayoutBuilder(PaintLineMeasurer(textPaint))
-
-    /**
-     * Paints for the 18 syntax kinds (T-0020 Q-T20-7), indexed by
-     * [HighlightKind.ordinal]. Same typeface and size as [textPaint], colour only, so
-     * switching runs while drawing cannot re-shape or re-measure text. The default
-     * (unhighlighted) run uses [textPaint] itself.
-     */
-    private var syntaxPaints: Array<Paint> = createSyntaxPaints()
-
-    /** Document version the loaded rows' runs were built from (T-0020). */
-    private var appliedHighlightVersion: Long = 0
-
-    /** First line and line count of the loaded window, for a spans-only refresh. */
-    private var loadedFirstLine: Int = 0
-    private var loadedLineCount: Int = 1
-
-    /** Runs painted by the last `onDraw`, for the rendering tests (T-0020). */
-    private var drawnRunCount: Int = 0
-
-    /** Laid-out lines for the current document/version/font; see [EditorLineLayoutCache]. */
-    private var layoutCache = EditorLineLayoutCache(layoutBuilder, EditorLineLayoutCache.capacityFor(1))
-
-    /** Pixel offset of the viewport inside the content; `0` is the first line/column. */
-    private var scrollX: Float = 0f
-    private var scrollY: Float = 0f
-
-    /** Total lines in the last viewport snapshot; bounds the vertical scroll. */
-    private var lineCount: Int = 1
-
-    /** Widest measured line for the current document state (T-0015 Q-T15-2). */
-    private var maxLineWidth: Float = 0f
-
-    /** Layout window (px) used by the row layouts; a change invalidates every layout. */
-    private var layoutWindowPx: Float = 0f
-
-    /** Number of fully visible rows; the prefetch window is one screen on each side. */
-    private var visibleRows: Int = 1
-
-    /** Lines returned by the last `viewport` call, kept to re-layout without FFI. */
-    private var laidOutSlices: List<EditorLineSlice> = emptyList()
-
-    /** Wrap metrics for the visible lines (ADR-0003 §1); ICU-backed in production. */
-    private val wrapMeasurer: WrapMeasurer = IcuWrapMeasurer()
-
-    /** Q7: soft wrap is off until [applySettings] turns it on. */
-    private var softWrapEnabled: Boolean = false
-
-    /** What the settings ask for; the view switches only once the index is installed. */
-    private var softWrapRequested: Boolean = false
-
-    /** Columns per row the Rust index is installed with; `0` while wrap is off. */
-    private var wrapColumns: Int = 0
-
-    /** Last width requested from the view model, so one width is asked for once. */
-    private var requestedWrapColumns: Int = -1
-
-    /**
-     * Tab width the Rust visual index and this view both use (ADR-0007). Only the
-     * installed value from [EditorViewSettings.installedTabWidth] is applied here, so
-     * the layout never gets ahead of the background rebuild.
-     */
-    private var tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH
-
-    /**
-     * Tab width the settings ask for. New Tab input uses this value even while the
-     * visual-index rebuild is still running; it only affects inserted spaces.
-     */
-    private var requestedTabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH
-
-    /** Tab key policy (ADR-0007): spaces or a literal `\t`; only affects new input. */
-    private var softTabs: Boolean = EditorViewSettings.DEFAULT_SOFT_TABS
-
-    /** Total visual rows in the document; equals [lineCount] while wrap is off. */
-    private var visualRowCount: Int = 1
-
-    /** Global row of [laidOutRows].first(), i.e. the first prefetch row. */
-    private var layoutFirstRow: Int = 0
-
-    /** Rows in the loaded window (segment rows); the draw/hit-test source of truth. */
-    private var laidOutRows: List<SegmentRow> = emptyList()
-
-    /** Version of the loaded rows; a change resets the accumulated [maxLineWidth]. */
-    private var laidOutVersion: Long = -1
-
-    /** Last viewport snapshot; source of the caret and composing geometry. */
-    private var viewportSnapshot: EditorViewportSnapshot? = null
+    private val paint = EditorPaintState(resources.displayMetrics, colors)
+    private val layout = EditorLayoutState(paint)
+    private val sel = EditorSelectionInteractionState()
+    private val pointer = EditorPointerState(context)
+    private val input = EditorInputState(session)
 
     /** Document shown by this view; a change resets the viewport and drops layouts (T-0012). */
     private var documentId: Long = 0
-
-    /** Bottom-bar Shift toggle: while set, a tap extends from [shiftAnchorByte] (T-0028). */
-    private var shiftSelecting: Boolean = false
-
-    /** Byte offset recorded when Shift was switched on; stays fixed while taps extend (Q-T28-3). */
-    private var shiftAnchorByte: Int = 0
-
-    private var reportedVersion: Long = -1
-    private var firstViewportStartedNanos: Long = 0
-
-    private var caretRect: RectF? = null
-    private var composingUnderlines: List<ComposingUnderline> = emptyList()
-
-    /** Selection from the last snapshot or session call; Rust stays authoritative. */
-    private var selection: EditorSelectionState = EditorSelectionState.collapsed(0)
-
-    /** Highlight rows in content coordinates, rebuilt off the draw path (T-0031). */
-    private var selectionRows: List<SelectionRowRect> = emptyList()
-
-    /** Cached handle centers in content coordinates; empty when nothing to draw. */
-    private var handleCenters: List<SelectionHandleCenter> = emptyList()
-
-    /** Reused while painting the highlight, so `onDraw` allocates nothing. */
-    private val selectionRowRect = RectF()
-
-    /** Active selection drag, or [DRAG_NONE]. */
-    private var selectionDrag: Int = DRAG_NONE
-
-    /** Endpoint byte offset that stays fixed while a handle drags the other one. */
-    private var dragFixedByte: Int = 0
-
-    /** Content y of the last drag event, used by the edge auto-scroll. */
-    private var dragTouchX: Float = 0f
-    private var dragTouchY: Float = 0f
-
-    /** Line of the grabbed handle and the finger's content y when it was pressed. */
-    private var dragOriginLine: Int = 0
-    private var dragGrabContentY: Float = 0f
-
-    private var dragAutoScrollY: Int = 0
-    private var dragAutoScrollX: Int = 0
-
-    /** Mouse button that started the current press, or [MouseInput.Button.NONE] (T-0030). */
-    private var mouseButton: MouseInput.Button = MouseInput.Button.NONE
-
-    /** Banks the fractional axis values of a high-resolution wheel or trackpad. */
-    private val mouseWheel = MouseInput.Wheel()
 
     /** Copies/cuts/pastes for the floating selection menu (T-0031, Q-T31-4). */
     private val selectionMenu =
@@ -341,34 +117,6 @@ class EditorView(
             onCut = { copySelection(deleteAfterCopy = true) },
             onPaste = { pasteFromClipboard() },
         )
-
-    /**
-     * Recognises double taps for word selection without `OnDoubleTapListener`.
-     *
-     * `ViewConfiguration` supplies the same timeout and slop that `GestureDetector`
-     * uses, so the feel matches the platform without disabling `onScroll` for a drag
-     * that starts right after a tap (T-0015).
-     */
-    private val doubleTapDetector =
-        DoubleTapDetector(
-            timeoutMillis = ViewConfiguration.getDoubleTapTimeout().toLong(),
-            minTimeMillis = DOUBLE_TAP_MIN_TIME_MS,
-            slopPx = ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat(),
-        )
-
-    private val scroller = OverScroller(context)
-
-    /**
-     * `true` while a drag or fling has hidden the menu and must reopen it once the
-     * content stops moving.
-     */
-    private var selectionMenuPending = false
-
-    /** Which draggable scrollbar currently owns the touch stream (issue 3). */
-    private var scrollBarDragAxis: Int = SCROLLBAR_NONE
-
-    /** Distance from the thumb's start edge to the finger when the drag began. */
-    private var scrollBarGrabOffset: Float = 0f
 
     private val gestureDetector =
         GestureDetector(
@@ -385,7 +133,7 @@ class EditorView(
                     dismissSelectionMenu()
                     // Double taps are recognised from completed taps instead of an
                     // OnDoubleTapListener, which would swallow scrolling (T-0015).
-                    if (doubleTapDetector.onTap(e.eventTime, e.x, e.y)) {
+                    if (pointer.doubleTapDetector.onTap(e.eventTime, e.x, e.y)) {
                         handleDoubleTap(e.x, e.y)
                     } else {
                         moveCaretTo(e.x, e.y)
@@ -394,7 +142,7 @@ class EditorView(
                 }
 
                 override fun onLongPress(e: MotionEvent) {
-                    doubleTapDetector.reset()
+                    pointer.doubleTapDetector.reset()
                     handleLongPress(e.x, e.y)
                 }
 
@@ -405,7 +153,7 @@ class EditorView(
                     distanceY: Float,
                 ): Boolean {
                     // Content follows the finger: swiping up shows the lines below.
-                    doubleTapDetector.reset()
+                    pointer.doubleTapDetector.reset()
                     hideSelectionMenuForScroll()
                     scrollContentBy(distanceX, distanceY)
                     return true
@@ -419,9 +167,9 @@ class EditorView(
                 ): Boolean {
                     if (e1 == null) return false
                     hideSelectionMenuForScroll()
-                    scroller.fling(
-                        scrollX.roundToInt(),
-                        scrollY.roundToInt(),
+                    pointer.scroller.fling(
+                        layout.scrollX.roundToInt(),
+                        layout.scrollY.roundToInt(),
                         -velocityX.roundToInt(),
                         -velocityY.roundToInt(),
                         0,
@@ -437,13 +185,13 @@ class EditorView(
 
     /** Everything a line layout depends on besides the text (cache key part, T-0014). */
     private val fontConfig: FontConfig
-        get() = FontConfig(System.identityHashCode(textPaint.typeface), textPaint.textSize, lineHeight)
+        get() = FontConfig(System.identityHashCode(paint.textPaint.typeface), paint.textPaint.textSize, paint.lineHeight)
 
     init {
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
-        setBackgroundColor(colors.background)
+        setBackgroundColor(paint.colors.background)
         // Use the detector only for single taps, drags and flings. `SimpleOnGestureListener`
         // also implements `OnDoubleTapListener`, so the constructor installs it; then a
         // quick second touch after a tap is treated as a double tap, ACTION_MOVE goes to
@@ -473,7 +221,7 @@ class EditorView(
         newCursorPosition: Int,
     ) {
         onEditorInteraction()
-        inputHandler.commitText(text, newCursorPosition)
+        input.inputHandler.commitText(text, newCursorPosition)
         refreshViewport()
         notifySelectionChanged()
         dismissSelectionMenu()
@@ -485,14 +233,14 @@ class EditorView(
         newCursorPosition: Int,
     ) {
         onEditorInteraction()
-        inputHandler.setComposingText(text, newCursorPosition)
+        input.inputHandler.setComposingText(text, newCursorPosition)
         refreshViewport()
         dismissSelectionMenu()
     }
 
     /** Ends composing without changing text. */
     internal fun finishComposingText() {
-        inputHandler.finishComposingText()
+        input.inputHandler.finishComposingText()
         refreshViewport()
     }
 
@@ -502,7 +250,7 @@ class EditorView(
         afterUtf16Units: Int,
     ) {
         onEditorInteraction()
-        inputHandler.deleteSurroundingText(beforeUtf16Units, afterUtf16Units)
+        input.inputHandler.deleteSurroundingText(beforeUtf16Units, afterUtf16Units)
         refreshViewport()
         notifySelectionChanged()
     }
@@ -512,7 +260,7 @@ class EditorView(
         afterCodePoints: Int,
     ) {
         onEditorInteraction()
-        inputHandler.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
+        input.inputHandler.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
         refreshViewport()
         notifySelectionChanged()
     }
@@ -541,7 +289,7 @@ class EditorView(
         start: Int,
         end: Int,
     ): Boolean {
-        if (inputHandler.isComposing) inputHandler.finishComposingText()
+        if (input.inputHandler.isComposing) input.inputHandler.finishComposingText()
         val anchor = byteOffsetForUtf16(start)
         val focus = byteOffsetForUtf16(end)
         session.setSelection(anchor, focus)
@@ -579,45 +327,45 @@ class EditorView(
     internal fun handleImeKeyEvent(event: KeyEvent): Boolean = handleHardwareKey(event, viaIme = true)
 
     private fun performEditorKey(keyCode: Int): Boolean {
-        if (isArrowKey(keyCode) && inputHandler.isComposing) {
+        if (isArrowKey(keyCode) && input.inputHandler.isComposing) {
             // Moving away from the composing span ends the IME composition, so the
             // next input starts a new undo group.
-            inputHandler.finishComposingText()
+            input.inputHandler.finishComposingText()
         }
         val handled =
             when (keyCode) {
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    inputHandler.commitText("\n", 1)
+                    input.inputHandler.commitText("\n", 1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DEL -> {
-                    inputHandler.deleteBackward()
+                    input.inputHandler.deleteBackward()
                     true
                 }
 
                 KeyEvent.KEYCODE_FORWARD_DEL -> {
-                    inputHandler.deleteForward()
+                    input.inputHandler.deleteForward()
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    inputHandler.moveHorizontal(-1)
+                    input.inputHandler.moveHorizontal(-1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    inputHandler.moveHorizontal(1)
+                    input.inputHandler.moveHorizontal(1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (softWrapEnabled) moveCaretVertically(-1, extend = false) else inputHandler.moveVertical(-1)
+                    if (layout.softWrapEnabled) moveCaretVertically(-1, extend = false) else input.inputHandler.moveVertical(-1)
                     true
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (softWrapEnabled) moveCaretVertically(1, extend = false) else inputHandler.moveVertical(1)
+                    if (layout.softWrapEnabled) moveCaretVertically(1, extend = false) else input.inputHandler.moveVertical(1)
                     true
                 }
 
@@ -681,7 +429,7 @@ class EditorView(
         viaIme: Boolean,
     ): Boolean {
         // T-0049: a covering page owns the input; never edit the hidden document.
-        if (inputSuppressed) return false
+        if (input.inputSuppressed) return false
         reportHardwareModifiers(event)
         val command = EditorKeyCommands.commandFor(strokeOf(event))
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -771,7 +519,7 @@ class EditorView(
             is EditorKeyCommand.MoveHorizontal -> extendCaretBy { session.moveCursorHorizontal(command.delta) }
 
             is EditorKeyCommand.MoveVertical ->
-                if (softWrapEnabled) {
+                if (layout.softWrapEnabled) {
                     moveCaretVertically(command.deltaLines, command.extend)
                 } else {
                     extendCaretBy { session.moveCursorVertical(command.deltaLines) }
@@ -818,45 +566,39 @@ class EditorView(
      * keeps `Shift+arrow` repeatable without extra view state.
      */
     private fun selectionAnchorForExtension(): Int {
-        val selection = session.selection()
-        if (selection.isEmpty) return session.cursor().byteOffset
+        val current = session.selection()
+        if (current.isEmpty) return session.cursor().byteOffset
         val caret = session.cursor().byteOffset
-        return if (caret == selection.startByte) selection.endByte else selection.startByte
+        return if (caret == current.startByte) current.endByte else current.startByte
     }
 
     /** K11: a caret move or edit ends an IME composition first. */
     private fun finishComposingForCaretMove() {
-        if (inputHandler.isComposing) inputHandler.finishComposingText()
+        if (input.inputHandler.isComposing) input.inputHandler.finishComposingText()
     }
 
     // region hardware modifier mirroring (Q-T29-5)
 
-    private var reportedCtrl = false
-    private var reportedShift = false
-
     private fun reportHardwareModifiers(event: KeyEvent) {
         val ctrl = event.isCtrlPressed
         val shift = event.isShiftPressed
-        if (ctrl == reportedCtrl && shift == reportedShift) return
-        reportedCtrl = ctrl
-        reportedShift = shift
+        if (ctrl == input.reportedCtrl && shift == input.reportedShift) return
+        input.reportedCtrl = ctrl
+        input.reportedShift = shift
         onHardwareModifiersChanged(ctrl, shift)
     }
 
     private fun resetHardwareModifiers() {
         resetHardwareAction()
-        if (!reportedCtrl && !reportedShift) return
-        reportedCtrl = false
-        reportedShift = false
+        if (!input.reportedCtrl && !input.reportedShift) return
+        input.reportedCtrl = false
+        input.reportedShift = false
         onHardwareModifiersChanged(false, false)
     }
 
     // endregion
 
     // region hardware action highlight (T-0033)
-
-    /** Key code whose press lit a bottom-bar button, or `null`. */
-    private var reportedBarKeyCode: Int? = null
 
     /**
      * Lights [item] for [keyCode] (T-0033). Unmapped keys leave the current
@@ -867,20 +609,20 @@ class EditorView(
         item: ActionBarItemId?,
     ) {
         if (item == null) return
-        reportedBarKeyCode = keyCode
+        input.reportedBarKeyCode = keyCode
         onHardwareActionChanged(item)
     }
 
     private fun releaseHardwareAction(keyCode: Int) {
-        if (reportedBarKeyCode != keyCode) return
-        reportedBarKeyCode = null
+        if (input.reportedBarKeyCode != keyCode) return
+        input.reportedBarKeyCode = null
         onHardwareActionChanged(null)
     }
 
     /** Focus loss / detach: nothing can still be held, so stop lighting the bar. */
     private fun resetHardwareAction() {
-        if (reportedBarKeyCode == null) return
-        reportedBarKeyCode = null
+        if (input.reportedBarKeyCode == null) return
+        input.reportedBarKeyCode = null
         onHardwareActionChanged(null)
     }
 
@@ -891,7 +633,7 @@ class EditorView(
         // not reach the gesture detector, where a right click would be taken as a tap that
         // moves the caret and opens the IME.
         if (MouseInput.isMouse(event.source, event.getToolType(0))) return handleMouseEvent(event)
-        if (scrollBarDragAxis != SCROLLBAR_NONE) {
+        if (pointer.scrollBarDragAxis != SCROLLBAR_NONE) {
             handleScrollBarTouch(event)
             return true
         }
@@ -911,11 +653,11 @@ class EditorView(
                 // Touching the editor stops an ongoing fling (S3). Focus and the IME wait for
                 // `onSingleTapUp`: a drag starts with the same ACTION_DOWN and must not open
                 // the keyboard.
-                scroller.forceFinished(true)
-                if (inputHandler.isComposing) {
+                pointer.scroller.forceFinished(true)
+                if (input.inputHandler.isComposing) {
                     // Keep the visible composing text, but do not scroll back to the caret:
                     // the user may be starting a drag (C6).
-                    inputHandler.finishComposingText()
+                    input.inputHandler.finishComposingText()
                     refreshViewport(followCaret = false)
                 }
                 // A handle wins over tap/drag/fling (T-0031): the finger must not scroll
@@ -928,14 +670,14 @@ class EditorView(
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (selectionDrag != DRAG_NONE) {
+                if (sel.selectionDrag != DRAG_NONE) {
                     trackSelectionDrag(event.x, event.y)
                     return true
                 }
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (selectionDrag != DRAG_NONE) {
+                if (sel.selectionDrag != DRAG_NONE) {
                     finishSelectionDrag()
                     return true
                 }
@@ -945,7 +687,7 @@ class EditorView(
         // The drag ends here; a fling started by this same event reopens the menu from
         // `computeScroll` once the content settles (T-0031).
         if ((event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) &&
-            scroller.isFinished
+            pointer.scroller.isFinished
         ) {
             showPendingSelectionMenu()
         }
@@ -972,17 +714,17 @@ class EditorView(
             return super.onGenericMotionEvent(event)
         }
         val delta =
-            mouseWheel.consume(
+            pointer.mouseWheel.consume(
                 verticalAxis = event.getAxisValue(MotionEvent.AXIS_VSCROLL),
                 horizontalAxis = event.getAxisValue(MotionEvent.AXIS_HSCROLL),
                 shift = isShiftHeld(event),
-                lineHeightPx = lineHeight,
+                lineHeightPx = paint.lineHeight,
                 horizontalNotchPx = dp(MouseInput.HORIZONTAL_NOTCH_DP),
             )
         if (!delta.isZero) {
             // A wheel turn is a deliberate scroll: stop a running fling and close a menu
             // that would otherwise hang over the text that just moved.
-            scroller.forceFinished(true)
+            pointer.scroller.forceFinished(true)
             dismissSelectionMenu()
             scrollContentBy(delta.dx, delta.dy)
             postInvalidateOnAnimation()
@@ -1007,18 +749,18 @@ class EditorView(
     private fun handleMouseEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         val classified = MouseInput.buttonFor(event.buttonState, event.actionButton)
-        val button = if (classified == MouseInput.Button.NONE) mouseButton else classified
+        val button = if (classified == MouseInput.Button.NONE) pointer.mouseButton else classified
         return when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_BUTTON_PRESS ->
                 when (button) {
                     MouseInput.Button.PRIMARY -> {
-                        mouseButton = MouseInput.Button.PRIMARY
+                        pointer.mouseButton = MouseInput.Button.PRIMARY
                         beginMousePress(event.x, event.y, isShiftHeld(event))
                         true
                     }
 
                     MouseInput.Button.SECONDARY -> {
-                        mouseButton = MouseInput.Button.SECONDARY
+                        pointer.mouseButton = MouseInput.Button.SECONDARY
                         showContextMenuAt(event.x, event.y)
                         true
                     }
@@ -1029,17 +771,17 @@ class EditorView(
             MotionEvent.ACTION_MOVE -> {
                 // A mouse drag extends the selection; a move without a press is hover
                 // noise and must not be turned into a scroll or a caret move.
-                if (selectionDrag == DRAG_MOUSE) trackSelectionDrag(event.x, event.y)
+                if (sel.selectionDrag == DRAG_MOUSE) trackSelectionDrag(event.x, event.y)
                 true
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.ACTION_CANCEL -> {
-                val pressed = mouseButton
-                mouseButton = MouseInput.Button.NONE
+                val pressed = pointer.mouseButton
+                pointer.mouseButton = MouseInput.Button.NONE
                 when {
                     // Q-T30-4: a mouse drag ends silently; only the right button opens
                     // the menu.
-                    selectionDrag == DRAG_MOUSE -> {
+                    sel.selectionDrag == DRAG_MOUSE -> {
                         finishSelectionDrag(showMenu = false)
                         true
                     }
@@ -1073,25 +815,25 @@ class EditorView(
         if (!isFocused) requestFocus()
         showKeyboard()
         dismissSelectionMenu()
-        scroller.forceFinished(true)
+        pointer.scroller.forceFinished(true)
         // A mouse click is not a tap: it must not complete a double tap that a previous
         // touch tap started, and it must not inherit an edge auto-scroll still queued.
-        doubleTapDetector.reset()
+        pointer.doubleTapDetector.reset()
         stopEdgeAutoScroll()
-        if (inputHandler.isComposing) {
-            inputHandler.finishComposingText()
+        if (input.inputHandler.isComposing) {
+            input.inputHandler.finishComposingText()
             refreshViewport(followCaret = false)
         }
         val byte = byteOffsetAt(x, y) ?: return
         val anchor = if (shift) selectionAnchorForExtension() else byte
         if (shift) session.setSelection(anchor, byte) else session.moveCursor(byte)
         syncFromSession()
-        dragFixedByte = anchor
-        dragTouchX = x
-        dragTouchY = y
-        dragAutoScrollX = 0
-        dragAutoScrollY = 0
-        selectionDrag = DRAG_MOUSE
+        sel.dragFixedByte = anchor
+        sel.dragTouchX = x
+        sel.dragTouchY = y
+        sel.dragAutoScrollX = 0
+        sel.dragAutoScrollY = 0
+        sel.selectionDrag = DRAG_MOUSE
         refreshSelectionVisual(followCaret = true)
         notifySelectionChanged()
     }
@@ -1109,7 +851,7 @@ class EditorView(
         y: Float,
     ) {
         if (width <= 0 || height <= 0 || !isAttachedToWindow) return
-        scroller.forceFinished(true)
+        pointer.scroller.forceFinished(true)
         val byte = byteOffsetAt(x, y)
         if (byte != null && !isInsideSelection(byte)) {
             finishComposingForCaretMove()
@@ -1120,7 +862,7 @@ class EditorView(
         // Read the selection from the session: a right click on the selection keeps it,
         // and the menu must reflect the current state either way.
         notifySelectionChanged()
-        val copyEnabled = !selection.isEmpty
+        val copyEnabled = !sel.selection.isEmpty
         selectionMenu.show(
             pasteEnabled = clipboardPlainText() != null,
             copyEnabled = copyEnabled,
@@ -1150,9 +892,9 @@ class EditorView(
 
     /** Wraps the inertial scroll started by [GestureDetector.SimpleOnGestureListener.onFling]. */
     override fun computeScroll() {
-        if (!scroller.computeScrollOffset()) return
-        scrollContentTo(scroller.currX.toFloat(), scroller.currY.toFloat())
-        if (scroller.isFinished) showPendingSelectionMenu() else postInvalidateOnAnimation()
+        if (!pointer.scroller.computeScrollOffset()) return
+        scrollContentTo(pointer.scroller.currX.toFloat(), pointer.scroller.currY.toFloat())
+        if (pointer.scroller.isFinished) showPendingSelectionMenu() else postInvalidateOnAnimation()
     }
 
     override fun onFocusChanged(
@@ -1173,26 +915,6 @@ class EditorView(
     }
 
     /**
-     * `true` while the IME was open as the window lost focus.
-     *
-     * A screenshot preview, a permission dialog or the notification shade takes window
-     * focus for a moment and gives it straight back. Asking the IME to open on every
-     * focus gain popped the soft keyboard over the screen the user had just closed it
-     * on (a screenshot tap on Power + Volume Down showed a keyboard instead of the
-     * text), so it only comes back when it was open before the focus went away.
-     */
-    private var keyboardOpenAtWindowFocusLoss = false
-
-    /**
-     * `true` while another page (the T-0049 settings overlay) covers the editor.
-     *
-     * Focus is dropped so hardware keys cannot edit the hidden document, and the IME
-     * stays closed even when the window gives focus back. Taps cannot reach the view
-     * meanwhile: the overlay consumes them.
-     */
-    private var inputSuppressed = false
-
-    /**
      * Drops or returns keyboard input for a covering page (T-0049, ADR-0008 §2).
      *
      * Releasing the flag restores focus without opening the IME: the settings page is
@@ -1200,15 +922,15 @@ class EditorView(
      * tap on the text brings it back.
      */
     override fun setInputSuppressed(suppressed: Boolean) {
-        if (suppressed == inputSuppressed) return
+        if (suppressed == input.inputSuppressed) return
         if (!suppressed) {
             // Keep the flag set across `requestFocus`, so `onFocusChanged` cannot pop
             // the IME over the editor the user is coming back to.
             if (!isFocused) requestFocus()
-            inputSuppressed = false
+            input.inputSuppressed = false
             return
         }
-        inputSuppressed = true
+        input.inputSuppressed = true
         if (isFocused) clearFocus()
         dismissSelectionMenu()
         resetHardwareModifiers()
@@ -1219,11 +941,11 @@ class EditorView(
         if (hasWindowFocus) {
             // Consume the flag: a second focus gain with no loss in between must not
             // reopen a keyboard the user has closed meanwhile.
-            val restoreKeyboard = keyboardOpenAtWindowFocusLoss
-            keyboardOpenAtWindowFocusLoss = false
+            val restoreKeyboard = input.keyboardOpenAtWindowFocusLoss
+            input.keyboardOpenAtWindowFocusLoss = false
             if (restoreKeyboard) showKeyboard()
         } else {
-            keyboardOpenAtWindowFocusLoss = isKeyboardVisible()
+            input.keyboardOpenAtWindowFocusLoss = isKeyboardVisible()
         }
     }
 
@@ -1238,7 +960,7 @@ class EditorView(
         super.onAttachedToWindow()
         post {
             // A re-created view (rotation) must not steal focus back from the overlay.
-            if (inputSuppressed) return@post
+            if (input.inputSuppressed) return@post
             if (!isFocused) requestFocus()
             showKeyboard()
         }
@@ -1247,25 +969,17 @@ class EditorView(
     override fun onDetachedFromWindow() {
         dismissSelectionMenu()
         stopEdgeAutoScroll()
-        mouseButton = MouseInput.Button.NONE
+        pointer.mouseButton = MouseInput.Button.NONE
         resetHardwareModifiers()
         super.onDetachedFromWindow()
     }
 
     private fun showKeyboard() {
-        if (inputSuppressed || !isFocused) return
-        keyboardShowCount += 1
+        if (input.inputSuppressed || !isFocused) return
+        input.keyboardShowCount += 1
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
         manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
     }
-
-    /**
-     * Number of times this view asked the IME to open.
-     *
-     * Only read by tests: U5 of T-0030 requires a right click to open no keyboard, and
-     * there is no mocking library in the project to spy on `showSoftInput`.
-     */
-    private var keyboardShowCount: Int = 0
 
     // endregion
 
@@ -1276,7 +990,7 @@ class EditorView(
         dx: Float,
         dy: Float,
     ) {
-        scrollContentTo(scrollX + dx, scrollY + dy)
+        scrollContentTo(layout.scrollX + dx, layout.scrollY + dy)
     }
 
     private fun scrollContentTo(
@@ -1286,9 +1000,9 @@ class EditorView(
         if (width <= 0 || height <= 0) return
         val clampedX = x.coerceIn(0f, maxScrollX())
         val clampedY = y.coerceIn(0f, maxScrollY())
-        if (clampedX == scrollX && clampedY == scrollY) return
-        scrollX = clampedX
-        scrollY = clampedY
+        if (clampedX == layout.scrollX && clampedY == layout.scrollY) return
+        layout.scrollX = clampedX
+        layout.scrollY = clampedY
         relayoutIfWindowChanged()
         ensureVisibleLinesLaidOut()
         // The drawn row range moved, so the line numbers must follow (U8).
@@ -1297,13 +1011,13 @@ class EditorView(
     }
 
     private fun maxScrollX(): Float =
-        if (softWrapEnabled) {
+        if (layout.softWrapEnabled) {
             // Q-T34-4: wrapped lines never scroll horizontally.
             0f
         } else {
             EditorScrollGeometry.maxScrollX(
-                maxLineWidth = maxLineWidth,
-                caretWidth = caretWidth,
+                maxLineWidth = layout.maxLineWidth,
+                caretWidth = paint.caretWidth,
                 contentWidth = textAreaWidthPx(),
             )
         }
@@ -1311,7 +1025,7 @@ class EditorView(
     private fun maxScrollY(): Float =
         EditorScrollGeometry.maxScrollY(
             lineCount = rowCount(),
-            lineHeight = lineHeight,
+            lineHeight = paint.lineHeight,
             paddingTop = paddingTop,
             paddingBottom = paddingBottom,
             viewHeight = height,
@@ -1327,7 +1041,7 @@ class EditorView(
      * Equal to the view's left padding while the gutter is hidden, so the pre-T-0021
      * layout and hit testing are unchanged.
      */
-    private fun textOriginX(): Float = LineNumberGutter.textOriginX(paddingLeft.toFloat(), gutterWidth)
+    private fun textOriginX(): Float = LineNumberGutter.textOriginX(paddingLeft.toFloat(), paint.gutterWidth)
 
     /** Width available to the text: the view minus horizontal padding and the gutter. */
     private fun textAreaWidthPx(): Int =
@@ -1340,13 +1054,13 @@ class EditorView(
      * changed. The width only changes when the digit count does (U9).
      */
     private fun updateGutterWidth() {
-        gutterWidth =
+        paint.gutterWidth =
             LineNumberGutter.widthPx(
-                lineCount = lineCount,
-                digitWidthPx = gutterDigitWidth,
-                paddingStartPx = gutterPaddingStart,
-                paddingEndPx = gutterPaddingEnd,
-                visible = lineNumbersVisible,
+                lineCount = layout.lineCount,
+                digitWidthPx = paint.gutterDigitWidth,
+                paddingStartPx = paint.gutterPaddingStart,
+                paddingEndPx = paint.gutterPaddingEnd,
+                visible = paint.lineNumbersVisible,
             )
     }
 
@@ -1357,15 +1071,15 @@ class EditorView(
      * keyed by logical line, so a wrapped line has one label for all its rows.
      */
     private fun refreshLineLabels() {
-        if (!lineNumbersVisible) return
-        val start = laidOutSlices.firstOrNull()?.index ?: return
-        if (laidOutSlices.isEmpty()) return
-        lineNumberLabels.refresh(
+        if (!paint.lineNumbersVisible) return
+        val start = layout.laidOutSlices.firstOrNull()?.index ?: return
+        if (layout.laidOutSlices.isEmpty()) return
+        paint.lineNumberLabels.refresh(
             firstLine = start,
-            count = laidOutSlices.size,
-            version = laidOutVersion,
-            textSizePx = textPaint.textSize,
-            totalLines = lineCount,
+            count = layout.laidOutSlices.size,
+            version = layout.laidOutVersion,
+            textSizePx = paint.textPaint.textSize,
+            totalLines = layout.lineCount,
         )
     }
 
@@ -1377,9 +1091,9 @@ class EditorView(
      * With soft wrap on there is no horizontal window (Q-T34-4), so nothing changes.
      */
     private fun relayoutIfWindowChanged() {
-        if (softWrapEnabled) return
-        if (computeLayoutWindowPx() == layoutWindowPx) return
-        viewportSnapshot?.let { layoutAllRows(it, visibleRows) }
+        if (layout.softWrapEnabled) return
+        if (computeLayoutWindowPx() == layout.layoutWindowPx) return
+        layout.viewportSnapshot?.let { layoutAllRows(it, layout.visibleRows) }
         updateCaretGeometry()
     }
 
@@ -1390,25 +1104,25 @@ class EditorView(
         // change). A third pass would mean the geometry cannot converge, so stop there
         // rather than loop on the UI thread.
         repeat(2) {
-            if (laidOutRows.isEmpty()) {
-                loadViewport(visibleRows, firstVisibleRow())
+            if (layout.laidOutRows.isEmpty()) {
+                loadViewport(layout.visibleRows, firstVisibleRow())
                 return
             }
             val top = firstVisibleRow()
             // The overscroll region below the last row does not need more rows.
-            val last = minOf(top + visibleRows, (rowCount() - 1).coerceAtLeast(0))
-            val laidOutLast = layoutFirstRow + laidOutRows.size - 1
-            if (top >= layoutFirstRow && last <= laidOutLast) return
-            loadViewport(visibleRows, top)
+            val last = minOf(top + layout.visibleRows, (rowCount() - 1).coerceAtLeast(0))
+            val laidOutLast = layout.layoutFirstRow + layout.laidOutRows.size - 1
+            if (top >= layout.layoutFirstRow && last <= laidOutLast) return
+            loadViewport(layout.visibleRows, top)
         }
     }
 
     /** Clamps both offsets after the document, the view size or the font changed. */
     private fun clampScrollOffsets() {
         // Q-T34-4: no horizontal scrolling while lines are wrapped.
-        if (softWrapEnabled) scrollX = 0f
-        scrollX = scrollX.coerceIn(0f, maxScrollX())
-        scrollY = scrollY.coerceIn(0f, maxScrollY())
+        if (layout.softWrapEnabled) layout.scrollX = 0f
+        layout.scrollX = layout.scrollX.coerceIn(0f, maxScrollX())
+        layout.scrollY = layout.scrollY.coerceIn(0f, maxScrollY())
         // Always re-check the window: revealing the caret can jump `scrollX` across a
         // layout-window bucket without changing the clamped value, and the stale
         // (truncated) layouts would leave the right part of the line unpainted.
@@ -1423,23 +1137,23 @@ class EditorView(
      * horizontally (Q-T34-4).
      */
     private fun revealCaretHorizontally() {
-        if (softWrapEnabled) return
-        val caret = caretRect ?: return
-        val caretX = caret.left + caretInset
+        if (layout.softWrapEnabled) return
+        val caret = layout.caretRect ?: return
+        val caretX = caret.left + paint.caretInset
         val leftLimit = textOriginX()
-        val rightLimit = width - paddingRight - caretWidth
-        val screenX = caretX - scrollX
+        val rightLimit = width - paddingRight - paint.caretWidth
+        val screenX = caretX - layout.scrollX
         when {
-            screenX < leftLimit -> scrollX = caretX - leftLimit
-            screenX > rightLimit -> scrollX = caretX - rightLimit
+            screenX < leftLimit -> layout.scrollX = caretX - leftLimit
+            screenX > rightLimit -> layout.scrollX = caretX - rightLimit
         }
     }
 
     private fun computeLayoutWindowPx(): Float =
         EditorScrollGeometry.layoutWindowPx(
             contentWidth = textAreaWidthPx(),
-            scrollX = scrollX,
-            lineHeight = lineHeight,
+            scrollX = layout.scrollX,
+            lineHeight = paint.lineHeight,
             bucketPx = SCROLL_WINDOW_BUCKET_PX,
             maxWindowPx = MAX_LINE_LAYOUT_WINDOW_PX,
         )
@@ -1452,16 +1166,16 @@ class EditorView(
         EditorScrollBar.thumb(
             viewLength = contentHeight(),
             maxScroll = maxScrollY(),
-            scroll = scrollY,
-            minThumbPx = scrollBarMinLength,
+            scroll = layout.scrollY,
+            minThumbPx = paint.scrollBarMinLength,
         )
 
     private fun horizontalScrollBarThumb(): EditorScrollBar.Thumb? =
         EditorScrollBar.thumb(
             viewLength = textAreaWidthPx().toFloat(),
             maxScroll = maxScrollX(),
-            scroll = scrollX,
-            minThumbPx = scrollBarMinLength,
+            scroll = layout.scrollX,
+            minThumbPx = paint.scrollBarMinLength,
         )
 
     /**
@@ -1478,12 +1192,12 @@ class EditorView(
         if (width <= 0 || height <= 0) return false
         val vertical = verticalScrollBarThumb()
         if (vertical != null) {
-            val touchLeft = width - paddingRight - scrollBarTouchWidth
+            val touchLeft = width - paddingRight - paint.scrollBarTouchWidth
             if (x >= touchLeft && y >= paddingTop && y <= height - paddingBottom) {
-                scroller.forceFinished(true)
-                scrollBarDragAxis = SCROLLBAR_VERTICAL
+                pointer.scroller.forceFinished(true)
+                pointer.scrollBarDragAxis = SCROLLBAR_VERTICAL
                 val thumbTop = paddingTop + vertical.start
-                scrollBarGrabOffset =
+                pointer.scrollBarGrabOffset =
                     if (y >= thumbTop && y <= thumbTop + vertical.length) {
                         y - thumbTop
                     } else {
@@ -1495,12 +1209,12 @@ class EditorView(
         }
         val horizontal = horizontalScrollBarThumb()
         if (horizontal != null) {
-            val touchTop = height - paddingBottom - scrollBarTouchWidth
+            val touchTop = height - paddingBottom - paint.scrollBarTouchWidth
             if (y >= touchTop && x >= textOriginX() && x <= width - paddingRight) {
-                scroller.forceFinished(true)
-                scrollBarDragAxis = SCROLLBAR_HORIZONTAL
+                pointer.scroller.forceFinished(true)
+                pointer.scrollBarDragAxis = SCROLLBAR_HORIZONTAL
                 val thumbLeft = textOriginX() + horizontal.start
-                scrollBarGrabOffset =
+                pointer.scrollBarGrabOffset =
                     if (x >= thumbLeft && x <= thumbLeft + horizontal.length) {
                         x - thumbLeft
                     } else {
@@ -1515,29 +1229,29 @@ class EditorView(
 
     /** Moves the viewport so the dragged thumb follows [position] (px on its axis). */
     private fun dragScrollBarTo(position: Float) {
-        when (scrollBarDragAxis) {
+        when (pointer.scrollBarDragAxis) {
             SCROLLBAR_VERTICAL -> {
-                val thumbStart = position - paddingTop - scrollBarGrabOffset
+                val thumbStart = position - paddingTop - pointer.scrollBarGrabOffset
                 val scroll =
                     EditorScrollBar.scrollForThumbStart(
                         thumbStart = thumbStart,
                         viewLength = contentHeight(),
                         maxScroll = maxScrollY(),
-                        minThumbPx = scrollBarMinLength,
+                        minThumbPx = paint.scrollBarMinLength,
                     )
-                scrollContentTo(scrollX, scroll)
+                scrollContentTo(layout.scrollX, scroll)
             }
 
             SCROLLBAR_HORIZONTAL -> {
-                val thumbStart = position - textOriginX() - scrollBarGrabOffset
+                val thumbStart = position - textOriginX() - pointer.scrollBarGrabOffset
                 val scroll =
                     EditorScrollBar.scrollForThumbStart(
                         thumbStart = thumbStart,
                         viewLength = textAreaWidthPx().toFloat(),
                         maxScroll = maxScrollX(),
-                        minThumbPx = scrollBarMinLength,
+                        minThumbPx = paint.scrollBarMinLength,
                     )
-                scrollContentTo(scroll, scrollY)
+                scrollContentTo(scroll, layout.scrollY)
             }
         }
     }
@@ -1546,10 +1260,10 @@ class EditorView(
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 hideSelectionMenuForScroll()
-                dragScrollBarTo(if (scrollBarDragAxis == SCROLLBAR_VERTICAL) event.y else event.x)
+                dragScrollBarTo(if (pointer.scrollBarDragAxis == SCROLLBAR_VERTICAL) event.y else event.x)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                scrollBarDragAxis = SCROLLBAR_NONE
+                pointer.scrollBarDragAxis = SCROLLBAR_NONE
                 showPendingSelectionMenu()
             }
             else -> Unit
@@ -1559,29 +1273,29 @@ class EditorView(
     /** Draws the thumbs on top of the text, outside the scrolled content translation. */
     private fun drawScrollBars(canvas: Canvas) {
         verticalScrollBarThumb()?.let { thumb ->
-            val left = width - paddingRight - scrollBarInset - scrollBarThickness
+            val left = width - paddingRight - paint.scrollBarInset - paint.scrollBarThickness
             val top = paddingTop + thumb.start
             canvas.drawRoundRect(
                 left,
                 top,
-                left + scrollBarThickness,
+                left + paint.scrollBarThickness,
                 top + thumb.length,
-                scrollBarRadius,
-                scrollBarRadius,
-                scrollBarPaint,
+                paint.scrollBarRadius,
+                paint.scrollBarRadius,
+                paint.scrollBarPaint,
             )
         }
         horizontalScrollBarThumb()?.let { thumb ->
-            val top = height - paddingBottom - scrollBarInset - scrollBarThickness
+            val top = height - paddingBottom - paint.scrollBarInset - paint.scrollBarThickness
             val left = textOriginX() + thumb.start
             canvas.drawRoundRect(
                 left,
                 top,
                 left + thumb.length,
-                top + scrollBarThickness,
-                scrollBarRadius,
-                scrollBarRadius,
-                scrollBarPaint,
+                top + paint.scrollBarThickness,
+                paint.scrollBarRadius,
+                paint.scrollBarRadius,
+                paint.scrollBarPaint,
             )
         }
     }
@@ -1618,8 +1332,8 @@ class EditorView(
         if (width <= 0 || height <= 0) return null
         // Q-T21-2: the gutter is decoration; a touch there never hits the text.
         if (x < textOriginX()) return null
-        val contentY = y + scrollY - paddingTop
-        if (contentY > rowCount() * lineHeight) {
+        val contentY = y + layout.scrollY - paddingTop
+        if (contentY > rowCount() * paint.lineHeight) {
             // Blank space below the last row: the end of the document (C3).
             return Int.MAX_VALUE
         }
@@ -1638,8 +1352,8 @@ class EditorView(
         x: Float,
     ): Int? {
         rowAt(row)?.let { entry -> return byteInRow(entry, x) }
-        val lineX = x + scrollX - textOriginX()
-        if (softWrapEnabled) {
+        val lineX = x + layout.scrollX - textOriginX()
+        if (layout.softWrapEnabled) {
             val location = session.lineAtVisualRow(row)
             val line = sliceForLine(location.line) ?: return null
             val (base, segments) = segmentsFrom(line, location.segment)
@@ -1658,22 +1372,22 @@ class EditorView(
         entry: SegmentRow,
         x: Float,
     ): Int {
-        val lineX = x + scrollX - textOriginX()
+        val lineX = x + layout.scrollX - textOriginX()
         val utf16 = entry.layout.textIndexForX(lineX)
         return entry.startByte + Utf8Offsets.utf8Length(entry.layout.text.substring(0, utf16))
     }
 
     /** Moves the caret, or extends the Shift anchor to [byteOffset]; Rust clamps both (T-0028). */
     private fun placeCaretOrExtend(byteOffset: Int) {
-        if (shiftSelecting) {
-            session.setSelection(shiftAnchorByte, byteOffset)
+        if (sel.shiftSelecting) {
+            session.setSelection(sel.shiftAnchorByte, byteOffset)
         } else {
             session.moveCursor(byteOffset)
         }
-        selection = session.selection()
+        sel.selection = session.selection()
         notifySelectionChanged()
         refreshViewport()
-        if (shiftSelecting) showSelectionMenu()
+        if (sel.shiftSelecting) showSelectionMenu()
     }
 
     /** Slice of [lineIndex] from the loaded window, or a one-line FFI read on a miss. */
@@ -1681,8 +1395,8 @@ class EditorView(
         // `laidOutSlices` is indexed by line, while `layoutFirstRow` is a *visual row*
         // once soft wrap is on; the snapshot's first line is the right base in both
         // modes.
-        val firstLine = viewportSnapshot?.firstLine ?: return session.viewport(lineIndex, 1).lines.firstOrNull()
-        laidOutSlices.getOrNull(lineIndex - firstLine)?.let { return it }
+        val firstLine = layout.viewportSnapshot?.firstLine ?: return session.viewport(lineIndex, 1).lines.firstOrNull()
+        layout.laidOutSlices.getOrNull(lineIndex - firstLine)?.let { return it }
         return session.viewport(lineIndex, 1).lines.firstOrNull()
     }
 
@@ -1697,14 +1411,14 @@ class EditorView(
         val cached = layoutAt(slice.index)
         if (cached != null && (!cached.truncated || lineX <= cached.width)) return cached
         val window =
-            maxOf(layoutWindowPx, lineX + lineHeight)
-                .coerceIn(lineHeight.coerceAtLeast(1f), MAX_LINE_LAYOUT_WINDOW_PX)
-        return layoutBuilder.layout(slice, window, tabWidth)
+            maxOf(layout.layoutWindowPx, lineX + paint.lineHeight)
+                .coerceIn(paint.lineHeight.coerceAtLeast(1f), MAX_LINE_LAYOUT_WINDOW_PX)
+        return layout.layoutBuilder.layout(slice, window, layout.tabWidth)
     }
 
     /** Tells the IME about the caret and the selected range (T-0031, I1). */
     private fun notifySelectionChanged() {
-        selection = session.selection()
+        sel.selection = session.selection()
         val (start, end) = selectionUtf16()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
             ?.updateSelection(this, start, end, -1, -1)
@@ -1749,39 +1463,39 @@ class EditorView(
         if (!isFocused) requestFocus()
         showKeyboard()
         dismissSelectionMenu()
-        if (inputHandler.isComposing) {
-            inputHandler.finishComposingText()
+        if (input.inputHandler.isComposing) {
+            input.inputHandler.finishComposingText()
             refreshViewport(followCaret = false)
         }
         if (width <= 0 || height <= 0) return
         // Q-T21-2: the gutter is decoration; a long press there changes nothing.
         if (touchX < textOriginX()) {
-            selectionDrag = DRAG_NONE
+            sel.selectionDrag = DRAG_NONE
             return
         }
-        val contentY = touchY + scrollY - paddingTop
-        if (contentY > rowCount() * lineHeight) {
+        val contentY = touchY + layout.scrollY - paddingTop
+        if (contentY > rowCount() * paint.lineHeight) {
             session.moveCursor(Int.MAX_VALUE)
             syncFromSession()
-            selectionDrag = DRAG_NONE
+            sel.selectionDrag = DRAG_NONE
             refreshSelectionVisual(followCaret = true)
             notifySelectionChanged()
             return
         }
         if (!selectWordAt(touchX, touchY)) {
             // Whitespace or an empty line: only the caret moves (W4), no menu.
-            selectionDrag = DRAG_NONE
+            sel.selectionDrag = DRAG_NONE
             refreshSelectionVisual(followCaret = true)
             notifySelectionChanged()
             return
         }
         // The anchor stays at the pressed word start while the focus follows the finger.
-        dragFixedByte = selection.startByte
-        dragTouchX = touchX
-        dragTouchY = touchY
-        dragAutoScrollX = 0
-        dragAutoScrollY = 0
-        selectionDrag = DRAG_LONG_PRESS
+        sel.dragFixedByte = sel.selection.startByte
+        sel.dragTouchX = touchX
+        sel.dragTouchY = touchY
+        sel.dragAutoScrollX = 0
+        sel.dragAutoScrollY = 0
+        sel.selectionDrag = DRAG_LONG_PRESS
         refreshSelectionVisual(followCaret = false)
         notifySelectionChanged()
         showSelectionMenu()
@@ -1822,12 +1536,12 @@ class EditorView(
     ): Boolean {
         // Q-T21-2: a long press or double tap in the gutter selects nothing.
         if (x < textOriginX()) return false
-        val contentY = y + scrollY - paddingTop
-        if (contentY > rowCount() * lineHeight) return false
+        val contentY = y + layout.scrollY - paddingTop
+        if (contentY > rowCount() * paint.lineHeight) return false
         val byte = byteOffsetAt(x, y) ?: return false
         session.selectWordAt(byte)
         syncFromSession()
-        return !selection.isEmpty
+        return !sel.selection.isEmpty
     }
 
     /** Nearest handle under a screen point, respecting the 32 dp touch target. */
@@ -1837,14 +1551,14 @@ class EditorView(
     ): SelectionHandleCenter? {
         if (!isFocused) return null
         return SelectionHandleGeometry.handleAt(
-            handles = handleCenters,
+            handles = sel.handleCenters,
             x = x,
             y = y,
-            scrollX = scrollX,
-            scrollY = scrollY,
+            scrollX = layout.scrollX,
+            scrollY = layout.scrollY,
             viewWidth = width,
-            halfSize = handleHalfSize,
-            touchRadius = handleTouchRadius,
+            halfSize = paint.handleHalfSize,
+            touchRadius = paint.handleTouchRadius,
         )
     }
 
@@ -1854,23 +1568,23 @@ class EditorView(
     ) {
         dismissSelectionMenu()
         stopEdgeAutoScroll()
-        dragAutoScrollX = 0
-        dragAutoScrollY = 0
+        sel.dragAutoScrollX = 0
+        sel.dragAutoScrollY = 0
         // The teardrop hangs below its line: remember that line and the grab point so
         // the drag counts line steps instead of reading the row under the finger.
-        dragOriginLine = handle.lineIndex
-        dragGrabContentY = touchY + scrollY - paddingTop
-        doubleTapDetector.reset()
+        sel.dragOriginLine = handle.lineIndex
+        sel.dragGrabContentY = touchY + layout.scrollY - paddingTop
+        pointer.doubleTapDetector.reset()
         when (handle.kind) {
-            SelectionHandleKind.CARET -> selectionDrag = DRAG_CARET_HANDLE
+            SelectionHandleKind.CARET -> sel.selectionDrag = DRAG_CARET_HANDLE
             SelectionHandleKind.START -> {
-                selectionDrag = DRAG_HANDLE_START
-                dragFixedByte = selection.endByte
+                sel.selectionDrag = DRAG_HANDLE_START
+                sel.dragFixedByte = sel.selection.endByte
             }
 
             SelectionHandleKind.END -> {
-                selectionDrag = DRAG_HANDLE_END
-                dragFixedByte = selection.startByte
+                sel.selectionDrag = DRAG_HANDLE_END
+                sel.dragFixedByte = sel.selection.startByte
             }
         }
         invalidate()
@@ -1880,8 +1594,8 @@ class EditorView(
         x: Float,
         y: Float,
     ) {
-        dragTouchX = x
-        dragTouchY = y
+        sel.dragTouchX = x
+        sel.dragTouchY = y
         applyDragTo(x, y)
         updateEdgeAutoScroll(x, y)
     }
@@ -1893,11 +1607,11 @@ class EditorView(
     ) {
         if (width <= 0 || height <= 0) return
         val byte = byteForDrag(x, y) ?: return
-        when (selectionDrag) {
+        when (sel.selectionDrag) {
             DRAG_CARET_HANDLE -> session.moveCursor(byte)
-            DRAG_HANDLE_START -> session.setSelection(byte, dragFixedByte)
-            DRAG_HANDLE_END -> session.setSelection(dragFixedByte, byte)
-            DRAG_LONG_PRESS, DRAG_MOUSE -> session.setSelection(dragFixedByte, byte)
+            DRAG_HANDLE_START -> session.setSelection(byte, sel.dragFixedByte)
+            DRAG_HANDLE_END -> session.setSelection(sel.dragFixedByte, byte)
+            DRAG_LONG_PRESS, DRAG_MOUSE -> session.setSelection(sel.dragFixedByte, byte)
             else -> return
         }
         syncFromSession()
@@ -1906,7 +1620,7 @@ class EditorView(
         // The anchor is a *row*: passing the logical line index would load the wrong
         // window once soft wrap is on.
         if (!selectionInLoadedWindow()) {
-            loadViewport(visibleRows, caretRow() ?: firstVisibleRow())
+            loadViewport(layout.visibleRows, caretRow() ?: firstVisibleRow())
         }
         ensureVisibleLinesLaidOut()
         refreshSelectionVisual(followCaret = false)
@@ -1927,19 +1641,19 @@ class EditorView(
     ): Int? {
         val row = rowForDrag(y)
         // W2: a long-press drag only extends inside the loaded rows (it must not scroll).
-        if (selectionDrag == DRAG_LONG_PRESS && rowAt(row) == null) return null
+        if (sel.selectionDrag == DRAG_LONG_PRESS && rowAt(row) == null) return null
         return byteAtRow(row, x)
     }
 
     /** Row an active drag targets; see [byteForDrag]. */
     private fun rowForDrag(y: Float): Int =
-        when (selectionDrag) {
+        when (sel.selectionDrag) {
             DRAG_CARET_HANDLE, DRAG_HANDLE_START, DRAG_HANDLE_END ->
                 SelectionHandleGeometry.lineForHandleDrag(
-                    grabLine = dragOriginLine,
-                    grabContentY = dragGrabContentY,
-                    currentContentY = y + scrollY - paddingTop,
-                    lineHeight = lineHeight,
+                    grabLine = sel.dragOriginLine,
+                    grabContentY = sel.dragGrabContentY,
+                    currentContentY = y + layout.scrollY - paddingTop,
+                    lineHeight = paint.lineHeight,
                     lineCount = rowCount(),
                 )
             else -> rowUnderFinger(y)
@@ -1947,20 +1661,20 @@ class EditorView(
 
     /** Row under a screen y; blank space below the last row counts as the last row. */
     private fun rowUnderFinger(y: Float): Int {
-        val contentY = y + scrollY - paddingTop
+        val contentY = y + layout.scrollY - paddingTop
         val last = (rowCount() - 1).coerceAtLeast(0)
-        if (contentY > rowCount() * lineHeight) return last
-        return EditorScrollGeometry.lineForContentY(contentY, lineHeight, rowCount())
+        if (contentY > rowCount() * paint.lineHeight) return last
+        return EditorScrollGeometry.lineForContentY(contentY, paint.lineHeight, rowCount())
     }
 
     private fun finishSelectionDrag(showMenu: Boolean = true) {
-        selectionDrag = DRAG_NONE
+        sel.selectionDrag = DRAG_NONE
         stopEdgeAutoScroll()
         syncFromSession()
         refreshSelectionVisual(followCaret = false)
         notifySelectionChanged()
         // Q-T30-4: the mouse opens the menu only on a right click, a drag ends silently.
-        if (showMenu && !selection.isEmpty) showSelectionMenu()
+        if (showMenu && !sel.selection.isEmpty) showSelectionMenu()
     }
 
     /**
@@ -1969,34 +1683,32 @@ class EditorView(
      * snapshot must still hold the current caret for the caret geometry.
      */
     private fun syncFromSession() {
-        selection = session.selection()
-        val snapshot = viewportSnapshot ?: return
-        viewportSnapshot = snapshot.copy(cursor = session.cursor(), selection = selection)
+        sel.selection = session.selection()
+        val snapshot = layout.viewportSnapshot ?: return
+        layout.viewportSnapshot = snapshot.copy(cursor = session.cursor(), selection = sel.selection)
     }
 
     /** `true` when both endpoints are inside the lines currently in memory. */
     private fun selectionInLoadedWindow(): Boolean {
-        if (selection.isEmpty || laidOutSlices.isEmpty()) return true
-        val first = laidOutSlices.first().startByte
-        val lastSlice = laidOutSlices.last()
+        if (sel.selection.isEmpty || layout.laidOutSlices.isEmpty()) return true
+        val first = layout.laidOutSlices.first().startByte
+        val lastSlice = layout.laidOutSlices.last()
         val last = lastSlice.startByte + Utf8Offsets.utf8Length(lastSlice.text)
-        return selection.startByte >= first && selection.endByte <= last
+        return sel.selection.startByte >= first && sel.selection.endByte <= last
     }
 
     // region edge auto-scroll
 
-    private var edgeScrollScheduled = false
-
     private val edgeScrollRunnable =
         object : Runnable {
             override fun run() {
-                edgeScrollScheduled = false
-                if (selectionDrag == DRAG_NONE || (dragAutoScrollX == 0 && dragAutoScrollY == 0)) return
-                val beforeX = scrollX
-                val beforeY = scrollY
-                scrollContentBy(dragAutoScrollX * lineHeight, dragAutoScrollY * lineHeight)
-                if (scrollX != beforeX || scrollY != beforeY) applyDragTo(dragTouchX, dragTouchY)
-                if (scrollX != beforeX || scrollY != beforeY) startEdgeAutoScroll()
+                sel.edgeScrollScheduled = false
+                if (sel.selectionDrag == DRAG_NONE || (sel.dragAutoScrollX == 0 && sel.dragAutoScrollY == 0)) return
+                val beforeX = layout.scrollX
+                val beforeY = layout.scrollY
+                scrollContentBy(sel.dragAutoScrollX * paint.lineHeight, sel.dragAutoScrollY * paint.lineHeight)
+                if (layout.scrollX != beforeX || layout.scrollY != beforeY) applyDragTo(sel.dragTouchX, sel.dragTouchY)
+                if (layout.scrollX != beforeX || layout.scrollY != beforeY) startEdgeAutoScroll()
             }
         }
 
@@ -2004,40 +1716,40 @@ class EditorView(
         x: Float,
         y: Float,
     ) {
-        if (selectionDrag == DRAG_LONG_PRESS) {
+        if (sel.selectionDrag == DRAG_LONG_PRESS) {
             // W2: extending a long-press selection must not scroll the viewport.
-            dragAutoScrollX = 0
-            dragAutoScrollY = 0
+            sel.dragAutoScrollX = 0
+            sel.dragAutoScrollY = 0
         } else {
             val edge = dp(EDGE_SCROLL_DP)
-            dragAutoScrollY =
+            sel.dragAutoScrollY =
                 when {
                     y < paddingTop + edge -> -1
                     y > height - paddingBottom - edge -> 1
                     else -> 0
                 }
-            dragAutoScrollX =
+            sel.dragAutoScrollX =
                 when {
                     x < textOriginX() + edge -> -1
                     x > width - paddingRight - edge -> 1
                     else -> 0
                 }
         }
-        if (dragAutoScrollX != 0 || dragAutoScrollY != 0) startEdgeAutoScroll() else stopEdgeAutoScroll()
+        if (sel.dragAutoScrollX != 0 || sel.dragAutoScrollY != 0) startEdgeAutoScroll() else stopEdgeAutoScroll()
     }
 
     private fun startEdgeAutoScroll() {
-        if (edgeScrollScheduled) return
-        edgeScrollScheduled = true
+        if (sel.edgeScrollScheduled) return
+        sel.edgeScrollScheduled = true
         postOnAnimation(edgeScrollRunnable)
     }
 
     private fun stopEdgeAutoScroll() {
-        dragAutoScrollX = 0
-        dragAutoScrollY = 0
-        if (edgeScrollScheduled) {
+        sel.dragAutoScrollX = 0
+        sel.dragAutoScrollY = 0
+        if (sel.edgeScrollScheduled) {
             removeCallbacks(edgeScrollRunnable)
-            edgeScrollScheduled = false
+            sel.edgeScrollScheduled = false
         }
     }
 
@@ -2048,36 +1760,36 @@ class EditorView(
      * the loaded rows. Runs on selection/layout changes, never from `onDraw`.
      */
     private fun rebuildSelectionVisuals() {
-        val snapshot = viewportSnapshot
+        val snapshot = layout.viewportSnapshot
         if (snapshot == null) {
-            selectionRows = emptyList()
-            handleCenters = emptyList()
+            sel.selectionRows = emptyList()
+            sel.handleCenters = emptyList()
             return
         }
-        if (selection.isEmpty) {
-            selectionRows = emptyList()
-            handleCenters = if (isFocused) caretHandleCenter()?.let { listOf(it) } ?: emptyList() else emptyList()
+        if (sel.selection.isEmpty) {
+            sel.selectionRows = emptyList()
+            sel.handleCenters = if (isFocused) caretHandleCenter()?.let { listOf(it) } ?: emptyList() else emptyList()
             return
         }
-        if (softWrapEnabled) {
-            selectionRows = wrappedSelectionRows()
-            handleCenters = buildHandleCenters(rowOfByte(selection.startByte), rowOfByte(selection.endByte))
+        if (layout.softWrapEnabled) {
+            sel.selectionRows = wrappedSelectionRows()
+            sel.handleCenters = buildHandleCenters(rowOfByte(sel.selection.startByte), rowOfByte(sel.selection.endByte))
             return
         }
-        val startLine = endpointLineIndex(selection.startByte, preferLast = false)
-        val endLine = endpointLineIndex(selection.endByte, preferLast = true)
-        selectionRows =
+        val startLine = endpointLineIndex(sel.selection.startByte, preferLast = false)
+        val endLine = endpointLineIndex(sel.selection.endByte, preferLast = true)
+        sel.selectionRows =
             EditorSelectionGeometry.rows(
-                selection = selection,
-                slices = laidOutSlices,
+                selection = sel.selection,
+                slices = layout.laidOutSlices,
                 layoutFor = { slice -> selectionLayout(slice, startLine, endLine) },
-                firstVisibleLine = layoutFirstRow,
-                visibleLineCount = laidOutRows.size,
+                firstVisibleLine = layout.layoutFirstRow,
+                visibleLineCount = layout.laidOutRows.size,
                 paddingLeft = textOriginX(),
                 paddingTop = paddingTop.toFloat(),
-                lineHeight = lineHeight,
+                lineHeight = paint.lineHeight,
             )
-        handleCenters = buildHandleCenters(startLine, endLine)
+        sel.handleCenters = buildHandleCenters(startLine, endLine)
     }
 
     /**
@@ -2089,32 +1801,32 @@ class EditorView(
      * `paddingTop + row * lineHeight` is exactly the row's top edge.
      */
     private fun wrappedSelectionRows(): List<SelectionRowRect> {
-        val slices = ArrayList<EditorLineSlice>(laidOutRows.size)
-        val layouts = HashMap<Int, LaidOutLine>(laidOutRows.size)
-        for (entry in laidOutRows) {
+        val slices = ArrayList<EditorLineSlice>(layout.laidOutRows.size)
+        val layouts = HashMap<Int, LaidOutLine>(layout.laidOutRows.size)
+        for (entry in layout.laidOutRows) {
             slices += EditorLineSlice(index = entry.row, startByte = entry.startByte, text = entry.layout.text)
             layouts[entry.row] = entry.layout
         }
         return EditorSelectionGeometry.rows(
-            selection = selection,
+            selection = sel.selection,
             slices = slices,
             layoutFor = { slice -> layouts[slice.index] },
             // The synthetic slices are indexed by *global* visual row, so the visible
             // window must start at the first loaded row rather than at 0: `rows()`
             // drops `slice.index < firstVisibleLine`, which would hide every row once
             // the window does not begin at the top of the document.
-            firstVisibleLine = layoutFirstRow,
+            firstVisibleLine = layout.layoutFirstRow,
             visibleLineCount = slices.size,
             paddingLeft = textOriginX(),
             paddingTop = paddingTop.toFloat(),
-            lineHeight = lineHeight,
+            lineHeight = paint.lineHeight,
         )
     }
 
     /** Global row of [byte] among the loaded rows; `-1` when it is outside them. */
     private fun rowOfByte(byte: Int): Int {
         var candidate = -1
-        for (entry in laidOutRows) {
+        for (entry in layout.laidOutRows) {
             val end = entry.startByte + Utf8Offsets.utf8Length(entry.layout.text)
             if (byte < entry.startByte) break
             candidate = entry.row
@@ -2129,7 +1841,7 @@ class EditorView(
         preferLast: Boolean,
     ): Int {
         var found = -1
-        for (slice in laidOutSlices) {
+        for (slice in layout.laidOutSlices) {
             val end = slice.startByte + Utf8Offsets.utf8Length(slice.text)
             if (byte in slice.startByte..end) {
                 found = slice.index
@@ -2151,7 +1863,7 @@ class EditorView(
     ): LaidOutLine? {
         val cached = layoutAt(slice.index) ?: return null
         if (!cached.truncated || (slice.index != startLine && slice.index != endLine)) return cached
-        return layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX, tabWidth)
+        return layout.layoutBuilder.layout(slice, MAX_LINE_LAYOUT_WINDOW_PX, layout.tabWidth)
     }
 
     private fun buildHandleCenters(
@@ -2160,13 +1872,13 @@ class EditorView(
     ): List<SelectionHandleCenter> {
         if (startRow < 0 || endRow < 0) return emptyList()
         val firstVisible = firstVisibleRow()
-        val lastVisibleExclusive = firstVisible + visibleRows
+        val lastVisibleExclusive = firstVisible + layout.visibleRows
         val centers = ArrayList<SelectionHandleCenter>(2)
         if (startRow in firstVisible until lastVisibleExclusive) {
-            endpointCenter(selection.startByte, startRow, SelectionHandleKind.START)?.let(centers::add)
+            endpointCenter(sel.selection.startByte, startRow, SelectionHandleKind.START)?.let(centers::add)
         }
         if (endRow in firstVisible until lastVisibleExclusive) {
-            endpointCenter(selection.endByte, endRow, SelectionHandleKind.END)?.let(centers::add)
+            endpointCenter(sel.selection.endByte, endRow, SelectionHandleKind.END)?.let(centers::add)
         }
         return centers
     }
@@ -2181,10 +1893,10 @@ class EditorView(
         // Wrap off: an endpoint past the truncated prefix needs a wider measurement
         // (Q-T15-4); wrapped segments always fit, so they use their row layout.
         val layout =
-            if (!softWrapEnabled && entry.layout.truncated) {
-                laidOutSlices
+            if (!layout.softWrapEnabled && entry.layout.truncated) {
+                layout.laidOutSlices
                     .firstOrNull { it.index == entry.lineIndex }
-                    ?.let { layoutBuilder.layout(it, MAX_LINE_LAYOUT_WINDOW_PX, tabWidth) }
+                    ?.let { layout.layoutBuilder.layout(it, MAX_LINE_LAYOUT_WINDOW_PX, layout.tabWidth) }
                     ?: entry.layout
             } else {
                 entry.layout
@@ -2195,37 +1907,37 @@ class EditorView(
         return SelectionHandleCenter(
             kind = kind,
             x = x,
-            y = top + lineHeight + handleGap,
-            lineBottom = top + lineHeight,
+            y = top + paint.lineHeight + paint.handleGap,
+            lineBottom = top + paint.lineHeight,
             lineIndex = row,
         )
     }
 
     private fun caretHandleCenter(): SelectionHandleCenter? {
-        val caret = caretRect ?: return null
+        val caret = layout.caretRect ?: return null
         val row = caretRow() ?: return null
         return SelectionHandleGeometry.caretCenter(
-            caretX = caret.left + caretInset,
+            caretX = caret.left + paint.caretInset,
             lineTop = caret.top,
-            lineHeight = lineHeight,
-            gap = handleGap,
+            lineHeight = paint.lineHeight,
+            gap = paint.handleGap,
             lineIndex = row,
         )
     }
 
     /** Rebuilds the highlight/handles and optionally scrolls the caret into view. */
     private fun refreshSelectionVisual(followCaret: Boolean) {
-        if (viewportSnapshot == null) return
+        if (layout.viewportSnapshot == null) return
         updateCaretGeometry()
         if (followCaret) {
-            val caret = caretRect
+            val caret = layout.caretRect
             if (caret != null) {
-                val row = caretRow() ?: ((caret.top - paddingTop) / lineHeight).roundToInt()
-                scrollY =
+                val row = caretRow() ?: ((caret.top - paddingTop) / paint.lineHeight).roundToInt()
+                layout.scrollY =
                     EditorScrollGeometry.scrollYToRevealRow(
                         row = row,
-                        lineHeight = lineHeight,
-                        scrollY = scrollY,
+                        lineHeight = paint.lineHeight,
+                        scrollY = layout.scrollY,
                         contentHeight = contentHeight(),
                     )
                 clampScrollOffsets()
@@ -2246,7 +1958,7 @@ class EditorView(
     // region clipboard and floating menu (T-0031)
 
     private fun dismissSelectionMenu() {
-        selectionMenuPending = false
+        sel.selectionMenuPending = false
         selectionMenu.dismiss()
     }
 
@@ -2258,14 +1970,14 @@ class EditorView(
      * drag ends or the fling settles.
      */
     private fun hideSelectionMenuForScroll() {
-        selectionMenuPending = !selection.isEmpty
+        sel.selectionMenuPending = !sel.selection.isEmpty
         selectionMenu.dismiss()
     }
 
     /** Reopens the menu after a scroll, when a selection is still around. */
     private fun showPendingSelectionMenu() {
-        if (!selectionMenuPending) return
-        selectionMenuPending = false
+        if (!sel.selectionMenuPending) return
+        sel.selectionMenuPending = false
         showSelectionMenu()
     }
 
@@ -2276,17 +1988,17 @@ class EditorView(
      * when the clipboard holds no plain text.
      */
     private fun showSelectionMenu() {
-        if (selection.isEmpty || width <= 0 || height <= 0 || !isAttachedToWindow) {
+        if (sel.selection.isEmpty || width <= 0 || height <= 0 || !isAttachedToWindow) {
             dismissSelectionMenu()
             return
         }
         val topRow = firstVisibleRow()
-        val bottomRowExclusive = topRow + visibleRows
+        val bottomRowExclusive = topRow + layout.visibleRows
         var left = Float.MAX_VALUE
         var right = -Float.MAX_VALUE
         var top = Float.MAX_VALUE
         var bottom = -Float.MAX_VALUE
-        for (row in selectionRows) {
+        for (row in sel.selectionRows) {
             if (row.lineIndex < topRow || row.lineIndex >= bottomRowExclusive) continue
             left = minOf(left, row.left)
             right = maxOf(right, row.right)
@@ -2301,10 +2013,10 @@ class EditorView(
         selectionMenu.show(pasteEnabled = pasteEnabled) { menuWidth, menuHeight ->
             val w = width.toFloat()
             SelectionMenuGeometry.placement(
-                anchorLeft = (left - scrollX).coerceIn(0f, w),
-                anchorRight = (right - scrollX).coerceIn(0f, w),
-                anchorTop = top - scrollY,
-                anchorBottom = bottom - scrollY,
+                anchorLeft = (left - layout.scrollX).coerceIn(0f, w),
+                anchorRight = (right - layout.scrollX).coerceIn(0f, w),
+                anchorTop = top - layout.scrollY,
+                anchorBottom = bottom - layout.scrollY,
                 menuWidth = menuWidth,
                 menuHeight = menuHeight,
                 viewWidth = width,
@@ -2314,7 +2026,7 @@ class EditorView(
                 margin = dp(MENU_MARGIN_DP),
                 // The teardrops hang `gap` plus half a shape below the last selected
                 // line; clear them so a flipped menu never covers the handles.
-                belowClearance = handleGap + handleHalfSize,
+                belowClearance = paint.handleGap + paint.handleHalfSize,
             )
         }
     }
@@ -2344,14 +2056,14 @@ class EditorView(
     /** Copy (or cut) the selection; Rust supplies the bounded text (Q-T31-6). */
     private fun copySelection(deleteAfterCopy: Boolean) {
         val state = session.selection()
-        selection = state
+        sel.selection = state
         if (state.isEmpty) {
             dismissSelectionMenu()
             return
         }
         val text = session.selectedText(EditorSelectionState.MAX_SELECTED_TEXT_BYTES)
         if (text.isEmpty()) {
-            Log.w(LOG_TAG, "selection copy produced no text (bytes=${state.byteCount})")
+            Log.w(LOG_TAG, "sel.selection copy produced no text (bytes=${state.byteCount})")
             dismissSelectionMenu()
             return
         }
@@ -2429,11 +2141,11 @@ class EditorView(
         // closing (adjustResize) changes the height alone, so the cache survives it and
         // only the row count / capacity is recomputed (T-0014).
         val rows = visibleRowsFor(height)
-        visibleRows = rows
+        layout.visibleRows = rows
         if (width != oldWidth) {
-            layoutCache = EditorLineLayoutCache(layoutBuilder, EditorLineLayoutCache.capacityFor(rows))
-            layoutWindowPx = 0f
-            maxLineWidth = 0f
+            layout.layoutCache = EditorLineLayoutCache(layout.layoutBuilder, EditorLineLayoutCache.capacityFor(rows))
+            layout.layoutWindowPx = 0f
+            layout.maxLineWidth = 0f
         } else {
             ensureCacheCapacity(rows)
         }
@@ -2466,11 +2178,11 @@ class EditorView(
      * so the screen can call this from every recomposition.
      */
     fun setShiftSelecting(active: Boolean) {
-        if (active == shiftSelecting) return
-        shiftSelecting = active
+        if (active == sel.shiftSelecting) return
+        sel.shiftSelecting = active
         if (active) {
             // Use the cached caret, so tapping Shift is not an FFI round trip (P).
-            shiftAnchorByte = viewportSnapshot?.cursor?.byteOffset ?: session.cursor().byteOffset
+            sel.shiftAnchorByte = layout.viewportSnapshot?.cursor?.byteOffset ?: session.cursor().byteOffset
         }
     }
 
@@ -2490,18 +2202,18 @@ class EditorView(
 
     /** Bottom-bar arrow: collapses a selection, then moves by [deltaChars] characters. */
     fun moveCaretHorizontalBarAction(deltaChars: Int) {
-        inputHandler.moveHorizontal(deltaChars)
+        input.inputHandler.moveHorizontal(deltaChars)
         finishBarAction(editorInteraction = true)
     }
 
     /** Bottom-bar arrow: collapses a selection, then moves by [deltaLines] rows. */
     fun moveCaretVerticalBarAction(deltaLines: Int) {
-        if (softWrapEnabled) {
+        if (layout.softWrapEnabled) {
             moveCaretVertically(deltaLines, extend = false)
             finishBarAction(editorInteraction = true)
             return
         }
-        inputHandler.moveVertical(deltaLines)
+        input.inputHandler.moveVertical(deltaLines)
         finishBarAction(editorInteraction = true)
     }
 
@@ -2519,12 +2231,12 @@ class EditorView(
         if (deltaRows == 0) return
         finishComposingForCaretMove()
         val caret = caretRow() ?: return
-        val targetRow = (caret + deltaRows).coerceIn(0, (visualRowCount - 1).coerceAtLeast(0))
+        val targetRow = (caret + deltaRows).coerceIn(0, (layout.visualRowCount - 1).coerceAtLeast(0))
         if (targetRow == caret) {
             finishBarAction(editorInteraction = true)
             return
         }
-        val caretX = caretRect?.left ?: textOriginX()
+        val caretX = layout.caretRect?.left ?: textOriginX()
         val location = session.lineAtVisualRow(targetRow)
         val line = sliceForLine(location.line) ?: return
         val (base, segments) = segmentsFrom(line, location.segment)
@@ -2584,11 +2296,11 @@ class EditorView(
         if (followCaret) {
             // S4 / V7: after an edit, a caret move or a size change the caret row is
             // scrolled into view with the smallest possible movement.
-            scrollY =
+            layout.scrollY =
                 EditorScrollGeometry.scrollYToRevealRow(
                     row = caretRow() ?: firstVisibleRow(),
-                    lineHeight = lineHeight,
-                    scrollY = scrollY,
+                    lineHeight = paint.lineHeight,
+                    scrollY = layout.scrollY,
                     contentHeight = contentHeight(),
                 )
             clampScrollOffsets()
@@ -2605,7 +2317,7 @@ class EditorView(
     private fun updateVisibleRows(): Int {
         val rows = visibleRowsFor(height)
         ensureCacheCapacity(rows)
-        visibleRows = rows
+        layout.visibleRows = rows
         return rows
     }
 
@@ -2625,7 +2337,7 @@ class EditorView(
         val firstRow = (anchorRow - rows).coerceAtLeast(0)
         var startSegment = 0
         val viewport: EditorViewportSnapshot =
-            if (softWrapEnabled && wrapColumns > 0) {
+            if (layout.softWrapEnabled && layout.wrapColumns > 0) {
                 val start = session.lineAtVisualRow(firstRow)
                 startSegment = start.segment
                 val end = session.lineAtVisualRow((firstRow + windowRows - 1).coerceAtLeast(0))
@@ -2634,18 +2346,18 @@ class EditorView(
             } else {
                 session.viewport(firstRow, minOf(windowRows, MAX_VIEWPORT_LINES))
             }
-        viewportSnapshot = viewport
-        laidOutSlices = viewport.lines
-        loadedFirstLine = viewport.firstLine
-        loadedLineCount = viewport.lines.size.coerceAtLeast(1)
-        layoutFirstRow = viewport.firstVisualRow + if (softWrapEnabled) startSegment else 0
-        lineCount = viewport.lineCount
-        visualRowCount = if (softWrapEnabled) viewport.visualRowCount.coerceAtLeast(1) else viewport.lineCount
+        layout.viewportSnapshot = viewport
+        layout.laidOutSlices = viewport.lines
+        layout.loadedFirstLine = viewport.firstLine
+        layout.loadedLineCount = viewport.lines.size.coerceAtLeast(1)
+        layout.layoutFirstRow = viewport.firstVisualRow + if (layout.softWrapEnabled) startSegment else 0
+        layout.lineCount = viewport.lineCount
+        layout.visualRowCount = if (layout.softWrapEnabled) viewport.visualRowCount.coerceAtLeast(1) else viewport.lineCount
         // The gutter width follows the line count, and the layout window depends on it.
         updateGutterWidth()
 
-        if (viewport.version != reportedVersion) {
-            reportedVersion = viewport.version
+        if (viewport.version != layout.reportedVersion) {
+            layout.reportedVersion = viewport.version
             onVersionChanged(viewport.version)
         }
 
@@ -2653,10 +2365,10 @@ class EditorView(
         updateCaretGeometry()
         clampScrollOffsets()
 
-        if (firstViewportStartedNanos != 0L) {
-            val elapsedMillis = (System.nanoTime() - firstViewportStartedNanos) / NANOS_PER_MILLI
+        if (layout.firstViewportStartedNanos != 0L) {
+            val elapsedMillis = (System.nanoTime() - layout.firstViewportStartedNanos) / NANOS_PER_MILLI
             Log.i(LOG_TAG, "first viewport after open: ${elapsedMillis}ms")
-            firstViewportStartedNanos = 0
+            layout.firstViewportStartedNanos = 0
         }
     }
 
@@ -2672,26 +2384,26 @@ class EditorView(
         viewport: EditorViewportSnapshot,
         rows: Int,
     ) {
-        val window = if (softWrapEnabled) textAreaWidthPx().toFloat() else computeLayoutWindowPx()
-        if (window != layoutWindowPx) {
-            layoutWindowPx = window
-            layoutCache.invalidateAll()
+        val window = if (layout.softWrapEnabled) textAreaWidthPx().toFloat() else computeLayoutWindowPx()
+        if (window != layout.layoutWindowPx) {
+            layout.layoutWindowPx = window
+            layout.layoutCache.invalidateAll()
         }
-        if (laidOutVersion != viewport.version) {
-            laidOutVersion = viewport.version
-            maxLineWidth = 0f
+        if (layout.laidOutVersion != viewport.version) {
+            layout.laidOutVersion = viewport.version
+            layout.maxLineWidth = 0f
         }
-        val lastRowExclusive = layoutFirstRow + rows * SCREENS_LAID_OUT
+        val lastRowExclusive = layout.layoutFirstRow + rows * SCREENS_LAID_OUT
         val firstLineIndex = viewport.lines.firstOrNull()?.index ?: 0
-        val startSegment = layoutFirstRow - viewport.firstVisualRow
+        val startSegment = layout.layoutFirstRow - viewport.firstVisualRow
         val highlightSpans = viewport.spans
         val result = ArrayList<SegmentRow>(rows * SCREENS_LAID_OUT)
-        var row = layoutFirstRow
-        var widest = maxLineWidth
+        var row = layout.layoutFirstRow
+        var widest = layout.maxLineWidth
         for (line in viewport.lines) {
             if (row >= lastRowExclusive) break
-            if (!softWrapEnabled) {
-                val layout = layoutCache.layoutFor(documentId, viewport.version, fontConfig, line, window, tabWidth)
+            if (!layout.softWrapEnabled) {
+                val layout = layout.layoutCache.layoutFor(documentId, viewport.version, fontConfig, line, window, layout.tabWidth)
                 if (layout.width > widest) widest = layout.width
                 result +=
                     SegmentRow(
@@ -2702,7 +2414,7 @@ class EditorView(
                         line.text.length,
                         line.startByte,
                         layout,
-                        SyntaxHighlightRuns.runsForRow(line.startByte, layout.text, layout.displayText, highlightSpans, tabWidth),
+                        SyntaxHighlightRuns.runsForRow(line.startByte, layout.text, layout.displayText, highlightSpans, layout.tabWidth),
                     )
                 row += 1
                 continue
@@ -2713,7 +2425,7 @@ class EditorView(
                 if (row >= lastRowExclusive) break
                 val segment = segments[index]
                 val slice = segmentSlice(line, segment)
-                val layout = layoutBuilder.layout(slice, window.coerceAtLeast(1f), tabWidth)
+                val layout = layout.layoutBuilder.layout(slice, window.coerceAtLeast(1f), layout.tabWidth)
                 result +=
                     SegmentRow(
                         row,
@@ -2723,14 +2435,14 @@ class EditorView(
                         segment.endUtf16,
                         slice.startByte,
                         layout,
-                        SyntaxHighlightRuns.runsForRow(slice.startByte, layout.text, layout.displayText, highlightSpans, tabWidth),
+                        SyntaxHighlightRuns.runsForRow(slice.startByte, layout.text, layout.displayText, highlightSpans, layout.tabWidth),
                     )
                 row += 1
             }
         }
-        maxLineWidth = widest
-        laidOutRows = result
-        appliedHighlightVersion = viewport.highlightedVersion
+        layout.maxLineWidth = widest
+        layout.laidOutRows = result
+        layout.appliedHighlightVersion = viewport.highlightedVersion
         refreshLineLabels()
     }
 
@@ -2744,7 +2456,7 @@ class EditorView(
         line: EditorLineSlice,
         fromSegment: Int,
     ): Pair<Int, List<VisualSegment>> {
-        if (wrapColumns <= 0) return 0 to listOf(VisualSegment(0, line.text.length, 0))
+        if (layout.wrapColumns <= 0) return 0 to listOf(VisualSegment(0, line.text.length, 0))
         var base = 0
         var baseUtf16 = 0
         for (checkpoint in line.wrapCheckpoints) {
@@ -2756,11 +2468,11 @@ class EditorView(
             }
         }
         if (baseUtf16 == 0) {
-            return base to SoftWrap.wrap(line.text, wrapColumns, wrapMeasurer, tabWidth)
+            return base to SoftWrap.wrap(line.text, layout.wrapColumns, layout.wrapMeasurer, layout.tabWidth)
         }
         val rest = line.text.substring(baseUtf16)
         val segments =
-            SoftWrap.wrap(rest, wrapColumns, wrapMeasurer, tabWidth).map {
+            SoftWrap.wrap(rest, layout.wrapColumns, layout.wrapMeasurer, layout.tabWidth).map {
                 VisualSegment(it.startUtf16 + baseUtf16, it.endUtf16 + baseUtf16, it.startColumn)
             }
         return base to segments
@@ -2771,7 +2483,7 @@ class EditorView(
         line: EditorLineSlice,
         utf16: Int,
     ): Int {
-        if (!softWrapEnabled) return 0
+        if (!layout.softWrapEnabled) return 0
         var base = 0
         var baseUtf16 = 0
         for (checkpoint in line.wrapCheckpoints) {
@@ -2784,7 +2496,7 @@ class EditorView(
         }
         val offset = (utf16 - baseUtf16).coerceAtLeast(0)
         val text = if (baseUtf16 == 0) line.text else line.text.substring(baseUtf16)
-        return base + SoftWrap.segmentIndexFor(SoftWrap.wrap(text, wrapColumns, wrapMeasurer, tabWidth), offset)
+        return base + SoftWrap.segmentIndexFor(SoftWrap.wrap(text, layout.wrapColumns, layout.wrapMeasurer, layout.tabWidth), offset)
     }
 
     /** Slice of one wrapped segment, in the units [LineLayoutBuilder] measures. */
@@ -2800,7 +2512,7 @@ class EditorView(
 
     /** Visual row of the caret, or `null` when the caret line is not loaded. */
     private fun caretRow(): Int? {
-        val snapshot = viewportSnapshot ?: return null
+        val snapshot = layout.viewportSnapshot ?: return null
         val line = sliceForLine(snapshot.cursor.line) ?: return null
         val utf16 = Utf8Offsets.byteToUtf16Index(line.text, snapshot.cursor.columnBytes)
         return rowForLineSegment(line.index, segmentOf(line, utf16))
@@ -2811,23 +2523,70 @@ class EditorView(
         lineIndex: Int,
         segment: Int,
     ): Int {
-        laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == segment }?.let { return it.row }
-        if (!softWrapEnabled) return lineIndex
+        layout.laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == segment }?.let { return it.row }
+        if (!layout.softWrapEnabled) return lineIndex
         return session.visualRowOfLine(lineIndex) + segment
     }
 
+    /** Caret rectangle in content coordinates, or `null` when the caret line is not loaded. */
+    private fun caretRectFor(viewport: EditorViewportSnapshot): RectF? {
+        val line = sliceForLine(viewport.cursor.line) ?: return null
+        val textIndex = Utf8Offsets.byteToUtf16Index(line.text, viewport.cursor.columnBytes)
+        val segmentIndex = segmentOf(line, textIndex)
+        val (base, segments) = segmentsFrom(line, segmentIndex)
+        val segment = segments.getOrNull((segmentIndex - base).coerceAtLeast(0)) ?: return null
+        val row = rowForLineSegment(line.index, segmentIndex)
+        val layout = rowAt(row)?.layout ?: segmentLayout(line, segment)
+        val x = textOriginX() + layout.xForTextIndex((textIndex - segment.startUtf16).coerceAtLeast(0))
+        val top = rowTop(row)
+        return RectF(
+            x - paint.caretInset,
+            top,
+            x - paint.caretInset + paint.caretWidth,
+            top + paint.lineHeight,
+        )
+    }
+
+    /** Underlines of the IME composing spans, in content coordinates. */
+    private fun composingUnderlinesFor(viewport: EditorViewportSnapshot): List<ComposingUnderline> {
+        val start = input.inputHandler.composingStartByte
+        val end = input.inputHandler.composingEndByte
+        if (start < 0 || end <= start) return emptyList()
+        val result = ArrayList<ComposingUnderline>(1)
+        for (entry in layout.laidOutRows) {
+            val text = entry.layout.text
+            val rowStartByte = entry.startByte
+            val rowEndByte = entry.startByte + Utf8Offsets.utf8Length(text)
+            if (end <= rowStartByte || start >= rowEndByte) continue
+            val rowBytes = Utf8Offsets.utf8Length(text)
+            val spanStart = (maxOf(start, rowStartByte) - rowStartByte).coerceIn(0, rowBytes)
+            val spanEnd = (minOf(end, rowEndByte) - rowStartByte).coerceIn(0, rowBytes)
+            val startIndex = Utf8Offsets.byteToUtf16Index(text, spanStart)
+            val endIndex = Utf8Offsets.byteToUtf16Index(text, spanEnd)
+            if (endIndex <= startIndex) continue
+            result +=
+                ComposingUnderline(
+                    startX = textOriginX() + entry.layout.xForTextIndex(startIndex),
+                    endX = textOriginX() + entry.layout.xForTextIndex(endIndex),
+                    y = rowTop(entry.row) + paint.lineHeight - dp(1f),
+                )
+        }
+        return result
+    }
+
     private fun updateCaretGeometry() {
-        val snapshot = viewportSnapshot ?: return
-        caretRect = caretRect(snapshot)
-        composingUnderlines = composingUnderlines(snapshot)
-        selection = snapshot.selection
+        val snapshot = layout.viewportSnapshot ?: return
+        layout.caretRect = caretRectFor(snapshot)
+        layout.composingUnderlines = composingUnderlinesFor(snapshot)
+        sel.selection = snapshot.selection
         rebuildSelectionVisuals()
     }
 
-    private fun visibleRowsFor(height: Int): Int = ((height - paddingTop - paddingBottom).toFloat() / lineHeight).toInt().coerceAtLeast(1)
+    private fun visibleRowsFor(height: Int): Int =
+        ((height - paddingTop - paddingBottom).toFloat() / paint.lineHeight).toInt().coerceAtLeast(1)
 
     private fun ensureCacheCapacity(rows: Int) {
-        layoutCache.ensureCapacity(EditorLineLayoutCache.capacityFor(rows))
+        layout.layoutCache.ensureCapacity(EditorLineLayoutCache.capacityFor(rows))
     }
 
     /** Line drawn at the top of the viewport; `0` after a document is opened (V9). */
@@ -2836,17 +2595,17 @@ class EditorView(
 
     /** Image-space x offset used by tests and the accessibility scroll description. */
     internal val scrollXPixels: Float
-        get() = scrollX
+        get() = layout.scrollX
 
     /** Image-space y offset used by tests. */
     internal val scrollYPixels: Float
-        get() = scrollY
+        get() = layout.scrollY
 
     /** Test hook (T-0030): current `(scrollX, scrollY)` of the wheel and drag tests. */
     internal fun scrollOffsetsForTest(): Pair<Float, Float> = scrollOffsets()
 
     /** Test hook (T-0030): how often the view asked the IME to open (U5). */
-    internal fun keyboardShowCountForTest(): Int = keyboardShowCount
+    internal fun keyboardShowCountForTest(): Int = input.keyboardShowCount
 
     /**
      * Test hook (screenshot fix): plants the IME state read at window focus loss.
@@ -2855,7 +2614,7 @@ class EditorView(
      * close it; it plants the state the view would have observed instead.
      */
     internal fun recordKeyboardAtWindowFocusLossForTest(open: Boolean) {
-        keyboardOpenAtWindowFocusLoss = open
+        input.keyboardOpenAtWindowFocusLoss = open
     }
 
     /**
@@ -2865,7 +2624,7 @@ class EditorView(
      * below the viewport), so tests can assert both the drawn content and the range.
      */
     internal fun visibleTextAt(lineIndex: Int): String? {
-        val entry = laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == 0 } ?: return null
+        val entry = layout.laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == 0 } ?: return null
         return entry.layout.displayText.takeIf { isRowDrawn(entry.row) }
     }
 
@@ -2878,14 +2637,14 @@ class EditorView(
     /** `true` when [row] is inside the painted range (T-0014). */
     private fun isRowDrawn(row: Int): Boolean {
         val top = firstVisibleRow()
-        return row in top until top + visibleRows + 1
+        return row in top until top + layout.visibleRows + 1
     }
 
     /** Test hook (T-0034): total visual rows after soft wrap (equals lines when off). */
-    internal fun visualRowCountForTest(): Int = visualRowCount
+    internal fun visualRowCountForTest(): Int = layout.visualRowCount
 
     /** Test hook (T-0034): `true` when the wrapped geometry is active. */
-    internal fun softWrapEnabledForTest(): Boolean = softWrapEnabled
+    internal fun softWrapEnabledForTest(): Boolean = layout.softWrapEnabled
 
     /**
      * Test hook (T-0034): top edge of [segment] of [line] in content coordinates.
@@ -2898,7 +2657,7 @@ class EditorView(
     ): Float? = rowTop(rowForLineSegment(line, segment))
 
     /** Test hook (T-0014): number of cached line layouts. */
-    internal fun cachedLayoutCount(): Int = layoutCache.size
+    internal fun cachedLayoutCount(): Int = layout.layoutCache.size
 
     /** Test hook (T-0015): tap without synthesizing a MotionEvent. */
     internal fun moveCaretForTest(
@@ -2924,28 +2683,28 @@ class EditorView(
     internal fun maxScrollYPixels(): Float = maxScrollY()
 
     /** Test hook (T-0015): baseline-to-baseline distance in px. */
-    internal fun lineHeightPx(): Float = lineHeight
+    internal fun lineHeightPx(): Float = paint.lineHeight
 
     /** Test hook (T-0021): body font size in sp. */
-    internal fun textSizeSpForTest(): Int = textSizeSp
+    internal fun textSizeSpForTest(): Int = paint.textSizeSp
 
     /** Test hook (T-0021): `true` while the line-number gutter is shown. */
-    internal fun lineNumbersVisibleForTest(): Boolean = lineNumbersVisible
+    internal fun lineNumbersVisibleForTest(): Boolean = paint.lineNumbersVisible
 
     /** Test hook (T-0021): number of fully visible rows at the current font size. */
-    internal fun visibleRowsForTest(): Int = visibleRows
+    internal fun visibleRowsForTest(): Int = layout.visibleRows
 
     /** Test hook (T-0021): width of the gutter in px, `0` while it is hidden. */
-    internal fun gutterWidthPixels(): Float = gutterWidth
+    internal fun gutterWidthPixels(): Float = paint.gutterWidth
 
     /** Test hook (T-0021): content x where the text starts (padding plus gutter). */
     internal fun textOriginXPixels(): Float = textOriginX()
 
     /** Test hook (T-0021): cached label of a document line, or `null` outside the drawn range. */
-    internal fun lineNumberLabelForTest(lineIndex: Int): String? = lineNumberLabels.labelAt(lineIndex)
+    internal fun lineNumberLabelForTest(lineIndex: Int): String? = paint.lineNumberLabels.labelAt(lineIndex)
 
     /** Test hook (T-0015): caret x in view coordinates, or `null` when not loaded. */
-    internal fun caretScreenXPixels(): Float? = caretRect?.let { it.left + caretInset - scrollX }
+    internal fun caretScreenXPixels(): Float? = layout.caretRect?.let { it.left + paint.caretInset - layout.scrollX }
 
     // region test hooks (T-0031)
 
@@ -2961,21 +2720,21 @@ class EditorView(
     internal fun selectionForTest(): EditorSelectionState = session.selection()
 
     /** Test hook: `true` while the IME owns a composing span (T-0029, K11). */
-    internal fun isComposingForTest(): Boolean = inputHandler.isComposing
+    internal fun isComposingForTest(): Boolean = input.inputHandler.isComposing
 
     /** Test hook: number of painted highlight rows. */
-    internal fun selectionRowCountForTest(): Int = selectionRows.size
+    internal fun selectionRowCountForTest(): Int = sel.selectionRows.size
 
     /** Test hook: kinds of the currently drawn/hit-testable handles, in order. */
-    internal fun handleKindsForTest(): List<SelectionHandleKind> = handleCenters.map { it.kind }
+    internal fun handleKindsForTest(): List<SelectionHandleKind> = sel.handleCenters.map { it.kind }
 
     /** Test hook: content-space handle center for [kind], or `null` when not drawn. */
-    internal fun handleCenterForTest(kind: SelectionHandleKind): SelectionHandleCenter? = handleCenters.firstOrNull { it.kind == kind }
+    internal fun handleCenterForTest(kind: SelectionHandleKind): SelectionHandleCenter? = sel.handleCenters.firstOrNull { it.kind == kind }
 
     /** Test hook: screen x where the teardrop is painted and can be grabbed, or `null` when not drawn. */
     internal fun handleScreenXForTest(kind: SelectionHandleKind): Float? {
-        val handle = handleCenters.firstOrNull { it.kind == kind } ?: return null
-        return SelectionHandleGeometry.drawnCenterX(handle.x, handle.kind, scrollX, width, handleHalfSize) - scrollX
+        val handle = sel.handleCenters.firstOrNull { it.kind == kind } ?: return null
+        return SelectionHandleGeometry.drawnCenterX(handle.x, handle.kind, layout.scrollX, width, paint.handleHalfSize) - layout.scrollX
     }
 
     /** Test hook: start dragging a handle and follow the finger to (x, y). */
@@ -2984,7 +2743,7 @@ class EditorView(
         x: Float,
         y: Float,
     ): Boolean {
-        val handle = handleCenters.firstOrNull { it.kind == kind } ?: return false
+        val handle = sel.handleCenters.firstOrNull { it.kind == kind } ?: return false
         beginHandleDrag(handle, y)
         trackSelectionDrag(x, y)
         return true
@@ -3000,11 +2759,11 @@ class EditorView(
 
     /** Test hook: end the current selection drag. */
     internal fun endSelectionDragForTest() {
-        if (selectionDrag != DRAG_NONE) finishSelectionDrag()
+        if (sel.selectionDrag != DRAG_NONE) finishSelectionDrag()
     }
 
     /** Test hook: `true` while the selection drag owns the touch stream. */
-    internal fun isSelectionDraggingForTest(): Boolean = selectionDrag != DRAG_NONE
+    internal fun isSelectionDraggingForTest(): Boolean = sel.selectionDrag != DRAG_NONE
 
     /** Test hook: Copy; `deleteAfterCopy` mirrors Cut. */
     internal fun copySelectionForTest(deleteAfterCopy: Boolean) {
@@ -3042,40 +2801,40 @@ class EditorView(
         restoreScrollX: Float = 0f,
         restoreScrollY: Float = 0f,
     ) {
-        firstViewportStartedNanos = System.nanoTime()
-        inputHandler.finishComposingText()
+        layout.firstViewportStartedNanos = System.nanoTime()
+        input.inputHandler.finishComposingText()
         dismissSelectionMenu()
         stopEdgeAutoScroll()
-        scroller.forceFinished(true)
-        selectionDrag = DRAG_NONE
-        selection = EditorSelectionState.collapsed(0)
-        selectionRows = emptyList()
-        handleCenters = emptyList()
-        scrollX = 0f
-        scrollY = 0f
-        lineCount = 1
-        maxLineWidth = 0f
-        layoutWindowPx = 0f
-        laidOutVersion = -1
-        viewportSnapshot = null
-        laidOutSlices = emptyList()
-        laidOutRows = emptyList()
-        appliedHighlightVersion = 0
-        drawnRunCount = 0
-        loadedFirstLine = 0
-        loadedLineCount = 1
-        layoutFirstRow = 0
-        visualRowCount = 1
-        requestedWrapColumns = -1
-        layoutCache.invalidateAll()
+        pointer.scroller.forceFinished(true)
+        sel.selectionDrag = DRAG_NONE
+        sel.selection = EditorSelectionState.collapsed(0)
+        sel.selectionRows = emptyList()
+        sel.handleCenters = emptyList()
+        layout.scrollX = 0f
+        layout.scrollY = 0f
+        layout.lineCount = 1
+        layout.maxLineWidth = 0f
+        layout.layoutWindowPx = 0f
+        layout.laidOutVersion = -1
+        layout.viewportSnapshot = null
+        layout.laidOutSlices = emptyList()
+        layout.laidOutRows = emptyList()
+        layout.appliedHighlightVersion = 0
+        layout.drawnRunCount = 0
+        layout.loadedFirstLine = 0
+        layout.loadedLineCount = 1
+        layout.layoutFirstRow = 0
+        layout.visualRowCount = 1
+        layout.requestedWrapColumns = -1
+        layout.layoutCache.invalidateAll()
         // The gutter labels belong to the previous document's line numbers (T-0021).
-        lineNumberLabels.clear()
+        paint.lineNumberLabels.clear()
         // A banked wheel fraction belongs to the previous document/font (T-0030).
-        mouseWheel.reset()
-        mouseButton = MouseInput.Button.NONE
+        pointer.mouseWheel.reset()
+        pointer.mouseButton = MouseInput.Button.NONE
         // The old anchor points into the previous document; a new one starts at 0
         // (`open` puts the caret at offset 0, so no extra FFI call is needed).
-        shiftAnchorByte = 0
+        sel.shiftAnchorByte = 0
         // `followCaret = false`: a tab's session already has its caret where the user
         // left it, and the restore below must win over "scroll to the caret". The first
         // load seeds the real line count, so the restore can clamp against it.
@@ -3123,9 +2882,9 @@ class EditorView(
             return
         }
         // Commit the composition on the old session before it is unbound.
-        if (inputHandler.isComposing) inputHandler.finishComposingText()
+        if (input.inputHandler.isComposing) input.inputHandler.finishComposingText()
         session = newSession
-        inputHandler = EditorInputHandler(newSession)
+        input.inputHandler = EditorInputHandler(newSession)
         this.documentId = documentId
         onDocumentOpened(scrollX, scrollY)
     }
@@ -3143,21 +2902,21 @@ class EditorView(
      * worker (a tab close and the hand-over race on the FFI object).
      */
     override fun applyInstalledVisualState(
-        tabWidth: Int,
+        installedTabWidth: Int,
         wrapColumns: Int,
     ) {
-        val installedWrapColumns = wrapColumns.coerceAtLeast(0)
-        this.wrapColumns = installedWrapColumns
-        softWrapEnabled = installedWrapColumns > 0
-        requestedWrapColumns = installedWrapColumns
-        if (!softWrapEnabled) scrollX = 0f
-        this.tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
+        val columns = wrapColumns.coerceAtLeast(0)
+        layout.wrapColumns = columns
+        layout.softWrapEnabled = columns > 0
+        layout.requestedWrapColumns = columns
+        if (!layout.softWrapEnabled) layout.scrollX = 0f
+        layout.tabWidth = EditorViewSettings.normalizeTabWidth(installedTabWidth)
     }
 
     // region tab hand-over (T-0038)
 
     /** `true` while the IME holds a composition on the bound session. */
-    override fun isComposing(): Boolean = inputHandler.isComposing
+    override fun isComposing(): Boolean = input.inputHandler.isComposing
 
     /**
      * Commits the pending composition on the bound session (ADR-0005 §3 step 1).
@@ -3166,9 +2925,9 @@ class EditorView(
      * so the switch does not leave the old session with an open group.
      */
     override fun commitComposition() {
-        if (!inputHandler.isComposing) return
-        inputHandler.finishComposingText()
-        composingUnderlines = emptyList()
+        if (!input.inputHandler.isComposing) return
+        input.inputHandler.finishComposingText()
+        layout.composingUnderlines = emptyList()
         refreshViewport()
     }
 
@@ -3179,14 +2938,14 @@ class EditorView(
      * its underline need to go, so nothing is written to another session.
      */
     override fun abandonComposition() {
-        if (!inputHandler.isComposing) return
-        inputHandler.abandonComposition()
-        composingUnderlines = emptyList()
+        if (!input.inputHandler.isComposing) return
+        input.inputHandler.abandonComposition()
+        layout.composingUnderlines = emptyList()
         invalidate()
     }
 
     /** Current pixel scroll offsets, `x to y` (ADR-0005 §3 step 2). */
-    override fun scrollOffsets(): Pair<Float, Float> = scrollX to scrollY
+    override fun scrollOffsets(): Pair<Float, Float> = layout.scrollX to layout.scrollY
 
     /**
      * Applies ([x], [y]) to the current document, clamped to its content (step 4).
@@ -3200,12 +2959,12 @@ class EditorView(
         y: Float,
     ) {
         if (width <= 0 || height <= 0) {
-            scrollX = if (softWrapEnabled) 0f else x.coerceAtLeast(0f)
-            scrollY = y.coerceAtLeast(0f)
+            layout.scrollX = if (layout.softWrapEnabled) 0f else x.coerceAtLeast(0f)
+            layout.scrollY = y.coerceAtLeast(0f)
             return
         }
-        scrollX = if (softWrapEnabled) 0f else x.coerceAtLeast(0f)
-        scrollY = y.coerceAtLeast(0f)
+        layout.scrollX = if (layout.softWrapEnabled) 0f else x.coerceAtLeast(0f)
+        layout.scrollY = y.coerceAtLeast(0f)
         loadViewport(updateVisibleRows(), firstVisibleRow())
         clampScrollOffsets()
         ensureVisibleLinesLaidOut()
@@ -3232,15 +2991,15 @@ class EditorView(
         setSoftWrap(settings.softWrap)
         setSoftTabs(settings.softTabs)
         setTabWidth(settings.installedTabWidth)
-        requestedTabWidth = EditorViewSettings.normalizeTabWidth(settings.tabWidth)
+        layout.requestedTabWidth = EditorViewSettings.normalizeTabWidth(settings.tabWidth)
     }
 
     /**
      * Applies the Tab key policy (ADR-0007). It only changes future input; the
      * document bytes, version, caret, selection and undo history stay untouched.
      */
-    fun setSoftTabs(softTabs: Boolean) {
-        this.softTabs = softTabs
+    fun setSoftTabs(enabled: Boolean) {
+        layout.softTabs = enabled
     }
 
     /**
@@ -3251,15 +3010,15 @@ class EditorView(
      * cache is dropped because tab expansion changes both the text and the x offsets;
      * the text itself is not touched.
      */
-    fun setTabWidth(tabWidth: Int) {
-        val installed = EditorViewSettings.normalizeTabWidth(tabWidth)
-        if (installed == this.tabWidth) return
-        this.tabWidth = installed
+    fun setTabWidth(newTabWidth: Int) {
+        val installed = EditorViewSettings.normalizeTabWidth(newTabWidth)
+        if (installed == layout.tabWidth) return
+        layout.tabWidth = installed
         invalidateAll()
     }
 
     /** Text one Tab key or the bottom-bar Tab button inserts (ADR-0007). */
-    private fun tabText(): String = TabPolicy.text(softTabs, requestedTabWidth)
+    private fun tabText(): String = TabPolicy.text(layout.softTabs, layout.requestedTabWidth)
 
     /**
      * Turns soft wrap on or off (T-0034, Q7, Q-T34-6).
@@ -3270,19 +3029,19 @@ class EditorView(
      * geometry immediately.
      */
     fun setSoftWrap(enabled: Boolean) {
-        if (enabled == softWrapRequested) {
+        if (enabled == layout.softWrapRequested) {
             if (enabled) requestWrapColumnsIfNeeded()
             return
         }
-        softWrapRequested = enabled
+        layout.softWrapRequested = enabled
         if (enabled) {
             requestWrapColumnsIfNeeded()
             return
         }
-        softWrapEnabled = false
-        wrapColumns = 0
-        requestedWrapColumns = -1
-        scrollX = 0f
+        layout.softWrapEnabled = false
+        layout.wrapColumns = 0
+        layout.requestedWrapColumns = -1
+        layout.scrollX = 0f
         onWrapColumnsRequested(0)
         invalidateAll()
     }
@@ -3295,12 +3054,12 @@ class EditorView(
      * background dispatcher.
      */
     private fun requestWrapColumnsIfNeeded() {
-        if (!softWrapRequested) return
-        val advance = textPaint.measureText(WRAP_COLUMN_SAMPLE)
+        if (!layout.softWrapRequested) return
+        val advance = paint.textPaint.measureText(WRAP_COLUMN_SAMPLE)
         if (advance <= 0f) return
         val columns = (textAreaWidthPx() / advance).toInt().coerceAtLeast(1)
-        if (columns == wrapColumns || columns == requestedWrapColumns) return
-        requestedWrapColumns = columns
+        if (columns == layout.wrapColumns || columns == layout.requestedWrapColumns) return
+        layout.requestedWrapColumns = columns
         onWrapColumnsRequested(columns)
     }
 
@@ -3313,13 +3072,13 @@ class EditorView(
      */
     fun setInstalledWrapColumns(columns: Int) {
         val installed = columns.coerceAtLeast(0)
-        if (installed == wrapColumns) return
+        if (installed == layout.wrapColumns) return
         val anchorRow = firstVisibleRow()
-        wrapColumns = installed
-        softWrapEnabled = installed > 0
-        requestedWrapColumns = installed
-        if (!softWrapEnabled) scrollX = 0f
-        scrollY = anchorRow * lineHeight
+        layout.wrapColumns = installed
+        layout.softWrapEnabled = installed > 0
+        layout.requestedWrapColumns = installed
+        if (!layout.softWrapEnabled) layout.scrollX = 0f
+        layout.scrollY = anchorRow * paint.lineHeight
         invalidateAll()
     }
 
@@ -3330,19 +3089,19 @@ class EditorView(
      * the caret is revealed with the smallest scroll. The line geometry was measured
      * with the old font, so it is dropped and rebuilt (U5).
      */
-    fun setTextSizeSp(textSizeSp: Float) {
-        val size = EditorViewSettings.normalizeTextSize(textSizeSp)
-        if (size == this.textSizeSp) return
+    fun setTextSizeSp(newSize: Float) {
+        val size = EditorViewSettings.normalizeTextSize(newSize)
+        if (size == paint.textSizeSp) return
         val anchorRow = firstVisibleRow()
-        this.textSizeSp = size
-        textPaint.textSize = sp(size.toFloat())
-        lineHeight = textPaint.fontSpacing
-        syntaxPaints = createSyntaxPaints()
-        gutterPaint.textSize = sp((size - GUTTER_SIZE_STEP_SP).toFloat())
-        gutterDigitWidth = gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
+        paint.textSizeSp = size
+        paint.textPaint.textSize = sp(size.toFloat())
+        paint.lineHeight = paint.textPaint.fontSpacing
+        paint.syntaxPaints = paint.createSyntaxPaints()
+        paint.gutterPaint.textSize = sp((size - GUTTER_SIZE_STEP_SP).toFloat())
+        paint.gutterDigitWidth = paint.gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
         updateGutterWidth()
         // Keep the top row where it was before the rows got taller or shorter.
-        scrollY = anchorRow * lineHeight
+        layout.scrollY = anchorRow * paint.lineHeight
         invalidateAll()
         // A new font can fit a different number of columns per row (ADR-0003 §5).
         requestWrapColumnsIfNeeded()
@@ -3355,10 +3114,10 @@ class EditorView(
      * horizontal scroll range and every coordinate follow [textOriginX].
      */
     fun setLineNumbersVisible(visible: Boolean) {
-        if (visible == lineNumbersVisible) return
-        lineNumbersVisible = visible
+        if (visible == paint.lineNumbersVisible) return
+        paint.lineNumbersVisible = visible
         updateGutterWidth()
-        if (!visible) lineNumberLabels.clear()
+        if (!visible) paint.lineNumberLabels.clear()
         invalidateAll()
     }
 
@@ -3372,18 +3131,18 @@ class EditorView(
      * session and never changes the document version, selection or scroll position.
      * A no-op when the palette is unchanged, so `AndroidView.update` can call it freely.
      */
-    fun setColors(colors: EditorColors) {
-        if (colors == this.colors) return
-        this.colors = colors
-        textPaint.color = colors.text
-        gutterPaint.color = colors.lineNumber
-        caretPaint.color = colors.caret
-        composingPaint.color = colors.composingUnderline
-        selectionPaint.color = colors.selection
-        handlePaint.color = colors.caret
-        scrollBarPaint.color = colors.scrollbar
-        syntaxPaints = createSyntaxPaints()
-        setBackgroundColor(colors.background)
+    fun setColors(palette: EditorColors) {
+        if (palette == paint.colors) return
+        paint.colors = palette
+        paint.textPaint.color = palette.text
+        paint.gutterPaint.color = palette.lineNumber
+        paint.caretPaint.color = palette.caret
+        paint.composingPaint.color = palette.composingUnderline
+        paint.selectionPaint.color = palette.selection
+        paint.handlePaint.color = palette.caret
+        paint.scrollBarPaint.color = palette.scrollbar
+        paint.syntaxPaints = paint.createSyntaxPaints()
+        setBackgroundColor(palette.background)
         // Layout keys contain the font, not the colours, so the caches stay valid.
         invalidate()
     }
@@ -3395,60 +3154,43 @@ class EditorView(
      * clearing here releases the old geometry instead of waiting for eviction.
      */
     fun invalidateAll() {
-        layoutCache.invalidateAll()
-        laidOutRows = emptyList()
-        layoutWindowPx = 0f
-        maxLineWidth = 0f
+        layout.layoutCache.invalidateAll()
+        layout.laidOutRows = emptyList()
+        layout.layoutWindowPx = 0f
+        layout.maxLineWidth = 0f
         refreshViewport()
     }
 
     private val firstLine: Int
         get() =
-            if (softWrapEnabled) {
+            if (layout.softWrapEnabled) {
                 val row = firstVisibleRow()
-                laidOutRows.firstOrNull { it.row >= row }?.lineIndex ?: (laidOutSlices.firstOrNull()?.index ?: 0)
+                layout.laidOutRows.firstOrNull { it.row >= row }?.lineIndex ?: (layout.laidOutSlices.firstOrNull()?.index ?: 0)
             } else {
-                EditorScrollGeometry.firstLineFor(scrollY, lineHeight, lineCount)
+                EditorScrollGeometry.firstLineFor(layout.scrollY, paint.lineHeight, layout.lineCount)
             }
 
     /** Number of rows the document occupies: visual rows with wrap on, else lines. */
-    private fun rowCount(): Int = if (softWrapEnabled) visualRowCount else lineCount
+    private fun rowCount(): Int = if (layout.softWrapEnabled) layout.visualRowCount else layout.lineCount
 
     /** Top edge of [row] in content coordinates (before the scroll translation). */
-    private fun rowTop(row: Int): Float = paddingTop + row * lineHeight
+    private fun rowTop(row: Int): Float = paddingTop + row * paint.lineHeight
 
     /** Row drawn at the top of the viewport. */
-    private fun firstVisibleRow(): Int = EditorScrollGeometry.firstLineFor(scrollY, lineHeight, rowCount())
+    private fun firstVisibleRow(): Int = EditorScrollGeometry.firstLineFor(layout.scrollY, paint.lineHeight, rowCount())
 
     /** Loaded row at [row], or `null` outside the prefetch window. */
-    private fun rowAt(row: Int): SegmentRow? = laidOutRows.getOrNull(row - layoutFirstRow)
+    private fun rowAt(row: Int): SegmentRow? = layout.laidOutRows.getOrNull(row - layout.layoutFirstRow)
 
     /** Loaded row of the first segment of [lineIndex], if any. */
-    private fun rowForLine(lineIndex: Int): SegmentRow? = laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == 0 }
-
-    private fun caretRect(viewport: EditorViewportSnapshot): RectF? {
-        val line = sliceForLine(viewport.cursor.line) ?: return null
-        val textIndex = Utf8Offsets.byteToUtf16Index(line.text, viewport.cursor.columnBytes)
-        val segmentIndex = segmentOf(line, textIndex)
-        val (base, segments) = segmentsFrom(line, segmentIndex)
-        val segment = segments.getOrNull((segmentIndex - base).coerceAtLeast(0)) ?: return null
-        val row = rowForLineSegment(line.index, segmentIndex)
-        val layout = rowAt(row)?.layout ?: segmentLayout(line, segment)
-        val x = textOriginX() + layout.xForTextIndex((textIndex - segment.startUtf16).coerceAtLeast(0))
-        val top = rowTop(row)
-        return RectF(
-            x - caretInset,
-            top,
-            x - caretInset + caretWidth,
-            top + lineHeight,
-        )
-    }
+    private fun rowForLine(lineIndex: Int): SegmentRow? = layout.laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == 0 }
 
     /** Layout of one segment measured for the current text area width (not cached). */
     private fun segmentLayout(
         line: EditorLineSlice,
         segment: VisualSegment,
-    ): LaidOutLine = layoutBuilder.layout(segmentSlice(line, segment), textAreaWidthPx().toFloat().coerceAtLeast(1f), tabWidth)
+    ): LaidOutLine =
+        layout.layoutBuilder.layout(segmentSlice(line, segment), textAreaWidthPx().toFloat().coerceAtLeast(1f), layout.tabWidth)
 
     /**
      * Layout of the row that starts [lineIndex].
@@ -3458,67 +3200,41 @@ class EditorView(
      */
     private fun layoutAt(lineIndex: Int): LaidOutLine? = rowForLine(lineIndex)?.layout
 
-    private fun composingUnderlines(viewport: EditorViewportSnapshot): List<ComposingUnderline> {
-        val start = inputHandler.composingStartByte
-        val end = inputHandler.composingEndByte
-        if (start < 0 || end <= start) return emptyList()
-        val result = ArrayList<ComposingUnderline>(1)
-        for (entry in laidOutRows) {
-            val text = entry.layout.text
-            val rowStartByte = entry.startByte
-            val rowEndByte = entry.startByte + Utf8Offsets.utf8Length(text)
-            if (end <= rowStartByte || start >= rowEndByte) continue
-            val rowBytes = Utf8Offsets.utf8Length(text)
-            val spanStart = (maxOf(start, rowStartByte) - rowStartByte).coerceIn(0, rowBytes)
-            val spanEnd = (minOf(end, rowEndByte) - rowStartByte).coerceIn(0, rowBytes)
-            val startIndex = Utf8Offsets.byteToUtf16Index(text, spanStart)
-            val endIndex = Utf8Offsets.byteToUtf16Index(text, spanEnd)
-            if (endIndex <= startIndex) continue
-            result +=
-                ComposingUnderline(
-                    startX = textOriginX() + entry.layout.xForTextIndex(startIndex),
-                    endX = textOriginX() + entry.layout.xForTextIndex(endIndex),
-                    y = rowTop(entry.row) + lineHeight - dp(1f),
-                )
-        }
-        return result
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(colors.background)
-        val baselineOffset = -textPaint.fontMetrics.ascent
+        canvas.drawColor(paint.colors.background)
+        val baselineOffset = -paint.textPaint.fontMetrics.ascent
         val topRow = firstVisibleRow()
-        val bottomRowExclusive = topRow + visibleRows + 1
+        val bottomRowExclusive = topRow + layout.visibleRows + 1
         val textOrigin = textOriginX()
         // Content coordinates are translated once per frame; nothing is allocated.
         canvas.save()
-        canvas.translate(-scrollX, -scrollY)
+        canvas.translate(-layout.scrollX, -layout.scrollY)
         // T-0035: the content is clipped at the text origin, so a line scrolled to the
         // left can never paint over the line-number gutter. The clip is in content
         // coordinates and only tightens the left edge; the view bounds already limited
         // the other three, so a hidden gutter (left edge = the view padding) is the
         // pre-T-0035 behaviour.
         canvas.save()
-        canvas.clipRect(scrollX + textOrigin, scrollY, scrollX + width.toFloat(), scrollY + height.toFloat())
+        canvas.clipRect(layout.scrollX + textOrigin, layout.scrollY, layout.scrollX + width.toFloat(), layout.scrollY + height.toFloat())
         // Selection highlight first, so the text and composing underline stay readable
         // (T-0031). Rows were computed off the draw path; canvas clipping trims the
         // prefetch rows for free.
-        for (row in selectionRows) {
-            selectionRowRect.set(row.left, row.top, row.right, row.bottom)
-            canvas.drawRect(selectionRowRect, selectionPaint)
+        for (row in sel.selectionRows) {
+            paint.selectionRowRect.set(row.left, row.top, row.right, row.bottom)
+            canvas.drawRect(paint.selectionRowRect, paint.selectionPaint)
         }
         // Only fully visible rows are drawn; prefetch rows are laid out, not painted.
-        drawnRunCount = 0
-        for (entry in laidOutRows) {
+        layout.drawnRunCount = 0
+        for (entry in layout.laidOutRows) {
             if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
             if (entry.layout.displayText.isEmpty()) continue
             val y = rowTop(entry.row) + baselineOffset
             val runs = entry.runs
             if (runs.isEmpty()) {
                 // No highlight (yet): one draw with the default text paint.
-                canvas.drawText(entry.layout.displayText, textOrigin, y, textPaint)
-                drawnRunCount += 1
+                canvas.drawText(entry.layout.displayText, textOrigin, y, paint.textPaint)
+                layout.drawnRunCount += 1
                 continue
             }
             for (run in runs) {
@@ -3538,19 +3254,19 @@ class EditorView(
                     syntaxPaintFor(run.kind),
                 )
             }
-            drawnRunCount += runs.size
+            layout.drawnRunCount += runs.size
         }
-        for (underline in composingUnderlines) {
-            canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, composingPaint)
+        for (underline in layout.composingUnderlines) {
+            canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, paint.composingPaint)
         }
-        caretRect?.let { canvas.drawRect(it, caretPaint) }
+        layout.caretRect?.let { canvas.drawRect(it, paint.caretPaint) }
         canvas.restore()
         canvas.restore()
         // T-0035: the gutter and the handles are painted after the content translation,
         // in screen coordinates. Line numbers therefore keep their x while the content
         // scrolls horizontally and are never covered by it (Q-T35-1); the teardrops are
         // not clipped and may still reach towards the gutter (Q-T35-2).
-        if (lineNumbersVisible) drawLineNumbers(canvas, topRow, bottomRowExclusive, baselineOffset)
+        if (paint.lineNumbersVisible) drawLineNumbers(canvas, topRow, bottomRowExclusive, baselineOffset)
         drawHandles(canvas)
         drawScrollBars(canvas)
     }
@@ -3571,12 +3287,12 @@ class EditorView(
         bottomRowExclusive: Int,
         baselineOffset: Float,
     ) {
-        val x = paddingLeft + gutterWidth - gutterPaddingEnd
-        for (entry in laidOutRows) {
+        val x = paddingLeft + paint.gutterWidth - paint.gutterPaddingEnd
+        for (entry in layout.laidOutRows) {
             if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
             if (entry.segment != 0) continue
-            val label = lineNumberLabels.labelAt(entry.lineIndex) ?: continue
-            canvas.drawText(label, x, rowTop(entry.row) + baselineOffset - scrollY, gutterPaint)
+            val label = paint.lineNumberLabels.labelAt(entry.lineIndex) ?: continue
+            canvas.drawText(label, x, rowTop(entry.row) + baselineOffset - layout.scrollY, paint.gutterPaint)
         }
     }
 
@@ -3589,17 +3305,18 @@ class EditorView(
      */
     private fun drawHandles(canvas: Canvas) {
         if (!isFocused) return
-        for (center in handleCenters) {
+        for (center in sel.handleCenters) {
             val path =
                 when (center.kind) {
-                    SelectionHandleKind.END -> handlePathRight
-                    SelectionHandleKind.START -> handlePathLeft
-                    SelectionHandleKind.CARET -> handlePathCenter
+                    SelectionHandleKind.END -> paint.handlePathRight
+                    SelectionHandleKind.START -> paint.handlePathLeft
+                    SelectionHandleKind.CARET -> paint.handlePathCenter
                 }
-            val x = SelectionHandleGeometry.drawnCenterX(center.x, center.kind, scrollX, width, handleHalfSize) - scrollX
+            val x =
+                SelectionHandleGeometry.drawnCenterX(center.x, center.kind, layout.scrollX, width, paint.handleHalfSize) - layout.scrollX
             canvas.save()
-            canvas.translate(x, center.y - scrollY)
-            canvas.drawPath(path, handlePaint)
+            canvas.translate(x, center.y - layout.scrollY)
+            canvas.drawPath(path, paint.handlePaint)
             canvas.restore()
         }
     }
@@ -3610,13 +3327,7 @@ class EditorView(
      * Called from `onDraw`, so it only indexes a pre-built array: no allocation and
      * no font metrics work happens here.
      */
-    private fun syntaxPaintFor(kind: HighlightKind?): Paint = if (kind == null) textPaint else syntaxPaints[kind.ordinal]
-
-    /** Builds the 18 colour paints; called once and after a font-size change. */
-    private fun createSyntaxPaints(): Array<Paint> =
-        Array(HighlightKind.entries.size) { index ->
-            Paint(textPaint).apply { color = colors.syntax.colorFor(HighlightKind.entries[index]) }
-        }
+    private fun syntaxPaintFor(kind: HighlightKind?): Paint = if (kind == null) paint.textPaint else paint.syntaxPaints[kind.ordinal]
 
     /**
      * Applies a completed highlight pass to the already loaded rows (T-0020).
@@ -3630,38 +3341,38 @@ class EditorView(
      */
     fun applyHighlightedVersion(highlightedVersion: Long) {
         if (highlightedVersion <= 0) return
-        if (highlightedVersion == appliedHighlightVersion) return
-        if (highlightedVersion != laidOutVersion) return
-        val refreshed = session.viewport(loadedFirstLine, loadedLineCount)
-        if (refreshed.version != laidOutVersion || refreshed.highlightedVersion != highlightedVersion) return
-        viewportSnapshot = refreshed
-        laidOutSlices = refreshed.lines
-        for (entry in laidOutRows) {
+        if (highlightedVersion == layout.appliedHighlightVersion) return
+        if (highlightedVersion != layout.laidOutVersion) return
+        val refreshed = session.viewport(layout.loadedFirstLine, layout.loadedLineCount)
+        if (refreshed.version != layout.laidOutVersion || refreshed.highlightedVersion != highlightedVersion) return
+        layout.viewportSnapshot = refreshed
+        layout.laidOutSlices = refreshed.lines
+        for (entry in layout.laidOutRows) {
             entry.runs =
                 SyntaxHighlightRuns.runsForRow(
                     entry.startByte,
                     entry.layout.text,
                     entry.layout.displayText,
                     refreshed.spans,
-                    tabWidth,
+                    layout.tabWidth,
                 )
         }
-        appliedHighlightVersion = refreshed.highlightedVersion
+        layout.appliedHighlightVersion = refreshed.highlightedVersion
         invalidate()
     }
 
     /** Test hook (T-0050): the palette currently applied to the view. */
-    internal fun colorsForTest(): EditorColors = colors
+    internal fun colorsForTest(): EditorColors = paint.colors
 
     /** Test hook (T-0020): runs painted by the last `onDraw`. */
-    internal fun drawnRunCountForTest(): Int = drawnRunCount
+    internal fun drawnRunCountForTest(): Int = layout.drawnRunCount
 
     /** Test hook (T-0020): `highlightedVersion` of the loaded viewport. */
-    internal fun highlightedVersionForTest(): Long = viewportSnapshot?.highlightedVersion ?: 0
+    internal fun highlightedVersionForTest(): Long = layout.viewportSnapshot?.highlightedVersion ?: 0
 
     /** Test hook (T-0020): runs of the first loaded row of [lineIndex]. */
     internal fun highlightRunsForTest(lineIndex: Int): List<HighlightRun> =
-        laidOutRows.firstOrNull { it.lineIndex == lineIndex }?.runs ?: emptyList()
+        layout.laidOutRows.firstOrNull { it.lineIndex == lineIndex }?.runs ?: emptyList()
 
     // endregion
 }
