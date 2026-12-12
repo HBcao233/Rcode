@@ -2063,7 +2063,7 @@ class EditorView(
         }
         val text = session.selectedText(EditorSelectionState.MAX_SELECTED_TEXT_BYTES)
         if (text.isEmpty()) {
-            Log.w(LOG_TAG, "sel.selection copy produced no text (bytes=${state.byteCount})")
+            Log.w(LOG_TAG, "selection copy produced no text (bytes=${state.byteCount})")
             dismissSelectionMenu()
             return
         }

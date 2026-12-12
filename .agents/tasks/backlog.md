@@ -291,7 +291,7 @@ M1 欠账（并行，先跑基线）
 - **背景**：`editor/EditorView.kt` 已 3800 行（103 个字段、119 个 `private fun`、21 个 `override`、32 个 test hook）。键盘/IME、鼠标、触摸、选区、滚动、布局、绘制、文档绑定全在一个类里：改任一条输入链路要通读全文件，`T-0073` 这类 IME 缺陷的定位成本也来自这里。
 - **终态**：`EditorView.kt` ≤ 300 行，只保留构造参数、状态持有者的组装、`EditorViewHost` 实现和 21 个 `override`（每个 1–3 行委派）。
 - **不做**：不改变任何用户可见行为；不重命名包（仍是 `com.hbcao.rcode.editor`）；不新增依赖；不动 Rust/FFI；不顺手修 `T-0073` 的 IME 缺陷。
-- **约束**：每个任务单独分支（`chore/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
+- **约束**：每个任务单独分支（`refactor/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
 - **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
 - **目标结构**（最终文件，均在同包）：
 
@@ -314,10 +314,11 @@ M1 欠账（并行，先跑基线）
 | `EditorViewTestHooks.kt` | 32 个 `internal fun …ForTest()`（签名不变，androidTest 直接调用） |
 
 - [ ] **T-0074 状态分组与常量抽取（重构 1/12，无行为变化）**（依赖：无；阻塞 T-0075–T-0085）
-  - 范围：新建 `EditorViewState.kt`，把 103 个字段按四组（layout / selectionInteraction / paint / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
+  - 范围：新建 `EditorViewState.kt`，把 103 个字段按 5 组（paint / layout / selectionInteraction / pointer / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
   - 不做：不抽方法、不改调用顺序、不动 `init {}` 与 `onSizeChanged` 的时序。
   - 验收：`EditorView.kt` 减少约 400 行；`git diff -w` 显示改动只有字段路径；JVM 单测全绿。
-  - 进展（2026-12-12）：分支 `refactor/t74-editor-state`。常量/类型已在 `5de552b` 抽出；字段已按 5 个 holder 迁入 `EditorViewState.kt`（`EditorView.kt` 3800→3378 行，成员字段 103→18，618 处引用改名、92 个声明删除）。`ktlintCheck`、`compileDebugKotlin`、`compileDebugAndroidTestKotlin`、`assembleDebug` 均通过；`testDebugUnitTest` 被 main 既有编译错误阻塞（T-0086），该项未完成。
+  - 进展（2026-12-12）：分支 `refactor/t74-editor-state`。常量/类型已在 `5de552b` 抽出；字段已按 5 个 holder 迁入 `EditorViewState.kt`（`EditorView.kt` 3800→3378 行，成员字段 103→18，618 处引用改名、92 个声明删除）。`ktlintCheck`、`compileDebugKotlin`、`compileDebugAndroidTestKotlin`、`assembleDebug`、`testDebug` 均通过。
+  - 审查（2026-12-12）：字段迁移逐 hunk 核对无遗漏，初始化顺序不变（`paint`→`layout`→`sel`→`pointer`→`input`）。已修一处机械替换漏进日志字符串（`"sel.selection copy produced no text"`）与两处文件级 KDoc 挂到首个声明的问题。
   - 相关 skill：testing-qa、editor-rendering
 
 - [ ] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）

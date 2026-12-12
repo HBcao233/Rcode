@@ -6,13 +6,11 @@ import android.graphics.RectF
 import android.util.TypedValue
 import android.view.View
 
-/**
- * Same minimum interval as `GestureDetector` (hidden `ViewConfiguration` value).
- *
- * This file holds the editor view constants and pure geometry helpers; they are
- * top-level declarations in the `editor` package so every collaborator can use them
- * without an import and without going through [EditorView] (T-0074).
- */
+// Editor view constants and pure geometry helpers (T-0074). They are top-level
+// declarations in the `editor` package so every collaborator can use them without an
+// import and without going through `EditorView`.
+
+/** Same minimum interval as `GestureDetector` (hidden `ViewConfiguration` value). */
 internal const val DOUBLE_TAP_MIN_TIME_MS = 40L
 
 /** Q-T21-3: line numbers are one point smaller than the body text. */

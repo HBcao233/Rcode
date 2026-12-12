@@ -1,12 +1,10 @@
 package com.hbcao.rcode.editor
 
-/**
- * Underline of the IME composing span, in content coordinates.
- *
- * This file holds the types the editor view internals pass between layout, drawing and
- * hit testing; they are top-level declarations in the `editor` package so a
- * collaborator can name them without depending on the view class (T-0074).
- */
+// Types the editor view internals pass between layout, drawing and hit testing
+// (T-0074). They are top-level declarations in the `editor` package so a collaborator
+// can name them without depending on the view class.
+
+/** Underline of the IME composing span, in content coordinates. */
 internal class ComposingUnderline(
     val startX: Float,
     val endX: Float,
