@@ -91,8 +91,11 @@ class EditorView(
 ) : View(context),
     EditorViewport,
     EditorViewHost {
+    /** Backing field of [session]; written only by [rebindSession] (T-0075, Q-T75-3). */
+    private var boundSession: EditorSessionApi = session
+
     /** Editing session of the active tab; replaced by [rebindSession] on a tab switch. */
-    override var session: EditorSessionApi = session
+    override val session: EditorSessionApi get() = boundSession
 
     /**
      * Per-view state (T-0074): paints and metrics, viewport/layout, selection
@@ -133,11 +136,7 @@ class EditorView(
 
     override val attachedToWindow: Boolean get() = isAttachedToWindow()
 
-    override var inputHandler: EditorInputHandler
-        get() = input.inputHandler
-        set(value) {
-            input.inputHandler = value
-        }
+    override val inputHandler: EditorInputHandler get() = input.inputHandler
 
     // endregion
 
@@ -2920,7 +2919,7 @@ class EditorView(
         }
         // Commit the composition on the old session before it is unbound.
         if (input.inputHandler.isComposing) input.inputHandler.finishComposingText()
-        session = newSession
+        boundSession = newSession
         input.inputHandler = EditorInputHandler(newSession)
         this.documentId = documentId
         onDocumentOpened(scrollX, scrollY)

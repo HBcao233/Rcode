@@ -321,12 +321,13 @@ M1 欠账（并行，先跑基线）
   - 审查（2026-12-12）：字段迁移逐 hunk 核对无遗漏，初始化顺序不变（`paint`→`layout`→`sel`→`pointer`→`input`）。已修一处机械替换漏进日志字符串（`"sel.selection copy produced no text"`）与两处文件级 KDoc 挂到首个声明的问题。
   - 相关 skill：testing-qa、editor-rendering
 
-- [ ] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）
-  - 任务单：`T-0075-editor-view-host.md` - Review
+- [x] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）
+  - 任务单：`T-0075-editor-view-host.md` - Reviewed
   - 范围：定义 `EditorViewHost`（尺寸/内边距/焦点/`isAttachedToWindow`/`context`/`density`/`post*`/`invalidate*`/`requestFocus`/`clearFocus`/`getWindowVisibleDisplayFrame`/`showKeyboard`/`session`/`inputHandler` + `onVersionChanged`、`onSaveRequested`、`onEditorInteraction`、`onHardwareModifiersChanged`、`onHardwareActionChanged`、`onWrapColumnsRequested`）；`EditorView` 实现它，公开构造参数与 `EditorViewport` 保持不变（`MainScreen` 不改）。
   - 验收：`MainScreen`/`MainViewModel`/12 个 androidTest 无需改动；`:app:assembleDebug` 通过。
   - 进展（2026-12-12）：分支 `refactor/t75-editor-host`。新增 `EditorViewHost.kt`；`EditorView` 实现该接口（6 个回调改 `override val`、`session`/`inputHandler` 及尺寸/内边距/`density`/`viewContext`/焦点/attach 均 1 行委派，`showKeyboard()` 委派到改名后的私有方法体）。`EditorView.kt` 3378→3415 行（`private fun` 115、`override fun` 28、`ForTest` 32）；`ktlintCheck`、`assembleDebug`、`testDebugUnitTest`（535 用例全绿）、`compileDebugAndroidTestKotlin` 均通过；`MainScreen` 与测试零改动。
   - 编译器强制的 4 处签名偏差（`focused`/`attachedToWindow` 改名，`requestFocus`/`post`/`postDelayed`/`removeCallbacks` 返回 `Boolean`）已写入任务单；仪器测试按 Q32 只编译。
+  - 审查后修订（2026-12-12）：`session`/`inputHandler` 改为只读（`EditorView` 内部 `boundSession` 字段承担写入，唯一写入路径为 `rebindSession`）；`EditorViewHost` KDoc 的 `View` 边界改为约定并列出既有例外。`EditorView.kt` 3414 行，`private fun` 115、`override fun` 28、`ForTest` 32。
   - 相关 skill：kotlin-compose-ui、editor-rendering
 
 - [ ] **T-0076 布局控制器 `EditorLayoutController`**（依赖 T-0075）

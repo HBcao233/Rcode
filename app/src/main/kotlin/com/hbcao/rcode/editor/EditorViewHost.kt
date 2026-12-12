@@ -15,12 +15,17 @@ import com.hbcao.rcode.state.ActionBarItemId
  * onward depend on this interface instead, so they can run against a fake in JVM tests
  * and never need to know that an `EditorView` exists.
  *
- * **`View` must not leak past this seam.** This file and the `EditorView` delegates are
- * the only places in the `editor` package where `View` primitives appear; a controller
- * that needs one asks for a named member here rather than taking a `View`. That is also
- * why [viewContext] replaces `View.getContext()` and [showKeyboard] hides
+ * **`View` should not leak past this seam (convention, not enforced by the compiler).**
+ * Controllers take an [EditorViewHost], never a `View` or `EditorView`; a controller
+ * that needs a platform operation asks for a named member here. That is also why
+ * [viewContext] replaces `View.getContext()` and [showKeyboard] hides
  * `InputMethodManager`: a `Context` is only a handle for `Toast` / `ViewConfiguration`,
  * not a way back to the view hierarchy.
+ *
+ * Known exceptions that predate this seam and stay as they are: `SelectionMenu` takes
+ * its `anchor: View` directly (T-0081 passes `EditorView` as that argument), and
+ * `EditorViewConstants.kt`'s `View.dp` extension and the `EditorView` test hook
+ * `selectionMenuRootViewForTest()` mention `View`.
  *
  * ### Units
  *
@@ -34,7 +39,7 @@ import com.hbcao.rcode.state.ActionBarItemId
  *
  * ### Threading
  *
- * All members — reads, writes, callbacks and scheduled [Runnable]s — are **main thread
+ * All members — reads, callbacks and scheduled [Runnable]s — are **main thread
  * only**. They forward to `View` and to the bound [EditorSessionApi], neither of which
  * is thread-safe ([EditorSessionApi] calls are synchronous FFI). A controller that
  * needs to do background work (document decoding, highlight rebuilding) must hand the
@@ -43,8 +48,10 @@ import com.hbcao.rcode.state.ActionBarItemId
  * ### Lifetime
  *
  * [session] and [inputHandler] belong to the document/tab that is currently bound: a
- * tab switch replaces both (T-0037/T-0084). They are `var` for that single rebind path;
- * a controller must not assume they stay the same object across a hand-over.
+ * tab switch replaces both (T-0037/T-0084). They are **read-only** here. The only write
+ * path is `EditorViewport.rebindSession`, which swaps them as a pair and commits any
+ * composition on the old session first. A controller must read them on each use and
+ * must not cache them across a hand-over.
  */
 interface EditorViewHost {
     /** Width of the host in pixels (`View.getWidth()`); `0` before the first layout. */
@@ -160,11 +167,11 @@ interface EditorViewHost {
     /** Plays the platform click feedback for a completed tap (`View.performClick`). */
     fun performClick(): Boolean
 
-    /** Session of the document/tab currently bound; replaced on a tab switch. */
-    var session: EditorSessionApi
+    /** Session of the document/tab currently bound; changes only via `rebindSession`. */
+    val session: EditorSessionApi
 
-    /** IME bridge for [session]; replaced together with it on a tab switch. */
-    var inputHandler: EditorInputHandler
+    /** IME bridge for [session]; replaced together with it, never on its own. */
+    val inputHandler: EditorInputHandler
 
     /** New document version after every edit, open or undo/redo (bumps the layout cache). */
     val onVersionChanged: (Long) -> Unit

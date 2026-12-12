@@ -3,7 +3,7 @@
 - **ID**：T-0075
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Review
+- **状态**：Reviewed by claude-haiku-5-5
 - **负责人**：deepseek-v4p1-flash-1017 <high>
 - **分支**：`refactor/t75-editor-host`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`（新增 `EditorViewHost.kt`、改 `EditorView.kt`）
@@ -93,12 +93,13 @@ T-0074 已把 `EditorView` 的 103 个字段按 5 组搬进 `EditorViewState.kt`
 - [x] **Q-T75-2 与 `View` final getter 冲突的成员命名**：
   - 只对**必须改名**的三个用接口自有名字（`widthPx`/`heightPx`/`viewContext`），其余保持与 `View` 同名（`invalidate`/`post*`/`requestFocus`/`clearFocus`/`performClick`/`getWindowVisibleDisplayFrame`/`isFocused`/`hasWindowFocus`/`isAttachedToWindow`），这样 `EditorView` 多数成员无需写委派。
   - 若编译器要求显式 `override`，就写 1 行委派，**不要**为了少写几行而给所有成员统一加 `editor` 前缀（会让 T-0076 之后的代码可读性变差）。
-- [x] **Q-T75-3 `session`/`inputHandler` 的可写性**：
-  - `var`（`rebindSession`/`showDocument` 会替换两者；T-0084 的 `EditorDocumentBinder` 需要写）。
-  - 约束：写入仍然只经过 `rebindSession`/`showDocument` 现有路径，本任务不新增写入点，也不改换绑时序。
+- [x] **Q-T75-3 `session`/`inputHandler` 的可写性**（2026-12-12 修订：原定 `var`，审查后改为只读）：
+  - 接口成员为 `val`；`EditorView` 内部用私有 `boundSession` 字段承载 `session`，`inputHandler` 只通过 `input.inputHandler` 写入。
+  - 唯一写入路径是 `rebindSession`（`EditorViewport` 既有方法），两者成对替换，并先提交旧会话的 composition。不新增写入点，不改换绑时序。
+  - 理由：`session` 与 `inputHandler` 必须成对更新，独立 setter 会让控制器只换一个，导致 IME 写入旧会话。T-0084 如需绑定器，再单独决定形状。
 - [x] **Q-T75-4 后续控制器仍需的 `View`**：
   - **不**把 `View` 放进接口。T-0081 需要的 `SelectionMenu(anchor = view)` 由 `EditorView` 在构造控制器时直接传 `this` 作为独立参数（局部例外，写在 T-0081 任务单里），`Toast`/`ViewConfiguration` 走 `viewContext`，IME 走 `showKeyboard()`。
-- [ ] **Q-T75-5 是否顺带把 `documentId` 放进接口**：
+- [x] **Q-T75-5 是否顺带把 `documentId` 放进接口**：
   - **否**。`documentId` 属于文档绑定（T-0084），本任务只收敛“视图原语 + 会话句柄 + 回调”，避免提前决定绑定器的形状。
 
 ## 验收标准
