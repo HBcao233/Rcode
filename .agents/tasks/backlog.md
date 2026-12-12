@@ -339,9 +339,20 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、perf-benchmark
 
 - [ ] **T-0077 渲染器 `EditorRenderer`**（依赖 T-0076）
-  - 范围：搬 `onDraw`、`drawLineNumbers`、`drawHandles`、`drawScrollBars`、`syntaxPaintFor`、`createSyntaxPaints`、`applyHighlightedVersion`、`ComposingUnderline`；`onDraw` 保持零 FFI、零分配。
-  - 验收：`EditorRenderingInstrumentedTest`、`SyntaxHighlightInstrumentedTest`；渲染前后 `drawnRunCount` 语义不变。
-  - 相关 skill：editor-rendering、perf-benchmark
+  - 任务单 `T-0077-editor-renderer.md`（草案，Q-T77-1…Q-T77-5 待确认）
+  - 实现分支 `refactor/t77-editor-renderer`
+  - 范围：搬 `onDraw`、`drawLineNumbers`、`drawHandles`、`drawScrollBars`、
+    `syntaxPaintFor`、`applyHighlightedVersion`；`onDraw` 保持零 FFI。
+  - 事实修正（2026-12-12）：原行列的 `createSyntaxPaints` 已在 T-0074
+    落在 `EditorViewState.kt:148`，`ComposingUnderline` 已在
+    `EditorViewTypes.kt:8`，本任务不再搬这两项。
+  - 注：`verticalScrollBarThumb`/`horizontalScrollBarThumb` 属滚动几何，
+    仍由 `EditorView` 持有（T-0079），经两个 lambda 注入渲染器；
+    `applyHighlightedVersion` 在视图保留 1 行公共委派
+    （`MainScreen.kt:478` 调用），收尾归 T-0085。
+  - 验收：`EditorRenderingInstrumentedTest`、`SyntaxHighlightInstrumentedTest`；
+    渲染前后 `drawnRunCount` 语义不变。
+  - 相关 skill：editor-rendering、perf-benchmark、testing-qa
 
 - [ ] **T-0078 命中测试 `EditorHitTester`**（依赖 T-0076）
   - 范围：搬 `moveCaretTo`、`byteOffsetAt`、`byteAtRow`、`byteInRow`、`layoutForTap`、`rowUnderFinger`、`rowForDrag`、`byteForDrag`；长行加宽测量（Q-T15-4）语义不变。
