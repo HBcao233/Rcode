@@ -316,9 +316,22 @@ M1 欠账（并行，先跑基线）
     `updateImeSelection`；构造签名多一个 `pointer` 参数（见任务单
     “实现记录” 2）。
 
-- [ ] **T-0081 剪贴板与浮动菜单控制器 `EditorClipboardController`**（依赖 T-0080）
-  - 范围：搬 `copySelection`、`pasteFromClipboard`、`clipboardPlainText`、`clipboardManager`、`toast`、`showSelectionMenu`、`dismissSelectionMenu`、`hideSelectionMenuForScroll`、`showPendingSelectionMenu` 与菜单定位；1 MiB 上限与“截断不剪切”规则不变。
-  - 验收：`EditorSelectionInstrumentedTest` 的复制/剪切/粘贴用例、`SelectionMenuGeometryTest`。
+- [ ] **T-0081 剪贴板与浮动菜单控制器
+  `EditorClipboardController`**（依赖 T-0080）
+  - 任务单 `T-0081-editor-clipboard-controller.md`（草案，
+    Q-T81-1…Q-T81-4 待确认）
+  - 实现分支 `refactor/t81-editor-clipboard`
+  - 范围：搬 `dismissSelectionMenu`、`hideSelectionMenuForScroll`、
+    `showPendingSelectionMenu`、`showSelectionMenu`、
+    `clipboardManager`、`clipboardPlainText`、`copySelection`、
+    `pasteFromClipboard` 与两个 `toast` 重载（171 行、10 个
+    `private fun`），加上菜单定位；`selectionMenu` 改为视图构造后
+    注入；1 MiB 上限与“截断不剪切”规则不变。
+  - 验收：`EditorSelectionInstrumentedTest` 的复制/剪切/粘贴与菜单
+    用例、`EditorMouseInstrumentedTest` 的右键用例、
+    `SelectionMenuGeometryTest`。
+  - 注（2026-12-13，Q 待确认）：菜单对象注入见 Q-T81-1；右键菜单
+    接缝见 Q-T81-2；不新增 `EditorViewHost` 成员见 Q-T81-3。
 
 - [ ] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
   - 范围：搬 `onTouchEvent` 主体、`onGenericMotionEvent`、`performClick`、`gestureDetector`/`DoubleTapDetector` 接线、鼠标路径（`handleMouseEvent`、`beginMousePress`、`showContextMenuAt`、`isInsideSelection`、`isShiftHeld`）、`onFocusChanged`、`onWindowFocusChanged`、`onAttachedToWindow`、`onDetachedFromWindow`、`setInputSuppressed`、`showKeyboard`、`isKeyboardVisible`、`keyboardOpenAtWindowFocusLoss`。
