@@ -371,10 +371,30 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
-  - 范围：从 `EditorView` 搬 `scrollContentBy`/`scrollContentTo`、`maxScrollX`/`maxScrollY`/`contentHeight`、`refreshViewport`、`clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、`restoreScroll`、滚动条（`vertical/horizontalScrollBarThumb`、`beginScrollBarDrag`、`dragScrollBarTo`、`handleScrollBarTouch`）；从 `EditorLayoutController` 抽出 `textAreaWidthPx`/`computeLayoutWindowPx`/`relayoutIfWindowChanged`/`ensureVisibleLinesLaidOut`（T-0076 已搬入控制器，见 Q-T76-1）。
-  - 备注（T-0076 审查）：`onSizeChanged` 的宽度变化分支仍直接写 `layout.layoutCache`/`layoutWindowPx`/`maxLineWidth`/`visibleRows`；本任务一并收走，否则「layout 状态只由控制器写」不会成立。
-  - 验收：`EditorScrollGeometryTest`、`EditorScrollBarTest`、`EditorTouchInstrumentedTest`。
-  - 相关 skill：editor-rendering、perf-benchmark
+  - 任务单 `T-0079-editor-scroll-controller.md`（草案，Q-T79-1…Q-T79-7
+    待确认）
+  - 实现分支 `refactor/t79-editor-scroll`
+  - 范围：从 `EditorView` 搬 `scrollContentBy`/`scrollContentTo`、
+    `maxScrollX`/`maxScrollY`/`contentHeight`、`refreshViewport`、
+    `clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、
+    `restoreScroll`、滚动条（`vertical/horizontalScrollBarThumb`、
+    `beginScrollBarDrag`、`dragScrollBarTo`、`handleScrollBarTouch`）。
+  - 事实修正（2026-12-13，Q-T79-7 待确认）：原行列的“从
+    `EditorLayoutController` 抽出 `textAreaWidthPx`/
+    `computeLayoutWindowPx`/`relayoutIfWindowChanged`/
+    `ensureVisibleLinesLaidOut`”按推荐方案改为留在布局控制器、本任务只
+    调用（四项是排版窗口测量与重排版，且 `setSoftWrap`（T-0084）与
+    T-0080 的边缘自动滚动也要用）。
+  - 备注（T-0076 审查）：`onSizeChanged` 的宽度变化分支仍直接写
+    `layout.layoutCache`/`layoutWindowPx`/`maxLineWidth`/`visibleRows`；
+    本任务一并收走（新增 `EditorLayoutController.applyViewSize`），否则
+    「layout 状态只由控制器写」不会成立。
+  - 注（2026-12-13）：渲染器的 `verticalThumb`/`horizontalThumb` 两个
+    lambda 改读控制器（T-0077 时滚动几何尚未搬出，暂由视图持有）。
+  - 验收：`EditorScrollGeometryTest`、`EditorScrollBarTest`、
+    `EditorTouchInstrumentedTest`；`EditorView.kt` ≤ 2500 行、
+    `private fun` 63。
+  - 相关 skill：editor-rendering、perf-benchmark、testing-qa
 
 - [ ] **T-0080 选区控制器 `EditorSelectionController`**（依赖 T-0078、T-0079）
   - 范围：搬 `handleLongPress`、`handleDoubleTap`、`selectWordAt`、`placeCaretOrExtend`、`handleAt`、`beginHandleDrag`、`trackSelectionDrag`、`applyDragTo`、`finishSelectionDrag`、边缘自动滚动（`edgeScrollRunnable` 等）、`rebuildSelectionVisuals`、`wrappedSelectionRows`、`rowOfByte`、`endpointLineIndex`、`selectionLayout`、`buildHandleCenters`、`endpointCenter`、`caretHandleCenter`、`refreshSelectionVisual`、`syncFromSession`、`selectionInLoadedWindow`、`notifySelectionChanged`、`selectionUtf16`、Shift 锚点状态。
