@@ -371,8 +371,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
-  - 任务单 `T-0079-editor-scroll-controller.md`（草案，Q-T79-1…Q-T79-7
-    待确认）
+  - 任务单 `T-0079-editor-scroll-controller.md` - Ready
   - 实现分支 `refactor/t79-editor-scroll`
   - 范围：从 `EditorView` 搬 `scrollContentBy`/`scrollContentTo`、
     `maxScrollX`/`maxScrollY`/`contentHeight`、`refreshViewport`、

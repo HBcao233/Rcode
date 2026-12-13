@@ -3,8 +3,7 @@
 - **ID**：T-0079
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-13 起草；Q-T79-1…Q-T79-7 已给推荐，
-  待人类确认后开工）
+- **状态**：Ready
 - **负责人**：（未领取）
 - **分支**：`refactor/t79-editor-scroll`（实现分支；本任务单提交在
   `main`）
@@ -227,61 +226,50 @@ T-0077（渲染器）与 T-0078（命中测试）已完成并合并到 `main`（
 
 ## 待确认/已确认
 
-- [ ] **Q-T79-1 `computeScroll` 的归属与返回值形式**：
-  - 推荐：`override` 留在视图，主体 2 行
+- [x] **Q-T79-1 `computeScroll` 的归属与返回值形式**：
+  - `override` 留在视图，主体 2 行
     `if (!scroll.advanceFling()) return` +
     `if (scroll.flingFinished) showPendingSelectionMenu() else
     postInvalidateOnAnimation()`；控制器提供
     `advanceFling(): Boolean`（有帧才 `scrollContentTo`）与
     `val flingFinished: Boolean`。与 T-0078 的 `moveCaretTo` 同理：
     视图保留最短胶水，菜单归属 T-0081。
-  - 备选：控制器收两个回调（`onFlingFrame`/`onFlingFinished`），
-    override 只剩 1 行；代价是构造参数多两个 lambda，且“有帧/无帧”
-    的早退语义要从回调序号里读出来。
 
-- [ ] **Q-T79-2 `handleScrollBarTouch` 的入参形状**：
-  - 推荐：直接收 `MotionEvent`（`android.view.MotionEvent`，不是
+- [x] **Q-T79-2 `handleScrollBarTouch` 的入参形状**：
+  - 直接收 `MotionEvent`（`android.view.MotionEvent`，不是
     `View`），KDoc 声明只读 `actionMasked`/`x`/`y`。理由：T-0082 会把
     `onTouchEvent` 搬进指针控制器，同一事件对象要在两个控制器间传递，
     拆成标量会让指针控制器多一层解包，且 `MotionEvent` 的生命周期
     与 `onTouchEvent` 完全一致。
-  - 备选：拆成 `(release: Boolean, x: Float, y: Float)`，控制器不 import
-    `android.view.*`；代价是 MOVE/UP/CANCEL 的判定散到两处。
 
-- [ ] **Q-T79-3 `onSizeChanged` 的写入收口（T-0076 审查欠账）**：
-  - 推荐：宽度分支的四处写入进 `EditorLayoutController.applyViewSize(
+- [x] **Q-T79-3 `onSizeChanged` 的写入收口（T-0076 审查欠账）**：
+  - 宽度分支的四处写入进 `EditorLayoutController.applyViewSize(
     rows, widthChanged)`；`EditorScrollController.onViewSizeChanged(
     heightPx, widthChanged)` 依次做 `visibleRowsFor(heightPx)` →
     `applyViewSize(...)` → `updateGutterWidth()` → `refreshViewport()`；
     视图的 `override` 只留 `super` + 1 行 + `requestWrapColumnsIfNeeded()`。
     显式传 `heightPx` 而不是读 `host.heightPx`：`onSizeChanged` 的实参
     就是新高度，保持与今天 `visibleRowsFor(height)` 同一个来源。
-  - 备选：留在视图（不推荐：T-0076 审查已指出这会让“layout 状态只由
-    控制器写”不成立）。
 
-- [ ] **Q-T79-4 渲染器滑块回调的接线与字段顺序**：
-  - 推荐：`scroll` 字段在 `layoutController` 之后、`renderer` 之前声明，
+- [x] **Q-T79-4 渲染器滑块回调的接线与字段顺序**：
+  - `scroll` 字段在 `layoutController` 之后、`renderer` 之前声明，
     渲染器的两个 lambda 改为 `{ scroll.verticalThumb() }`/
     `{ scroll.horizontalThumb() }`。lambda 只在 `draw` 时读，不存在
     构造期回调；顺序只是让人读得出来源。
-  - 备选：视图保留两个 `private fun` 转发（等于把滚动条留在视图，
-    与本任务目标相反）。
 
-- [ ] **Q-T79-5 公开入口与测试钩子的处置**：
-  - 推荐：`refreshViewport()`、`restoreScroll`、`scrollOffsets` 留 1 行
+- [x] **Q-T79-5 公开入口与测试钩子的处置**：
+  - `refreshViewport()`、`restoreScroll`、`scrollOffsets` 留 1 行
     委派，6 个测试钩子签名不变；`MainScreen`/`MainViewModel`/测试零改动，
     归 T-0085 统一收尾。
-  - 备选：本任务直接改调用点（违反“不改 ui/state/测试”，且 T-0085
-    还要再改一次）。
 
-- [ ] **Q-T79-6 是否新增 JVM 测试**：
+- [x] **Q-T79-6 是否新增 JVM 测试**：
   - **不新增**（延续 T-0076/T-0077/T-0078）。理由：控制器是
     `EditorScrollGeometry`/`EditorScrollBar` 的胶水，纯逻辑已由 19 个
     JVM 用例覆盖；`scrollContentTo`/`restoreScroll` 的行为只在事件级
     可见，假 host 测试会重复仪器测试的断言。假 host 单测并入
     `backlog.md` §4.8 的“测试欠账”。
 
-- [ ] **Q-T79-7 `textAreaWidthPx`/`computeLayoutWindowPx`/
+- [x] **Q-T79-7 `textAreaWidthPx`/`computeLayoutWindowPx`/
   `relayoutIfWindowChanged`/`ensureVisibleLinesLaidOut` 的归属**：
   - 背景：`backlog.md` §4.8 的 T-0079 行与 T-0076 审查记录字面要求
     “从 `EditorLayoutController` 抽出”这四个函数；本任务单按推荐方案
@@ -370,11 +358,8 @@ T-0077（渲染器）与 T-0078（命中测试）已完成并合并到 `main`（
 ## 交接记录
 
 - 日期：2026-12-13（起草）
-- 分支与提交：`refactor/t79-editor-scroll`（尚未创建）
+- 分支与提交：`refactor/t79-editor-scroll`
 - 已完成：任务单起草；`backlog.md` §4.8 的 T-0079 行补充任务单与分支
 - 未完成：Q-T79-1…Q-T79-7 确认；实现与验证
 - 测试结果：未运行
-- 下一步建议：先由人类/规划会话确认 Q-T79-1…Q-T79-7（尤其
-  Q-T79-2、Q-T79-3 影响构造签名与 `EditorLayoutController` 的改动范围，
-  Q-T79-7 影响与 `backlog.md`/T-0076 审查记录的一致性），再由实现 agent
-  按“计划”执行。
+- 下一步建议：由实现 agent 按“计划”执行。
