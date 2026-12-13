@@ -251,8 +251,10 @@ M1 欠账（并行，先跑基线）
   `onFling` 与测试钩子，T-0080 搬完的
   `EditorSelectionController.refreshSelectionVisual`（“滚到光标”）与
   `EditorLayoutController` 的 `clampScrollOffsets` 回调仍在用它们；搬
-  它们的人不能改语句，否则违反“逐字搬移”。收口：T-0082 搬
-  `onFling` 后 `maxScrollX`/`maxScrollY` 只剩测试钩子；
+  它们的人不能改语句，否则违反“逐字搬移”。收口：T-0082 按
+  Q-T82-6 把 `onFling` 的 scroller 调用收进
+  `EditorScrollController.fling`，`maxScrollX`/`maxScrollY` 不再有
+  滚动控制器外的产出调用者；
   `contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 在
   T-0080 之后仍被选区控制器与布局回调使用，无法收窄。这些成员统一到
   T-0085 复核（可先把三者合并成 `revealCaret()` 再收窄）；T-0085 复核
@@ -331,13 +333,33 @@ M1 欠账（并行，先跑基线）
     不变）；新增控制器 264 行；无行为变化，V1–V10 全部核对。
 
 - [ ] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
-  - 范围：搬 `onTouchEvent` 主体、`onGenericMotionEvent`、`performClick`、`gestureDetector`/`DoubleTapDetector` 接线、鼠标路径（`handleMouseEvent`、`beginMousePress`、`showContextMenuAt`、`isInsideSelection`、`isShiftHeld`）、`onFocusChanged`、`onWindowFocusChanged`、`onAttachedToWindow`、`onDetachedFromWindow`、`setInputSuppressed`、`showKeyboard`、`isKeyboardVisible`、`keyboardOpenAtWindowFocusLoss`。
-  - 验收：`EditorTouchInstrumentedTest`、`EditorMouseInstrumentedTest`、`ImeVisibilityTest`；手势优先级（手柄 > 滚动条 > GestureDetector）注释随代码迁移。
+  - 任务单 `T-0082-editor-pointer-controller.md`（草案，
+    Q-T82-1…Q-T82-6 待确认）
+  - 实现分支 `refactor/t82-editor-pointer`
+  - 范围：搬 `onTouchEvent` 主体、`onGenericMotionEvent`、
+    `performClick` 的调用点、`gestureDetector`/`DoubleTapDetector`
+    接线、鼠标路径（`handleMouseEvent`、`beginMousePress`、
+    `showContextMenuAt`、`isInsideSelection`、`isShiftHeld`）、
+    `onFocusChanged`、`onWindowFocusChanged`、`onAttachedToWindow`、
+    `onDetachedFromWindow`、`setInputSuppressed`、`isKeyboardVisible`、
+    `keyboardOpenAtWindowFocusLoss`（约 390 行）；`showKeyboard`
+    留作 host 实现。
+  - 验收：`EditorTouchInstrumentedTest`、`EditorMouseInstrumentedTest`、
+    `ImeVisibilityTest`、`MouseInputTest`；手势优先级（手柄 >
+    滚动条 > GestureDetector）注释随代码迁移。
+  - 注（2026-12-13，Q 待确认）：未处理事件的 `super` 回退见
+    Q-T82-1；host 加 `displayHeightPx` 见 Q-T82-2；`performClick`/
+    `showKeyboard` 留作 host 实现见 Q-T82-3；选区锚点搬入
+    `EditorSelectionController` 见 Q-T82-4；IME/硬件重置用临时
+    lambda 见 Q-T82-5；`onFling` 收进 `EditorScrollController.fling`
+    见 Q-T82-6。
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**（依赖 T-0080、T-0081）
   - 范围：搬 `onCreateInputConnection` 的 `EditorInfo` 填充、IME 桥（`commitText`/`setComposingText`/`finishComposingText`/`deleteSurroundingText*`/`textBefore/AfterCursor`/`selectedTextForIme`/`setSelectionFromIme`/`byteOffsetForUtf16`/`handleImeKeyEvent`）、`performEditorKey`、`isArrowKey`/`isEditorKey`、`handleHardwareKey`、`strokeOf`、`performKeyCommand`、`extendCaretBy`、`moveCaretToTarget`、`selectionAnchorForExtension`、`finishComposingForCaretMove`、硬件修饰键与底栏高亮镜像、底栏文本动作（`insertTextBarAction`/`insertTabBarAction`/`moveCaret*BarAction`/`undo/redoBarAction`/`finishBarAction`/`moveCaretVertically`/`tabText`）。
   - 注意：`EditorInputConnection` 依赖的 11 个 `internal fun` 签名不得变化；`inputSuppressed` 语义（T-0049）保持不变。
+  - 注（T-0082 Q-T82-4）：`selectionAnchorForExtension` 已在
+    T-0082 搬入 `EditorSelectionController`；本任务直接复用，不再搬。
   - 验收：`EditorKeyboardInstrumentedTest`、`EditorKeyCommandsTest`、`BottomActionBarInstrumentedTest`、`EditorInputHandlerTest`。
   - 相关 skill：editor-rendering、testing-qa
 
