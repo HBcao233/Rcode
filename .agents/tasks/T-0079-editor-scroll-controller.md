@@ -3,7 +3,7 @@
 - **ID**：T-0079
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t79-editor-scroll`（实现分支；本任务单提交在
   `main`）

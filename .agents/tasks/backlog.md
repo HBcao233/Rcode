@@ -371,9 +371,9 @@ M1 欠账（并行，先跑基线）
     `EditorTouchInstrumentedTest`；未装载行的一次性窗口查询保留。
   - 相关 skill：editor-rendering、testing-qa
 
-- [ ] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
-  - 任务单 `T-0079-editor-scroll-controller.md` - Review（2026-12-13 实现完成；Q32 设备项未执行）
-  - 实现分支 `refactor/t79-editor-scroll`
+- [x] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
+  - 任务单 `T-0079-editor-scroll-controller.md` - Reviewed（2026-12-13 实现完成；Q32 设备项未执行）
+  - 分支 `refactor/t79-editor-scroll`
   - 范围：从 `EditorView` 搬 `scrollContentBy`/`scrollContentTo`、
     `maxScrollX`/`maxScrollY`/`contentHeight`、`refreshViewport`、
     `clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、
