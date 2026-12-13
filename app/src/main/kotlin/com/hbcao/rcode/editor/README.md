@@ -56,8 +56,9 @@
   `EditorView`、`EditorViewport` 与 `EditorViewHost` 的公开成员。
 - 控制器之间不互相 import 类型做跨层调用：需要回调用 lambda（例如滚动控制器把“隐藏/重开
   菜单”交给视图注入的 `EditorClipboardController` 方法）。
-- 可见性：控制器类都是 `internal`；只有跨控制器/视图所需的成员保留 `internal`，其余
-  （`contentHeight`、`revealCaretHorizontally`、`scrollContentTo`）为 `private`。
+- 可见性：控制器类都是 `internal`，成员沿用默认可见性（访问范围由类本身限制在模块
+  内，不逐个写 `internal`）；只有 `contentHeight`、`revealCaretHorizontally`、
+  `scrollContentTo` 三个为 `private`。
 
 ## 绘制约束
 
@@ -78,6 +79,9 @@
 - 视图只为它们保留 9 个 `internal val test*` 访问器（`paint`/`layout`/`sel`/`input`/
   `scroll`/`layoutController`/`selection`/`clipboard`/`selectionMenu`）；hook 不得再写回
   `EditorView`，也不得新增公共成员。
+- 另有 2 个遗留测试成员留在 `SelectionMenu.kt`（`rootViewForTest`、
+  `isOutsideTouchableForTest`，`internal`），不属于上面这 44 个；新增测试入口优先走
+  hooks 文件，不要继续往产品类上挂。
 - 只在 `app/src/androidTest` 使用：`ui/`、`state/`、`platform/` 与 `app/src/test` 都不得
   调用这些扩展；新增 hook 只用于断言既有行为，不引入产品逻辑。
 - 该文件放在 `editor/` 之外是本任务的**事实修正**：Kotlin 不允许 `internal` 接口成员

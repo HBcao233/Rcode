@@ -13,7 +13,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
 /**
  * Test-only seam of [EditorView] (T-0085).
  *
- * About forty members here exist only for the instrumented tests in
+ * Forty-four members here exist only for the instrumented tests in
  * `app/src/androidTest` (read the loaded layout, plant an IME state, grab a selection
  * handle without a `MotionEvent`). They used to live on the view and made up a quarter of
  * it; the view now only exposes the nine `test*` accessors they read, and the tests keep
@@ -30,14 +30,15 @@ import com.hbcao.rcode.ui.theme.EditorColors
  * file location: it cannot live under `editor/`, whose package differs.
  *
  * **Contract.** Read-only views over the state holders and the controllers, plus the
- * three mutators the tests need (`moveCaretForTest`, `longPressForTest`,
- * `recordKeyboardAtWindowFocusLossForTest`). They must stay free of behaviour: a hook
- * that needs to do more than read one field or forward one call belongs on the controller
- * it exercises, not here. No `ui/`, `state/` or `platform/` code may call them.
+ * forwarding entry points the tests need in order to act without a `MotionEvent`: move
+ * the caret, scroll, drive a handle drag, copy/paste and plant the IME state observed at
+ * window-focus loss. A hook must stay free of behaviour — reading one field or forwarding
+ * one call to the controller it exercises is the whole budget; anything more belongs on
+ * that controller. No `ui/`, `state/` or `platform/` code may call them.
  */
 internal fun EditorView.scrollOffsetsForTest(): Pair<Float, Float> = scrollOffsets()
 
-/** Image-space x offset used by tests and the accessibility scroll description. */
+/** Horizontal content offset of the loaded viewport, in px; the scroll tests read it. */
 internal val EditorView.scrollXPixels: Float
     get() = testLayout.scrollX
 
@@ -45,7 +46,7 @@ internal val EditorView.scrollXPixels: Float
 internal val EditorView.scrollYPixels: Float
     get() = testLayout.scrollY
 
-/** Line drawn at the top of the viewport; `0` after a document is opened (V9). */
+/** Line drawn at the top of the viewport; `0` after a document is opened. */
 internal val EditorView.firstVisibleLine: Int
     get() = testGeometry.firstLine
 

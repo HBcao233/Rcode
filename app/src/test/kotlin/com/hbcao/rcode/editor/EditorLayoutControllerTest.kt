@@ -13,10 +13,17 @@ private const val DOCUMENT_ID = 1L
 
 private const val GUTTER_DIGIT_WIDTH = 7f
 
+private const val DENSITY = 2f
+
+/** Gutter paddings in px, derived from the same dp constants the production code uses. */
+private const val GUTTER_PADDING_START_PX = LineNumberGutter.PADDING_START_DP * DENSITY
+
+private const val GUTTER_PADDING_END_PX = LineNumberGutter.PADDING_END_DP * DENSITY
+
 /** 40 lines, so a fetch can be anchored on the last line the caret is on. */
 private val TEXT: String = (1..40).joinToString("\n") { line -> "line $line" }
 
-private fun displayMetrics(): DisplayMetrics = DisplayMetrics().apply { density = 2f }
+private fun displayMetrics(): DisplayMetrics = DisplayMetrics().apply { density = DENSITY }
 
 /**
  * JVM tests for the layout controller (T-0076, T-0085 Q-T85-6).
@@ -58,11 +65,19 @@ class EditorLayoutControllerTest {
 
         fixture.layout.lineCount = 9
         fixture.controller.updateGutterWidth()
-        assertEquals(GUTTER_DIGIT_WIDTH + 16f + 24f, fixture.paint.gutterWidth, 0.001f)
+        assertEquals(
+            GUTTER_DIGIT_WIDTH + GUTTER_PADDING_START_PX + GUTTER_PADDING_END_PX,
+            fixture.paint.gutterWidth,
+            0.001f,
+        )
 
         fixture.layout.lineCount = 1_234
         fixture.controller.updateGutterWidth()
-        assertEquals(4 * GUTTER_DIGIT_WIDTH + 16f + 24f, fixture.paint.gutterWidth, 0.001f)
+        assertEquals(
+            4 * GUTTER_DIGIT_WIDTH + GUTTER_PADDING_START_PX + GUTTER_PADDING_END_PX,
+            fixture.paint.gutterWidth,
+            0.001f,
+        )
 
         fixture.paint.lineNumbersVisible = false
         fixture.controller.updateGutterWidth()
@@ -75,8 +90,10 @@ class EditorLayoutControllerTest {
         fixture.layout.lineCount = 1_234
         fixture.controller.updateGutterWidth()
 
-        assertEquals(10f + 68f, fixture.controller.textOriginX(), 0.001f)
-        assertEquals(317, fixture.controller.textAreaWidthPx())
+        val gutterWidth = 4 * GUTTER_DIGIT_WIDTH + GUTTER_PADDING_START_PX + GUTTER_PADDING_END_PX
+        assertEquals(fixture.host.paddingLeftPx + gutterWidth, fixture.controller.textOriginX(), 0.001f)
+        val textAreaWidth = fixture.host.widthPx - fixture.host.paddingLeftPx - fixture.host.paddingRightPx
+        assertEquals((textAreaWidth - gutterWidth).toInt(), fixture.controller.textAreaWidthPx())
     }
 
     @Test

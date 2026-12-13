@@ -63,7 +63,7 @@ class EditorRendererTest {
         assertEquals(1L, fixture.layout.appliedHighlightVersion)
         assertEquals(1, fixture.host.invalidateCalls)
         assertNotSame(snapshotBefore, fixture.layout.viewportSnapshot)
-        assertEquals(3, fixture.layout.laidOutSlices.size)
+        assertEquals(RENDER_TEXT.lines().size, fixture.layout.laidOutSlices.size)
         // Row 0 covers bytes 0..3, so it gets the keyword run; row 1 is outside the span.
         assertEquals(listOf(HighlightRun(0, 3, HighlightKind.Keyword)), fixture.layout.laidOutRows[0].runs)
         assertEquals(listOf(HighlightRun(0, 3, null)), fixture.layout.laidOutRows[1].runs)
