@@ -59,3 +59,18 @@
 - 新增依赖，改动目标或里程碑范围，改包名、权限、签名，合并到 `main`，删除测试：都需要人类审批（`workflow.md` §4）。
 - 任何架构级变更必须新增 ADR。
 - 每个任务结束前必须通过 `conventions.md` §7 的完成定义（DoD），并贴出实际运行的命令和结果，不能只说“测试通过”。
+
+## 任务单起草规范
+
+- 任务单按照模板 `.agents/tasks/TEMPLATE.md` 编写
+- 在任务单中不要出现超长行，一行最多 80 个字符，超出折行
+- 交接记录日期通过命令 `date '+%Y-%m-%d %H:%M'` 获取
+- 任务单状态有且仅有 Pending / Block / Ready / In Progress / Review / Reviewed / Done
+  - 起草完成时状态仅可为 Pending 或 Block，Pending 表示待确认，Block 表示任务被依赖任务阻塞
+  - 不要在任务单状态后面写任何内容，如 "Pending （Q-T1-1~Q-T1-5 待确认）"，Pending 一词已足够说明有Q待确认
+- 不要在任务单中书写与任务无关的内容
+- 任务单起草完成后更新 backlog，将任务单文件名填入 backlog，并精简范围描述，格式：
+  - [ ] **T-XXXX <任务标题>**
+    - 任务单：`T-XXXX-xxx.md` - Pending
+    - 分支：`<任务分支名>`
+    - 范围：<任务梗概>

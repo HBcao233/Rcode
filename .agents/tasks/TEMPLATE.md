@@ -2,8 +2,8 @@
 
 - **ID**：T-XXXX
 - **里程碑**：M0 / M1 / …
-- **类型**：feat / fix / chore / perf / docs
-- **状态**：Backlog / 待确认 / Ready / In Progress / Review / Done / 阻塞
+- **类型**：feat / fix / chore / perf / docs / refactor
+- **状态**：Pending / Block / Ready / In Progress / Review / Reviewed / Done
 - **负责人**：agent 会话标识 或 人类姓名 (YYYY-MM-DD HH:mm 领取)
 - **分支**：`feat/xxx`
 - **涉及模块**：buffer / syntax / search / ffi / editor / ui / platform / …
