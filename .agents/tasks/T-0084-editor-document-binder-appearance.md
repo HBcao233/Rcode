@@ -3,7 +3,7 @@
 - **ID**：T-0084
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t84-editor-binder-appearance`（实现分支）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -484,3 +484,42 @@ T-0074…T-0083 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 - 下一步建议：审查结论与状态更新见 `docs(task): review T-0084`；
   通过后合并，再开始 T-0085（`EditorView.kt` → ≤ 300 行、test hook
   归位、模块 README）
+
+## 审查记录
+
+- 日期：2026-12-13 19:30
+- 审查角色：独立审查会话（未参与实现）
+- 结论：代码通过，无阻塞缺陷；记录类问题已在实现提交（amend）中
+  修正；状态改为 Reviewed
+- 复核命令与结果（`--offline`，在 `refactor/t84-editor-binder-appearance`）：
+  - `:app:testDebugUnitTest --rerun-tasks` → `BUILD SUCCESSFUL`；
+    54 个 XML、**535** tests、0 failures / 0 errors / 0 skipped；
+    `EditorViewSettingsTest`、`TabWidthParityTest`、`SoftWrapTest` 通过
+  - `:app:ktlintCheck :app:compileDebugAndroidTestKotlin --rerun-tasks`
+    → `BUILD SUCCESSFUL`（38 tasks executed）
+  - `:app:assembleDebug` → `BUILD SUCCESSFUL`（`app-debug.apk` 生成）
+- V1–V10 逐条复核通过；V10 见“阻塞”Q32（仪器测试只编译，
+  不声称通过）
+- 核对要点：
+  - `git diff -w` 逐 hunk：只有新文件、字段与委派、接收者替换、
+    host 三个新成员、成员与 region 删除；15 条不变量行为等价
+  - `host.spToPx` = `View.sp`（`EditorViewConstants.kt:88`），
+    `host.invalidate()` = `View.invalidate()`，
+    `scroll.refreshViewport()` 与旧 `refreshViewport()` 同一实现
+  - 构造期无自引用：`initialSession = session` 读的是主构造参数
+    （`EditorView.session` 委派到 binder，字段赋值后才可读）
+  - `git diff --stat main...HEAD`：`ui/`、`state/`、`platform/`、
+    `app/src/test`、`app/src/androidTest` 无改动；无 `CHANGELOG`
+  - 指标：`EditorView.kt` **819** 行、`private fun` **2**、
+    `override fun` **26**、`override val` **20**、`ForTest` **32**；
+    两个新文件 **513** 行
+- 审查提出并已落实：
+  - §1 diffstat 改为按改动文件统计（旧值 77/362 不可复现）
+  - “3 处 KDoc” → 2 处；`EditorViewport` 的 override 5 → 6
+  - `setColors` KDoc 的措辞改动列入实现记录（非 100% 逐字搬）
+  - 16 行超 80 字符已折行
+  - 两个控制器构造改为命名参数（V3 上限 800 → 820，实测 819）
+- 留待后续：两个新控制器的假 host 单测（§4.8 测试欠账，
+  T-0085 或单独 `chore`）；`internal class` 内 `internal var`
+  修饰符冗余
+- DoD §7 的设备手动验证：Q32 无设备，经人类接受
