@@ -159,6 +159,18 @@ interface EditorViewHost {
     fun showKeyboard()
 
     /**
+     * Reports the caret and the selected range to the IME
+     * (`InputMethodManager.updateSelection`) in UTF-16 code units (T-0080).
+     *
+     * The manager needs the `View`, so the call stays inside the host; a controller only
+     * decides *when* the IME must be told.
+     */
+    fun updateImeSelection(
+        startUtf16: Int,
+        endUtf16: Int,
+    )
+
+    /**
      * Writes the visible window frame into [outRect] in screen coordinates
      * (`View.getWindowVisibleDisplayFrame`); used to detect a covering soft keyboard.
      */

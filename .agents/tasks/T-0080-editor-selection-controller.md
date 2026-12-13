@@ -3,8 +3,8 @@
 - **ID**：T-0080
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：（未领取）
+- **状态**：Review
+- **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t80-editor-selection`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
   （新增 `EditorSelectionController.kt`；改 `EditorView.kt`；
@@ -293,27 +293,30 @@ T-0077（渲染器）、T-0078（命中测试）与 T-0079（滚动控制器）�
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorSelectionController.kt`：
-  `internal class`，构造签名与范围 §2 一致；KDoc 含“单位/线程/状态
+- [x] **V1** 新增 `editor/EditorSelectionController.kt`：
+  `internal class`，构造签名与范围 §2 一致（多一个 `pointer` 参数，
+  见“实现记录” 2）；KDoc 含“单位/线程/状态
   所有权/边界”四项，并写明允许的间接 FFI；
   `rg -n 'import android.view.View'` 与该文件无命中，
   `rg -n 'MotionEvent'` 无命中，`rg -n 'EditorView'` 只命中
   `EditorViewHost` 之类类型名。
-- [ ] **V2** 上表 26 个函数在 `EditorView.kt` 中不再有实现体
+- [x] **V2** 上表 26 个函数在 `EditorView.kt` 中不再有实现体
   （Q-T80-1 选备选时 `moveCaretTo` 除外）：逐个
   `rg -n 'private fun <名字>'` 均无结果；
   `rg -n 'edgeScrollRunnable'` 只命中控制器；
   `rg -n '// region selection'` 与
   `rg -n '// region edge auto-scroll'` 在视图无结果。
-- [ ] **V3** 指标（实测写入交接记录）：`EditorView.kt` ≤ **2100** 行
-  （预估 2000–2070）；`private fun` = **37**（Q-T80-1 选推荐）或
-  38（选备选）；`override fun` = **28**、`override val` = **19**、
-  `ForTest` = **32** 与基线相同；新控制器约 500–570 行。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
+- [x] **V3** 指标（实测写入交接记录）：`EditorView.kt` **1999** 行
+  （目标 ≤ 2100）；`private fun` = **37**；`override fun` = **28**
+  （删除 `edgeScrollRunnable.run` 的 `override`、新增
+  `updateImeSelection` 相抵）；`override val` = **19**、`ForTest` = **32**
+  与基线相同；新控制器 **596** 行（预估 500–570；多出的约 26 行是范围
+  §1 要求的四段 KDoc 与 `onCaretGeometryChanged`）。
+- [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
   `selection` 字段块、布局回调与调用点改名、26 个函数体（含 KDoc 与
-  两个 region 注释）删除、1 行委派、`updateImeSelection`（若 Q-T80-2
-  选推荐）；不存在条件/顺序/注释改写。
-- [ ] **V5** 下列路径在 `git diff --stat` 中为空：
+  两个 region 注释）删除、1 行委派、`updateImeSelection`；不存在
+  条件/顺序/注释改写。
+- [x] **V5** 下列路径在 `git diff --stat` 中为空：
   `app/src/test`、`app/src/androidTest`、
   `app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
@@ -321,21 +324,21 @@ T-0077（渲染器）、T-0078（命中测试）与 T-0079（滚动控制器）�
   `EditorScrollController.kt`、`EditorLayoutController.kt`、
   `EditorRenderer.kt`、`EditorHitTester.kt`、`EditorViewState.kt`、
   `EditorViewConstants.kt` 无改动。
-- [ ] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
+- [x] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
   “交接记录”：`./gradlew --offline :app:ktlintCheck`、
   `./gradlew --offline :app:assembleDebug`、
   `./gradlew --offline :app:testDebugUnitTest`、
   `./gradlew --offline :app:compileDebugAndroidTestKotlin`。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
+- [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
   errors、0 skipped（T-0079 基线），且上述四个选区测试类在报告中且
   通过（预期 9 / 5 / 14 / 15 例）。
-- [ ] **V8** 单个提交，信息形如
+- [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorSelectionController (T-0080)`；
   在 `refactor/t80-editor-selection` 上；无 `CHANGELOG.md` 改动。
-- [ ] **V9** “不改行为”九条逐条核对并记录：长按顺序、双击顺序、
+- [x] **V9** “不改行为”九条逐条核对并记录：长按顺序、双击顺序、
   Shift 点按、拖动端点规则、边缘滚动、重建高亮与手柄、刷新顺序、
   IME 上报、1 MiB 上限。（核对结论写入“实现记录”）
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
+- [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
   测试未执行、只编译通过，不声称通过。
 
 ## 计划
@@ -365,7 +368,80 @@ T-0077（渲染器）、T-0078（命中测试）与 T-0079（滚动控制器）�
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只
   要求 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-  实测：`adb devices` 输出 “List of devices attached” 后为空。
+  实测（2026-12-13）：`adb devices` 输出 “List of devices attached” 后为空。
+
+## 实现记录
+
+### 1. 不改行为九条逐条核对（V9）
+
+| # | 规则 | 核对结论 |
+|---|---|---|
+| 1 | 长按：`performClick` → 取焦点 → `showKeyboard` → 关菜单 → 结束组合 → 尺寸守卫 → gutter 守卫 → 末行外只移光标 → 选词失败只移光标 → 固定端点/触摸点/方向清零 → 起拖 → 刷新 → 上报 → 弹菜单 | 语句与顺序逐字搬入 `handleLongPress`；接收者从 `View` 属性换成 `host.performClick`/`host.requestFocus`/`host.showKeyboard`/`host.widthPx`/`host.heightPx`/`host.paddingTopPx`/`geometry.textOriginX`/`geometry.rowCount` |
+| 2 | 双击：不取焦点、不弹键盘；空白/gutter/末行外关闭菜单并刷新；选词成功才弹菜单 | `handleDoubleTap` 逐字；结尾三行顺序不变 |
+| 3 | `placeCaretOrExtend`：`shiftSelecting` 时 `setSelection(shiftAnchorByte, byte)`，否则 `moveCursor(byte)`；刷新视口后再上报，Shift 时最后弹菜单 | 逐字；`shiftSelecting`/`shiftAnchorByte` 只读，写仍归 T-0084 的 `setShiftSelecting` |
+| 4 | 拖动：`DRAG_CARET_HANDLE` 只 `moveCursor`；`DRAG_HANDLE_START`/`DRAG_HANDLE_END`/`DRAG_LONG_PRESS`/`DRAG_MOUSE` 按 `dragFixedByte` 定端点；离开已装载窗口才 `loadViewport`；每帧 `ensureVisibleLinesLaidOut` 后刷新高亮 | `applyDragTo` 逐字；`loadViewport(layout.visibleRows, geometry.caretRow() ?: geometry.firstVisibleRow())` 与 `selectionInLoadedWindow()` 判断不变 |
+| 5 | 边缘滚动：阈值 `EDGE_SCROLL_DP = 24dp`；长按扩选不滚动（W2）；每帧移动一行；只有偏移真的变了才再投递下一帧 | `dp(EDGE_SCROLL_DP, host.density)` 算式与原 `View.dp` 相同；`edgeScrollRunnable` 的早退、两次“偏移变了”判断、`edgeScrollScheduled` 去重与 `host.removeCallbacks` 均逐字 |
+| 6 | `rebuildSelectionVisuals`：无快照清空；空选区只在聚焦时给光标手柄；软换行走 `wrappedSelectionRows`；未软换行按端点行规则；端点行截断时用 `MAX_LINE_LAYOUT_WINDOW_PX` 加宽测量 | 四个分支与 `endpointLineIndex`/`buildHandleCenters`/`endpointCenter`/`caretHandleCenter` 逐字；`isFocused` → `host.focused` |
+| 7 | `refreshSelectionVisual`：先 `updateCaretGeometry`；`followCaret` 时 `scrollYToRevealRow` → `clamp` → 水平露出 → `clamp`；`false` 时四项全跳过；末尾 `ensureVisibleLinesLaidOut` → `refreshLineLabels` → `invalidate` | 逐字；`paddingTop` → `host.paddingTopPx`，`invalidate()` → `host.invalidate()` |
+| 8 | IME 上报 | `notifySelectionChanged` 先写 `selection.selection`，再由 `selectionUtf16()` 求端点，最后 `host.updateImeSelection(start, end)`；视图实现仍是 `updateSelection(this, start, end, -1, -1)`。调用点一个不少：`commitText`、`deleteSurroundingText*`、`setSelectionFromIme`、`performEditorKey`、`finishBarAction`、`copySelection`、`pasteFromClipboard`、鼠标左键/右键、长按/双击/拖动/点按 |
+| 9 | `selectionUtf16` 的 1 MiB 上限与非空选区端点推导 | `MAX_SELECTED_TEXT_BYTES` 早退与 `endCursor == caretByte` 两个分支逐字 |
+
+另核对：`beginMousePress`/`showContextMenuAt`（T-0082 范围）与
+`copySelection`/`pasteFromClipboard`（T-0081 范围）只把 4 个调用点改为
+`selection.*`，函数体未动；`finishBarAction` 同样只改调用点。
+
+### 2. 与任务单的偏差（供审查）
+
+1. **构造参数多一个 `pointer: EditorPointerState`**（10 个，范围 §2 是 9 个）。
+   原因：`beginHandleDrag` 原来调 `pointer.doubleTapDetector.reset()`
+   （T-0031：抓住手柄不能补全上一次点击序列），删掉就是行为变化；
+   而控制器按约定只能经状态持有者取平台能力，所以把 T-0079 已注入过
+   的 `EditorPointerState` 一起传入。本控制器只调用
+   `doubleTapDetector.reset()`，不写任何指针字段（其余归 T-0082）。
+   备选是为这一行加第三个 lambda，但那会把“菜单副作用只有两个
+   lambda”变成三个。**推荐保留当前做法**；若要恢复 9 参数签名，改动
+   只在视图的构造调用与 `beginHandleDrag` 这一行。
+2. **`onCaretGeometryChanged(snapshot)` 是新增方法**，不是搬运：内容
+   就是视图原来的 lambda 体（写 `selection` +
+   `rebuildSelectionVisuals()`），按范围 §5 改成控制器方法，视图构造
+   参数改传 `{ snapshot -> selection.onCaretGeometryChanged(snapshot) }`。
+3. **控制器 596 行 > 预估 570**：多出的是范围 §1 要求的四段类 KDoc
+   （单位/线程/状态所有权/边界 + 允许的间接 FFI）。
+
+## 交接记录
+
+- 日期：2026-12-13
+- 分支与提交：`refactor/t80-editor-selection`（本条提交）；提交作者
+  `--author 'deepseek-v4p1-flash-1017'`
+- 已完成：Q-T80-1…Q-T80-4 按推荐方案落地；
+  `EditorSelectionController.kt` 新增（596 行：26 个搬运函数 +
+  `edgeScrollRunnable` + `onCaretGeometryChanged`）；
+  `EditorViewHost.updateImeSelection` 与视图实现；`EditorView` 删除 26
+  个函数与 `// region tap-to-caret`/`// region selection`/`// region edge
+  auto-scroll` 三个注释区，`.kt` 1999 行；`backlog.md` §4.8 的 T-0080
+  行与“可见性欠账”描述更新。
+- 指标（实测）：`EditorView.kt` **1999** 行、`private fun` **37**、
+  `override fun` **28**、`override val` **19**、`ForTest` **32**；
+  `EditorSelectionController.kt` **596** 行；`EditorViewHost.kt` 205 行。
+- 测试结果（实际运行）：
+  - `./gradlew --offline :app:ktlintCheck` → `BUILD SUCCESSFUL in 20s`
+  - `./gradlew --offline :app:compileDebugKotlin` → `BUILD SUCCESSFUL in 22s`
+  - `./gradlew --offline :app:testDebugUnitTest` → `BUILD SUCCESSFUL in 13s`；
+    报告 54 个 XML / **535 用例 / 0 failures / 0 errors / 0 skipped**；
+    `EditorSelectionGeometryTest` 9、`EditorWrappedSelectionGeometryTest` 5、
+    `SelectionHandleGeometryTest` 14、`EditorSessionSelectionTest` 15，全绿。
+  - `./gradlew --offline :app:assembleDebug :app:compileDebugAndroidTestKotlin`
+    → `BUILD SUCCESSFUL in 22s`
+  - 末尾四条命令合并复跑（改 `updateImeSelection` 位置后）：
+    `:app:ktlintCheck :app:assembleDebug :app:testDebugUnitTest
+    :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL in 36s`
+  - 仪器测试：`adb devices` 无设备，按 Q32 只编译，不声称通过。
+- 未完成：review；`EditorSelectionInstrumentedTest`（29 例）、
+  `EditorTouchInstrumentedTest`（13 例）、`EditorMouseInstrumentedTest`
+  （20 例）、`SoftWrapInstrumentedTest`（8 例）在设备可用时补跑。
+- 下一步建议：审查时重点看“实现记录” 2 的 `pointer` 参数偏差、
+  控制器 KDoc 的边界声明，以及 `EditorView.onTouchEvent`/
+  `handleMouseEvent` 里仍然保存的 `sel.selectionDrag` 判断（T-0082 接手）。
 
 ## 交接记录（起草）
 
