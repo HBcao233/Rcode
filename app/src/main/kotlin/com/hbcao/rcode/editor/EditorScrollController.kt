@@ -57,14 +57,14 @@ internal class EditorScrollController(
     private val showPendingSelectionMenu: () -> Unit,
 ) {
     /** Moves the viewport by [dx] / [dy] px, clamped to the scrollable range. */
-    fun scrollContentBy(
+    internal fun scrollContentBy(
         dx: Float,
         dy: Float,
     ) {
         scrollContentTo(layout.scrollX + dx, layout.scrollY + dy)
     }
 
-    fun scrollContentTo(
+    private fun scrollContentTo(
         x: Float,
         y: Float,
     ) {
@@ -82,7 +82,7 @@ internal class EditorScrollController(
     }
 
     /** Largest horizontal offset; always `0` while lines are wrapped (Q-T34-4). */
-    fun maxScrollX(): Float =
+    internal fun maxScrollX(): Float =
         if (layout.softWrapEnabled) {
             // Q-T34-4: wrapped lines never scroll horizontally.
             0f
@@ -95,7 +95,7 @@ internal class EditorScrollController(
         }
 
     /** Largest vertical offset; the last row may still be pulled up half a view. */
-    fun maxScrollY(): Float =
+    internal fun maxScrollY(): Float =
         EditorScrollGeometry.maxScrollY(
             lineCount = geometry.rowCount(),
             lineHeight = paint.lineHeight,
@@ -107,10 +107,10 @@ internal class EditorScrollController(
         )
 
     /** Height of the visible content area (view height minus vertical padding), in px. */
-    fun contentHeight(): Float = (host.heightPx - host.paddingTopPx - host.paddingBottomPx).toFloat()
+    private fun contentHeight(): Float = (host.heightPx - host.paddingTopPx - host.paddingBottomPx).toFloat()
 
     /** Clamps both offsets after the document, the view size or the font changed. */
-    fun clampScrollOffsets() {
+    internal fun clampScrollOffsets() {
         // Q-T34-4: no horizontal scrolling while lines are wrapped.
         if (layout.softWrapEnabled) layout.scrollX = 0f
         layout.scrollX = layout.scrollX.coerceIn(0f, maxScrollX())
@@ -122,13 +122,36 @@ internal class EditorScrollController(
     }
 
     /**
+     * Scrolls [row]'s caret into view after an edit, a caret move or a size change
+     * (T-0085).
+     *
+     * One call for the four steps the selection controller used to repeat inline — the
+     * same sequence [refreshViewport] runs when it follows the caret: reveal the row
+     * vertically (reading [contentHeight]), clamp, reveal horizontally, clamp again. The
+     * second clamp is deliberate: the vertical reveal can jump the window and the
+     * horizontal one can then cross a layout-window bucket.
+     */
+    internal fun revealCaret(row: Int) {
+        layout.scrollY =
+            EditorScrollGeometry.scrollYToRevealRow(
+                row = row,
+                lineHeight = paint.lineHeight,
+                scrollY = layout.scrollY,
+                contentHeight = contentHeight(),
+            )
+        clampScrollOffsets()
+        revealCaretHorizontally()
+        clampScrollOffsets()
+    }
+
+    /**
      * Scrolls horizontally just enough to show the caret.
      *
      * The vertical part is handled by [EditorScrollGeometry.scrollYToRevealRow]. With
      * soft wrap on every line fits the text area, so there is nothing to reveal
      * horizontally (Q-T34-4).
      */
-    fun revealCaretHorizontally() {
+    private fun revealCaretHorizontally() {
         if (layout.softWrapEnabled) return
         val caret = layout.caretRect ?: return
         val caretX = caret.left + paint.caretInset
@@ -142,7 +165,7 @@ internal class EditorScrollController(
     }
 
     /** Position and length of the vertical thumb, or `null` while nothing overflows. */
-    fun verticalThumb(): EditorScrollBar.Thumb? =
+    internal fun verticalThumb(): EditorScrollBar.Thumb? =
         EditorScrollBar.thumb(
             viewLength = contentHeight(),
             maxScroll = maxScrollY(),
@@ -151,7 +174,7 @@ internal class EditorScrollController(
         )
 
     /** Position and length of the horizontal thumb, or `null` while nothing overflows. */
-    fun horizontalThumb(): EditorScrollBar.Thumb? =
+    internal fun horizontalThumb(): EditorScrollBar.Thumb? =
         EditorScrollBar.thumb(
             viewLength = geometry.textAreaWidthPx().toFloat(),
             maxScroll = maxScrollX(),
@@ -166,7 +189,7 @@ internal class EditorScrollController(
      * is [scrollBarTouchWidth] so it can actually be grabbed with a finger. Touching the
      * track away from the thumb centers the thumb there before dragging.
      */
-    fun beginScrollBarDrag(
+    internal fun beginScrollBarDrag(
         x: Float,
         y: Float,
     ): Boolean {
@@ -243,7 +266,7 @@ internal class EditorScrollController(
      * Only `actionMasked`, `x` and `y` are read, so the pointer controller can pass the
      * same event it owns (Q-T79-2).
      */
-    fun handleScrollBarTouch(event: MotionEvent) {
+    internal fun handleScrollBarTouch(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 hideSelectionMenuForScroll()
@@ -265,7 +288,7 @@ internal class EditorScrollController(
      * start comes from the clamped offsets and the end from [maxScrollX] / [maxScrollY],
      * so a fling can never scroll past the content.
      */
-    fun fling(
+    internal fun fling(
         velocityX: Float,
         velocityY: Float,
     ) {
@@ -289,14 +312,14 @@ internal class EditorScrollController(
      * repaint ([scrollContentTo] returns early), and [flingFinished] tells the caller
      * when to reopen the selection menu instead of scheduling another frame (Q-T79-1).
      */
-    fun advanceFling(): Boolean {
+    internal fun advanceFling(): Boolean {
         if (!pointer.scroller.computeScrollOffset()) return false
         scrollContentTo(pointer.scroller.currX.toFloat(), pointer.scroller.currY.toFloat())
         return true
     }
 
     /** `true` once the fling started in `GestureDetector.onFling` has reached its end. */
-    val flingFinished: Boolean
+    internal val flingFinished: Boolean
         get() = pointer.scroller.isFinished
 
     /**
@@ -305,7 +328,7 @@ internal class EditorScrollController(
      * [heightPx] is the height `onSizeChanged` received, not `host.heightPx`: it is the
      * authoritative new value at that point in the layout pass.
      */
-    fun onViewSizeChanged(
+    internal fun onViewSizeChanged(
         heightPx: Int,
         widthChanged: Boolean,
     ) {
@@ -318,11 +341,11 @@ internal class EditorScrollController(
     }
 
     /** Reloads the loaded rows and reveals the caret (the default refresh). */
-    fun refreshViewport() {
+    internal fun refreshViewport() {
         refreshViewport(followCaret = true)
     }
 
-    fun refreshViewport(followCaret: Boolean) {
+    internal fun refreshViewport(followCaret: Boolean) {
         if (host.widthPx <= 0 || host.heightPx <= 0) return
         if (contentHeight() <= 0f) return
         val rows = geometry.updateVisibleRows()
@@ -356,7 +379,7 @@ internal class EditorScrollController(
     }
 
     /** Current pixel scroll offsets, `x to y`. */
-    fun scrollOffsets(): Pair<Float, Float> = layout.scrollX to layout.scrollY
+    internal fun scrollOffsets(): Pair<Float, Float> = layout.scrollX to layout.scrollY
 
     /**
      * Applies ([x], [y]) to the current document, clamped to its content (step 4).
@@ -368,7 +391,7 @@ internal class EditorScrollController(
      * @param x saved horizontal offset in content pixels.
      * @param y saved vertical offset in content pixels.
      */
-    fun restoreScroll(
+    internal fun restoreScroll(
         x: Float,
         y: Float,
     ) {

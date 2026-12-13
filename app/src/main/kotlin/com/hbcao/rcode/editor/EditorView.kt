@@ -9,46 +9,19 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.widget.OverScroller
 import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.ui.theme.EditorColors
 
 /**
- * Custom text editor view for M1.
+ * Custom text editor view: construction, assembly of the collaborators below and the
+ * `View` / [EditorViewport] / [EditorViewHost] overrides, each a one-line delegation.
  *
- * Text lives in the Rust [EditorSessionApi]; this view only caches the visible lines
- * and the caret geometry for the current document version (see ADR-0002). Drawing is
- * pure Canvas work over that cache, so `onDraw` performs no FFI calls and allocates
- * nothing per frame.
- *
- * Since T-0015 the viewport is pixel-based: [scrollX] / [scrollY] are the content
- * offsets, single-finger drags move them, flings animate them through an
- * [OverScroller], and a tap moves the caret through `moveCursor`. Rust remains the
- * owner of the caret position; this view only asks for it.
- *
- * Since T-0031 the selection is painted and edited from this view: a long press
- * selects a word and can be dragged to extend it, a double tap selects a word, the
- * two selection handles and the
- * caret handle move endpoints through `setSelection` / `moveCursor`, and a floating
- * Copy/Cut/Paste menu ([SelectionMenu]) acts on the selection. Selection changes do
- * not change the document version, so they invalidate directly instead of waiting
- * for [onVersionChanged].
- *
- * Since T-0030 a mouse or DeX/Chromebook pointer is handled in [onTouchEvent] and
- * [onGenericMotionEvent]: the left button places the caret and drag-selects from the
- * pressed character (Shift extends from the current end), the right button opens the
- * floating menu at the pointer without focusing or opening the IME, and the wheel
- * scrolls the viewport. Touch sources keep the original gesture chain untouched.
- *
- * Since T-0021 the body font size and the optional line-number gutter are session
- * settings ([EditorAppearance]): the text area starts at [textOriginX] instead of the
- * view padding, so every coordinate conversion goes through it.
- *
- * Since T-0035 the content is clipped at [textOriginX] and the line numbers are drawn
- * in screen coordinates after the content translation: horizontal scrolling neither
- * moves the gutter nor paints text over it, and a handle pinned to the left edge sits
- * against the text area instead of half inside the gutter.
+ * Text lives in Rust ([EditorSessionApi]); this view only caches the visible lines and
+ * caret geometry of the current version (ADR-0002). Every behaviour is a controller
+ * under `editor/` — see `editor/README.md` for the layer map, ownership and drawing
+ * rules; `onDraw` calls no FFI and allocates nothing per frame, and no controller reads
+ * `this` during construction (so the fields below may refer forward to each other).
  */
 class EditorView(
     context: Context,
@@ -74,7 +47,7 @@ class EditorView(
     /**
      * Asks for a new soft-wrap width in display columns (T-0034, ADR-0003 §5).
      *
-     * The view owns the `Paint` metrics, so it computes the column count; the
+     * The view owns the text metrics, so it computes the column count; the
      * receiver rebuilds the Rust index off the UI thread and publishes the installed
      * value back through [EditorAppearance]. `0` turns wrapping off.
      */
@@ -85,23 +58,24 @@ class EditorView(
     /** Editing session of the active tab; replaced on a tab switch by [EditorDocumentBinder]. */
     override val session: EditorSessionApi get() = documentBinder.session
 
-    /**
-     * Per-view state (T-0074): paints and metrics, viewport/layout, selection
-     * interaction, pointer gestures and IME/hardware-key flags.
-     *
-     * They are mutable holders only; the behaviour stays on this view until each
-     * controller is extracted (T-0076 onward), so no logic moved here.
-     */
+    // State holders (T-0074): every controller below receives them; values only.
+
+    /** Colours, typeface, font and gutter metrics. */
     private val paint = EditorPaintState(resources.displayMetrics, colors)
+
+    /** Loaded rows, layout cache, pixel scroll offsets and wrap/Tab configuration. */
     private val layout = EditorLayoutState(paint)
+
+    /** Rust's selection mirror, highlight rows, handle centers and drag flags. */
     private val sel = EditorSelectionInteractionState()
+
+    /** Gesture detector, wheel banker, scroller and scrollbar drag. */
     private val pointer = EditorPointerState(context)
+
+    /** IME handler, hardware-key flags and the input-suppression flag. */
     private val input = EditorInputState(session)
 
-    /**
-     * Layout controller (T-0076): viewport window, line layout, caret and gutter geometry.
-     * `this` is read only when a controller method runs, never during construction.
-     */
+    /** Viewport window, line layout and caret/gutter geometry; the controllers' geometry. */
     private val layoutController =
         EditorLayoutController(
             host = this,
@@ -112,11 +86,7 @@ class EditorView(
             onCaretGeometryChanged = { snapshot -> selection.onCaretGeometryChanged(snapshot) },
         )
 
-    /**
-     * Scroll controller (T-0079): pixel offsets, fling, scrollbars and the viewport refresh.
-     * `this` and the geometry are only read when a method runs, never during
-     * construction, so the forward reference from the layout controller is safe.
-     */
+    /** Pixel offsets, fling, scrollbars and the viewport refresh; takes the geometry. */
     private val scroll: EditorScrollController =
         EditorScrollController(
             host = this,
@@ -128,11 +98,7 @@ class EditorView(
             showPendingSelectionMenu = { clipboard.showPendingSelectionMenu() },
         )
 
-    /**
-     * Renderer (T-0077): background, selection, runs, caret, gutter, handles and scrollbars.
-     * `this` and the thumb lambdas are only read when [EditorRenderer.draw] runs, never
-     * during construction.
-     */
+    /** Draws background, selection, runs, caret, gutter, handles and scrollbars. */
     private val renderer =
         EditorRenderer(
             host = this,
@@ -144,11 +110,7 @@ class EditorView(
             horizontalThumb = { scroll.horizontalThumb() },
         )
 
-    /**
-     * Hit tester (T-0078): screen point → UTF-8 byte offset for taps, mouse clicks and
-     * drags. Read-only over the holders and the layout controller; `this` is only read
-     * when a hit is resolved, never during construction.
-     */
+    /** Screen point → UTF-8 byte offset for taps, mouse clicks and drags. */
     private val hitTester =
         EditorHitTester(
             host = this,
@@ -158,12 +120,7 @@ class EditorView(
             geometry = layoutController,
         )
 
-    /**
-     * Selection controller (T-0080): tap-to-caret, long press / double tap word selection,
-     * handle drags, edge auto-scroll, selection geometry and the IME report. `this`, the
-     * menu lambdas and the other controllers are only read when a method runs, never
-     * during construction, so the forward reference from the layout callback is safe.
-     */
+    /** Selection gestures, handles, edge auto-scroll and the IME report. */
     private val selection: EditorSelectionController =
         EditorSelectionController(
             host = this,
@@ -178,7 +135,7 @@ class EditorView(
             showSelectionMenu = { clipboard.showSelectionMenu() },
         )
 
-    /** Copies/cuts/pastes for the floating selection menu (T-0031, Q-T31-4). */
+    /** The floating Copy/Cut/Paste menu; must precede [clipboard], which is injected with it. */
     private val selectionMenu =
         SelectionMenu(
             anchor = this,
@@ -187,12 +144,7 @@ class EditorView(
             onPaste = { clipboard.pasteFromClipboard() },
         )
 
-    /**
-     * Clipboard and floating menu controller (T-0081): copy/cut/paste, the clipboard read
-     * and the show/hide/placement of [selectionMenu]. Declared after [selectionMenu] so the
-     * menu object can be injected; `this` and the controllers are only read when a method
-     * runs, never during construction.
-     */
+    /** Copy/cut/paste and the menu's show/hide/placement; declared after the menu object. */
     private val clipboard: EditorClipboardController =
         EditorClipboardController(
             host = this,
@@ -205,12 +157,7 @@ class EditorView(
             menu = selectionMenu,
         )
 
-    /**
-     * Keyboard and IME controller (T-0083): the `InputConnection` bridge, the hardware key
-     * dispatcher and shortcuts, the bottom-bar modifier/action mirror and the bottom-bar
-     * text and caret actions. `this` and the controllers are only read when a method runs,
-     * never during construction.
-     */
+    /** IME bridge, hardware keys and shortcuts, the bottom-bar mirror and bar actions. */
     private val keyInput: EditorKeyInputController =
         EditorKeyInputController(
             host = this,
@@ -222,12 +169,7 @@ class EditorView(
             clipboard = clipboard,
         )
 
-    /**
-     * Pointer input controller (T-0082): touch, mouse, wheel, the focus/attach lifecycle and
-     * the keyboard-visibility check. `this` and the controllers are only read when a method
-     * runs, never during construction. The two lambdas are the IME-composition and
-     * hardware-modifier hooks of [keyInput] (Q-T82-5, Q-T83-5).
-     */
+    /** Touch, mouse, wheel, focus/attach lifecycle and the keyboard-visibility check. */
     private val pointerController: EditorPointerController =
         EditorPointerController(
             host = this,
@@ -243,7 +185,7 @@ class EditorView(
             resetHardwareState = { keyInput.resetHardwareModifiers() },
         )
 
-    /** Appearance controller (T-0084): font size, line numbers, Tab, soft wrap, palette. */
+    /** Font size, line numbers, Tab, soft wrap and the palette (T-0084). */
     private val appearance =
         EditorAppearance(
             host = this,
@@ -255,7 +197,7 @@ class EditorView(
         )
 
     /**
-     * Document binder (T-0084): bound session/document, per-document reset, tab hand-over.
+     * Bound session/document, per-document reset and the tab hand-over (T-0084).
      * `initialSession = session` is the primary-constructor parameter, not the delegating
      * [session] property, which can only be read after this field is assigned.
      */
@@ -273,41 +215,39 @@ class EditorView(
             initialSession = session,
         )
 
-    // region EditorViewHost (T-0075)
+    // Test-only seam (T-0085): the 44 hooks are in `com.hbcao.rcode.EditorViewTestHooks`,
+    // which must share the androidTest package to keep the call sites import-free. These
+    // `internal` accessors are the only members the view keeps for them.
+    internal val testPaint: EditorPaintState get() = paint
+    internal val testLayout: EditorLayoutState get() = layout
+    internal val testSelectionInteraction: EditorSelectionInteractionState get() = sel
+    internal val testInput: EditorInputState get() = input
+    internal val testScroll: EditorScrollController get() = scroll
+    internal val testGeometry: EditorLayoutController get() = layoutController
+    internal val testSelectionController: EditorSelectionController get() = selection
+    internal val testClipboard: EditorClipboardController get() = clipboard
+    internal val testMenu: SelectionMenu get() = selectionMenu
 
-    // One-line delegation to the `View` primitives; the seam's KDoc lives in
-    // `EditorViewHost.kt`. Nothing else may be added here: controllers use the host.
+    // One-line delegation to the `View` primitives and the session; this seam's KDoc is
+    // in `EditorViewHost.kt`. Nothing else may be added here: controllers use the host.
     override val widthPx: Int get() = width
-
     override val heightPx: Int get() = height
-
     override val paddingLeftPx: Int get() = paddingLeft
-
     override val paddingTopPx: Int get() = paddingTop
-
     override val paddingRightPx: Int get() = paddingRight
-
     override val paddingBottomPx: Int get() = paddingBottom
-
     override val density: Float get() = resources.displayMetrics.density
 
     override fun spToPx(value: Float): Float = sp(value)
 
     override val displayHeightPx: Int get() = resources.displayMetrics.heightPixels
-
     override val viewContext: Context get() = getContext()
-
     override val focused: Boolean get() = isFocused()
-
     override val hasWindowFocus: Boolean get() = hasWindowFocus()
-
     override val attachedToWindow: Boolean get() = isAttachedToWindow()
-
     override val inputHandler: EditorInputHandler get() = input.inputHandler
 
     override fun setHostBackgroundColor(color: Int) = setBackgroundColor(color)
-
-    // endregion
 
     init {
         isFocusable = true
@@ -316,8 +256,6 @@ class EditorView(
         setBackgroundColor(paint.colors.background)
     }
 
-    // region IME / input path
-
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
@@ -325,7 +263,8 @@ class EditorView(
         return EditorInputConnection(this)
     }
 
-    /** Applies `InputConnection.commitText` to the document (replaces a selection). */
+    // The `InputConnection` bridge and the hardware keys; every body and its KDoc live
+    // in `EditorKeyInputController`, so each member below is one delegation.
     internal fun commitText(
         text: String,
         newCursorPosition: Int,
@@ -333,7 +272,6 @@ class EditorView(
         keyInput.commitText(text, newCursorPosition)
     }
 
-    /** Applies `InputConnection.setComposingText` to the document (replaces a selection). */
     internal fun setComposingText(
         text: String,
         newCursorPosition: Int,
@@ -341,12 +279,10 @@ class EditorView(
         keyInput.setComposingText(text, newCursorPosition)
     }
 
-    /** Ends composing without changing text. */
     internal fun finishComposingText() {
         keyInput.finishComposingText()
     }
 
-    /** Applies `InputConnection.deleteSurroundingText` in UTF-16 code units. */
     internal fun deleteSurroundingText(
         beforeUtf16Units: Int,
         afterUtf16Units: Int,
@@ -365,34 +301,19 @@ class EditorView(
 
     internal fun textAfterCursor(maxUtf16Units: Int): CharSequence = keyInput.textAfterCursor(maxUtf16Units)
 
-    /**
-     * `InputConnection.getSelectedText`: `null` when nothing is selected or when the
-     * selection exceeds the 1 MiB copy cap (Q-T31-6).
-     */
+    /** `InputConnection.getSelectedText`; `null` when empty or over the 1 MiB copy cap. */
     internal fun selectedTextForIme(): CharSequence? = keyInput.selectedTextForIme()
 
-    /**
-     * `InputConnection.setSelection` in UTF-16 code units. Offsets are mapped to
-     * bytes relative to the caret, so the IME never needs the full document text.
-     */
+    /** `InputConnection.setSelection` in UTF-16 units, mapped to bytes from the caret. */
     internal fun setSelectionFromIme(
         start: Int,
         end: Int,
     ): Boolean = keyInput.setSelectionFromIme(start, end)
 
-    /**
-     * Byte offset of a UTF-16 document offset, computed from the caret.
-     *
-     * Walking at most [MAX_SELECTION_UTF16_WINDOW] units keeps a huge IME request
-     * from copying the document; farther offsets clamp to that window (known limit).
-     */
+    /** Byte offset of a UTF-16 offset, walking at most [MAX_SELECTION_UTF16_WINDOW] units. */
     internal fun byteOffsetForUtf16(utf16Offset: Int): Int = keyInput.byteOffsetForUtf16(utf16Offset)
 
-    /**
-     * `InputConnection.sendKeyEvent`: the IME can forward hardware keys (Gboard does
-     * this for a Bluetooth keyboard), so this path must use the same dispatcher as
-     * `onKeyDown` or letters would be dropped (T-0029).
-     */
+    /** `InputConnection.sendKeyEvent`: forwarded IME keys reuse the key dispatcher. */
     internal fun handleImeKeyEvent(event: KeyEvent): Boolean = keyInput.handleImeKeyEvent(event)
 
     override fun onKeyDown(
@@ -430,13 +351,7 @@ class EditorView(
         pointerController.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
     }
 
-    /**
-     * Drops or returns keyboard input for a covering page (T-0049, ADR-0008 §2).
-     *
-     * Releasing the flag restores focus without opening the IME: the settings page is
-     * entered from the More menu, which hid the keyboard on purpose (Q-T15-3); the next
-     * tap on the text brings it back.
-     */
+    /** Drops/returns keyboard input for a covering page (T-0049, ADR-0008 §2, Q-T15-3). */
     override fun setInputSuppressed(suppressed: Boolean) {
         pointerController.setInputSuppressed(suppressed)
     }
@@ -465,10 +380,7 @@ class EditorView(
         manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
     }
 
-    /**
-     * One-line `InputMethodManager.updateSelection` for [EditorViewHost.updateImeSelection]
-     * (T-0080); the UTF-16 endpoints come from the selection controller.
-     */
+    /** One-line `InputMethodManager.updateSelection`; the endpoints are UTF-16 (T-0080). */
     override fun updateImeSelection(
         startUtf16: Int,
         endUtf16: Int,
@@ -477,14 +389,10 @@ class EditorView(
         manager?.updateSelection(this, startUtf16, endUtf16, -1, -1)
     }
 
-    /** One-line `InputMethodManager.restartInput` for [EditorViewHost.restartInput] (T-0084). */
+    /** One-line `InputMethodManager.restartInput` after a document switch (T-0084). */
     override fun restartInput() {
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
     }
-
-    // endregion
-
-    // region viewport and rendering
 
     override fun onSizeChanged(
         width: Int,
@@ -498,25 +406,17 @@ class EditorView(
         appearance.requestWrapColumnsIfNeeded()
     }
 
-    /**
-     * Reloads the visible lines from the Rust session. Called after edits and size
-     * changes, never from `onDraw` or a scroll frame that stays inside the loaded window.
-     *
-     * One `viewport` call fetches the visible rows plus one prefetch screen above and
-     * below (Q-T14-2); each row is laid out once per document version and font (T-0014).
-     */
+    /** Reloads the visible lines after an edit, a caret move or a size change. */
     fun refreshViewport() {
         scroll.refreshViewport()
     }
 
-    // region bottom action bar (T-0028)
-
     fun setShiftSelecting(active: Boolean) = appearance.setShiftSelecting(active)
 
-    /** Bottom-bar Undo: one undo group, then a full refresh (T-0028, E1). */
+    /** Bottom-bar Undo: one undo group, then a full refresh (E1). */
     fun undoBarAction(): Boolean = keyInput.undoBarAction()
 
-    /** Bottom-bar Redo: one redo group, then a full refresh (T-0028, E1). */
+    /** Bottom-bar Redo: one redo group, then a full refresh (E1). */
     fun redoBarAction(): Boolean = keyInput.redoBarAction()
 
     /** Bottom-bar arrow: collapses a selection, then moves by [deltaChars] characters. */
@@ -529,220 +429,15 @@ class EditorView(
         keyInput.moveCaretVerticalBarAction(deltaLines)
     }
 
-    /**
-     * Bottom-bar text (Tab spaces, brackets): one edit at the caret, replacing the
-     * selection, so it is a single undoable step (T-0028, range 3/5).
-     */
+    /** One edit at the caret replacing the selection: a single undoable step (3/5). */
     fun insertTextBarAction(text: String) {
         keyInput.insertTextBarAction(text)
     }
 
-    /**
-     * Bottom-bar Tab button (T-0064): inserts exactly what a hardware Tab inserts.
-     * Goes through [commitText], so a selection is replaced as one undoable step.
-     */
+    /** Exactly what a hardware Tab inserts, through [commitText] (T-0064). */
     fun insertTabBarAction() {
         keyInput.insertTabBarAction()
     }
-
-    // endregion
-
-    /** Line drawn at the top of the viewport; `0` after a document is opened (V9). */
-    val firstVisibleLine: Int
-        get() = layoutController.firstLine
-
-    /** Image-space x offset used by tests and the accessibility scroll description. */
-    internal val scrollXPixels: Float
-        get() = layout.scrollX
-
-    /** Image-space y offset used by tests. */
-    internal val scrollYPixels: Float
-        get() = layout.scrollY
-
-    /** Test hook (T-0030): current `(scrollX, scrollY)` of the wheel and drag tests. */
-    internal fun scrollOffsetsForTest(): Pair<Float, Float> = scrollOffsets()
-
-    /** Test hook (T-0030): how often the view asked the IME to open (U5). */
-    internal fun keyboardShowCountForTest(): Int = input.keyboardShowCount
-
-    /**
-     * Test hook (screenshot fix): plants the IME state read at window focus loss.
-     *
-     * The IME lives in another process, so an instrumented test cannot reliably open or
-     * close it; it plants the state the view would have observed instead.
-     */
-    internal fun recordKeyboardAtWindowFocusLossForTest(open: Boolean) {
-        input.keyboardOpenAtWindowFocusLoss = open
-    }
-
-    /**
-     * Test hook (T-0014): drawable text of [lineIndex]'s first segment when it is drawn.
-     *
-     * Returns `null` for lines outside the drawn rows (including prefetch rows above or
-     * below the viewport), so tests can assert both the drawn content and the range.
-     */
-    internal fun visibleTextAt(lineIndex: Int): String? {
-        val entry = layout.laidOutRows.firstOrNull { it.lineIndex == lineIndex && it.segment == 0 } ?: return null
-        return entry.layout.displayText.takeIf { isRowDrawn(entry.row) }
-    }
-
-    /** Test hook (T-0034): drawable text of visual [row] when it is drawn. */
-    internal fun visibleRowTextAt(row: Int): String? {
-        val entry = layoutController.rowAt(row) ?: return null
-        return entry.layout.displayText.takeIf { isRowDrawn(row) }
-    }
-
-    /** `true` when [row] is inside the painted range (T-0014). */
-    private fun isRowDrawn(row: Int): Boolean {
-        val top = layoutController.firstVisibleRow()
-        return row in top until top + layout.visibleRows + 1
-    }
-
-    /** Test hook (T-0034): total visual rows after soft wrap (equals lines when off). */
-    internal fun visualRowCountForTest(): Int = layout.visualRowCount
-
-    /** Test hook (T-0034): `true` when the wrapped geometry is active. */
-    internal fun softWrapEnabledForTest(): Boolean = layout.softWrapEnabled
-
-    /**
-     * Test hook (T-0034): top edge of [segment] of [line] in content coordinates.
-     *
-     * Returns `null` when the row cannot be resolved.
-     */
-    internal fun rowTopForTest(
-        line: Int,
-        segment: Int = 0,
-    ): Float? = layoutController.rowTop(layoutController.rowForLineSegment(line, segment))
-
-    /** Test hook (T-0014): number of cached line layouts. */
-    internal fun cachedLayoutCount(): Int = layout.layoutCache.size
-
-    /** Test hook (T-0015): tap without synthesizing a MotionEvent. */
-    internal fun moveCaretForTest(
-        x: Float,
-        y: Float,
-    ) {
-        clipboard.dismissSelectionMenu()
-        selection.moveCaretTo(x, y)
-    }
-
-    /** Test hook (T-0015): scroll without synthesizing a MotionEvent. */
-    internal fun scrollContentForTest(
-        dx: Float,
-        dy: Float,
-    ) {
-        scroll.scrollContentBy(dx, dy)
-    }
-
-    /** Test hook (T-0015): maximum horizontal offset. */
-    internal fun maxScrollXPixels(): Float = scroll.maxScrollX()
-
-    /** Test hook (T-0015): maximum vertical offset. */
-    internal fun maxScrollYPixels(): Float = scroll.maxScrollY()
-
-    /** Test hook (T-0015): baseline-to-baseline distance in px. */
-    internal fun lineHeightPx(): Float = paint.lineHeight
-
-    /** Test hook (T-0021): body font size in sp. */
-    internal fun textSizeSpForTest(): Int = paint.textSizeSp
-
-    /** Test hook (T-0021): `true` while the line-number gutter is shown. */
-    internal fun lineNumbersVisibleForTest(): Boolean = paint.lineNumbersVisible
-
-    /** Test hook (T-0021): number of fully visible rows at the current font size. */
-    internal fun visibleRowsForTest(): Int = layout.visibleRows
-
-    /** Test hook (T-0021): width of the gutter in px, `0` while it is hidden. */
-    internal fun gutterWidthPixels(): Float = paint.gutterWidth
-
-    /** Test hook (T-0021): content x where the text starts (padding plus gutter). */
-    internal fun textOriginXPixels(): Float = layoutController.textOriginX()
-
-    /** Test hook (T-0021): cached label of a document line, or `null` outside the drawn range. */
-    internal fun lineNumberLabelForTest(lineIndex: Int): String? = paint.lineNumberLabels.labelAt(lineIndex)
-
-    /** Test hook (T-0015): caret x in view coordinates, or `null` when not loaded. */
-    internal fun caretScreenXPixels(): Float? = layout.caretRect?.let { it.left + paint.caretInset - layout.scrollX }
-
-    // region test hooks (T-0031)
-
-    /** Test hook: a long press without waiting for `GestureDetector`'s timeout. */
-    internal fun longPressForTest(
-        x: Float,
-        y: Float,
-    ) {
-        selection.handleLongPress(x, y)
-    }
-
-    /** Test hook: the selection as Rust currently reports it. */
-    internal fun selectionForTest(): EditorSelectionState = session.selection()
-
-    /** Test hook: `true` while the IME owns a composing span (T-0029, K11). */
-    internal fun isComposingForTest(): Boolean = input.inputHandler.isComposing
-
-    /** Test hook: number of painted highlight rows. */
-    internal fun selectionRowCountForTest(): Int = sel.selectionRows.size
-
-    /** Test hook: kinds of the currently drawn/hit-testable handles, in order. */
-    internal fun handleKindsForTest(): List<SelectionHandleKind> = sel.handleCenters.map { it.kind }
-
-    /** Test hook: content-space handle center for [kind], or `null` when not drawn. */
-    internal fun handleCenterForTest(kind: SelectionHandleKind): SelectionHandleCenter? = sel.handleCenters.firstOrNull { it.kind == kind }
-
-    /** Test hook: screen x where the teardrop is painted and can be grabbed, or `null` when not drawn. */
-    internal fun handleScreenXForTest(kind: SelectionHandleKind): Float? {
-        val handle = sel.handleCenters.firstOrNull { it.kind == kind } ?: return null
-        return SelectionHandleGeometry.drawnCenterX(handle.x, handle.kind, layout.scrollX, width, paint.handleHalfSize) - layout.scrollX
-    }
-
-    /** Test hook: start dragging a handle and follow the finger to (x, y). */
-    internal fun dragHandleForTest(
-        kind: SelectionHandleKind,
-        x: Float,
-        y: Float,
-    ): Boolean {
-        val handle = sel.handleCenters.firstOrNull { it.kind == kind } ?: return false
-        selection.beginHandleDrag(handle, y)
-        selection.trackSelectionDrag(x, y)
-        return true
-    }
-
-    /** Test hook: one more drag frame at screen (x, y). */
-    internal fun dragSelectionToForTest(
-        x: Float,
-        y: Float,
-    ) {
-        selection.trackSelectionDrag(x, y)
-    }
-
-    /** Test hook: end the current selection drag. */
-    internal fun endSelectionDragForTest() {
-        if (sel.selectionDrag != DRAG_NONE) selection.finishSelectionDrag()
-    }
-
-    /** Test hook: `true` while the selection drag owns the touch stream. */
-    internal fun isSelectionDraggingForTest(): Boolean = sel.selectionDrag != DRAG_NONE
-
-    /** Test hook: Copy; `deleteAfterCopy` mirrors Cut. */
-    internal fun copySelectionForTest(deleteAfterCopy: Boolean) {
-        clipboard.copySelection(deleteAfterCopy)
-    }
-
-    /** Test hook: Paste from the primary clipboard. */
-    internal fun pasteForTest() {
-        clipboard.pasteFromClipboard()
-    }
-
-    /** Test hook: `true` while the floating menu is showing. */
-    internal fun isSelectionMenuShowingForTest(): Boolean = selectionMenu.isShowing
-
-    /** Test hook: window view of the floating menu, to replay an outside touch. */
-    internal fun selectionMenuRootViewForTest(): View? = selectionMenu.rootViewForTest()
-
-    /** Test hook: `true` when the menu popup watches outside touches (it must not). */
-    internal fun isSelectionMenuOutsideTouchableForTest(): Boolean = selectionMenu.isOutsideTouchableForTest()
-
-    // endregion
 
     fun onDocumentOpened(
         restoreScrollX: Float = 0f,
@@ -776,6 +471,7 @@ class EditorView(
         y: Float,
     ) = documentBinder.restoreScroll(x, y)
 
+    // Session overrides (T-0084/T-0050): font, gutter, wrapping, Tab and palette.
     fun applySettings(settings: EditorViewSettings) = appearance.applySettings(settings)
 
     fun setSoftTabs(enabled: Boolean) = appearance.setSoftTabs(enabled)
@@ -801,19 +497,4 @@ class EditorView(
 
     /** Public entry point of a completed highlight pass; the renderer owns the body (T-0077). */
     fun applyHighlightedVersion(highlightedVersion: Long) = renderer.applyHighlightedVersion(highlightedVersion)
-
-    /** Test hook (T-0050): the palette currently applied to the view. */
-    internal fun colorsForTest(): EditorColors = paint.colors
-
-    /** Test hook (T-0020): runs painted by the last `onDraw`. */
-    internal fun drawnRunCountForTest(): Int = layout.drawnRunCount
-
-    /** Test hook (T-0020): `highlightedVersion` of the loaded viewport. */
-    internal fun highlightedVersionForTest(): Long = layout.viewportSnapshot?.highlightedVersion ?: 0
-
-    /** Test hook (T-0020): runs of the first loaded row of [lineIndex]. */
-    internal fun highlightRunsForTest(lineIndex: Int): List<HighlightRun> =
-        layout.laidOutRows.firstOrNull { it.lineIndex == lineIndex }?.runs ?: emptyList()
-
-    // endregion
 }

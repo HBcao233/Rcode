@@ -589,16 +589,7 @@ internal class EditorSelectionController(
             val caret = layout.caretRect
             if (caret != null) {
                 val row = geometry.caretRow() ?: ((caret.top - host.paddingTopPx) / paint.lineHeight).roundToInt()
-                layout.scrollY =
-                    EditorScrollGeometry.scrollYToRevealRow(
-                        row = row,
-                        lineHeight = paint.lineHeight,
-                        scrollY = layout.scrollY,
-                        contentHeight = scroll.contentHeight(),
-                    )
-                scroll.clampScrollOffsets()
-                scroll.revealCaretHorizontally()
-                scroll.clampScrollOffsets()
+                scroll.revealCaret(row)
             }
         }
         // Revealing a selection endpoint can move the viewport outside the loaded rows

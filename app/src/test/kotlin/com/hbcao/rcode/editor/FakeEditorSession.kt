@@ -71,6 +71,9 @@ class FakeEditorSession(
     var viewportSpans: List<HighlightSpanState> = emptyList()
     var viewportHighlightedVersion: Long = 0
 
+    /** `(firstLine, maxLines)` of every [viewport] call, in order (T-0085). */
+    val viewportCalls: MutableList<Pair<Int, Int>> = mutableListOf()
+
     override fun text(): String = document
 
     // Test fake: the real decoding (BOM, newline detection, encoding errors) lives in
@@ -403,6 +406,7 @@ class FakeEditorSession(
         firstLine: Int,
         maxLines: Int,
     ): EditorViewportSnapshot {
+        viewportCalls += firstLine to maxLines
         val starts = lineStarts()
         val first = firstLine.coerceIn(0, starts.lastIndex)
         val count = maxLines.coerceAtLeast(1).coerceAtMost(starts.size - first)

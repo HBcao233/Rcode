@@ -239,11 +239,11 @@ M1 欠账（并行，先跑基线）
 #### 4.8 编辑器视图解耦重构（T-0074–T-0085）
 
 - **背景**：`editor/EditorView.kt` 已 3800 行（103 个字段、119 个 `private fun`、21 个 `override`、32 个 test hook）。键盘/IME、鼠标、触摸、选区、滚动、布局、绘制、文档绑定全在一个类里：改任一条输入链路要通读全文件，`T-0073` 这类 IME 缺陷的定位成本也来自这里。
-- **终态**：`EditorView.kt` ≤ 300 行，只保留构造参数、状态持有者的组装、`EditorViewHost` 实现和 21 个 `override`（每个 1–3 行委派）。
+- **终态**：`EditorView.kt` ≤ 500 行（Q-T85-2 修正，原写 300 实测不可达；T-0085 落地为 **500**），只保留构造参数、16 个字段的组装、`EditorViewHost` / `EditorViewport` 实现、一行委派与 9 个 test 访问器。
 - **不做**：不改变任何用户可见行为；不重命名包（仍是 `com.hbcao.rcode.editor`）；不新增依赖；不动 Rust/FFI；不顺手修 `T-0073` 的 IME 缺陷。
 - **约束**：每个任务单独分支（`refactor/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
 - **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
-- **测试欠账（T-0076/T-0077 审查记录）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取；渲染器的版本门控与 run 重建）。T-0075/T-0076/T-0077 按批准结论未新增测试。建议在 T-0085 或单独 `chore` 任务补 `EditorLayoutController` 与 `EditorRenderer` 的假 host 单测。
+- **测试欠账（T-0076/T-0077 审查记录，T-0085 已补齐）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取；渲染器的版本门控与 run 重建）。T-0075/T-0076/T-0077 按批准结论未新增测试；T-0085 按 Q-T85-6 补了 `EditorLayoutControllerTest`（14 例）、`EditorRendererTest`（6 例）与 `FakeEditorViewHost`，并打开 `unitTests.isReturnDefaultValues` 以构造 Android 图形状态。
 - **可见性欠账（T-0079 审查记录；T-0080 按 Q-T80-3 修正）**：
   `EditorScrollController` 的
   `maxScrollX`/`maxScrollY`/`contentHeight`/`clampScrollOffsets`/
@@ -279,7 +279,7 @@ M1 欠账（并行，先跑基线）
 | `EditorKeyInputController.kt` | IME 桥（`commitText` 等）、硬件键分发与快捷键、底栏镜像回调 |
 | `EditorDocumentBinder.kt` | `onDocumentOpened`/`showDocument`/`rebindSession`/`restoreScroll`/组合提交 |
 | `EditorAppearance.kt` | `applySettings`、字号/行号/软换行/Tab/配色 |
-| `EditorViewTestHooks.kt` | 44 个 test-only 成员（41 个方法 + 3 个属性；签名不变，androidTest 直接调用）。不含 `ForTest` 后缀的成员有 10 个，旧计数“32”只统计了带后缀者。 |
+| `EditorViewTestHooks.kt` | 44 个 test-only 成员（41 个方法 + 3 个属性；签名不变，androidTest 直接调用）。T-0085 事实修正：Kotlin 不允许 `internal` 接口成员，改为 `app/src/main/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`（包与 androidTest 同）的 internal 扩展，故不在 `editor/` 目录下。不含 `ForTest` 后缀的成员有 10 个，旧计数“32”只统计了带后缀者。 |
 
 - [x] **T-0074 状态分组与常量抽取（重构 1/12，无行为变化）** - Reviewed by HBcao
   - 范围：新建 `EditorViewState.kt`，把 103 个字段按 5 组（paint / layout / selectionInteraction / pointer / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
@@ -354,13 +354,16 @@ M1 欠账（并行，先跑基线）
   - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
 
 - [ ] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
-  - 任务单：`T-0085-editor-view-finalize.md` - Ready
+  - 任务单：`T-0085-editor-view-finalize.md` - Review
   - 分支：`refactor/t85-editor-finalize`
-  - 范围：44 个 test-only 成员（41 个方法 + 3 个属性）移入
-    `EditorViewTestHooks.kt`，androidTest 调用点不变；视图 KDoc 压缩
-    并把细节移入 `editor/README.md`；收窄 `EditorScrollController`
-    可见性。目标行数见任务单 Q-T85-2（实测 ≤ 300 不可达，推荐
-    ≤ 500）；“32 个 test hook”为过时计数，实测 44 个成员。
+  - 范围：44 个 test-only 成员（41 个方法 + 3 个属性）移出视图
+    （internal 扩展，androidTest 调用点零改动；见任务单“事实修正”）；
+    视图 819 → **500** 行，KDoc 压缩并把细节移入 `editor/README.md`；
+    收窄 `EditorScrollController` 可见性并新增 `revealCaret()`。
+    目标行数见任务单 Q-T85-2（实测 ≤ 300 不可达，改为 ≤ 500）；
+    “32 个 test hook”为过时计数，实测 44 个成员。按 Q-T85-6 补
+    `EditorLayoutControllerTest`/`EditorRendererTest` 共 20 个假 host
+    用例（JVM 535 → 555）。
 
 - [x] **T-0086 修复 main 上 `ThemeLaunchHintTest` / `MainViewModelSettingsTest` 的编译错误（chore）**
   - 验收：`:app:testDebugUnitTest` 全绿；“缺失/损坏回退 SYSTEM”与“写入后可读回”两个语义仍有断言覆盖。
