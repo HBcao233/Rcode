@@ -64,9 +64,9 @@ import android.view.MotionEvent
  * controllers. The observable side effects are unchanged: focus, the IME, the floating
  * menu, scrolling, the selection and the document caret.
  *
- * [finishComposition] and [resetHardwareState] are temporary seams (Q-T82-5): they are
- * the view's IME-composition and hardware-modifier resets, which move to
- * `EditorKeyInputController` in T-0083. Only those two call sites use them.
+ * [finishComposition] and [resetHardwareState] (Q-T82-5, Q-T83-5) are the view's
+ * IME-composition and hardware-modifier resets, wired to the key-input controller since
+ * T-0083. Only those two call sites use them.
  */
 internal class EditorPointerController(
     private val host: EditorViewHost,
@@ -78,9 +78,9 @@ internal class EditorPointerController(
     private val scroll: EditorScrollController,
     private val selection: EditorSelectionController,
     private val clipboard: EditorClipboardController,
-    /** Ends an IME composition before a pointer-driven caret move (T-0083 seam). */
+    /** Ends an IME composition before a pointer-driven caret move (T-0083). */
     private val finishComposition: () -> Unit,
-    /** Drops the bottom bar's hardware modifier/action mirror (T-0083 seam). */
+    /** Drops the bottom bar's hardware modifier/action mirror (T-0083). */
     private val resetHardwareState: () -> Unit,
 ) {
     private val gestureDetector =

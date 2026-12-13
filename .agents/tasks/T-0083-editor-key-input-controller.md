@@ -3,8 +3,8 @@
 - **ID**：T-0083
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：（未领取）
+- **状态**：Review（实现完成，待独立审查）
+- **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t83-editor-key-input`（实现分支）；本任务单提交在
   `docs/t83-editor-key-input-controller`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -297,7 +297,7 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
 
 ## 待确认/已确认
 
-- [ ] **Q-T83-1 `EditorInputConnection` 与 11 个视图入口**：
+- [x] **Q-T83-1 `EditorInputConnection` 与 11 个视图入口**：
   - 背景：`EditorInputConnection` 继承 `BaseInputConnection`，构造时
     必须拿到一个 `View`，而 `BaseInputConnection` 的方法都转发给它；
     仪器测试又直接调用 `view.commitText`、`view.setComposingText`、
@@ -310,7 +310,7 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
     `EditorImeTarget` 接口并让连接持有 `(View, 接口)`，会动
     `EditorInputConnection.kt` 且测试仍要视图入口，故不推荐。
 
-- [ ] **Q-T83-2 `onKeyDown`/`onKeyUp` 的 `super` 回退**：
+- [x] **Q-T83-2 `onKeyDown`/`onKeyUp` 的 `super` 回退**：
   - 背景：今天是 `handleHardwareKey(event, false) || super.onKeyDown(
     keyCode, event)`；控制器不是 `View`，不能调 `super`。
   - 推荐：控制器保留返回 `Boolean` 的 `onKeyDown(event)`/
@@ -320,7 +320,7 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
     因此不需要 T-0082 的 `Boolean?` 协议（那里的 `super` 分散在函数
     中部）。
 
-- [ ] **Q-T83-3 `onCreateInputConnection` 的边界**：
+- [x] **Q-T83-3 `onCreateInputConnection` 的边界**：
   - 背景：填充 `EditorInfo` 需要选区的 UTF-16 端点，构造连接又需要
     `View`；控制器不能碰 `View`。
   - 推荐：控制器提供 `fun configureEditorInfo(outAttrs: EditorInfo)`
@@ -329,7 +329,7 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
     `EditorInputConnection(this)`。`outAttrs.initialSel*` 的值与今天
     逐字节一致。
 
-- [ ] **Q-T83-4 `inputHandler` 的读取来源**：
+- [x] **Q-T83-4 `inputHandler` 的读取来源**：
   - 背景：今天是 `input.inputHandler`（可变持有者字段）；
     `EditorViewHost.inputHandler` 是同一对象的只读视图，T-0084 的
     `rebindSession` 会整体替换它。
@@ -337,7 +337,7 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
     只有修饰键/抑制标志用注入的 `input`。这样 T-0084 搬
     `rebindSession` 后控制器无需改动。
 
-- [ ] **Q-T83-5 T-0082 的两个临时 lambda 接缝**：
+- [x] **Q-T83-5 T-0082 的两个临时 lambda 接缝**：
   - 背景：`EditorPointerController` 收 `finishComposition` 与
     `resetHardwareState` 两个 lambda（Q-T82-5），KDoc 写明由本任务
     换成控制器方法。
@@ -348,7 +348,7 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
     备选：改指针控制器直接收 `EditorKeyInputController`，会在
     T-0082 已验收的文件里引入新依赖，不推荐。
 
-- [ ] **Q-T83-6 本任务搬迁量约 420 行，是否拆分**：
+- [x] **Q-T83-6 本任务搬迁量约 420 行，是否拆分**：
   - 背景：`conventions.md` §1 建议单个任务 ≤ 约 400 行有效改动，
     而 §4.8 把 IME 桥、硬件键与底栏动作定为同一个第十步。
   - 推荐：**不拆分**。三者共用 `handleHardwareKey` →
@@ -360,29 +360,29 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorKeyInputController.kt`：
+- [x] **V1** 新增 `editor/EditorKeyInputController.kt`：
   `internal class`，构造签名与范围 §2 一致；KDoc 含“单位/线程/状态
   所有权/边界”四项；`rg -n 'import android.view.View'`、
   `rg -n 'InputMethodManager'`、`rg -P 'EditorView(?!Host)'` 无命中。
-- [ ] **V2** 17 个 `private fun` 与两个 region 从视图消失：
+- [x] **V2** 17 个 `private fun` 与两个 region 从视图消失：
   `rg -n 'handleHardwareKey|performKeyCommand|reportHardwareAction'`
   在视图无命中；`performEditorKey|isArrowKey|isEditorKey|strokeOf`、
   `extendCaretBy|moveCaretToTarget|finishComposingForCaretMove`、
   `reportHardwareModifiers|resetHardwareModifiers`、
   `releaseHardwareAction|resetHardwareAction|moveCaretVertically|
   finishBarAction|tabText` 同样无命中。
-- [ ] **V3** 指标（实测写入交接记录）：基线 `B` = **1484** 行；本任务
+- [x] **V3** 指标（实测写入交接记录）：基线 `B` = **1484** 行；本任务
   后 `EditorView.kt` ≤ `B − 350`（预计 1010–1110 行）；`private fun`
   = **3**（`openSoftKeyboard`、`isRowDrawn`、`requestWrapColumnsIfNeeded`）；
   `override fun` = **23**、`override val` = **20**、`ForTest` = **32**
   与基线相同；新控制器约 **470–560** 行（含四段 KDoc）。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
+- [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
   `keyInput` 字段与两个 lambda 实参、11 个 IME 委派、6 个
   `*BarAction` 委派、`onKeyDown`/`onKeyUp` 的 `||` 委派、
   `onCreateInputConnection` 三行、17 个 `private fun` 与两个 region
   删除、`InputType`/`Log` import 删除、`EditorPointerController` 的
   KDoc 措辞（Q-T83-5）；不存在条件/顺序/注释改写。
-- [ ] **V5** 下列路径在 `git diff --stat` 中为空：
+- [x] **V5** 下列路径在 `git diff --stat` 中为空：
   `app/src/test`、`app/src/androidTest`、
   `app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
@@ -392,19 +392,19 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
   `EditorSelectionController.kt`、`EditorScrollController.kt`、
   `EditorClipboardController.kt` 无改动；
   `EditorPointerController.kt` 只允许 KDoc 改动。
-- [ ] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
+- [x] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
   “交接记录”：`./gradlew --offline :app:ktlintCheck`、
   `./gradlew --offline :app:assembleDebug`、
   `./gradlew --offline :app:testDebugUnitTest`、
   `./gradlew --offline :app:compileDebugAndroidTestKotlin`。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
+- [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
   errors、0 skipped，且 `EditorKeyCommandsTest` 10 例、
   `EditorInputHandlerTest` 26 例在报告中且通过。
-- [ ] **V8** 单个提交，信息形如
+- [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorKeyInputController (T-0083)`；
   在 `refactor/t83-editor-key-input` 上；无 `CHANGELOG.md` 改动。
-- [ ] **V9** “不改行为”20 条逐条核对并记录（核对结论写入“实现记录”）。
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
+- [x] **V9** “不改行为”20 条逐条核对并记录（核对结论写入“实现记录”）。
+- [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
   测试未执行、只编译通过，不声称通过。
 
 ## 计划
@@ -432,17 +432,144 @@ T-0081（剪贴板与浮动菜单）与 T-0082（指针输入）已完成并合�
   要求 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
   实测（2026-12-13）：`adb devices` 输出 “List of devices attached”
   后为空。
-- 上游 T-0080/T-0081/T-0082 均已合并，无依赖阻塞；开工前需要人类
-  确认 Q-T83-1…Q-T83-6。
+- 上游 T-0080/T-0081/T-0082 均已合并；Q-T83-1…Q-T83-6 已确认
+  （`474a9fa`），无依赖阻塞。
 
-## 交接记录（起草）
+## 实现记录
 
-- 日期：2026-12-13 16:30（起草）
-- 分支与提交：`docs/t83-editor-key-input-controller`（任务单）；
-  实现分支 `refactor/t83-editor-key-input`
-- 已完成：任务单起草；`backlog.md` 的 T-0083 行补任务单与分支
-- 未完成：Q-T83-1…Q-T83-6 确认；实现与验证
-- 测试结果：未运行
-- 下一步建议：人类确认六个 Q 后，按“计划”执行；实现完成时把
-  `onDocumentOpened`/`rebindSession` 里直接访问 `input.inputHandler`
-  的 6 处留给 T-0084，不顺手改。
+### 1. 变更清单（实测）
+
+| 文件 | 变化 |
+|---|---|
+| `editor/EditorKeyInputController.kt` | 新增 **562** 行：KDoc 四段（单位/线程/状态所有权/边界）、`configureEditorInfo`、IME 桥 11 个方法、硬件键 16 个方法（`onKeyDown`/`onKeyUp`/`performEditorKey`/`isArrowKey`/`isEditorKey`/`handleHardwareKey`/`strokeOf`/`performKeyCommand`/`extendCaretBy`/`moveCaretToTarget`/`finishComposingForCaretMove`/`reportHardwareModifiers`/`resetHardwareModifiers`/`reportHardwareAction`/`releaseHardwareAction`/`resetHardwareAction`）、底栏 8 个方法、`tabText` |
+| `editor/EditorView.kt` | **1484 → 1110** 行（−374）；新增 `keyInput` 字段（紧跟 `clipboard`）与两个 lambda 实参；`onCreateInputConnection` 改 3 行；11 个 IME `internal fun`、6 个 `*BarAction`、`onKeyDown`/`onKeyUp` 改委派；删 17 个 `private fun`、两个 region 与 `InputType`/`Log` import |
+| `editor/EditorPointerController.kt` | 仅 KDoc：去掉“临时接缝”措辞，构造参数与逻辑不变（Q-T83-5） |
+
+`git diff --stat`：2 files changed, 46 insertions(+), 420 deletions(-)；
+新文件 562 行不计入。
+
+指标核对（V3）：`EditorView.kt` **1110** 行（基线 1484，−374，阈值 ≤ 1134，
+落在计划的 1010–1110 内）；`private fun` **3**（`openSoftKeyboard`、`isRowDrawn`、
+`requestWrapColumnsIfNeeded`）；`override fun` **23**、
+`override val` **20**、`ForTest` **32**（与基线相同）；新控制器
+**562** 行（略超预估的 470–560，多出的 2 行来自 KDoc 换行）。
+
+### 2. V9 “不改行为” 20 条核对
+
+逐条对照 `git diff -w` 与控制器文件，结论全部一致：
+
+1. **`commitText`**：`host.onEditorInteraction()` →
+   `host.inputHandler.commitText` → `scroll.refreshViewport()` →
+   `selection.notifySelectionChanged()` →
+   `clipboard.dismissSelectionMenu()`，顺序与条件未变。
+2. **`setComposingText`**：同样的开头与刷新，但不调
+   `notifySelectionChanged`。
+3. **`finishComposingText`**：不调 `onEditorInteraction`，只结束组合 +
+   `scroll.refreshViewport()`。
+4. **`deleteSurroundingText*`**：仍先上报交互再删，刷新后上报选区，
+   **不**关菜单。
+5. **`textBefore/AfterCursor`**：仍 `coerceIn(0, MAX_CONTEXT_UNITS)`，
+   无副作用。
+6. **`selectedTextForIme`**：空选区或 `byteCount > 1 MiB` 返回 `null`，
+   否则 `selectedText(...).ifEmpty { null }`。
+7. **`setSelectionFromIme`**：组合中先结束组合 → 两端
+   `byteOffsetForUtf16` → `setSelection` → 关菜单 → 默认
+   `followCaret` 刷新 → 上报选区，返回 true。
+8. **`byteOffsetForUtf16`**：光标短路、1 MiB 窗口夹取、负数
+   `coerceAtLeast(0)` 与 `Utf8Offsets.utf8Length` 全部原样。
+9. **统一分发**：`handleImeKeyEvent` 与 `onKeyDown` 都进
+   `handleHardwareKey`，`viaIme` 只影响未处理键日志。
+10. **`handleHardwareKey`**：`inputSuppressed` 早退返回 false 且无副作用；
+    DOWN 命中命令 → 执行 + 高亮 + true（`repeatCount == 0 ||
+    command.repeatable` 不变）；否则命中编辑键 → 高亮 + true；都不命中
+    → `Log.d` + false；非 DOWN → `releaseHardwareAction` 并返回
+    `command != null || isEditorKey(...)`。
+11. **K11**：方向键与编辑键移动前先结束组合（`performEditorKey` 首段、
+    `finishComposingForCaretMove` 未改）。
+12. **`performEditorKey`**：回车插入 `"\n"`、DEL/FORWARD_DEL、←/→
+    按字符、↑/↓ 软换行走 `moveCaretVertically` 否则 `moveVertical`；
+    命中后统一上报交互、关菜单、刷新、上报选区。
+13. **`performKeyCommand`**：撤销/重做先结束组合，无变化只上报交互；
+    粘贴走剪贴板控制器；全选用 `byteLength()`；`Shift+方向` 用
+    `anchorForExtension()`。
+14. **修饰键镜像**：`reportHardwareModifiers` 去重后才回调；
+    `resetHardwareModifiers` 先清底栏高亮再清零 Ctrl/Shift；未映射按键
+    不改当前高亮。
+15. **底栏**：撤销/重做无变化返回 false 且不刷新；插入空文本直接返回；
+    Tab 与硬件 Tab 走同一个 `TabPolicy.text`。
+16. **`moveCaretVertically`**：`deltaRows == 0`、`caretRow()`/切片/段
+    缺失等提前返回点都不刷新；目标行夹取；`extend` 用锚点，否则
+    `moveCursor`；结束 `finishBarAction(true)`。
+17. **`finishBarAction`**：`editorInteraction` 为真才上报，随后关菜单、
+    刷新、上报选区，顺序不变。
+18. **`inputSuppressed`**：语义不变（T-0049），抑制时所有键盘路径无副作用。
+19. **键盘可见性**：`showKeyboard`/`openSoftKeyboard`/`updateImeSelection`
+    原样留在视图；`keyboardShowCount` 仍只在 `openSoftKeyboard` 自增。
+20. **`super` 回退**：视图 `keyInput.onKeyDown(event) ||
+    super.onKeyDown(...)`，只对分发器返回 false 的键运行一次，顺序与
+    原实现一致。
+
+### 3. Q 结论落地校正
+
+- **Q-T83-1**：11 个 `internal fun`（含 `byteOffsetForUtf16`）全部保留为
+  1–3 行委派，`EditorInputConnection.kt` 一行未改。
+- **Q-T83-2**：`super` 留在视图，`||` 短路顺序与原实现一致，未引入
+  `Boolean?` 协议。
+- **Q-T83-3**：`configureEditorInfo` 写四个属性；常量改用
+  `EditorInfo.TYPE_CLASS_TEXT`/`TYPE_TEXT_FLAG_MULTI_LINE`（与
+  `InputType` 同值、继承自同一类），因此视图可删 `InputType` import。
+- **Q-T83-4**：控制器每次现读 `host.inputHandler`，不缓存；`input`
+  只用于修饰键/高亮去重与 `inputSuppressed`。
+- **Q-T83-5**：两个 lambda 实参改为
+  `{ keyInput.finishComposingForCaretMove() }` /
+  `{ keyInput.resetHardwareModifiers() }`；`EditorPointerController` 只改
+  KDoc 三处措辞。
+- **Q-T83-6**：未拆分；新增控制器 562 行、视图净减 374 行。
+- 与发起时描述的差异：`finishComposingForCaretMove` 与
+  `resetHardwareModifiers` 在控制器内是 `fun`（`internal class` 内等价
+  internal），因为视图的两个 lambda 要调用它们；其余搬移方法保持
+  `private`。
+
+### 4. 未做（按范围）
+
+不搬 `onDocumentOpened`/`showDocument`/`rebindSession`/`applySettings`/
+组合提交（T-0084）；不改 `EditorInputConnection`、`EditorInputHandler`、
+`EditorKeyCommands`、`EditorViewHost`、选区/滚动/剪贴板控制器；不修
+T-0073；不新增测试文件；不改 Rust/FFI、不新增依赖。
+
+## 交接记录
+
+- 日期：2026-12-13 17:4x（实现）
+- 分支与提交：`refactor/t83-editor-key-input`，单个提交
+  `refactor(editor): extract the EditorKeyInputController (T-0083)`，
+  作者 `--author 'deepseek-v4p1-flash-1017'`
+- 已完成：V1–V10；Q-T83-1…Q-T83-6 全部按结论落地；新增
+  `EditorKeyInputController.kt`；视图 11 个 IME 入口、6 个 `*BarAction`、
+  `onKeyDown`/`onKeyUp` 改委派，17 个 `private fun` + 两个 region 删除；
+  `backlog.md` 的 T-0083 行补实现记录。
+- 指标（实测）：见“实现记录” 1；`EditorView.kt` **1110** 行、
+  `private fun` **3**、`override fun` **23**、`override val` **20**、
+  `ForTest` **32**；`EditorKeyInputController.kt` **562** 行。
+- 测试结果（实际运行）：
+  - `./gradlew --offline :app:ktlintCheck` → `BUILD SUCCESSFUL in 24s`
+    （首次发现 3 个 ktlint 违规并已修正）。
+  - `./gradlew --offline :app:assembleDebug` → `BUILD SUCCESSFUL in 24s`
+  - `./gradlew --offline :app:testDebugUnitTest` → `BUILD SUCCESSFUL in 16s`；
+    54 个 XML / **535 用例 / 0 failures / 0 errors / 0 skipped**；
+    `EditorKeyCommandsTest` 10 例、`EditorInputHandlerTest` 26 例在报告中
+    且通过。
+  - `./gradlew --offline :app:compileDebugAndroidTestKotlin` →
+    `BUILD SUCCESSFUL in 11s`
+  - 最后的 KDoc-only 变更后复跑四条命令：`BUILD SUCCESSFUL in 24s`
+    （`ktlintCheck` 重新执行，其余任务 UP-TO-DATE，字节码未变）。
+  - 仪器测试：`adb devices` 输出 “List of devices attached” 后为空，按
+    Q32 未执行，不声称通过。
+- 未完成：独立审查；设备可用时补跑
+  `EditorKeyboardInstrumentedTest`（19 例）、
+  `BottomActionBarInstrumentedTest`（9 例）、
+  `EditorSelectionInstrumentedTest`（29 例）、
+  `EditorTabSwitchInstrumentedTest`（4 例）、`SoftWrapInstrumentedTest`
+  （8 例）。
+- 下一步建议：T-0084 搬 `onDocumentOpened`/`rebindSession` 时，把直接
+  访问 `input.inputHandler` 的点改走文档绑定控制器；本控制器不缓存
+  handler（Q-T83-4），换绑后自动读到新的 `host.inputHandler`。

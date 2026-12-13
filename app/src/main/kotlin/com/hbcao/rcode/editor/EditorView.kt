@@ -2,8 +2,6 @@ package com.hbcao.rcode.editor
 
 import android.content.Context
 import android.graphics.Canvas
-import android.text.InputType
-import android.util.Log
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -211,10 +209,27 @@ class EditorView(
         )
 
     /**
+     * Keyboard and IME controller (T-0083): the `InputConnection` bridge, the hardware key
+     * dispatcher and shortcuts, the bottom-bar modifier/action mirror and the bottom-bar
+     * text and caret actions. `this` and the controllers are only read when a method runs,
+     * never during construction.
+     */
+    private val keyInput: EditorKeyInputController =
+        EditorKeyInputController(
+            host = this,
+            layout = layout,
+            input = input,
+            geometry = layoutController,
+            scroll = scroll,
+            selection = selection,
+            clipboard = clipboard,
+        )
+
+    /**
      * Pointer input controller (T-0082): touch, mouse, wheel, the focus/attach lifecycle and
      * the keyboard-visibility check. `this` and the controllers are only read when a method
-     * runs, never during construction. The two lambdas are the temporary IME-composition and
-     * hardware-modifier seams (Q-T82-5) that `EditorKeyInputController` replaces in T-0083.
+     * runs, never during construction. The two lambdas are the IME-composition and
+     * hardware-modifier hooks of [keyInput] (Q-T82-5, Q-T83-5).
      */
     private val pointerController: EditorPointerController =
         EditorPointerController(
@@ -227,8 +242,8 @@ class EditorView(
             scroll = scroll,
             selection = selection,
             clipboard = clipboard,
-            finishComposition = { finishComposingForCaretMove() },
-            resetHardwareState = { resetHardwareModifiers() },
+            finishComposition = { keyInput.finishComposingForCaretMove() },
+            resetHardwareState = { keyInput.resetHardwareModifiers() },
         )
 
     // region EditorViewHost (T-0075)
@@ -278,11 +293,7 @@ class EditorView(
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
-        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
-        val (start, end) = selection.selectionUtf16()
-        outAttrs.initialSelStart = start
-        outAttrs.initialSelEnd = end
+        keyInput.configureEditorInfo(outAttrs)
         return EditorInputConnection(this)
     }
 
@@ -291,11 +302,7 @@ class EditorView(
         text: String,
         newCursorPosition: Int,
     ) {
-        onEditorInteraction()
-        input.inputHandler.commitText(text, newCursorPosition)
-        refreshViewport()
-        selection.notifySelectionChanged()
-        clipboard.dismissSelectionMenu()
+        keyInput.commitText(text, newCursorPosition)
     }
 
     /** Applies `InputConnection.setComposingText` to the document (replaces a selection). */
@@ -303,16 +310,12 @@ class EditorView(
         text: String,
         newCursorPosition: Int,
     ) {
-        onEditorInteraction()
-        input.inputHandler.setComposingText(text, newCursorPosition)
-        refreshViewport()
-        clipboard.dismissSelectionMenu()
+        keyInput.setComposingText(text, newCursorPosition)
     }
 
     /** Ends composing without changing text. */
     internal fun finishComposingText() {
-        input.inputHandler.finishComposingText()
-        refreshViewport()
+        keyInput.finishComposingText()
     }
 
     /** Applies `InputConnection.deleteSurroundingText` in UTF-16 code units. */
@@ -320,37 +323,25 @@ class EditorView(
         beforeUtf16Units: Int,
         afterUtf16Units: Int,
     ) {
-        onEditorInteraction()
-        input.inputHandler.deleteSurroundingText(beforeUtf16Units, afterUtf16Units)
-        refreshViewport()
-        selection.notifySelectionChanged()
+        keyInput.deleteSurroundingText(beforeUtf16Units, afterUtf16Units)
     }
 
     internal fun deleteSurroundingTextInCodePoints(
         beforeCodePoints: Int,
         afterCodePoints: Int,
     ) {
-        onEditorInteraction()
-        input.inputHandler.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
-        refreshViewport()
-        selection.notifySelectionChanged()
+        keyInput.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
     }
 
-    internal fun textBeforeCursor(maxUtf16Units: Int): CharSequence =
-        session.contextBeforeCursor(maxUtf16Units.coerceIn(0, MAX_CONTEXT_UNITS))
+    internal fun textBeforeCursor(maxUtf16Units: Int): CharSequence = keyInput.textBeforeCursor(maxUtf16Units)
 
-    internal fun textAfterCursor(maxUtf16Units: Int): CharSequence =
-        session.contextAfterCursor(maxUtf16Units.coerceIn(0, MAX_CONTEXT_UNITS))
+    internal fun textAfterCursor(maxUtf16Units: Int): CharSequence = keyInput.textAfterCursor(maxUtf16Units)
 
     /**
      * `InputConnection.getSelectedText`: `null` when nothing is selected or when the
      * selection exceeds the 1 MiB copy cap (Q-T31-6).
      */
-    internal fun selectedTextForIme(): CharSequence? {
-        val state = session.selection()
-        if (state.isEmpty || state.byteCount > EditorSelectionState.MAX_SELECTED_TEXT_BYTES) return null
-        return session.selectedText(EditorSelectionState.MAX_SELECTED_TEXT_BYTES).ifEmpty { null }
-    }
+    internal fun selectedTextForIme(): CharSequence? = keyInput.selectedTextForIme()
 
     /**
      * `InputConnection.setSelection` in UTF-16 code units. Offsets are mapped to
@@ -359,17 +350,7 @@ class EditorView(
     internal fun setSelectionFromIme(
         start: Int,
         end: Int,
-    ): Boolean {
-        if (input.inputHandler.isComposing) input.inputHandler.finishComposingText()
-        val anchor = byteOffsetForUtf16(start)
-        val focus = byteOffsetForUtf16(end)
-        session.setSelection(anchor, focus)
-        clipboard.dismissSelectionMenu()
-        // Reload the snapshot: the caret and selection changed without a version bump.
-        refreshViewport()
-        selection.notifySelectionChanged()
-        return true
-    }
+    ): Boolean = keyInput.setSelectionFromIme(start, end)
 
     /**
      * Byte offset of a UTF-16 document offset, computed from the caret.
@@ -377,315 +358,24 @@ class EditorView(
      * Walking at most [MAX_SELECTION_UTF16_WINDOW] units keeps a huge IME request
      * from copying the document; farther offsets clamp to that window (known limit).
      */
-    internal fun byteOffsetForUtf16(utf16Offset: Int): Int {
-        val caretUtf16 = session.cursorUtf16Offset()
-        val caretByte = session.cursor().byteOffset
-        if (utf16Offset == caretUtf16) return caretByte
-        return if (utf16Offset > caretUtf16) {
-            val window = (utf16Offset - caretUtf16).coerceAtMost(MAX_SELECTION_UTF16_WINDOW)
-            caretByte + Utf8Offsets.utf8Length(session.contextAfterCursor(window))
-        } else {
-            val window = (caretUtf16 - utf16Offset).coerceAtMost(MAX_SELECTION_UTF16_WINDOW)
-            (caretByte - Utf8Offsets.utf8Length(session.contextBeforeCursor(window))).coerceAtLeast(0)
-        }
-    }
+    internal fun byteOffsetForUtf16(utf16Offset: Int): Int = keyInput.byteOffsetForUtf16(utf16Offset)
 
     /**
      * `InputConnection.sendKeyEvent`: the IME can forward hardware keys (Gboard does
      * this for a Bluetooth keyboard), so this path must use the same dispatcher as
      * `onKeyDown` or letters would be dropped (T-0029).
      */
-    internal fun handleImeKeyEvent(event: KeyEvent): Boolean = handleHardwareKey(event, viaIme = true)
-
-    private fun performEditorKey(keyCode: Int): Boolean {
-        if (isArrowKey(keyCode) && input.inputHandler.isComposing) {
-            // Moving away from the composing span ends the IME composition, so the
-            // next input starts a new undo group.
-            input.inputHandler.finishComposingText()
-        }
-        val handled =
-            when (keyCode) {
-                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    input.inputHandler.commitText("\n", 1)
-                    true
-                }
-
-                KeyEvent.KEYCODE_DEL -> {
-                    input.inputHandler.deleteBackward()
-                    true
-                }
-
-                KeyEvent.KEYCODE_FORWARD_DEL -> {
-                    input.inputHandler.deleteForward()
-                    true
-                }
-
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    input.inputHandler.moveHorizontal(-1)
-                    true
-                }
-
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    input.inputHandler.moveHorizontal(1)
-                    true
-                }
-
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (layout.softWrapEnabled) moveCaretVertically(-1, extend = false) else input.inputHandler.moveVertical(-1)
-                    true
-                }
-
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (layout.softWrapEnabled) moveCaretVertically(1, extend = false) else input.inputHandler.moveVertical(1)
-                    true
-                }
-
-                else -> false
-            }
-        if (handled) {
-            onEditorInteraction()
-            clipboard.dismissSelectionMenu()
-            refreshViewport()
-            selection.notifySelectionChanged()
-        }
-        return handled
-    }
-
-    private fun isArrowKey(keyCode: Int): Boolean =
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            -> true
-
-            else -> false
-        }
-
-    private fun isEditorKey(keyCode: Int): Boolean =
-        when (keyCode) {
-            KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_DEL,
-            KeyEvent.KEYCODE_FORWARD_DEL,
-            KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN,
-            -> true
-
-            else -> false
-        }
+    internal fun handleImeKeyEvent(event: KeyEvent): Boolean = keyInput.handleImeKeyEvent(event)
 
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = handleHardwareKey(event, viaIme = false) || super.onKeyDown(keyCode, event)
+    ): Boolean = keyInput.onKeyDown(event) || super.onKeyDown(keyCode, event)
 
     override fun onKeyUp(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = handleHardwareKey(event, viaIme = false) || super.onKeyUp(keyCode, event)
-
-    /**
-     * Single dispatcher for hardware keys, whichever way they arrive (T-0029).
-     *
-     * A physical keyboard usually reaches `onKeyDown`, but an active IME may consume
-     * the keys first and forward them through `InputConnection.sendKeyEvent`; before
-     * this unified path, only the keys that `performEditorKey` knew worked in that
-     * case and letters/symbols disappeared.
-     */
-    private fun handleHardwareKey(
-        event: KeyEvent,
-        viaIme: Boolean,
-    ): Boolean {
-        // T-0049: a covering page owns the input; never edit the hidden document.
-        if (input.inputSuppressed) return false
-        reportHardwareModifiers(event)
-        val command = EditorKeyCommands.commandFor(strokeOf(event))
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            if (command != null) {
-                // Q-T29-4: movement and text repeat while held; shortcuts run once.
-                if (event.repeatCount == 0 || command.repeatable) performKeyCommand(command)
-                reportHardwareAction(event.keyCode, EditorKeyCommands.barItemFor(command))
-                return true
-            }
-            if (performEditorKey(event.keyCode)) {
-                reportHardwareAction(event.keyCode, EditorKeyCommands.barItemForKeyCode(event.keyCode))
-                return true
-            }
-            // Never swallowed silently: this line is what tells a dropped-key bug
-            // (e.g. an unknown key map) apart from a key the platform handles.
-            Log.d(
-                LOG_TAG,
-                "unhandled key: keyCode=${event.keyCode} meta=${event.metaState} " +
-                    "unicode=${event.getUnicodeChar(event.metaState)} fromIme=$viaIme",
-            )
-            return false
-        }
-        // The matching release ends the bottom-bar highlight (T-0033) and consumes the
-        // release of every key whose press was consumed, so keyboards never see an
-        // unbalanced pair (the command is not executed again here).
-        releaseHardwareAction(event.keyCode)
-        return command != null || isEditorKey(event.keyCode)
-    }
-
-    /** Platform-neutral view of [event] for [EditorKeyCommands] (T-0029). */
-    private fun strokeOf(event: KeyEvent) =
-        EditorKeyStroke(
-            keyCode = event.keyCode,
-            ctrl = event.isCtrlPressed,
-            shift = event.isShiftPressed,
-            alt = event.isAltPressed,
-            meta = event.isMetaPressed,
-            unicodeChar = event.getUnicodeChar(event.metaState),
-            repeatCount = event.repeatCount,
-        )
-
-    /**
-     * Runs a hardware-keyboard command (T-0029). Commands share the bottom bar's
-     * refresh path: the Rust session stays authoritative, cursor-only changes do
-     * not touch the document version, and input releases the bottom-bar Ctrl.
-     */
-    private fun performKeyCommand(command: EditorKeyCommand) {
-        when (command) {
-            is EditorKeyCommand.InsertText -> commitText(command.text, 1)
-
-            EditorKeyCommand.Tab -> commitText(tabText(), 1)
-
-            EditorKeyCommand.Save -> onSaveRequested()
-
-            EditorKeyCommand.Undo,
-            EditorKeyCommand.Redo,
-            -> {
-                finishComposingForCaretMove()
-                val changed =
-                    if (command == EditorKeyCommand.Undo) session.undo() != null else session.redo() != null
-                // A no-op undo/redo must not reload the viewport (K3).
-                if (changed) finishBarAction(editorInteraction = true) else onEditorInteraction()
-            }
-
-            EditorKeyCommand.Copy -> {
-                onEditorInteraction()
-                clipboard.copySelection(deleteAfterCopy = false)
-            }
-
-            EditorKeyCommand.Cut -> {
-                onEditorInteraction()
-                clipboard.copySelection(deleteAfterCopy = true)
-            }
-
-            EditorKeyCommand.Paste -> {
-                onEditorInteraction()
-                clipboard.pasteFromClipboard()
-            }
-
-            EditorKeyCommand.SelectAll -> {
-                finishComposingForCaretMove()
-                // K5: one byte-length query, never the document text.
-                session.setSelection(0, session.byteLength())
-                finishBarAction(editorInteraction = true)
-            }
-
-            is EditorKeyCommand.MoveHorizontal -> extendCaretBy { session.moveCursorHorizontal(command.delta) }
-
-            is EditorKeyCommand.MoveVertical ->
-                if (layout.softWrapEnabled) {
-                    moveCaretVertically(command.deltaLines, command.extend)
-                } else {
-                    extendCaretBy { session.moveCursorVertical(command.deltaLines) }
-                }
-
-            is EditorKeyCommand.GoToLineEdge -> {
-                moveCaretToTarget(command.extend) {
-                    session.lineEdgeOffset(session.cursor().byteOffset, command.edge)
-                }
-            }
-
-            is EditorKeyCommand.GoToDocumentEdge -> {
-                moveCaretToTarget(command.extend) {
-                    if (command.toEnd) session.byteLength() else 0
-                }
-            }
-        }
-    }
-
-    /** `Shift+arrow`: keeps the current anchor and moves the focus (K9). */
-    private fun extendCaretBy(move: () -> Unit) {
-        finishComposingForCaretMove()
-        val anchor = selection.anchorForExtension()
-        move()
-        session.setSelection(anchor, session.cursor().byteOffset)
-        finishBarAction(editorInteraction = true)
-    }
-
-    /** `HOME`/`END` and their document variants, with or without `Shift` (K6–K8). */
-    private fun moveCaretToTarget(
-        extend: Boolean,
-        target: () -> Int,
-    ) {
-        finishComposingForCaretMove()
-        val anchor = if (extend) selection.anchorForExtension() else 0
-        val offset = target()
-        if (extend) session.setSelection(anchor, offset) else session.moveCursor(offset)
-        finishBarAction(editorInteraction = true)
-    }
-
-    /** K11: a caret move or edit ends an IME composition first. */
-    private fun finishComposingForCaretMove() {
-        if (input.inputHandler.isComposing) input.inputHandler.finishComposingText()
-    }
-
-    // region hardware modifier mirroring (Q-T29-5)
-
-    private fun reportHardwareModifiers(event: KeyEvent) {
-        val ctrl = event.isCtrlPressed
-        val shift = event.isShiftPressed
-        if (ctrl == input.reportedCtrl && shift == input.reportedShift) return
-        input.reportedCtrl = ctrl
-        input.reportedShift = shift
-        onHardwareModifiersChanged(ctrl, shift)
-    }
-
-    private fun resetHardwareModifiers() {
-        resetHardwareAction()
-        if (!input.reportedCtrl && !input.reportedShift) return
-        input.reportedCtrl = false
-        input.reportedShift = false
-        onHardwareModifiersChanged(false, false)
-    }
-
-    // endregion
-
-    // region hardware action highlight (T-0033)
-
-    /**
-     * Lights [item] for [keyCode] (T-0033). Unmapped keys leave the current
-     * highlight alone: a still-held arrow followed by a letter keeps the arrow lit.
-     */
-    private fun reportHardwareAction(
-        keyCode: Int,
-        item: ActionBarItemId?,
-    ) {
-        if (item == null) return
-        input.reportedBarKeyCode = keyCode
-        onHardwareActionChanged(item)
-    }
-
-    private fun releaseHardwareAction(keyCode: Int) {
-        if (input.reportedBarKeyCode != keyCode) return
-        input.reportedBarKeyCode = null
-        onHardwareActionChanged(null)
-    }
-
-    /** Focus loss / detach: nothing can still be held, so stop lighting the bar. */
-    private fun resetHardwareAction() {
-        if (input.reportedBarKeyCode == null) return
-        input.reportedBarKeyCode = null
-        onHardwareActionChanged(null)
-    }
-
-    // endregion
+    ): Boolean = keyInput.onKeyUp(event) || super.onKeyUp(keyCode, event)
 
     override fun onTouchEvent(event: MotionEvent): Boolean = pointerController.onTouchEvent(event) ?: super.onTouchEvent(event)
 
@@ -805,71 +495,19 @@ class EditorView(
     }
 
     /** Bottom-bar Undo: one undo group, then a full refresh (T-0028, E1). */
-    fun undoBarAction(): Boolean {
-        if (session.undo() == null) return false
-        finishBarAction(editorInteraction = false)
-        return true
-    }
+    fun undoBarAction(): Boolean = keyInput.undoBarAction()
 
     /** Bottom-bar Redo: one redo group, then a full refresh (T-0028, E1). */
-    fun redoBarAction(): Boolean {
-        if (session.redo() == null) return false
-        finishBarAction(editorInteraction = false)
-        return true
-    }
+    fun redoBarAction(): Boolean = keyInput.redoBarAction()
 
     /** Bottom-bar arrow: collapses a selection, then moves by [deltaChars] characters. */
     fun moveCaretHorizontalBarAction(deltaChars: Int) {
-        input.inputHandler.moveHorizontal(deltaChars)
-        finishBarAction(editorInteraction = true)
+        keyInput.moveCaretHorizontalBarAction(deltaChars)
     }
 
     /** Bottom-bar arrow: collapses a selection, then moves by [deltaLines] rows. */
     fun moveCaretVerticalBarAction(deltaLines: Int) {
-        if (layout.softWrapEnabled) {
-            moveCaretVertically(deltaLines, extend = false)
-            finishBarAction(editorInteraction = true)
-            return
-        }
-        input.inputHandler.moveVertical(deltaLines)
-        finishBarAction(editorInteraction = true)
-    }
-
-    /**
-     * Moves the caret by [deltaRows] visual rows, keeping the caret's x (Q-T34-3).
-     *
-     * The target row is resolved through the Rust index, so a wrapped line maps to the
-     * segment the user actually sees; a target segment narrower than the caret's x puts
-     * the caret at its end. With [extend] the selection anchor stays fixed.
-     */
-    private fun moveCaretVertically(
-        deltaRows: Int,
-        extend: Boolean,
-    ) {
-        if (deltaRows == 0) return
-        finishComposingForCaretMove()
-        val caret = layoutController.caretRow() ?: return
-        val targetRow = (caret + deltaRows).coerceIn(0, (layout.visualRowCount - 1).coerceAtLeast(0))
-        if (targetRow == caret) {
-            finishBarAction(editorInteraction = true)
-            return
-        }
-        val caretX = layout.caretRect?.left ?: layoutController.textOriginX()
-        val location = session.lineAtVisualRow(targetRow)
-        val line = layoutController.sliceForLine(location.line) ?: return
-        val (base, segments) = layoutController.segmentsFrom(line, location.segment)
-        val segment = segments.getOrNull((location.segment - base).coerceAtLeast(0)) ?: return
-        val layout = layoutController.segmentLayout(line, segment)
-        val indexInSegment = layout.textIndexForX(caretX - layoutController.textOriginX())
-        val utf16 = segment.startUtf16 + indexInSegment
-        val byte = line.startByte + Utf8Offsets.utf8Length(line.text.substring(0, utf16.coerceIn(0, line.text.length)))
-        if (extend) {
-            val anchor = selection.anchorForExtension()
-            session.setSelection(anchor, byte)
-        } else {
-            session.moveCursor(byte)
-        }
-        finishBarAction(editorInteraction = true)
+        keyInput.moveCaretVerticalBarAction(deltaLines)
     }
 
     /**
@@ -877,8 +515,7 @@ class EditorView(
      * selection, so it is a single undoable step (T-0028, range 3/5).
      */
     fun insertTextBarAction(text: String) {
-        if (text.isEmpty()) return
-        commitText(text, 1)
+        keyInput.insertTextBarAction(text)
     }
 
     /**
@@ -886,15 +523,7 @@ class EditorView(
      * Goes through [commitText], so a selection is replaced as one undoable step.
      */
     fun insertTabBarAction() {
-        commitText(tabText(), 1)
-    }
-
-    /** Refreshes text, caret, selection and the IME after a bar action (T-0028). */
-    private fun finishBarAction(editorInteraction: Boolean) {
-        if (editorInteraction) onEditorInteraction()
-        clipboard.dismissSelectionMenu()
-        refreshViewport()
-        selection.notifySelectionChanged()
+        keyInput.insertTabBarAction()
     }
 
     // endregion
@@ -1314,9 +943,6 @@ class EditorView(
         layout.tabWidth = installed
         invalidateAll()
     }
-
-    /** Text one Tab key or the bottom-bar Tab button inserts (ADR-0007). */
-    private fun tabText(): String = TabPolicy.text(layout.softTabs, layout.requestedTabWidth)
 
     /**
      * Turns soft wrap on or off (T-0034, Q7, Q-T34-6).

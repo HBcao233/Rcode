@@ -334,11 +334,15 @@ M1 欠账（并行，先跑基线）
 
 - [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**
   （依赖 T-0080、T-0081、T-0082）
-  - 任务单 `T-0083-editor-key-input-controller.md` - Ready
+  - 任务单 `T-0083-editor-key-input-controller.md` - Review
   - 分支 `refactor/t83-editor-key-input`
   - 范围：搬 IME 桥与 `EditorInfo` 填充、硬件键分发与快捷键、
     修饰键/底栏高亮镜像、底栏文本与光标动作（约 420 行）；
     `showKeyboard`/`updateImeSelection` 留作 host 实现。
+  - 实现记录：`EditorView.kt` 1484 → **1110** 行（−374）、新增控制器
+    **562** 行；`private fun` 20 → **3**；`override fun` / `override val` /
+    `ForTest` 与基线相同（23 / 20 / 32）；两个临时 lambda 换成
+    `EditorKeyInputController` 的方法（Q-T83-5）。
 
 - [ ] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
   - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
