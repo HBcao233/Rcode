@@ -294,6 +294,7 @@ M1 欠账（并行，先跑基线）
 - **约束**：每个任务单独分支（`refactor/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
 - **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
 - **测试欠账（T-0076/T-0077 审查记录）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取；渲染器的版本门控与 run 重建）。T-0075/T-0076/T-0077 按批准结论未新增测试。建议在 T-0085 或单独 `chore` 任务补 `EditorLayoutController` 与 `EditorRenderer` 的假 host 单测。
+- **可见性欠账（T-0079 审查记录）**：`EditorScrollController` 的 `maxScrollX`/`maxScrollY`/`contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 暂为 public，因为它们要服务于搬运范围之外的现存调用点（`EditorView` 的 `onFling`、`refreshSelectionVisual`、测试钩子，以及 `EditorLayoutController` 的 `clampScrollOffsets` 回调）；搬它们的人不能改语句，否则违反“逐字搬移”。收口：T-0080 搬 `refreshSelectionVisual` 与边缘自动滚动后，`contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 可收为 `private`；T-0082 搬 `onFling` 后，`maxScrollX`/`maxScrollY` 可收为 `private`。T-0085 复核 `EditorScrollController` 不再有超出 `EditorView` 所需的 public 成员。
 - **目标结构**（最终文件，均在同包）：
 
 | 文件 | 职责 |
@@ -432,7 +433,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
-  - 范围：`EditorView.kt` 删除全部已迁出的 `private fun`，21 个 `override` 改成 1–3 行委派；32 个 test hook 搬到 `EditorViewTestHooks.kt`（签名不变）；新增 `editor/README.md`（职责、状态所有权、控制器边界、绘制约束）；核对 `EditorView.kt` ≤ 300 行、`wc -l` 与 `rg -c 'private fun'` 结果写入任务单。
+  - 范围：`EditorView.kt` 删除全部已迁出的 `private fun`，21 个 `override` 改成 1–3 行委派；32 个 test hook 搬到 `EditorViewTestHooks.kt`（签名不变）；新增 `editor/README.md`（职责、状态所有权、控制器边界、绘制约束）；核对 `EditorView.kt` ≤ 300 行、`wc -l` 与 `rg -c 'private fun'` 结果写入任务单；复核 §4.8 “可见性欠账”，把 `EditorScrollController` 中只服务 `EditorView` 的成员收为 `private`。
   - 验收：`./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 通过；instrumented 测试清单在设备可用时全跑、无设备时记 Q32；`EditorView` 不再出现布局/绘制/手势实现代码。
   - 相关 skill：editor-rendering、testing-qa、task-handoff
 

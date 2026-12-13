@@ -162,8 +162,8 @@ internal class EditorScrollController(
      * Starts a scrollbar drag when [x] / [y] lands on a bar; returns whether it did.
      *
      * The visible bar is [scrollBarThickness] wide, but the touch target next to the edge
-     * is [scrollBarTouchWidth] so it can actually be grabbed with a finger. Touching the track away from the thumb centers the thumb
-     * there before dragging.
+     * is [scrollBarTouchWidth] so it can actually be grabbed with a finger. Touching the
+     * track away from the thumb centers the thumb there before dragging.
      */
     fun beginScrollBarDrag(
         x: Float,

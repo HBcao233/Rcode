@@ -11,8 +11,10 @@ import kotlin.math.roundToInt
  * This controller owns the transitions of the loaded rows: it fetches the three-screen
  * window from the session, lays out each row through the layout cache, derives the
  * caret rectangle and IME composing underlines, and keeps the line-number labels and
- * the gutter width in step with the loaded lines. Scrolling, hit testing, selection and
- * drawing stay with the view and read these results.
+ * the gutter width in step with the loaded lines. Scrolling, hit testing and drawing
+ * read these results from [EditorScrollController], [EditorHitTester] and
+ * [EditorRenderer] (T-0077, T-0078, T-0079); selection stays with the view until
+ * T-0080.
  *
  * **Units**
  * - Every coordinate is in *content* coordinates: the scroll offsets (`scrollX`,
@@ -29,9 +31,10 @@ import kotlin.math.roundToInt
  *
  * **State ownership**
  * [paint] and [layout] are created by the view and injected here; the controller reads
- * and writes their fields but never creates or replaces them. [documentId] and
- * [clampScrollOffsets] are callbacks into the view. [onCaretGeometryChanged] is called
- * after the caret geometry is stored, so the view can refresh the selection.
+ * and writes their fields but never creates or replaces them. [documentId] is a
+ * callback into the view and [clampScrollOffsets] one into [EditorScrollController];
+ * [onCaretGeometryChanged] is called after the caret geometry is stored, so the view
+ * can refresh the selection.
  *
  * **Boundaries**
  * This file must not import `android.view.View` and must not refer to the view class.
