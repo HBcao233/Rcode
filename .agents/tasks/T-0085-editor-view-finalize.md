@@ -3,7 +3,7 @@
 - **ID**：T-0085
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Pending
+- **状态**：Ready
 - **负责人**：未领取
 - **分支**：`refactor/t85-editor-finalize`（计划）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -145,11 +145,11 @@ T-0074…T-0084 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 
 ## 待确认/已确认
 
-- [ ] **Q-T85-1 test hook 的归位方式**：
+- [x] **Q-T85-1 test hook 的归位方式**：
   - 背景：44 个成员分布在 androidTest 的 10 个文件中，以
     `view.colorsForTest()` 形式调用；§4.8 要求“签名不变，
     androidTest 直接调用”。
-  - 推荐 A：新增
+  - 新增
     `interface EditorViewTestHooks`（同包），44 个成员作为带默认实现
     的成员搬入，**全部声明为 `internal`**；接口声明 10 个 `internal`
     抽象属性（`paintForTests`、`layoutForTests`、
@@ -161,81 +161,57 @@ T-0074…T-0084 已完成：字段分组、`EditorViewHost` 接缝、布局、�
     所以用“public 接口 + internal 成员”保持模块外不可调用。继承
     成员不需要 import，androidTest 零改动；`internal` 成员对
     androidTest 可见（现有 `internal` 成员已被调用）。
-  - 备选 A2：把 `EditorView` 与接口都改成 `internal`（全仓库单模块，
-    androidTest 有 friend 访问）；少一个公开类型，但改了视图可见性。
-  - 备选 B：同包的 `internal fun EditorView.xyzForTest()` 扩展函数；
-    需要在 10 个 androidTest 文件补 `import`（调用表达式不变），
-    视图侧只需把 10 个字段改 `internal`，外表面更小。
-  - 备选 C：保留成员、方法体委托到新类；仍有 44×2 行，达不到行数
-    目标。不推荐。
 
-- [ ] **Q-T85-2 `EditorView.kt` 的目标行数**：
+- [x] **Q-T85-2 `EditorView.kt` 的目标行数**：
   - 背景：§4.8 终态写“≤ 300 行”。实测当前 819 行；去掉注释与空行
     为 436 行，其中 44 个 hook 占 144 行。移出 hook 后非空约 292 行，
     加空行与保留的 KDoc 约 620 行。即使删掉全部 KDoc 与空行也刚好
     ≈ 300，且仍需保留 46 个 `override`、11 个 IME 委派与 16 个字段
     （5 个状态持有者 + 11 个控制器）。300 行不可达。
-  - 推荐：目标改为 **≤ 500 行**。可达路径：hook 移出（−200）、
+  - 目标改为 **≤ 500 行**。可达路径：hook 移出（−200）、
     字段/控制器 KDoc 压缩（−70~100）、类头与 IME 段 KDoc 压缩
     （−40~50），预计 460–520；V3 写入实测值。
-  - 备选：维持 ≤ 300，需删掉全部 KDoc/空行，并把 11 个 IME 委派改为
-    `EditorInputConnection` 直连 `EditorKeyInputController`、公开
-    setter 改由调用方持有控制器；改动面扩大到 `ui/`，文档全丢。
-    不推荐。
 
-- [ ] **Q-T85-3 测试专用属性是否一并移出**：
+- [x] **Q-T85-3 测试专用属性是否一并移出**：
   - 背景：`firstVisibleLine` 是 public val，`scrollXPixels`/
     `scrollYPixels` 是 internal val，三者只被 androidTest 使用
     （`rg` 在 `app/src/main` 除视图外 0 命中）。
-  - 推荐：三者一并移入 hooks 接口；`firstVisibleLine` 的有效可见性
+  - 三者一并移入 hooks 接口；`firstVisibleLine` 的有效可见性
     降为 internal。调用点不变。
-  - 备选：保留 `firstVisibleLine` 在视图（3 行），因为它曾被文档描述
-    为无障碍滚动描述的输入（当前无使用者）。
 
-- [ ] **Q-T85-4 `EditorScrollController` 可见性收窄口径**：
+- [x] **Q-T85-4 `EditorScrollController` 可见性收窄口径**：
   - 背景（§4.8 可见性欠账）：`contentHeight`/`clampScrollOffsets`/
     `revealCaretHorizontally` 被 `EditorSelectionController` 与布局
     回调使用；`maxScrollX`/`maxScrollY` 只被视图 hooks 与类内使用。
-  - 推荐：在滚动控制器内新增 `fun revealCaret()`（依次
+  - 在滚动控制器内新增 `fun revealCaret()`（依次
     `contentHeight()`、`clampScrollOffsets()`、`revealCaretHorizontally()`、
     `clampScrollOffsets()`，与今天 `refreshSelectionVisual` 的四行等价），
     选区控制器改调它；`contentHeight`/`revealCaretHorizontally` 收
     private；`clampScrollOffsets` 留 internal（视图构造给布局控制器的
     lambda 仍调用）；`maxScrollX`/`maxScrollY` 收 internal。其余成员
     去 `public`（类已是 `internal`）。
-  - 备选：布局控制器的 `clampScrollOffsets` lambda 改成
-    `onWindowChanged`，由控制器自己注册回调；会把构造顺序约束扩散到
-    布局控制器，收益只是把 `clampScrollOffsets` 也收 private。
-  - 需同时确认：允许把 T-0080“逐字搬移”的选区控制器改动 4 行 →
+  - 允许把 T-0080“逐字搬移”的选区控制器改动 4 行 →
     1 行（行为等价，V9 需逐条说明）。
 
-- [ ] **Q-T85-5 `applyHighlightedVersion` 的归宿**：
+- [x] **Q-T85-5 `applyHighlightedVersion` 的归宿**：
   - 背景：`MainScreen.kt:478` 调用 `EditorView.applyHighlightedVersion`
     （T-0084 备注留给本任务）。
-  - 推荐：保留为 1 行委派（`renderer.applyHighlightedVersion`），
+  - 保留为 1 行委派（`renderer.applyHighlightedVersion`），
     在 README 标注“高亮完成的唯一公共入口”；不把 `EditorRenderer`
     暴露给 `ui/`。
-  - 备选：让 `MainScreen` 直接调用渲染器；需要把 renderer 提升为视图
-    公开属性，破坏封装，不推荐。
 
-- [ ] **Q-T85-6 假 host 单测（`EditorLayoutController`/
+- [x] **Q-T85-6 假 host 单测（`EditorLayoutController`/
   `EditorRenderer`）是否并入**：
-  - 背景：§4.8“测试欠账”建议在 T-0085 或单独 `chore` 任务补。
-  - 推荐：另立 `chore` 任务（本任务已有约 250 行搬移 + README，
-    且 §4.8 约定本系列“不新增测试”）；本任务行只登记该欠账。
-  - 备选：并入本任务，新增两个假 host 单测（约 +200 行）、JVM 用例
-    数上升；需要人类同意扩大范围。
+  - 并入本任务，新增两个假 host 单测（约 +200 行）、JVM 用例
+    数上升。
 
-- [ ] **Q-T85-7 视图剩余 `private fun` 的处置**：
+- [x] **Q-T85-7 视图剩余 `private fun` 的处置**：
   - 背景：`isRowDrawn` 只服务两个 hook，可以进 hooks 文件；
     `openSoftKeyboard` 是 `showKeyboard()`（host 成员）的实现，必须
     接触 `InputMethodManager` 与 `View`。
-  - 推荐：`isRowDrawn` 移入 hooks 文件（带默认实现的私有成员，Kotlin
+  - `isRowDrawn` 移入 hooks 文件（带默认实现的私有成员，Kotlin
     2.2 支持）；视图保留 `openSoftKeyboard` 一个 `private fun`，
     V2 写“private fun = 1”。不新增 host 原语。
-  - 备选：给 `EditorViewHost` 加 `showSoftInput()` 原语并把 5 行搬进
-    指针/键盘控制器，`private fun = 0`；但会改 host 接口并挪动 IME
-    行为，收益仅 5 行。
 
 ## 验收标准
 
@@ -302,7 +278,6 @@ T-0074…T-0084 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；只要求
   `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-- **起草时 Q-T85-1…7 待确认**：状态为 Pending，确认后才能领取。
 
 ## 交接记录
 
@@ -311,5 +286,4 @@ T-0074…T-0084 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 - 已完成：任务单起草；`backlog.md` §4.8 条目更新
 - 未完成：全部实现
 - 测试结果：未运行
-- 下一步建议：人类先回答 Q-T85-1、Q-T85-2（其余可随实现确认），
-  再把状态改为 Ready
+- 下一步建议：由实现 agent 进行实现
