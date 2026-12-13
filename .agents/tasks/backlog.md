@@ -344,10 +344,13 @@ M1 欠账（并行，先跑基线）
     `ForTest` 与基线相同（23 / 20 / 32）；两个临时 lambda 换成
     `EditorKeyInputController` 的方法（Q-T83-5）。
 
-- [ ] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
-  - 任务单：`T-0084-editor-document-binder-appearance.md` - Ready
+- [x] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
+  - 任务单：`T-0084-editor-document-binder-appearance.md` - Review
   - 分支：`refactor/t84-editor-binder-appearance`
-  - 范围：搬文档绑定（`onDocumentOpened`/`showDocument`/`rebindSession`/组合提交/滚动偏移）与外观设置（`applySettings` 一链/`setColors`/`invalidateAll`/`setShiftSelecting`），并给 `EditorViewHost` 补三个平台成员。
+  - 范围：搬文档绑定（`onDocumentOpened`/`showDocument`/`rebindSession`/组合提交/滚动偏移）与外观设置（`applySettings` 一链/`setColors`/`invalidateAll`/`setShiftSelecting`），并给 `EditorViewHost` 补三个平台成员（`restartInput`/`setHostBackgroundColor`/`spToPx`）。
+  - 实现记录：`EditorView.kt` 1110 → **819** 行（−291）、新增两个控制器
+    **513** 行；`private fun` 3 → **2**；`override fun` 23 → **26**
+    （+3 = 三个新 host 成员）；`override val` 20、`ForTest` 32 不变。
   - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
 
 - [ ] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）

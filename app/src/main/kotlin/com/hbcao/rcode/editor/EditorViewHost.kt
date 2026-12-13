@@ -34,8 +34,10 @@ import com.hbcao.rcode.state.ActionBarItemId
  *
  * - Every member ending in `Px` ([widthPx], [heightPx], [paddingLeftPx] …) is a raw
  *   device-pixel value, exactly like the corresponding `View` getter (no dp rounding).
- * - [density] is the display density multiplier (`px = dp * density`); it is the only
- *   conversion this interface exposes.
+ * - [density] is the display density multiplier (`px = dp * density`) and [spToPx] is
+ *   the scale-independent one (`px = sp * scaledDensity`, via
+ *   `TypedValue.applyDimension`); they are the only two conversions this interface
+ *   exposes (T-0084).
  * - The pixel offsets, byte offsets and text sizes that are not part of this interface
  *   keep the units of the code that owns them ([EditorLayoutState] and the Rust
  *   session); nothing here changes them.
@@ -52,8 +54,8 @@ import com.hbcao.rcode.state.ActionBarItemId
  *
  * [session] and [inputHandler] belong to the document/tab that is currently bound: a
  * tab switch replaces both (T-0037/T-0084). They are **read-only** here. The only write
- * path is `EditorViewport.rebindSession`, which swaps them as a pair and commits any
- * composition on the old session first. A controller must read them on each use and
+ * path is `EditorDocumentBinder.rebindSession`, which swaps them as a pair and commits
+ * any composition on the old session first. A controller must read them on each use and
  * must not cache them across a hand-over.
  */
 interface EditorViewHost {
@@ -180,6 +182,33 @@ interface EditorViewHost {
         startUtf16: Int,
         endUtf16: Int,
     )
+
+    /**
+     * Asks the IME to forget its cached text and query the host again
+     * (`InputMethodManager.restartInput`).
+     *
+     * Used by `EditorDocumentBinder.onDocumentOpened` after the session and the document
+     * changed (T-0084): the composing range, the surrounding text and the selection all
+     * became stale, so the IME must read them from the new session.
+     */
+    fun restartInput()
+
+    /**
+     * Sets the host's own background colour (a raw ARGB `Int`, as
+     * `View.setBackgroundColor` takes it).
+     *
+     * Only the theme switch uses it (`EditorAppearance.setColors`, T-0084); it never
+     * touches the paints or the document.
+     */
+    fun setHostBackgroundColor(color: Int)
+
+    /**
+     * Converts a scale-independent pixel size to raw device pixels
+     * (`TypedValue.applyDimension(COMPLEX_UNIT_SP, …)`), the same value `View.sp` returns.
+     *
+     * Body and gutter font sizes are sp values; the paints need pixels (T-0084).
+     */
+    fun spToPx(value: Float): Float
 
     /**
      * Writes the visible window frame into [outRect] in screen coordinates

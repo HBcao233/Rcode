@@ -42,7 +42,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
  * scrolls the viewport. Touch sources keep the original gesture chain untouched.
  *
  * Since T-0021 the body font size and the optional line-number gutter are session
- * settings ([applySettings]): the text area starts at [textOriginX] instead of the
+ * settings ([EditorAppearance]): the text area starts at [textOriginX] instead of the
  * view padding, so every coordinate conversion goes through it.
  *
  * Since T-0035 the content is clipped at [textOriginX] and the line numbers are drawn
@@ -76,17 +76,14 @@ class EditorView(
      *
      * The view owns the `Paint` metrics, so it computes the column count; the
      * receiver rebuilds the Rust index off the UI thread and publishes the installed
-     * value back through [applySettings]. `0` turns wrapping off.
+     * value back through [EditorAppearance]. `0` turns wrapping off.
      */
     override val onWrapColumnsRequested: (Int) -> Unit = {},
 ) : View(context),
     EditorViewport,
     EditorViewHost {
-    /** Backing field of [session]; written only by [rebindSession] (T-0075, Q-T75-3). */
-    private var boundSession: EditorSessionApi = session
-
-    /** Editing session of the active tab; replaced by [rebindSession] on a tab switch. */
-    override val session: EditorSessionApi get() = boundSession
+    /** Editing session of the active tab; replaced on a tab switch by [EditorDocumentBinder]. */
+    override val session: EditorSessionApi get() = documentBinder.session
 
     /**
      * Per-view state (T-0074): paints and metrics, viewport/layout, selection
@@ -110,7 +107,7 @@ class EditorView(
             host = this,
             paint = paint,
             layout = layout,
-            documentId = { documentId },
+            documentId = { documentBinder.documentId },
             clampScrollOffsets = { scroll.clampScrollOffsets() },
             onCaretGeometryChanged = { snapshot -> selection.onCaretGeometryChanged(snapshot) },
         )
@@ -246,6 +243,36 @@ class EditorView(
             resetHardwareState = { keyInput.resetHardwareModifiers() },
         )
 
+    /** Appearance controller (T-0084): font size, line numbers, Tab, soft wrap, palette. */
+    private val appearance =
+        EditorAppearance(
+            host = this,
+            paint = paint,
+            layout = layout,
+            selection = sel,
+            geometry = layoutController,
+            scroll = scroll,
+        )
+
+    /**
+     * Document binder (T-0084): bound session/document, per-document reset, tab hand-over.
+     * `initialSession = session` is the primary-constructor parameter, not the delegating
+     * [session] property, which can only be read after this field is assigned.
+     */
+    private val documentBinder =
+        EditorDocumentBinder(
+            host = this,
+            paint = paint,
+            layout = layout,
+            selection = sel,
+            pointer = pointer,
+            input = input,
+            scroll = scroll,
+            selectionController = selection,
+            clipboard = clipboard,
+            initialSession = session,
+        )
+
     // region EditorViewHost (T-0075)
 
     // One-line delegation to the `View` primitives; the seam's KDoc lives in
@@ -264,6 +291,8 @@ class EditorView(
 
     override val density: Float get() = resources.displayMetrics.density
 
+    override fun spToPx(value: Float): Float = sp(value)
+
     override val displayHeightPx: Int get() = resources.displayMetrics.heightPixels
 
     override val viewContext: Context get() = getContext()
@@ -276,10 +305,9 @@ class EditorView(
 
     override val inputHandler: EditorInputHandler get() = input.inputHandler
 
-    // endregion
+    override fun setHostBackgroundColor(color: Int) = setBackgroundColor(color)
 
-    /** Document shown by this view; a change resets the viewport and drops layouts (T-0012). */
-    private var documentId: Long = 0
+    // endregion
 
     init {
         isFocusable = true
@@ -449,6 +477,11 @@ class EditorView(
         manager?.updateSelection(this, startUtf16, endUtf16, -1, -1)
     }
 
+    /** One-line `InputMethodManager.restartInput` for [EditorViewHost.restartInput] (T-0084). */
+    override fun restartInput() {
+        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
+    }
+
     // endregion
 
     // region viewport and rendering
@@ -462,7 +495,7 @@ class EditorView(
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         scroll.onViewSizeChanged(height, width != oldWidth)
         // A width change also changes the columns per row (ADR-0003 §5).
-        requestWrapColumnsIfNeeded()
+        appearance.requestWrapColumnsIfNeeded()
     }
 
     /**
@@ -478,21 +511,7 @@ class EditorView(
 
     // region bottom action bar (T-0028)
 
-    /**
-     * Applies the bottom bar's Shift toggle.
-     *
-     * Switching it on records the current caret as the anchor (Q-T28-3); switching it
-     * off stops extending the selection. Repeated calls with the same value do nothing,
-     * so the screen can call this from every recomposition.
-     */
-    fun setShiftSelecting(active: Boolean) {
-        if (active == sel.shiftSelecting) return
-        sel.shiftSelecting = active
-        if (active) {
-            // Use the cached caret, so tapping Shift is not an FFI round trip (P).
-            sel.shiftAnchorByte = layout.viewportSnapshot?.cursor?.byteOffset ?: session.cursor().byteOffset
-        }
-    }
+    fun setShiftSelecting(active: Boolean) = appearance.setShiftSelecting(active)
 
     /** Bottom-bar Undo: one undo group, then a full refresh (T-0028, E1). */
     fun undoBarAction(): Boolean = keyInput.undoBarAction()
@@ -725,365 +744,55 @@ class EditorView(
 
     // endregion
 
-    /**
-     * Resets rendering and the IME after the session replaced its document (T-0012).
-     *
-     * The composing range, the surrounding-text context and the selection all become
-     * stale when `open` swaps the text, hence `restartInput` (Q-T12-6).
-     *
-     * [restoreScrollX] / [restoreScrollY] are the pixel offsets of the document being
-     * shown (T-0038, ADR-0005 §3): the viewport is loaded around them, clamped to the
-     * new content, and the caret is deliberately **not** revealed, so the restored
-     * position wins over "scroll to the caret".
-     */
     fun onDocumentOpened(
         restoreScrollX: Float = 0f,
         restoreScrollY: Float = 0f,
-    ) {
-        layout.firstViewportStartedNanos = System.nanoTime()
-        input.inputHandler.finishComposingText()
-        clipboard.dismissSelectionMenu()
-        selection.stopEdgeAutoScroll()
-        pointer.scroller.forceFinished(true)
-        sel.selectionDrag = DRAG_NONE
-        sel.selection = EditorSelectionState.collapsed(0)
-        sel.selectionRows = emptyList()
-        sel.handleCenters = emptyList()
-        layout.scrollX = 0f
-        layout.scrollY = 0f
-        layout.lineCount = 1
-        layout.maxLineWidth = 0f
-        layout.layoutWindowPx = 0f
-        layout.laidOutVersion = -1
-        layout.viewportSnapshot = null
-        layout.laidOutSlices = emptyList()
-        layout.laidOutRows = emptyList()
-        layout.appliedHighlightVersion = 0
-        layout.drawnRunCount = 0
-        layout.loadedFirstLine = 0
-        layout.loadedLineCount = 1
-        layout.layoutFirstRow = 0
-        layout.visualRowCount = 1
-        layout.requestedWrapColumns = -1
-        layout.layoutCache.invalidateAll()
-        // The gutter labels belong to the previous document's line numbers (T-0021).
-        paint.lineNumberLabels.clear()
-        // A banked wheel fraction belongs to the previous document/font (T-0030).
-        pointer.mouseWheel.reset()
-        pointer.mouseButton = MouseInput.Button.NONE
-        // The old anchor points into the previous document; a new one starts at 0
-        // (`open` puts the caret at offset 0, so no extra FFI call is needed).
-        sel.shiftAnchorByte = 0
-        // `followCaret = false`: a tab's session already has its caret where the user
-        // left it, and the restore below must win over "scroll to the caret". The first
-        // load seeds the real line count, so the restore can clamp against it.
-        scroll.refreshViewport(followCaret = false)
-        if (restoreScrollX != 0f || restoreScrollY != 0f) restoreScroll(restoreScrollX, restoreScrollY)
-        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
-    }
+    ) = documentBinder.onDocumentOpened(restoreScrollX, restoreScrollY)
 
-    /**
-     * Points this view at the document identified by [documentId], resetting the
-     * viewport and the layout cache when it differs from the previous one (T-0012).
-     *
-     * A save-as keeps the same id (T-0013): the text did not change, so both the
-     * viewport and the cached layouts stay valid.
-     */
-    fun showDocument(documentId: Long) {
-        if (this.documentId == documentId) return
-        this.documentId = documentId
-        onDocumentOpened()
-    }
+    fun showDocument(documentId: Long) = documentBinder.showDocument(documentId)
 
-    /**
-     * Rebinds this view to [newSession] and document [documentId] (T-0037, ADR-0005 §3).
-     *
-     * Full hand-over (T-0038): finishes the old composition, drops the selection,
-     * handles, menu, fling and layout cache, swaps the session and creates a fresh input
-     * handler, restores the [scrollX] / [scrollY] saved for the target tab clamped to
-     * its content, and asks the IME to query the new session **after** the restore.
-     * `MainViewModel` calls this as step 3–5 of the switch; a second call with the same
-     * session and document is a no-op, so `AndroidView.update` may repeat it.
-     *
-     * The old `InputConnection` keeps referring to this view, so it can only write to
-     * the **new** session; it can never keep editing the old one.
-     */
     override fun rebindSession(
         newSession: EditorSessionApi,
         documentId: Long,
         scrollX: Float,
         scrollY: Float,
-    ) {
-        if (session === newSession) {
-            if (this.documentId == documentId) return
-            this.documentId = documentId
-            onDocumentOpened(scrollX, scrollY)
-            return
-        }
-        // Commit the composition on the old session before it is unbound.
-        if (input.inputHandler.isComposing) input.inputHandler.finishComposingText()
-        boundSession = newSession
-        input.inputHandler = EditorInputHandler(newSession)
-        this.documentId = documentId
-        onDocumentOpened(scrollX, scrollY)
-    }
+    ) = documentBinder.rebindSession(newSession, documentId, scrollX, scrollY)
 
-    /**
-     * Applies the visual-index state of the session about to be bound (T-0064).
-     *
-     * `MainViewModel` calls this immediately before [rebindSession], so the tab's first
-     * frame uses the width its Rust index was built with even when the settings flow
-     * does not emit (for example when the previous tab had the same values).
-     *
-     * The values are only **recorded**: the [rebindSession] that follows resets every
-     * cache and lays the viewport out with them. Refreshing here would touch the
-     * session that is being replaced, which may already be closed by the highlight
-     * worker (a tab close and the hand-over race on the FFI object).
-     */
     override fun applyInstalledVisualState(
         tabWidth: Int,
         wrapColumns: Int,
-    ) {
-        val columns = wrapColumns.coerceAtLeast(0)
-        layout.wrapColumns = columns
-        layout.softWrapEnabled = columns > 0
-        layout.requestedWrapColumns = columns
-        if (!layout.softWrapEnabled) layout.scrollX = 0f
-        layout.tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
-    }
+    ) = documentBinder.applyInstalledVisualState(tabWidth, wrapColumns)
 
-    // region tab hand-over (T-0038)
+    override fun isComposing(): Boolean = documentBinder.isComposing()
 
-    /** `true` while the IME holds a composition on the bound session. */
-    override fun isComposing(): Boolean = input.inputHandler.isComposing
+    override fun commitComposition() = documentBinder.commitComposition()
 
-    /**
-     * Commits the pending composition on the bound session (ADR-0005 §3 step 1).
-     *
-     * The composition text is already in the buffer; this only closes the undo group
-     * so the switch does not leave the old session with an open group.
-     */
-    override fun commitComposition() {
-        if (!input.inputHandler.isComposing) return
-        input.inputHandler.finishComposingText()
-        layout.composingUnderlines = emptyList()
-        refreshViewport()
-    }
+    override fun abandonComposition() = documentBinder.abandonComposition()
 
-    /**
-     * Drops the pending composition without committing anything (closing a dirty tab).
-     *
-     * The text belonged to the discarded document; only the view's composing state and
-     * its underline need to go, so nothing is written to another session.
-     */
-    override fun abandonComposition() {
-        if (!input.inputHandler.isComposing) return
-        input.inputHandler.abandonComposition()
-        layout.composingUnderlines = emptyList()
-        invalidate()
-    }
+    override fun scrollOffsets(): Pair<Float, Float> = documentBinder.scrollOffsets()
 
-    /** Current pixel scroll offsets, `x to y` (ADR-0005 §3 step 2). */
-    override fun scrollOffsets(): Pair<Float, Float> = scroll.scrollOffsets()
-
-    /**
-     * Applies ([x], [y]) to the current document, clamped to its content (step 4).
-     *
-     * The clamping, the viewport reload and the repaint live in [EditorScrollController];
-     * this keeps the public entry point the tab switch calls.
-     */
     fun restoreScroll(
         x: Float,
         y: Float,
-    ) {
-        scroll.restoreScroll(x, y)
-    }
+    ) = documentBinder.restoreScroll(x, y)
 
-    // endregion
+    fun applySettings(settings: EditorViewSettings) = appearance.applySettings(settings)
 
-    /**
-     * Applies the session view settings (T-0021): body font size and line numbers.
-     *
-     * Idempotent, so `AndroidView.update` calls it on every recomposition and nothing
-     * happens unless a value really changed. Neither setting touches the Rust buffer,
-     * the version, the undo stack or `dirty` (U2).
-     */
-    fun applySettings(settings: EditorViewSettings) {
-        setTextSizeSp(settings.textSizeSp.toFloat())
-        setLineNumbersVisible(settings.lineNumbers)
-        // Install the tab's index width first: `setSoftWrap` may need to request a
-        // width, and it must compare against the new tab's installed value (the
-        // previous tab's wrap width may coincidentally look up to date).
-        setInstalledWrapColumns(settings.wrapColumns)
-        setSoftWrap(settings.softWrap)
-        setSoftTabs(settings.softTabs)
-        setTabWidth(settings.installedTabWidth)
-        layout.requestedTabWidth = EditorViewSettings.normalizeTabWidth(settings.tabWidth)
-    }
+    fun setSoftTabs(enabled: Boolean) = appearance.setSoftTabs(enabled)
 
-    /**
-     * Applies the Tab key policy (ADR-0007). It only changes future input; the
-     * document bytes, version, caret, selection and undo history stay untouched.
-     */
-    fun setSoftTabs(enabled: Boolean) {
-        layout.softTabs = enabled
-    }
+    fun setTabWidth(newTabWidth: Int) = appearance.setTabWidth(newTabWidth)
 
-    /**
-     * Applies the tab width the active Rust index installed (ADR-0007).
-     *
-     * The view only receives installed values, so a background rebuild can never make
-     * the drawn geometry disagree with `visualRowOfLine`/`lineAtVisualRow`. Every
-     * cache is dropped because tab expansion changes both the text and the x offsets;
-     * the text itself is not touched.
-     */
-    fun setTabWidth(newTabWidth: Int) {
-        val installed = EditorViewSettings.normalizeTabWidth(newTabWidth)
-        if (installed == layout.tabWidth) return
-        layout.tabWidth = installed
-        invalidateAll()
-    }
+    fun setSoftWrap(enabled: Boolean) = appearance.setSoftWrap(enabled)
 
-    /**
-     * Turns soft wrap on or off (T-0034, Q7, Q-T34-6).
-     *
-     * Turning it on only *asks* for the new column count: the view keeps the unwrapped
-     * path until [setInstalledWrapColumns] reports that the Rust index is ready, so a
-     * 10 MB rebuild never blocks drawing or typing. Turning it off returns to the old
-     * geometry immediately.
-     */
-    fun setSoftWrap(enabled: Boolean) {
-        if (enabled == layout.softWrapRequested) {
-            if (enabled) requestWrapColumnsIfNeeded()
-            return
-        }
-        layout.softWrapRequested = enabled
-        if (enabled) {
-            requestWrapColumnsIfNeeded()
-            return
-        }
-        layout.softWrapEnabled = false
-        layout.wrapColumns = 0
-        layout.requestedWrapColumns = -1
-        layout.scrollX = 0f
-        onWrapColumnsRequested(0)
-        invalidateAll()
-    }
+    fun setInstalledWrapColumns(columns: Int) = appearance.setInstalledWrapColumns(columns)
 
-    /**
-     * Asks for the columns the current text area width needs, once per distinct value.
-     *
-     * ADR-0003 §2/§5: `columnAdvancePx = textPaint.measureText("0")`, columns =
-     * `floor(textAreaWidth / advance)`, and the rebuild runs in the view model on a
-     * background dispatcher.
-     */
-    private fun requestWrapColumnsIfNeeded() {
-        if (!layout.softWrapRequested) return
-        val advance = paint.textPaint.measureText(WRAP_COLUMN_SAMPLE)
-        if (advance <= 0f) return
-        val columns = (layoutController.textAreaWidthPx() / advance).toInt().coerceAtLeast(1)
-        if (columns == layout.wrapColumns || columns == layout.requestedWrapColumns) return
-        layout.requestedWrapColumns = columns
-        onWrapColumnsRequested(columns)
-    }
+    fun setTextSizeSp(newSize: Float) = appearance.setTextSizeSp(newSize)
 
-    /**
-     * Applies the wrap width the session installed (ADR-0003 §5).
-     *
-     * Switching between the wrapped and unwrapped geometry drops every layout and keeps
-     * the top row where it was, so content does not jump; the caret is revealed again by
-     * [refreshViewport]. `0` means the Rust index is unwrapped (Q-T34-4).
-     */
-    fun setInstalledWrapColumns(columns: Int) {
-        val installed = columns.coerceAtLeast(0)
-        if (installed == layout.wrapColumns) return
-        val anchorRow = layoutController.firstVisibleRow()
-        layout.wrapColumns = installed
-        layout.softWrapEnabled = installed > 0
-        layout.requestedWrapColumns = installed
-        if (!layout.softWrapEnabled) layout.scrollX = 0f
-        layout.scrollY = anchorRow * paint.lineHeight
-        invalidateAll()
-    }
+    fun setLineNumbersVisible(visible: Boolean) = appearance.setLineNumbersVisible(visible)
 
-    /**
-     * Sets the body font size in sp (Q8 8..32, step 1; fractions round).
-     *
-     * Q-T21-4: the first visible logical line stays the anchor across the change, then
-     * the caret is revealed with the smallest scroll. The line geometry was measured
-     * with the old font, so it is dropped and rebuilt (U5).
-     */
-    fun setTextSizeSp(newSize: Float) {
-        val size = EditorViewSettings.normalizeTextSize(newSize)
-        if (size == paint.textSizeSp) return
-        val anchorRow = layoutController.firstVisibleRow()
-        paint.textSizeSp = size
-        paint.textPaint.textSize = sp(size.toFloat())
-        paint.lineHeight = paint.textPaint.fontSpacing
-        paint.syntaxPaints = paint.createSyntaxPaints()
-        paint.gutterPaint.textSize = sp((size - GUTTER_SIZE_STEP_SP).toFloat())
-        paint.gutterDigitWidth = paint.gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
-        layoutController.updateGutterWidth()
-        // Keep the top row where it was before the rows got taller or shorter.
-        layout.scrollY = anchorRow * paint.lineHeight
-        invalidateAll()
-        // A new font can fit a different number of columns per row (ADR-0003 §5).
-        requestWrapColumnsIfNeeded()
-    }
+    fun setColors(palette: EditorColors) = appearance.setColors(palette)
 
-    /**
-     * Shows or hides the line-number gutter (Q-T21-2).
-     *
-     * The text moves right by the gutter width and back again; the layout window, the
-     * horizontal scroll range and every coordinate follow [textOriginX].
-     */
-    fun setLineNumbersVisible(visible: Boolean) {
-        if (visible == paint.lineNumbersVisible) return
-        paint.lineNumbersVisible = visible
-        layoutController.updateGutterWidth()
-        if (!visible) paint.lineNumberLabels.clear()
-        invalidateAll()
-    }
-
-    /**
-     * Applies a new palette in place (T-0050).
-     *
-     * Switching the theme must not rebuild the view: a new `EditorView` would lose the
-     * viewport and the IME composing state. Colours do not affect font metrics, line
-     * layout, the document or the highlight spans, so this only repaints: the paints are
-     * recoloured, the background is reset and the view invalidates. It never calls the
-     * session and never changes the document version, selection or scroll position.
-     * A no-op when the palette is unchanged, so `AndroidView.update` can call it freely.
-     */
-    fun setColors(palette: EditorColors) {
-        if (palette == paint.colors) return
-        paint.colors = palette
-        paint.textPaint.color = palette.text
-        paint.gutterPaint.color = palette.lineNumber
-        paint.caretPaint.color = palette.caret
-        paint.composingPaint.color = palette.composingUnderline
-        paint.selectionPaint.color = palette.selection
-        paint.handlePaint.color = palette.caret
-        paint.scrollBarPaint.color = palette.scrollbar
-        paint.syntaxPaints = paint.createSyntaxPaints()
-        setBackgroundColor(palette.background)
-        // Layout keys contain the font, not the colours, so the caches stay valid.
-        invalidate()
-    }
-
-    /**
-     * Drops every cached line layout and redraws; T-0021 calls this after a font change.
-     *
-     * The cache key already contains the [FontConfig], so a new font would also miss;
-     * clearing here releases the old geometry instead of waiting for eviction.
-     */
-    fun invalidateAll() {
-        layout.layoutCache.invalidateAll()
-        layout.laidOutRows = emptyList()
-        layout.layoutWindowPx = 0f
-        layout.maxLineWidth = 0f
-        refreshViewport()
-    }
+    fun invalidateAll() = appearance.invalidateAll()
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
