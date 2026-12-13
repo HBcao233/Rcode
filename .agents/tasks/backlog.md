@@ -338,18 +338,40 @@ M1 欠账（并行，先跑基线）
     `keyboardOpenAtWindowFocusLoss`（约 390 行）；`showKeyboard`
     留作 host 实现。
 
-- [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**（依赖 T-0080、T-0081、T-0082）
-  - 任务单 `T-0083-editor-key-input-controller.md`（待起草）
-  - 注（T-0082）：`EditorPointerController` 的两个临时接缝
-    `finishComposition`/`resetHardwareState` 在本任务换成
-    `EditorKeyInputController` 的方法；`showKeyboard`/`openSoftKeyboard`
-    仍是视图的 host 实现。`EditorView` 的 `performEditorKey` 等键盘
-    路径还会用到 `selection.anchorForExtension()`（Q-T82-4 已搬好）。
-  - 范围：搬 `onCreateInputConnection` 的 `EditorInfo` 填充、IME 桥（`commitText`/`setComposingText`/`finishComposingText`/`deleteSurroundingText*`/`textBefore/AfterCursor`/`selectedTextForIme`/`setSelectionFromIme`/`byteOffsetForUtf16`/`handleImeKeyEvent`）、`performEditorKey`、`isArrowKey`/`isEditorKey`、`handleHardwareKey`、`strokeOf`、`performKeyCommand`、`extendCaretBy`、`moveCaretToTarget`、`selectionAnchorForExtension`、`finishComposingForCaretMove`、硬件修饰键与底栏高亮镜像、底栏文本动作（`insertTextBarAction`/`insertTabBarAction`/`moveCaret*BarAction`/`undo/redoBarAction`/`finishBarAction`/`moveCaretVertically`/`tabText`）。
-  - 注意：`EditorInputConnection` 依赖的 11 个 `internal fun` 签名不得变化；`inputSuppressed` 语义（T-0049）保持不变。
+- [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**
+  （依赖 T-0080、T-0081、T-0082）
+  - 任务单 `T-0083-editor-key-input-controller.md`（草案，
+    Q-T83-1…Q-T83-6 待确认）
+  - 实现分支 `refactor/t83-editor-key-input`
+  - 范围：搬 `onCreateInputConnection` 的 `EditorInfo` 填充、IME 桥
+    （`commitText`/`setComposingText`/`finishComposingText`/
+    `deleteSurroundingText*`/`textBefore/AfterCursor`/
+    `selectedTextForIme`/`setSelectionFromIme`/`byteOffsetForUtf16`/
+    `handleImeKeyEvent`）、`performEditorKey`、`isArrowKey`/
+    `isEditorKey`、`handleHardwareKey`、`strokeOf`、
+    `performKeyCommand`、`extendCaretBy`、`moveCaretToTarget`、
+    `finishComposingForCaretMove`、硬件修饰键与底栏高亮镜像、底栏文本
+    动作（`insertTextBarAction`/`insertTabBarAction`/
+    `moveCaret*BarAction`/`undo/redoBarAction`/`finishBarAction`/
+    `moveCaretVertically`/`tabText`，约 420 行）；`showKeyboard`/
+    `openSoftKeyboard`/`updateImeSelection`/`onCheckIsTextEditor`
+    仍是视图的 host 实现。
+  - 注意：`EditorInputConnection` 依赖的 11 个 `internal fun` 签名不得
+    变化，且按 Q-T83-1 留在 `EditorView` 作为一行委派；
+    `EditorInputConnection.kt` 不改；`inputSuppressed` 语义（T-0049）
+    保持不变。
   - 注（T-0082 Q-T82-4）：`selectionAnchorForExtension` 已在
-    T-0082 搬入 `EditorSelectionController`；本任务直接复用，不再搬。
-  - 验收：`EditorKeyboardInstrumentedTest`、`EditorKeyCommandsTest`、`BottomActionBarInstrumentedTest`、`EditorInputHandlerTest`。
+    T-0082 搬入 `EditorSelectionController`（`anchorForExtension`）；
+    本任务直接复用，不再搬。
+  - 注（2026-12-13，Q 待确认）：11 个视图入口与
+    `EditorInputConnection` 不变见 Q-T83-1；`onKeyDown`/`onKeyUp` 的
+    `super` 回退见 Q-T83-2；`EditorInfo` 填充见 Q-T83-3；
+    `host.inputHandler` 读取见 Q-T83-4；T-0082 两个临时 lambda 的
+    收口见 Q-T83-5；约 420 行是否拆分见 Q-T83-6。
+  - 验收：`EditorKeyboardInstrumentedTest`、`EditorKeyCommandsTest`、
+    `BottomActionBarInstrumentedTest`、`EditorInputHandlerTest`；
+    另按任务单跑 `EditorSelectionInstrumentedTest`/
+    `EditorTabSwitchInstrumentedTest`/`SoftWrapInstrumentedTest`。
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
