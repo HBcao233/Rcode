@@ -3,8 +3,7 @@
 - **ID**：T-0078
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-13 起草；Q-T78-1…Q-T78-5 已给推荐，
-  待人类确认后开工）
+- **状态**：Ready
 - **负责人**：（未领取）
 - **分支**：`refactor/t78-editor-hit-tester`（实现分支；本任务单提交在
   `main`）
@@ -176,53 +175,43 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
 
 ## 待确认/已确认
 
-- [ ] **Q-T78-1 `moveCaretTo` 的归属**：
-  - 推荐：方法体留在 `EditorView`，主体缩成 1 行
+- [x] **Q-T78-1 `moveCaretTo` 的归属**：
+  - 方法体留在 `EditorView`，主体缩成 1 行
     `placeCaretOrExtend(hitTester.byteOffsetAt(x, y) ?: return)`。理由：
     `placeCaretOrExtend` 是选区动作（`moveCursor`/`setSelection` →
     `refreshViewport` → 选区菜单），归 T-0080；把它搬进命中测试器就要
     注入 `(Int) -> Unit` 回调，等于提前固化 T-0080 的调用顺序。
     `backlog.md` §4.8 的 T-0078 行原列 `moveCaretTo`，随本任务单修正为
     “视图保留 1 行胶水”。
-  - 备选：注入 `onCaretPlaced: (Int) -> Unit`，让 `moveCaretTo` 进测试器
-    （测试器从“纯坐标换算”变成“带副作用”，与 T-0077 的边界原则相反）。
 
-- [ ] **Q-T78-2 测试器如何取几何**：
-  - 推荐：直接注入 `EditorLayoutController`（同 Q-T77-5），只允许调用
+- [x] **Q-T78-2 测试器如何取几何**：
+  - 直接注入 `EditorLayoutController`（同 Q-T77-5），只允许调用
     `textOriginX`/`rowCount`/`rowAt`/`layoutAt`/`sliceForLine`/
     `segmentsFrom`/`segmentLayout` 这类只读查询；禁止
     `loadViewport`/`updateVisibleRows`/`relayoutIfWindowChanged`/
     `ensureVisibleLinesLaidOut`。注意 `sliceForLine` 在窗口外会回退一次
     `session.viewport`，这条 FFI 是既有行为，不得去掉。
-  - 备选：注入 7 个函数类型（回调过多，KDoc 无法写清状态所有权）。
 
-- [ ] **Q-T78-3 `byteForDrag`/`rowForDrag` 是否搬**：
-  - 推荐：搬入，构造参数接收 `EditorSelectionInteractionState`，只读
+- [x] **Q-T78-3 `byteForDrag`/`rowForDrag` 是否搬**：
+  - 搬入，构造参数接收 `EditorSelectionInteractionState`，只读
     `selectionDrag`/`dragOriginLine`/`dragGrabContentY` 三个字段（与渲染器
     读 `EditorPaintState` 同性质）。理由：它们与点击共用 `byteAtRow` 与
     `rowUnderFinger`，拆开会让 T-0080 再搬一次；`backlog.md` 已列。
-  - 备选：只搬点击路径（`byteOffsetAt`/`byteAtRow`/`byteInRow`/
-    `layoutForTap`），拖动映射留给 T-0080（`rowUnderFinger` 与
-    `byteAtRow` 会被两边同时引用，边界反而更糊）。
 
-- [ ] **Q-T78-4 是否新增 JVM 测试**：
+- [x] **Q-T78-4 是否新增 JVM 测试**：
   - **不新增**。理由：测试器依赖 `EditorLayoutController` →
     `EditorPaintState.textPaint`（`Paint`），JVM 单测没有 Robolectric 就
     建不出字体度量；纯数学部分（`EditorHitTest.byteOffsetFor`、
     `LaidOutLine.textIndexForX`、`EditorScrollGeometry.lineForContentY`、
     `SelectionHandleGeometry.lineForHandleDrag`）已被现有 14 个 JVM 用例
     覆盖。假 host + 假 `LineMeasurer` 的用例并入 §4.8 的“测试欠账”。
-  - 备选：补假 host 单测（要先写 20+ 成员的假 host 与假 session，量接近
-    本任务主体；T-0076/T-0077 审查已两次建议单独立项）。
 
-- [ ] **Q-T78-5 是否顺手抽 `oneLineViewport`**：
+- [x] **Q-T78-5 是否顺手抽 `oneLineViewport`**：
   - **不做**。T-0076 审查建议把 `sliceForLine` 的四行
     `?: return host.session…` 抽成私有 `oneLineViewport(lineIndex)`，供
     T-0078/T-0079 复用；本任务是纯搬移，不改 `EditorLayoutController.kt`
     （改它会给“零行为变化”的证据多加一个文件）。如实现在测试器里重复
     出现两次以上一次性窗口查询，另开 `chore`。
-  - 备选：本任务顺便抽（`EditorLayoutController.kt` 会进 diff，V4 需额外
-    对账那一处重构）。
 
 ## 验收标准
 
