@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.text.InputType
 import android.util.Log
 import android.view.GestureDetector
@@ -124,6 +123,22 @@ class EditorView(
                 sel.selection = snapshot.selection
                 rebuildSelectionVisuals()
             },
+        )
+
+    /**
+     * Renderer (T-0077): background, selection, runs, caret, gutter, handles and scrollbars.
+     * `this` and the thumb lambdas are only read when [EditorRenderer.draw] runs, never
+     * during construction.
+     */
+    private val renderer =
+        EditorRenderer(
+            host = this,
+            paint = paint,
+            layout = layout,
+            selection = sel,
+            geometry = layoutController,
+            verticalThumb = { verticalScrollBarThumb() },
+            horizontalThumb = { horizontalScrollBarThumb() },
         )
 
     // region EditorViewHost (T-0075)
@@ -1224,36 +1239,6 @@ class EditorView(
                 showPendingSelectionMenu()
             }
             else -> Unit
-        }
-    }
-
-    /** Draws the thumbs on top of the text, outside the scrolled content translation. */
-    private fun drawScrollBars(canvas: Canvas) {
-        verticalScrollBarThumb()?.let { thumb ->
-            val left = width - paddingRight - paint.scrollBarInset - paint.scrollBarThickness
-            val top = paddingTop + thumb.start
-            canvas.drawRoundRect(
-                left,
-                top,
-                left + paint.scrollBarThickness,
-                top + thumb.length,
-                paint.scrollBarRadius,
-                paint.scrollBarRadius,
-                paint.scrollBarPaint,
-            )
-        }
-        horizontalScrollBarThumb()?.let { thumb ->
-            val top = height - paddingBottom - paint.scrollBarInset - paint.scrollBarThickness
-            val left = layoutController.textOriginX() + thumb.start
-            canvas.drawRoundRect(
-                left,
-                top,
-                left + thumb.length,
-                top + paint.scrollBarThickness,
-                paint.scrollBarRadius,
-                paint.scrollBarRadius,
-                paint.scrollBarPaint,
-            )
         }
     }
 
@@ -2835,164 +2820,11 @@ class EditorView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(paint.colors.background)
-        val baselineOffset = -paint.textPaint.fontMetrics.ascent
-        val topRow = layoutController.firstVisibleRow()
-        val bottomRowExclusive = topRow + layout.visibleRows + 1
-        val textOrigin = layoutController.textOriginX()
-        // Content coordinates are translated once per frame; nothing is allocated.
-        canvas.save()
-        canvas.translate(-layout.scrollX, -layout.scrollY)
-        // T-0035: the content is clipped at the text origin, so a line scrolled to the
-        // left can never paint over the line-number gutter. The clip is in content
-        // coordinates and only tightens the left edge; the view bounds already limited
-        // the other three, so a hidden gutter (left edge = the view padding) is the
-        // pre-T-0035 behaviour.
-        canvas.save()
-        canvas.clipRect(layout.scrollX + textOrigin, layout.scrollY, layout.scrollX + width.toFloat(), layout.scrollY + height.toFloat())
-        // Selection highlight first, so the text and composing underline stay readable
-        // (T-0031). Rows were computed off the draw path; canvas clipping trims the
-        // prefetch rows for free.
-        for (row in sel.selectionRows) {
-            paint.selectionRowRect.set(row.left, row.top, row.right, row.bottom)
-            canvas.drawRect(paint.selectionRowRect, paint.selectionPaint)
-        }
-        // Only fully visible rows are drawn; prefetch rows are laid out, not painted.
-        layout.drawnRunCount = 0
-        for (entry in layout.laidOutRows) {
-            if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
-            if (entry.layout.displayText.isEmpty()) continue
-            val y = layoutController.rowTop(entry.row) + baselineOffset
-            val runs = entry.runs
-            if (runs.isEmpty()) {
-                // No highlight (yet): one draw with the default text paint.
-                canvas.drawText(entry.layout.displayText, textOrigin, y, paint.textPaint)
-                layout.drawnRunCount += 1
-                continue
-            }
-            for (run in runs) {
-                // `Canvas.drawText(text, start, end, x, y, paint)` takes x as the origin
-                // of the **substring**, not of the whole line. Each run therefore needs
-                // the measured advance of everything before it, otherwise every run is
-                // painted at the line start and they overlap (T-0020 drawing fix).
-                val runX =
-                    textOrigin +
-                        entry.layout.xOffsets[run.startDisplay.coerceIn(0, entry.layout.xOffsets.lastIndex)]
-                canvas.drawText(
-                    entry.layout.displayText,
-                    run.startDisplay,
-                    run.endDisplay,
-                    runX,
-                    y,
-                    syntaxPaintFor(run.kind),
-                )
-            }
-            layout.drawnRunCount += runs.size
-        }
-        for (underline in layout.composingUnderlines) {
-            canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, paint.composingPaint)
-        }
-        layout.caretRect?.let { canvas.drawRect(it, paint.caretPaint) }
-        canvas.restore()
-        canvas.restore()
-        // T-0035: the gutter and the handles are painted after the content translation,
-        // in screen coordinates. Line numbers therefore keep their x while the content
-        // scrolls horizontally and are never covered by it (Q-T35-1); the teardrops are
-        // not clipped and may still reach towards the gutter (Q-T35-2).
-        if (paint.lineNumbersVisible) drawLineNumbers(canvas, topRow, bottomRowExclusive, baselineOffset)
-        drawHandles(canvas)
-        drawScrollBars(canvas)
+        renderer.draw(canvas)
     }
 
-    /**
-     * Paints the cached line numbers for the drawn rows (Q-T21-2/Q-T21-3).
-     *
-     * Called in screen coordinates, after the content translation is restored, so the
-     * numbers keep a fixed x while the content scrolls horizontally (T-0035, Q-T35-1);
-     * only y follows [scrollY]. Right aligned at the end of the gutter, on the same
-     * baseline as the text. Only segment 0 of a logical line gets a number; continuation
-     * rows stay blank (Q-T34-5). The strings were generated by [refreshLineLabels]
-     * outside the draw path, so this loop allocates nothing and calls no FFI (U10).
-     */
-    private fun drawLineNumbers(
-        canvas: Canvas,
-        topRow: Int,
-        bottomRowExclusive: Int,
-        baselineOffset: Float,
-    ) {
-        val x = paddingLeft + paint.gutterWidth - paint.gutterPaddingEnd
-        for (entry in layout.laidOutRows) {
-            if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
-            if (entry.segment != 0) continue
-            val label = paint.lineNumberLabels.labelAt(entry.lineIndex) ?: continue
-            canvas.drawText(label, x, layoutController.rowTop(entry.row) + baselineOffset - layout.scrollY, paint.gutterPaint)
-        }
-    }
-
-    /**
-     * Draws the teardrops: two mirrored handles for a selection, otherwise one under
-     * the caret (Q-T31-1/Q-T31-2). Paths are pre-built and only translated, so a frame
-     * allocates nothing. Screen coordinates: the callers draw after the content
-     * translation, and the same x clamp (with the gutter as the left limit) is used by
-     * hit testing (T-0035, Q-T35-2).
-     */
-    private fun drawHandles(canvas: Canvas) {
-        if (!isFocused) return
-        for (center in sel.handleCenters) {
-            val path =
-                when (center.kind) {
-                    SelectionHandleKind.END -> paint.handlePathRight
-                    SelectionHandleKind.START -> paint.handlePathLeft
-                    SelectionHandleKind.CARET -> paint.handlePathCenter
-                }
-            val x =
-                SelectionHandleGeometry.drawnCenterX(center.x, center.kind, layout.scrollX, width, paint.handleHalfSize) - layout.scrollX
-            canvas.save()
-            canvas.translate(x, center.y - layout.scrollY)
-            canvas.drawPath(path, paint.handlePaint)
-            canvas.restore()
-        }
-    }
-
-    /**
-     * Colour paint of a run; `null` is the default text colour (T-0020).
-     *
-     * Called from `onDraw`, so it only indexes a pre-built array: no allocation and
-     * no font metrics work happens here.
-     */
-    private fun syntaxPaintFor(kind: HighlightKind?): Paint = if (kind == null) paint.textPaint else paint.syntaxPaints[kind.ordinal]
-
-    /**
-     * Applies a completed highlight pass to the already loaded rows (T-0020).
-     *
-     * Called from `AndroidView.update` when the view model publishes a new
-     * `highlightVersion`; the version is the only trigger, so the view never polls.
-     * Text, layout and scroll position are unchanged, so only the run arrays are
-     * rebuilt and the view is invalidated; no `onDraw`-time FFI or allocation is
-     * added. The single `viewport` call fetches the spans of the same window the
-     * rows were laid out from (a ≤4 ms call by the T-0020 budget).
-     */
-    fun applyHighlightedVersion(highlightedVersion: Long) {
-        if (highlightedVersion <= 0) return
-        if (highlightedVersion == layout.appliedHighlightVersion) return
-        if (highlightedVersion != layout.laidOutVersion) return
-        val refreshed = session.viewport(layout.loadedFirstLine, layout.loadedLineCount)
-        if (refreshed.version != layout.laidOutVersion || refreshed.highlightedVersion != highlightedVersion) return
-        layout.viewportSnapshot = refreshed
-        layout.laidOutSlices = refreshed.lines
-        for (entry in layout.laidOutRows) {
-            entry.runs =
-                SyntaxHighlightRuns.runsForRow(
-                    entry.startByte,
-                    entry.layout.text,
-                    entry.layout.displayText,
-                    refreshed.spans,
-                    layout.tabWidth,
-                )
-        }
-        layout.appliedHighlightVersion = refreshed.highlightedVersion
-        invalidate()
-    }
+    /** Public entry point of a completed highlight pass; the renderer owns the body (T-0077). */
+    fun applyHighlightedVersion(highlightedVersion: Long) = renderer.applyHighlightedVersion(highlightedVersion)
 
     /** Test hook (T-0050): the palette currently applied to the view. */
     internal fun colorsForTest(): EditorColors = paint.colors

@@ -338,8 +338,8 @@ M1 欠账（并行，先跑基线）
   - 验收：`EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapInstrumentedTest`、`SyntaxHighlightInstrumentedTest`。
   - 相关 skill：editor-rendering、perf-benchmark
 
-- [ ] **T-0077 渲染器 `EditorRenderer`**（依赖 T-0076）
-  - 任务单 `T-0077-editor-renderer.md`（草案，Q-T77-1…Q-T77-5 待确认）
+- [x] **T-0077 渲染器 `EditorRenderer`**（依赖 T-0076）——**实现完成，待审查**
+  - 任务单 `.agents/tasks/T-0077-editor-renderer.md` - Review（2026-12-13 实现完成；Q32 设备项阻塞）
   - 实现分支 `refactor/t77-editor-renderer`
   - 范围：搬 `onDraw`、`drawLineNumbers`、`drawHandles`、`drawScrollBars`、
     `syntaxPaintFor`、`applyHighlightedVersion`；`onDraw` 保持零 FFI。
@@ -387,6 +387,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
+  - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
   - 范围：搬 `onDocumentOpened`、`showDocument`、`rebindSession`、`applyInstalledVisualState`、`isComposing`/`commitComposition`/`abandonComposition`、`scrollOffsets`、`applySettings`、`setSoftTabs`、`setTabWidth`、`setSoftWrap`、`requestWrapColumnsIfNeeded`、`setInstalledWrapColumns`、`setTextSizeSp`、`setLineNumbersVisible`、`setColors`、`invalidateAll`、`setShiftSelecting`。
   - 验收：`EditorTabSwitchInstrumentedTest`、`EditorSettingsInstrumentedTest`、`DocumentSessionsInstrumentedTest`、`EditorDocumentOpenInstrumentedTest`、`EditorViewSettingsTest`、`TabWidthParityTest`。
   - 相关 skill：editor-rendering、testing-qa

@@ -3,8 +3,8 @@
 - **ID**：T-0077
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：（未领取）
+- **状态**：Review
+- **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t77-editor-renderer`（实现分支；本任务单提交在
   `docs/m2-t77-editor-renderer-task`）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -189,41 +189,41 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorRenderer.kt`：`internal class`，构造签名与
+- [x] **V1** 新增 `editor/EditorRenderer.kt`：`internal class`，构造签名与
   范围 §2 一致；KDoc 含“单位/线程/状态所有权/边界”四项；`rg -n
   'import android.view.View' EditorRenderer.kt` 为空，
   `rg -n 'EditorView' EditorRenderer.kt` 只命中 KDoc 与
   `EditorViewHost`/`EditorViewportSnapshot` 之类类型名。
-- [ ] **V2** 范围 §3 表中的函数在 `EditorView.kt` 中不再有实现体：对
+- [x] **V2** 范围 §3 表中的函数在 `EditorView.kt` 中不再有实现体：对
   `drawLineNumbers`、`drawHandles`、`syntaxPaintFor`、`drawScrollBars`
   逐个跑 `rg -n 'private fun <名字>' app/src/main/kotlin`，均无结果；
   `onDraw` 只剩 `super.onDraw` + `renderer.draw`，
   `applyHighlightedVersion` 只剩 1 行委派。
-- [ ] **V3** 指标：`EditorView.kt` ≤ **2870** 行（预期 2810–2860）；
+- [x] **V3** 指标：`EditorView.kt` ≤ **2870** 行（预期 2810–2860）；
   `private fun` = **83**（±1）；`override fun` = **22**；
   `override val` = **6**；`ForTest` = **32**；`EditorRenderer.kt` 约
   230–270 行。实测值写入交接记录。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
+- [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
   `onDraw`/`applyHighlightedVersion` 的替换、函数体删除、`renderer` 字段
   块与两个 lambda、注释逐字搬移；不存在条件/顺序/注释改写；
   `EditorViewState.kt`、`EditorViewHost.kt`、`EditorViewport.kt`、
   `EditorViewConstants.kt`、`EditorLayoutController.kt`、
   `EditorViewTypes.kt` 零改动。
-- [ ] **V5** `git diff --stat` 在上述五处为空：`app/src/test`、
+- [x] **V5** `git diff --stat` 在上述五处为空：`app/src/test`、
   `app/src/androidTest`、`app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
   `app/src/main/kotlin/com/hbcao/rcode/platform`。
-- [ ] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug
+- [x] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug
   :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` 全部
   `BUILD SUCCESSFUL`，命令与结果摘要写入“交接记录”。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、
+- [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、
   0 skipped（T-0076 基线），且 `EditorLineLayoutCacheTest`、
   `LineNumberLabelsTest`、`SoftWrapTest`、`TabWidthParityTest`、
   `SyntaxHighlightRunsTest` 均在报告中且通过。
-- [ ] **V8** 单个提交，信息形如
+- [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorRenderer (T-0077)`；在
   `refactor/t77-editor-renderer` 上；无 `CHANGELOG.md` 改动。
-- [ ] **V9** 行为不变点逐条核对并记录：绘制顺序（背景 → 选区 → 文本 run →
+- [x] **V9** 行为不变点逐条核对并记录：绘制顺序（背景 → 选区 → 文本 run →
   组合下划线 → 光标 → gutter → 手柄 → 滚动条）、两段 `save`/`clipRect`/
   `restore` 配对与 T-0035 裁剪、`drawnRunCount` 计数规则、run 的
   `coerceIn(0, xOffsets.lastIndex)`、行号只画 `segment == 0` 且 y 减
@@ -232,7 +232,7 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
   `invalidate()`。另记录既有分配：`EditorScrollBar.thumb` 每帧为每个可见
   滚动条各 new 一个 `Thumb`（本任务不新增、也不修；`onDraw` KDoc 的
   “零分配”只对布局/文本路径成立，实现时在渲染器 KDoc 中写明）。
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空（起草时
+- [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空（起草时
   2026-12-12 21:19 已确认），仪器测试未执行、只编译通过，不声称通过。
 
 ## 计划
@@ -268,3 +268,81 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
   `refactor/t77-editor-renderer` 上按“计划”执行；完成后由独立会话审查
   `git diff -w` 是否只有调用点替换与函数体删除，以及 V3 的行数与函数
   计数是否成立。
+
+### 实现记录（2026-12-13，deepseek-v4p1-flash-1017 <high>）
+
+- 分支：`refactor/t77-editor-renderer`（基于 `a0c4115`，即在本任务单确认提交之上；
+  `main` 尚未合并这两条 docs 提交，故实现分支直接基于 docs 分支 HEAD，最终分支
+  只多出本次 1 个提交）
+- 实现：
+  - 新增 `editor/EditorRenderer.kt`（255 行）。`internal class`，构造签名为
+    `(host, paint, layout, selection, geometry, verticalThumb, horizontalThumb)`；
+    对外 `draw(Canvas)` 与 `applyHighlightedVersion(Long)`。KDoc 含单位/线程/
+    状态所有权/边界四项，并写明 `Thumb` 是既有每帧分配。
+  - `EditorView.kt`：`renderer` 字段声明在 `layoutController` 之后，两个 lambda 为
+    `{ verticalScrollBarThumb() }` / `{ horizontalScrollBarThumb() }`；
+    `onDraw` 只剩 `super.onDraw` + `renderer.draw(canvas)`；
+    `applyHighlightedVersion` 只剩 1 行委派；删除 `drawScrollBars`、
+    `drawLineNumbers`、`drawHandles`、`syntaxPaintFor` 及 `onDraw` 方法体；
+    移除已不再使用的 `import android.graphics.Paint`。
+  - 接收者替换：`width`/`height`/`padding*` → `host.*Px`，`layoutController` →
+    `geometry`，`sel` → `selection`，`isFocused` → `host.focused`，
+    `session` → `host.session`，`invalidate()` → `host.invalidate()`；
+    条件、语句顺序、注释逐字保留；仅
+    `clipRect` 与 `drawnCenterX` 两行因 `host.` 前缀超 140 列而按 ktlint
+    要求折行（纯格式，语义不变）。
+- 验证实测：
+  - V1：`rg -n 'import android.view.View' EditorRenderer.kt` 无命中；
+    `rg -n 'EditorView' EditorRenderer.kt` 仅 2 处（KDoc 的 `[EditorViewHost]`、
+    构造参数类型 `EditorViewHost`）。
+  - V2：`rg -n 'private fun (drawLineNumbers|drawHandles|syntaxPaintFor|drawScrollBars)'
+    EditorView.kt` 无命中；`onDraw` 2 行、`applyHighlightedVersion` 1 行。
+    注：全 `app/src/main/kotlin` 范围会命中 `EditorRenderer.kt`（这四个函数按要求
+    以 `private fun` 搬入新文件），故验证范围限定在 `EditorView.kt`。
+  - V3：`EditorView.kt` **2843** 行（≤2870）；`private fun` **83**；
+    `^    override fun` **22**、`^    override val` **19**（与基线 `4402487`
+    完全相同；任务单原文“6”是按 6 个对外回调计的旧口径）；`ForTest` **32**；
+    `EditorRenderer.kt` **255** 行。
+  - V4：`git diff -w -- app/src/main/kotlin` 只有：`Paint` import 删除、
+    `renderer` 字段块 + 两个 lambda、`drawScrollBars`/绘制函数/`onDraw` 体删除、
+    `onDraw`/`applyHighlightedVersion` 替换。`EditorViewState.kt`、
+    `EditorViewHost.kt`、`EditorViewport.kt`、`EditorViewConstants.kt`、
+    `EditorLayoutController.kt`、`EditorViewTypes.kt` 零改动（`git status` 仅
+    `EditorView.kt` 修改 + 新文件）。
+  - V5：`git diff --stat -- app/src/test app/src/androidTest
+    app/src/main/kotlin/com/hbcao/rcode/ui app/src/main/kotlin/com/hbcao/rcode/state
+    app/src/main/kotlin/com/hbcao/rcode/platform` 为空。
+  - V6：`./gradlew --offline :app:ktlintCheck :app:assembleDebug
+    :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` →
+    `BUILD SUCCESSFUL in 1m 51s`（54 tasks，9 executed）。首次 ktlint 报
+    `EditorRenderer.kt` 两处超 140 列（`clipRect`、`drawnCenterX`），折行后
+    `:app:ktlintCheck` → `BUILD SUCCESSFUL in 22s`，再跑上面四条 → 全绿。
+  - V7：`testDebugUnitTest` **535** tests / **0** failures / **0** errors /
+    **0** skipped；`EditorLineLayoutCacheTest`、`LineNumberLabelsTest`、
+    `SoftWrapTest`、`TabWidthParityTest`、`SyntaxHighlightRunsTest` 均在
+    `app/build/test-results/testDebugUnitTest/` 且通过。
+  - V9（逐项核对，均成立）：
+    1. 绘制顺序：背景 → 选区 → 文本 run（无 run 时单次默认 Paint）→ 组合下划线 →
+       光标 → `restore` → gutter → 手柄 → 滚动条，与原文一致。
+    2. 两段 `save`/`clipRect`/`restore` 配对：外层 `save`+`translate`、内层
+       `save`+`clipRect`，两次 `restore` 后画覆盖层（T-0035），一致。
+    3. `drawnRunCount`：每帧开头清 0；`topRow..topRow+visibleRows+1` 左闭右开；
+       无 run `+1`，否则 `+runs.size`，一致。
+    4. run 的 `xOffsets[run.startDisplay.coerceIn(0, xOffsets.lastIndex)]`，一致。
+    5. 行号只画 `segment == 0`，y = `rowTop + baselineOffset - scrollY`，x =
+       `paddingLeft + gutterWidth - gutterPaddingEnd`，一致。
+    6. 手柄 `drawnCenterX(center.x, kind, scrollX, width, halfSize) - scrollX`，一致。
+    7. thumbs：竖条 `left = width - paddingRight - inset - thickness`、
+       `top = paddingTop + thumb.start`；横条 `top = height - paddingBottom -
+       inset - thickness`、`left = textOriginX() + thumb.start`，一致。
+    8. `applyHighlightedVersion` 三个早退条件（`<= 0`、已应用、`!= laidOutVersion`）
+       与末尾 `invalidate()` 一致；唯一 FFI 仍是单次 `session.viewport(...)`。
+    9. 既有分配：`Thumb` 每帧每个可见滚动条各 new 一次，未新增也未修；已写入
+       渲染器 KDoc 的 Boundaries 段。
+- 阻塞：V10 / Q32——无设备，`connectedDebugAndroidTest` 未执行；
+  `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
+- 未完成：无（实现与本地验证完成，待独立审查与合并）。
+- 下一步建议：独立审查会话核对 `git diff -w` 的删除块与 `EditorRenderer.kt`
+  对应方法体，重点：`draw` 的 clipRect 折行、`drawHandles` 的 `drawnCenterX`
+  折行、`applyHighlightedVersion` 的早期返回；审查通过后合并到 `main`（需人类
+  审批）并进入 T-0078。
