@@ -3,11 +3,9 @@
 - **ID**：T-0082
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-13 起草；Q-T82-1…Q-T82-6 已给推荐，
-  待人类确认后开工）
+- **状态**：Ready
 - **负责人**：（未领取）
-- **分支**：`refactor/t82-editor-pointer`（实现分支）；本任务单提交在
-  `docs/t82-editor-pointer-controller`
+- **分支**：`refactor/t82-editor-pointer`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
   （新增 `EditorPointerController.kt`；改 `EditorView.kt`；
   按 Q-T82-2 改 `EditorViewHost.kt`；按 Q-T82-4 只给
@@ -300,85 +298,64 @@ T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**�
 
 ## 待确认/已确认
 
-- [ ] **Q-T82-1 未处理事件如何回到 `View.super`**：
+- [x] **Q-T82-1 未处理事件如何回到 `View.super`**：
   - 背景：`handleMouseEvent` 有 3 处、`onGenericMotionEvent` 有 1 处
     `super` 调用；`onTouchEvent` 把鼠标事件原样交给
     `handleMouseEvent`，所以三个函数的返回类型都要放宽。控制器不是
     `View`，不能直接调 `super`。
-  - 推荐：控制器对这两个入口返回 `Boolean?`，`null` 表示“未处理、请
+  - 控制器对这两个入口返回 `Boolean?`，`null` 表示“未处理、请
     调 super”；视图写成
     `pointerController.onTouchEvent(event) ?: super.onTouchEvent(event)`
     （`onGenericMotionEvent` 同理）。已核对所有 `super` 都在返回值
     尾部、返回前无状态写入，因此语义等价，且无需把 `MotionEvent`
     加进 `EditorViewHost`。
-  - 备选：host 增加
-    `dispatchTouchEventToSuper(MotionEvent)` /
-    `dispatchGenericMotionEventToSuper(MotionEvent)`。否决理由：
-    接口出现事件类型，假 host 也要模拟平台返回值，且 `null` 协议只有
-    两行。
 
-- [ ] **Q-T82-2 `isKeyboardVisible` 需要的显示高度**：
+- [x] **Q-T82-2 `isKeyboardVisible` 需要的显示高度**：
   - 背景：判断用 `resources.displayMetrics.heightPixels`；host 只有
     `density` 与 `getWindowVisibleDisplayFrame`，拿不到显示高度。
-  - 推荐：`EditorViewHost` 增加 `val displayHeightPx: Int`
+  - `EditorViewHost` 增加 `val displayHeightPx: Int`
     （视图实现 `resources.displayMetrics.heightPixels`），与
     `density` 同源；`ImeVisibility.isVisible` 保持纯函数。
-  - 备选：控制器读 `host.viewContext.resources.displayMetrics`。否决
-    理由：host 明确说 `viewContext` 只用于 `Toast` 一类非尺寸服务，
-    尺寸应走具名成员。另一备选是把 `isKeyboardVisible` 留在视图并把
-    结果注入控制器；否决理由：本任务范围就是搬它，且会让
-    `keyboardOpenAtWindowFocusLoss` 的读写分居两处。
 
-- [ ] **Q-T82-3 `performClick` 与 `showKeyboard` 的 host 实现边界**：
+- [x] **Q-T82-3 `performClick` 与 `showKeyboard` 的 host 实现边界**：
   - 背景：两者今天都是视图 override，且 host 接口同名成员由视图实现。
     控制器若调用 `host.performClick()` / `host.showKeyboard()`，而视图
     override 又委派给控制器，就会无限递归。
-  - 推荐：视图的 `performClick`（`super.performClick()` + true）、
+  - 视图的 `performClick`（`super.performClick()` + true）、
     `showKeyboard`（`= openSoftKeyboard()`）与 `openSoftKeyboard`
     **保持原样**，不委派；它们就是 host 实现。控制器的点击反馈与开
     键盘一律调 `host.performClick()` / `host.showKeyboard()`。
-  - 备选：host 新增 `performPlatformClick()` 之类的新成员。否决理由：
-    两个接口成员已经存在，加别名只会让“谁是实现”更模糊。
 
-- [ ] **Q-T82-4 `selectionAnchorForExtension` 的归属**：
+- [x] **Q-T82-4 `selectionAnchorForExtension` 的归属**：
   - 背景：`beginMousePress` 的 Shift 分支需要它，T-0083 的键盘扩展也
     需要它；它只读 `host.session` 的选区与光标，是选区语义。
-  - 推荐：本任务把它搬进 `EditorSelectionController` 作为
+  - 本任务把它搬进 `EditorSelectionController` 作为
     `fun anchorForExtension(): Int`（7 行、逐字搬移），视图删除原
     `private fun`；T-0083 直接复用。这是对 §4.8/T-0083 原计划的小
     修正，需在 `backlog.md` 同步。
-  - 备选：控制器构造参数加 `anchorForExtension: () -> Int`。否决理由：
-    同一逻辑会有两个临时出口（T-0083 还要再改一次），且它不属于
-    指针输入。
 
-- [ ] **Q-T82-5 IME 组合结束与硬件重置的接缝**：
+- [x] **Q-T82-5 IME 组合结束与硬件重置的接缝**：
   - 背景：`beginMousePress`/`showContextMenuAt` 调
     `finishComposingForCaretMove()`，失焦/抑制/卸载调
     `resetHardwareModifiers()`；两者都属于 T-0083 的键盘/IME 范围，
     但 T-0083 在本任务之后。
-  - 推荐：控制器构造参数接收
+  - 控制器构造参数接收
     `finishComposition: () -> Unit` 与 `resetHardwareState: () -> Unit`，
     视图分别传现有私有方法；T-0083 落地后把两个 lambda 换成
     `EditorKeyInputController` 的方法，不动控制器其余部分。KDoc 标明
     这是临时接缝。
-  - 备选：控制器直接改 `input.reported*` 并调
-    `onHardwareModifiersChanged`/`onHardwareActionChanged`。否决理由：
-    把 T-0083 的硬件镜像逻辑复制一份，之后更难收口。
 
-- [ ] **Q-T82-6 `onFling` 与 `maxScrollX`/`maxScrollY`**：
+- [x] **Q-T82-6 `onFling` 与 `maxScrollX`/`maxScrollY`**：
   - 背景：`onFling` 搬进控制器后仍要读 scroller 与两个最大偏移，
     §4.8 的“可见性欠账”要求 T-0082 之后这两个成员不再有
     `EditorView` 侧的产出调用者，留给 T-0085 收窄。
-  - 推荐：给 `EditorScrollController` 增加
+  - 给 `EditorScrollController` 增加
     `fun fling(velocityX: Float, velocityY: Float)`，函数体逐字就是今天
     `onFling` 里的 `scroller.fling(...)`（起点取 `layout.scrollX/Y`、
     终点取 `maxScrollX()/maxScrollY()`、负号、取整）加
     `host.postInvalidateOnAnimation()`；控制器只调
     `scroll.fling(velocityX, velocityY)`。这样最大偏移只剩滚动控制器
     内部与测试钩子，T-0085 可改为 `private`。
-  - 备选：让控制器直接碰 `pointer.scroller` 与 `scroll.maxScrollX()`。
-    否决理由：把滚动的几何细节又散到指针控制器，且 §4.8 的欠账无法
-    按计划收口。
 
 ## 验收标准
 
@@ -455,9 +432,6 @@ T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**�
 
 ## 阻塞
 
-- **依赖 T-0081**：`EditorClipboardController` 尚未实现（状态 Ready）；
-  本任务要调 `clipboard.*` 与 `SelectionMenu` 的既有接缝，必须在
-  T-0081 合并后开工。
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只
   要求 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
   实测（2026-12-13）：`adb devices` 输出 “List of devices attached”
@@ -469,6 +443,6 @@ T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**�
 - 分支与提交：`docs/t82-editor-pointer-controller`（任务单）；
   实现分支 `refactor/t82-editor-pointer`
 - 已完成：任务单起草；`backlog.md` 的 T-0082 行补任务单与分支
-- 未完成：Q-T82-1…Q-T82-6 确认；T-0081 合并；实现与验证
+- 未完成：实现与验证
 - 测试结果：未运行
-- 下一步建议：人类确认六个 Q 后，先等 T-0081 合并，再按“计划”执行。
+- 下一步建议：由实现 agent 按“计划”执行。
