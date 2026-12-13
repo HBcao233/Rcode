@@ -353,8 +353,8 @@ M1 欠账（并行，先跑基线）
     （+3 = 三个新 host 成员）；`override val` 20、`ForTest` 32 不变。
   - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
 
-- [ ] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
-  - 任务单：`T-0085-editor-view-finalize.md` - Review
+- [x] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
+  - 任务单：`T-0085-editor-view-finalize.md` - Reviewed
   - 分支：`refactor/t85-editor-finalize`
   - 范围：44 个 test-only 成员（41 个方法 + 3 个属性）移出视图
     （internal 扩展，androidTest 调用点零改动；见任务单“事实修正”）；
