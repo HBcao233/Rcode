@@ -3,8 +3,7 @@
 - **ID**：T-0083
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-13 16:30 起草；Q-T83-1…Q-T83-6 已给推荐，
-  待人类确认后开工）
+- **状态**：Ready
 - **负责人**：（未领取）
 - **分支**：`refactor/t83-editor-key-input`（实现分支）；本任务单提交在
   `docs/t83-editor-key-input-controller`
