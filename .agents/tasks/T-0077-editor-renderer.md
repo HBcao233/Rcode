@@ -3,7 +3,7 @@
 - **ID**：T-0077
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Review
+- **状态**：Reviewed（独立会话审查通过，2026-12-13）
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t77-editor-renderer`（实现分支；本任务单提交在
   `docs/m2-t77-editor-renderer-task`）
@@ -194,35 +194,65 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
   'import android.view.View' EditorRenderer.kt` 为空，
   `rg -n 'EditorView' EditorRenderer.kt` 只命中 KDoc 与
   `EditorViewHost`/`EditorViewportSnapshot` 之类类型名。
+  - 审查实测：`internal class`；构造参数与 §2 逐字一致
+    （`host`/`paint`/`layout`/`selection`/`geometry`/`verticalThumb`/`horizontalThumb`），
+    无序言对象、无顶层函数；`rg 'android.view.View'` 无命中；`EditorView` 字面只在
+    KDoc 的 `[EditorViewHost]` 与构造参数类型 `EditorViewHost` 出现（2 处）。KDoc 的
+    “单位/线程/状态所有权/边界”四段齐全。
 - [x] **V2** 范围 §3 表中的函数在 `EditorView.kt` 中不再有实现体：对
   `drawLineNumbers`、`drawHandles`、`syntaxPaintFor`、`drawScrollBars`
   逐个跑 `rg -n 'private fun <名字>' app/src/main/kotlin`，均无结果；
   `onDraw` 只剩 `super.onDraw` + `renderer.draw`，
   `applyHighlightedVersion` 只剩 1 行委派。
+  - 审查实测：四个名字在 `EditorView.kt` 内均无命中；`onDraw` 2 行、
+    `applyHighlightedVersion` 1 行（`MainScreen.kt:478` 的调用点签名未变，已核对）。
 - [x] **V3** 指标：`EditorView.kt` ≤ **2870** 行（预期 2810–2860）；
   `private fun` = **83**（±1）；`override fun` = **22**；
-  `override val` = **6**；`ForTest` = **32**；`EditorRenderer.kt` 约
-  230–270 行。实测值写入交接记录。
+  `override val` = **19**（与基线 `4402487` 相同；任务单原写“6”只数了对外
+  回调，属旧口径，2026-12-13 审查修正）；`ForTest` = **32**；
+  `EditorRenderer.kt` 约 230–270 行。实测值写入交接记录。
+  - 审查实测（基线 `4402487` → `1bc66e6`）：行数 3011 → **2843**；
+    `private fun` 87 → **83**（正好搬走 4 个）；`override fun` 22 → **22**；
+    `override val` 19 → **19**；`ForTest` 32 → **32**；`EditorRenderer.kt` **255** 行。
 - [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
   `onDraw`/`applyHighlightedVersion` 的替换、函数体删除、`renderer` 字段
   块与两个 lambda、注释逐字搬移；不存在条件/顺序/注释改写；
   `EditorViewState.kt`、`EditorViewHost.kt`、`EditorViewport.kt`、
   `EditorViewConstants.kt`、`EditorLayoutController.kt`、
   `EditorViewTypes.kt` 零改动。
+  - 审查实测：`EditorView.kt` 的**全部新增行**只有 `renderer` 字段块（15 行，
+    含 KDoc）、`renderer.draw(canvas)`、1 行委派；删除块为原函数体；
+    仅 `clipRect`（`EditorRenderer.kt:73` 附近）与 `drawnCenterX`（`:176` 附近）
+    两条因加 `host.` 前缀超 140 列而折行，语义不变。六份状态/接缝/端口/常量/
+    布局控制器/类型文件零改动。字段初始化顺序合规：`paint`/`layout`/`sel`
+    （92–95）先于 `layoutController`（115）、`renderer`（133）。
+  - 审查例外（2026-12-13，按审查建议修改）：KDoc 的两处悬空链接
+    （`[scrollY]`、`[refreshLineLabels]`）改为反引号，状态所有权段补写
+    `applyHighlightedVersion` 的写入项。只动注释，不动代码。
 - [x] **V5** `git diff --stat` 在上述五处为空：`app/src/test`、
   `app/src/androidTest`、`app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
   `app/src/main/kotlin/com/hbcao/rcode/platform`。
+  - 审查实测：`git diff --stat main...HEAD` 在上述路径为空。
 - [x] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug
   :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` 全部
   `BUILD SUCCESSFUL`，命令与结果摘要写入“交接记录”。
+  - 审查实测（重跑，非仅 UP-TO-DATE）：
+    `./gradlew --offline :app:ktlintCheck :app:assembleDebug
+    :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` →
+    `BUILD SUCCESSFUL in 3m 23s`（54 tasks）。
 - [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、
   0 skipped（T-0076 基线），且 `EditorLineLayoutCacheTest`、
   `LineNumberLabelsTest`、`SoftWrapTest`、`TabWidthParityTest`、
   `SyntaxHighlightRunsTest` 均在报告中且通过。
+  - 审查实测：**535** tests / **0** failures / **0** errors / **0** skipped；
+    五份指定报告均在 `app/build/test-results/testDebugUnitTest/` 且通过。
 - [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorRenderer (T-0077)`；在
   `refactor/t77-editor-renderer` 上；无 `CHANGELOG.md` 改动。
+  - 审查实测：代码提交 `1bc66e6 refactor(editor): extract the EditorRenderer (T-0077)`，
+    其上为 2 个文档提交（`2659543` 起草、`a0c4115` 确认）；`CHANGELOG.md` 未改动。
+    相对 `main` 共 3 个提交，代码改动本身仍是单个提交。
 - [x] **V9** 行为不变点逐条核对并记录：绘制顺序（背景 → 选区 → 文本 run →
   组合下划线 → 光标 → gutter → 手柄 → 滚动条）、两段 `save`/`clipRect`/
   `restore` 配对与 T-0035 裁剪、`drawnRunCount` 计数规则、run 的
@@ -232,8 +262,18 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
   `invalidate()`。另记录既有分配：`EditorScrollBar.thumb` 每帧为每个可见
   滚动条各 new 一个 `Thumb`（本任务不新增、也不修；`onDraw` KDoc 的
   “零分配”只对布局/文本路径成立，实现时在渲染器 KDoc 中写明）。
+  - 审查实测：逐项比对 `git diff -w` 后成立——绘制顺序（背景 → 选区 → run/
+    默认 Paint → 组合下划线 → 光标 → 两次 `restore` → gutter → 手柄 → 滚动条）、
+    外层 `save`+`translate` 与内层 `save`+`clipRect` 配对、`drawnRunCount` 的
+    `topRow..topRow+visibleRows+1` 左闭右开与 `+1`/`+runs.size`、
+    `xOffsets[run.startDisplay.coerceIn(0, lastIndex)]`、行号 `segment == 0` 且
+    `-scrollY`、`drawnCenterX(...) - scrollX`、竖/横 thumb 的 `left`/`top` 公式、
+    `applyHighlightedVersion` 的三个早退条件 + 末尾 `invalidate()`。`draw` 内无
+    `host.session` 读取（零 FFI），除既有 `Thumb` 外无新增分配。
 - [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空（起草时
   2026-12-12 21:19 已确认），仪器测试未执行、只编译通过，不声称通过。
+  - 审查实测：`adb devices` → `List of devices attached`（空列表，2026-12-13 复核），
+    `connectedDebugAndroidTest` 未执行；`compileDebugAndroidTestKotlin` 通过。
 
 ## 计划
 
@@ -346,3 +386,38 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
   对应方法体，重点：`draw` 的 clipRect 折行、`drawHandles` 的 `drawnCenterX`
   折行、`applyHighlightedVersion` 的早期返回；审查通过后合并到 `main`（需人类
   审批）并进入 T-0078。
+
+### 审查记录（2026-12-13，独立会话 deepseek-v4p1-flash-1017 <high>）
+
+- 结论：**通过，无阻塞项**。代码是一次纯搬移：`EditorView.kt` 删除的函数体与
+  `EditorRenderer.kt` 对应方法体逐行等价。
+- 审查范围：`git diff main...HEAD`（4 文件：本任务单、`backlog.md`、
+  `EditorRenderer.kt`、`EditorView.kt`），并独立复跑 V1–V10 的验证命令。
+- 关键结论：
+
+  | 项 | 结果 |
+  |---|---|
+  | `EditorView.kt` 新增行 | 只有 `renderer` 字段块（15 行）、`renderer.draw(canvas)`、1 行委派 |
+  | 删除的函数体 | `drawScrollBars`、`drawLineNumbers`、`drawHandles`、`syntaxPaintFor`、`onDraw` 体、`applyHighlightedVersion` 体，逐行与渲染器对应方法体等价 |
+  | 差异 | 仅接收者替换 + 2 处 ktlint 折行（`clipRect`、`drawnCenterX`） |
+  | 指标 | 2843 行 / 83 `private fun` / 22 `override fun` / 19 `override val` / 32 `ForTest` / 渲染器 255 行 |
+  | 构建 | ktlintCheck + assembleDebug + testDebugUnitTest + compileDebugAndroidTestKotlin → `BUILD SUCCESSFUL in 3m 23s`（本次重跑） |
+  | 单测 | 535 tests / 0 failures / 0 errors / 0 skipped |
+  | 设备 | `adb devices` 为空，仪器测试未执行（Q32） |
+
+- 审查后修改（`docs: review T-0077`）：
+  1. 任务单 V3 的 `override val` 由 **6** 改为 **19**（与基线一致，原值是旧口径）。
+  2. `EditorRenderer.kt` KDoc 的两处悬空链接 `[scrollY]`、`[refreshLineLabels]`
+     改为反引号（不用 `EditorView.xxx` 形式，以维持“不引用视图类”的边界）。
+  3. `EditorRenderer.kt` 的“状态所有权”段补写 `applyHighlightedVersion` 实际写入的
+     `viewportSnapshot` / `laidOutSlices` / `appliedHighlightVersion` 与 run 数组。
+  4. `backlog.md` §4.8 的 T-0077 行改为与其他已完成任务一致的
+     “任务单：… - Reviewed”口径，并把渲染器的假 host JVM 单测欠账并入 §4.8
+     的“测试欠账”条目。
+- 遗留（不阻塞合并）：
+  - Q32 无设备，仪器测试只编译未执行；设备可用后应补跑
+    `EditorRenderingInstrumentedTest`、`SyntaxHighlightInstrumentedTest`，
+    并把 `A1 first frame: draw=…ms` 抄进本任务单。
+  - 渲染器与布局控制器的假 host JVM 测试按 Q-T77-4 / T-0076 审查结论推迟，
+    已并入 §4.8 欠账。
+- 下一步：合并到 `main`（需人类审批）后进入 T-0078。

@@ -293,7 +293,7 @@ M1 欠账（并行，先跑基线）
 - **不做**：不改变任何用户可见行为；不重命名包（仍是 `com.hbcao.rcode.editor`）；不新增依赖；不动 Rust/FFI；不顺手修 `T-0073` 的 IME 缺陷。
 - **约束**：每个任务单独分支（`refactor/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
 - **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
-- **测试欠账（T-0076 审查记录）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取）；T-0075/T-0076 按批准结论未新增测试。建议在 T-0085 或单独 `chore` 任务补 `EditorLayoutController` 的假 host 单测。
+- **测试欠账（T-0076/T-0077 审查记录）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取；渲染器的版本门控与 run 重建）。T-0075/T-0076/T-0077 按批准结论未新增测试。建议在 T-0085 或单独 `chore` 任务补 `EditorLayoutController` 与 `EditorRenderer` 的假 host 单测。
 - **目标结构**（最终文件，均在同包）：
 
 | 文件 | 职责 |
@@ -338,9 +338,9 @@ M1 欠账（并行，先跑基线）
   - 验收：`EditorLineLayoutCacheTest`、`LineLayoutBuilderTest`、`LineNumberLabelsTest`、`SoftWrapInstrumentedTest`、`SyntaxHighlightInstrumentedTest`。
   - 相关 skill：editor-rendering、perf-benchmark
 
-- [x] **T-0077 渲染器 `EditorRenderer`**（依赖 T-0076）——**实现完成，待审查**
-  - 任务单 `.agents/tasks/T-0077-editor-renderer.md` - Review（2026-12-13 实现完成；Q32 设备项阻塞）
-  - 实现分支 `refactor/t77-editor-renderer`
+- [x] **T-0077 渲染器 `EditorRenderer`**（依赖 T-0076）
+  - 任务单：`T-0077-editor-renderer.md` - Reviewed（2026-12-13 审查通过；Q32 设备项未执行）
+  - 分支 `refactor/t77-editor-renderer`
   - 范围：搬 `onDraw`、`drawLineNumbers`、`drawHandles`、`drawScrollBars`、
     `syntaxPaintFor`、`applyHighlightedVersion`；`onDraw` 保持零 FFI。
   - 事实修正（2026-12-12）：原行列的 `createSyntaxPaints` 已在 T-0074
