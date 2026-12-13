@@ -316,9 +316,9 @@ M1 欠账（并行，先跑基线）
     `updateImeSelection`；构造签名多一个 `pointer` 参数（见任务单
     “实现记录” 2）。
 
-- [ ] **T-0081 剪贴板与浮动菜单控制器
+- [x] **T-0081 剪贴板与浮动菜单控制器
   `EditorClipboardController`**（依赖 T-0080）
-  - 任务单 `T-0081-editor-clipboard-controller.md` - Review
+  - 任务单 `T-0081-editor-clipboard-controller.md` - Reviewed
   - 实现分支 `refactor/t81-editor-clipboard`
   - 范围：搬 `dismissSelectionMenu`、`hideSelectionMenuForScroll`、
     `showPendingSelectionMenu`、`showSelectionMenu`、
