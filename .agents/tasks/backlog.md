@@ -345,10 +345,10 @@ M1 欠账（并行，先跑基线）
     `EditorKeyInputController` 的方法（Q-T83-5）。
 
 - [ ] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
+  - 任务单：`T-0084-editor-document-binder-appearance.md` - Pending
+  - 分支：`refactor/t84-editor-binder-appearance`
+  - 范围：搬文档绑定（`onDocumentOpened`/`showDocument`/`rebindSession`/组合提交/滚动偏移）与外观设置（`applySettings` 一链/`setColors`/`invalidateAll`/`setShiftSelecting`），并给 `EditorViewHost` 补三个平台成员。
   - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
-  - 范围：搬 `onDocumentOpened`、`showDocument`、`rebindSession`、`applyInstalledVisualState`、`isComposing`/`commitComposition`/`abandonComposition`、`scrollOffsets`、`applySettings`、`setSoftTabs`、`setTabWidth`、`setSoftWrap`、`requestWrapColumnsIfNeeded`、`setInstalledWrapColumns`、`setTextSizeSp`、`setLineNumbersVisible`、`setColors`、`invalidateAll`、`setShiftSelecting`。
-  - 验收：`EditorTabSwitchInstrumentedTest`、`EditorSettingsInstrumentedTest`、`DocumentSessionsInstrumentedTest`、`EditorDocumentOpenInstrumentedTest`、`EditorViewSettingsTest`、`TabWidthParityTest`。
-  - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
   - 范围：`EditorView.kt` 删除全部已迁出的 `private fun`，21 个 `override` 改成 1–3 行委派；32 个 test hook 搬到 `EditorViewTestHooks.kt`（签名不变）；新增 `editor/README.md`（职责、状态所有权、控制器边界、绘制约束）；核对 `EditorView.kt` ≤ 300 行、`wc -l` 与 `rg -c 'private fun'` 结果写入任务单；复核 §4.8 “可见性欠账”，把 `EditorScrollController` 中只服务 `EditorView` 的成员收为 `private`。
