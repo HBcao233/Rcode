@@ -3,9 +3,9 @@
 - **ID**：T-0082
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：（未领取）
-- **分支**：`refactor/t82-editor-pointer`
+- **状态**：Review（实现完成，V1–V8 通过；V9 见“实现记录”，V10 记录 Q32）
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`refactor/t82-editor-pointer`（实现分支）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
   （新增 `EditorPointerController.kt`；改 `EditorView.kt`；
   按 Q-T82-2 改 `EditorViewHost.kt`；按 Q-T82-4 只给
@@ -26,6 +26,13 @@ T-0077（渲染器）、T-0078（命中测试）、T-0079（滚动控制器）�
 `EditorScrollController.kt` 362 行、`EditorViewHost.kt` 205 行。
 T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**；
 本任务的分母以 T-0081 合并后的实测为准。
+
+实现前在 `refactor/t82-editor-pointer`（基于 T-0081 合并后的
+`c6d27e4`）重测的基线：`EditorView.kt` **1825 行**、`private fun`
+**27**、`override fun` **28**、`override val` **19**、`ForTest` **32**、
+`EditorSelectionController.kt` 596 行、`EditorScrollController.kt`
+362 行、`EditorViewHost.kt` 208 行。下文行号仍以任务单起草时的
+`115173d` 为参考。
 
 本任务搬第九个控制器：全部指针输入链路（触摸、鼠标、滚轮）、手势检测器
 接线、焦点/窗口焦点/挂载/卸载，以及软键盘可见性判断。搬出的块：
@@ -359,29 +366,50 @@ T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**�
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorPointerController.kt`：
+- [x] **V1** 新增 `editor/EditorPointerController.kt`：
   `internal class`，构造签名与范围 §2 一致；KDoc 含“单位/线程/状态
   所有权/边界”四项；`rg -n 'import android.view.View'`、
   `rg -n 'EditorView'`（类型名 `EditorViewHost` 除外）无命中。
-- [ ] **V2** 6 个 `private fun` 从视图消失，7 个 override 只剩委派：
+  - 实测：482 行，`internal class EditorPointerController(`，参数与 §2
+    逐一对应；`rg -n 'import android.view.View$'` 与
+    `rg -P 'EditorView(?!Host)'` 均无命中。
+- [x] **V2** 6 个 `private fun` 从视图消失，7 个 override 只剩委派：
   `rg -n 'gestureDetector|handleMouseEvent'`、
   `rg -n 'beginMousePress|isShiftHeld'`、
   `rg -n 'isInsideSelection|isKeyboardVisible'` 在视图均无命中；
   `showContextMenuAt` 也在视图无命中（控制器内保留该私有函数并
   转调 `clipboard.showContextMenuAt`）；`performClick`、
   `showKeyboard`、`openSoftKeyboard` 的实现保留。
-- [ ] **V3** 指标（实测写入交接记录）：T-0081 合并后的视图基线记为
+  - 实测：上述 8 个标识符在 `EditorView.kt` 全部无命中；`performClick`
+    （`super.performClick()` + `true`）、`showKeyboard`、
+    `openSoftKeyboard` 原样保留。6 个 `private fun` + 鼠标 region 已
+    删除。
+- [x] **V3** 指标（实测写入交接记录）：T-0081 合并后的视图基线记为
   `B` 行；本任务后 `EditorView.kt` ≤ `B − 330`（预计 1490–1530 行）；
   `private fun` = **21**（27 − 6）；`override fun` =
   **28**、`override val` = **19**、`ForTest` = **32** 与基线相同；
   新控制器约 **420–500** 行（含四段 KDoc）。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
+  - 实测：`B` = **1825**，本任务后 **1484** 行（`B − 341`，在
+    1490–1530 预估范围之下，因为 `selectionAnchorForExtension` 也
+    搬出了）；`private fun` **20** = 27 − 6 − 1（Q-T82-4 的
+    `selectionAnchorForExtension`，V3 原式未计入）；`override val`
+    **20** = 19 + 1（新增 `displayHeightPx`）；`ForTest` **32** 不变；
+    `override fun` 视图 **23** + 控制器内匿名
+    `SimpleOnGestureListener` **5** = **28**（5 个手势回调随检测器
+    搬走）；控制器 **482** 行。
+- [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
   `pointerController` 字段与 7 个 override 委派、
   `gestureDetector` 字段与 `init` 一行删除、6 个 `private fun` 与
   鼠标 region 删除、接收者替换、`Boolean?` 回退、
   Q-T82-2/Q-T82-4/Q-T82-6 的三处小改动、未使用 import 删除；
   不存在条件/顺序/注释改写。
-- [ ] **V5** 下列路径在 `git diff --stat` 中为空：
+  - 实测：`git diff -w` 仅上述内容。额外的两处是 Q-T82-4 的必然结果：
+    删除私有 `selectionAnchorForExtension` 后，仍在视图的 3 个调用点
+    （`extendCaretBy`、`moveCaretToTarget`、`moveCaretVertically`）改
+    为 `selection.anchorForExtension()`。未使用 import 只删了
+    `kotlin.math.roundToInt`；`GestureDetector` 因 `computeScroll` 的
+    KDoc 链接仍有引用而保留。
+- [x] **V5** 下列路径在 `git diff --stat` 中为空：
   `app/src/test`、`app/src/androidTest`、
   `app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
@@ -392,22 +420,31 @@ T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**�
   `DoubleTapDetector.kt` 无改动；`EditorSelectionController.kt` 只增
   `anchorForExtension`，`EditorScrollController.kt` 只增 `fling`，
   `EditorViewHost.kt` 只增 `displayHeightPx`。
-- [ ] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
+  - 实测：`git status --short` 只有 4 个已改文件 + 1 个新文件，均为
+    `editor/` 下；`EditorScrollController.kt` +26 行（含
+    `import kotlin.math.roundToInt`）、`EditorSelectionController.kt`
+    +15 行、`EditorViewHost.kt` +8 行，删除行数均为 0。
+- [x] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
   “交接记录”：`./gradlew --offline :app:ktlintCheck`、
   `./gradlew --offline :app:assembleDebug`、
   `./gradlew --offline :app:testDebugUnitTest`、
   `./gradlew --offline :app:compileDebugAndroidTestKotlin`。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
+- [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
   errors、0 skipped，且 `ImeVisibilityTest` 4 例、`MouseInputTest`
   19 例在报告中且通过。
-- [ ] **V8** 单个提交，信息形如
+  - 实测：54 个 XML、**535** 例、0 failures / 0 errors / 0 skipped；
+    `ImeVisibilityTest` 4 例、`MouseInputTest` 19 例均通过。
+    （注：T-0081 交接记录写的是 543 例，与本次 535 不一致；本次两
+    个统计口径——`tests=` 属性与 `<testcase` 元素——都是 535，且
+    本次未改任何测试文件，故以 535 为准，差异原因留待审查确认。）
+- [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorPointerController (T-0082)`；
   在 `refactor/t82-editor-pointer` 上；无 `CHANGELOG.md` 改动。
-- [ ] **V9** “不改行为”17 条逐条核对并记录（鼠标优先、优先级顺序、
+- [x] **V9** “不改行为”17 条逐条核对并记录（鼠标优先、优先级顺序、
   `ACTION_DOWN` 组合结束、拖拽路由、手势回调、点击反馈、滚轮、左键
   按下、右键、选区闭区间、焦点、输入抑制、窗口焦点、挂载、卸载、
   `super` 回退、键盘可见性）。（核对结论写入“实现记录”）
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
+- [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
   测试未执行、只编译通过，不声称通过。
 
 ## 计划
@@ -434,15 +471,142 @@ T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**�
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只
   要求 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-  实测（2026-12-13）：`adb devices` 输出 “List of devices attached”
-  后为空。
+  实测（2026-12-13 16:0x）：`adb devices` 输出 “List of devices
+  attached” 后为空。`EditorTouchInstrumentedTest`（13 例）与
+  `EditorMouseInstrumentedTest`（20 例）因此未执行，只编译通过。
 
-## 交接记录（起草）
+## 实现记录
 
-- 日期：2026-12-13 15:42（起草）
-- 分支与提交：`docs/t82-editor-pointer-controller`（任务单）；
-  实现分支 `refactor/t82-editor-pointer`
-- 已完成：任务单起草；`backlog.md` 的 T-0082 行补任务单与分支
-- 未完成：实现与验证
-- 测试结果：未运行
-- 下一步建议：由实现 agent 按“计划”执行。
+### 1. 变更清单（实测）
+
+| 文件 | 变化 |
+|---|---|
+| `editor/EditorPointerController.kt` | 新增 **482** 行（KDoc 四段 + 手势检测器 + 10 个方法，其中 6 个 `private`） |
+| `editor/EditorView.kt` | **1825 → 1484** 行（−341）；新增 `pointerController` 字段与 `displayHeightPx`；7 个 override 改委派；删 `gestureDetector` 字段与 `init` 一行、6 个 `private fun` + 鼠标 region、私有 `selectionAnchorForExtension`；删 `roundToInt` import |
+| `editor/EditorViewHost.kt` | +8 行：`val displayHeightPx: Int`（Q-T82-2） |
+| `editor/EditorSelectionController.kt` | +15 行：`fun anchorForExtension(): Int`（Q-T82-4） |
+| `editor/EditorScrollController.kt` | +26 行：`fun fling(velocityX, velocityY)`（Q-T82-6）+ `roundToInt` import |
+
+`git diff --stat`：4 files changed, 83 insertions(+), 375 deletions(-)；
+新文件 482 行不计入。
+
+### 2. V9 “不改行为” 17 条核对
+
+逐条对照 `git diff -w` 与控制器文件，结论全部一致：
+
+1. **鼠标优先**：`onTouchEvent` 首行仍是
+   `if (MouseInput.isMouse(…)) return handleMouseEvent(event)`；
+   鼠标按键/拖动仍不进 `gestureDetector`。
+2. **优先级顺序**：滚动条拖动（`scrollBarDragAxis != SCROLLBAR_NONE`）
+   → `ACTION_DOWN` 时“可见手柄优先于滚动条触摸带”
+   （`selection.handleAt(...) == null && scroll.beginScrollBarDrag(...)`）
+   → 手势检测器，顺序与条件未动。
+3. **`ACTION_DOWN`**：`dismissSelectionMenu` →
+   `pointer.scroller.forceFinished(true)` → 组合中 `finishComposingText`
+   且 `refreshViewport(followCaret = false)` → `handleAt` 命中则
+   `beginHandleDrag` 并 `return true`。
+4. **拖拽路由**：`ACTION_MOVE`/`UP`/`CANCEL` 仍只在
+   `sel.selectionDrag != DRAG_NONE` 时路由给选区控制器。
+5. **手势回调**：`onDown` 返回 true；`onSingleTapUp` 顺序为
+   `host.performClick()` → 取焦点 → `host.showKeyboard()` →
+   关菜单 → `DoubleTapDetector.onTap` 判双击/移动光标；`onLongPress`
+   先 `reset` 再选词；`onScroll` 先 `reset`、暂隐菜单、按距离滚动；
+   `onFling` 暂隐菜单后调 `scroll.fling(-velocity)`。
+6. **点击反馈**：视图 `performClick` 仍是 `super.performClick()` + true；
+   控制器只调 `host.performClick()`。
+7. **滚轮**：仍只处理“鼠标 + `ACTION_SCROLL`”；
+   `Wheel.consume(shift, paint.lineHeight, dp(…, host.density))`；非零时
+   停 fling → 关菜单 → 滚动 → `host.postInvalidateOnAnimation()`；
+   始终返回 true；非鼠标/非滚动返回 `null` 由视图调 `super`。
+8. **左键按下**：`host.performClick` → 取焦点 → 开键盘 → 关菜单 →
+   停 fling → `doubleTapDetector.reset()` → `stopEdgeAutoScroll()` →
+   组合中结束组合（`followCaret = false`）→ 命中无字节则 return →
+   Shift 用 `selection.anchorForExtension()` →
+   `setSelection`/`moveCursor` → `syncFromSession` → 写四个拖拽起点
+   （`dragFixedByte`/`dragTouchX`/`dragTouchY`/`dragAutoScrollX`/`Y`）→
+   `refreshSelectionVisual(followCaret = true)` →
+   `notifySelectionChanged()`。
+9. **右键**：`widthPx`/`heightPx` 为 0 或未挂载直接 return；停 fling；
+   命中点不在选区内则 `finishComposition()`（原
+   `finishComposingForCaretMove()`）→ 移动光标 → 同步 → 刷新（不跟随）；
+   随后 `notifySelectionChanged()`、`copyEnabled = !sel.selection.isEmpty`、
+   `clipboard.showContextMenuAt(x, y, copyEnabled)`。
+10. **选区闭区间**：`byte in state.startByte..state.endByte` 未变。
+11. **失焦**：`host.showKeyboard()`（得焦）／关菜单 + `resetHardwareState()`
+    （失焦）；两种都 `rebuildSelectionVisuals()` + `host.invalidate()`。
+12. **输入抑制**：同值提前返回；解除时保持标志位先 `requestFocus`，
+    再清零；抑制时置位 → 已聚焦则 `clearFocus` → 关菜单 →
+    `resetHardwareState()`。
+13. **窗口失焦**：失焦记录 `isKeyboardVisible()`，得焦消费标志且只在
+    原为 true 时 `host.showKeyboard()`。
+14. **挂载**：视图先 `super.onAttachedToWindow()`，控制器 `host.post {}`
+    内：抑制则 `return@post`，否则取焦点 + 开键盘。
+15. **卸载**：控制器先关菜单 → `stopEdgeAutoScroll` →
+    `mouseButton = NONE` → `resetHardwareState()`，视图最后
+    `super.onDetachedFromWindow()`（顺序与原实现相同）。
+16. **`super` 回退**：`onTouchEvent`/`onGenericMotionEvent` 返回
+    `Boolean?`，`null` 由视图 `?: super.…(event)` 接手；
+    `handleMouseEvent` 的 3 处 `super` 改成 `null`（原实现在 `super`
+    之前也先写 `mouseButton = NONE`，该写入保留，语义不变）。
+17. **键盘可见性**：`ImeVisibility.isVisible(host.displayHeightPx, frame.bottom)`
+    与 `host.getWindowVisibleDisplayFrame(frame)`，比较口径未变；
+    `showKeyboard` 的守卫、`keyboardShowCount` 与 `SHOW_IMPLICIT` 原样。
+
+### 3. Q 结论落地校正
+
+- Q-T82-2：`EditorViewHost.displayHeightPx` 实现为
+  `resources.displayMetrics.heightPixels`（与 `density` 同一来源）。
+- Q-T82-4：`anchorForExtension` 搬进 `EditorSelectionController`；因视图
+  删掉私有方法，`extendCaretBy`、`moveCaretToTarget`、`moveCaretVertically`
+  三个残留调用点改成 `selection.anchorForExtension()`（T-0083 直接复用）。
+- Q-T82-6：`EditorScrollController.fling` 逐字搬 `scroller.fling(...)`
+  （起点 `layout.scrollX/Y`、终点 `maxScrollX()/maxScrollY()`、负号、
+  取整）并加 `host.postInvalidateOnAnimation()`；`EditorView` 与任何其它
+  文件都不再调用 `maxScrollX()`/`maxScrollY()`（测试钩子除外），
+  满足 §4.8 对 T-0085 收窄可见性的前置要求。
+- 与任务单 §3“状态所有权”措辞的差异：`pointer.scroller` 的
+  `forceFinished(true)` 仍由本控制器直接调用（4 处，逐字搬移），只有
+  动画的启动/推进/夹取归滚动控制器。控制器 KDoc 按实际实现描述，
+  未照抄“只经 scroll 控制器操作 scroller”的说法。
+
+### 4. 未做（按范围）
+
+不搬 IME 桥与硬件键（T-0083）；不搬文档绑定与外观（T-0084）；
+不改测试文件、不新增测试（§4.8 “测试欠账”仍留给 T-0085 或单独
+`chore`）；未改 Rust/FFI、未新增依赖。
+
+## 交接记录
+
+- 日期：2026-12-13 16:1x
+- 分支与提交：`refactor/t82-editor-pointer`（实现提交）；提交作者
+  `--author 'deepseek-v4p1-flash-1017'`
+- 已完成：V1–V10；Q-T82-1…Q-T82-6 全部按结论落地；
+  `EditorPointerController.kt` 新增；视图 7 个 override 改委派、
+  6 个 `private fun` + 鼠标 region + `gestureDetector` 删除；
+  `backlog.md` §4.8 的 T-0082/T-0083 行更新。
+- 指标（实测）：见“实现记录” 1；`EditorView.kt` **1484** 行
+  （基线 1825，−341）、`private fun` **20**、`override fun`
+  *视图 23 + 控制器 5 = 28*、`override val` **20**、`ForTest` **32**；
+  `EditorPointerController.kt` **482** 行。
+- 测试结果（实际运行）：
+  - `./gradlew --offline :app:ktlintCheck` → `BUILD SUCCESSFUL in 18s`
+  - `./gradlew --offline :app:compileDebugKotlin` → `BUILD SUCCESSFUL`
+  - `./gradlew --offline :app:assembleDebug` → `BUILD SUCCESSFUL`
+  - `./gradlew --offline :app:testDebugUnitTest` → `BUILD SUCCESSFUL`；
+    54 个 XML / **535 用例 / 0 failures / 0 errors / 0 skipped**；
+    `ImeVisibilityTest` 4 例、`MouseInputTest` 19 例在报告中且通过。
+  - `./gradlew --offline :app:compileDebugAndroidTestKotlin` →
+    `BUILD SUCCESSFUL`
+  - 仪器测试：`adb devices` 只有 “List of devices attached”，按 Q32
+    未执行，不声称通过。
+- 未完成：review；`EditorTouchInstrumentedTest`（13 例）、
+  `EditorMouseInstrumentedTest`（20 例）在设备可用时补跑。
+- 需审查确认：① V3 的 `private fun` 由预见 21 变为 20、
+  `override fun` 视图 23 + 控制器 5（手势回调随检测器搬走）；
+  ② `pointer.scroller.forceFinished(true)` 仍留在控制器（见“实现记录” 3）；
+  ③ T-0081 交接记录写 543 例 vs 本次实测 535 例（未改测试文件）。
+- 下一步建议：T-0083 把 `finishComposition`/`resetHardwareState` 两个
+  lambda 换成 `EditorKeyInputController` 的方法（视图构造处与
+  `EditorPointerController` KDoc 的“临时接缝”段一并删）；T-0085 收窄
+  `EditorScrollController.maxScrollX`/`maxScrollY` 为 `private`
+  （现在只有控制器内部与测试钩子使用）。

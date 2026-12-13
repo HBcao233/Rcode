@@ -79,6 +79,14 @@ interface EditorViewHost {
     val density: Float
 
     /**
+     * Height of the whole display in pixels (`DisplayMetrics.heightPixels`).
+     *
+     * Besides [heightPx] the host needs it to compare against the window visible frame
+     * and tell whether the soft keyboard covers the bottom of the window (T-0082).
+     */
+    val displayHeightPx: Int
+
+    /**
      * A `Context` for platform services that are not view-shaped — `Toast` and
      * `ViewConfiguration`.
      *

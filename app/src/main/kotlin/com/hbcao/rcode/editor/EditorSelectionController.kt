@@ -123,6 +123,21 @@ internal class EditorSelectionController(
     }
 
     /**
+     * Anchor for a keyboard selection extension: the far end of a non-empty
+     * selection, or the caret when there is none. Deriving it from the session
+     * keeps `Shift+arrow` repeatable without extra view state.
+     *
+     * Used by the Shift+arrow path (T-0083) and by the Shift+left-click drag anchor
+     * (T-0082 Q-T82-4); both only read the session.
+     */
+    fun anchorForExtension(): Int {
+        val current = host.session.selection()
+        if (current.isEmpty) return host.session.cursor().byteOffset
+        val caret = host.session.cursor().byteOffset
+        return if (caret == current.startByte) current.endByte else current.startByte
+    }
+
+    /**
      * Long press: focus, end composing, select the word and start the extend drag.
      *
      * A long press on whitespace or below the last line only moves the caret

@@ -1,6 +1,7 @@
 package com.hbcao.rcode.editor
 
 import android.view.MotionEvent
+import kotlin.math.roundToInt
 
 /**
  * Pixel scroll offsets, inertial scrolling, scrollbars and the viewport refresh of one
@@ -254,6 +255,31 @@ internal class EditorScrollController(
             }
             else -> Unit
         }
+    }
+
+    /**
+     * Starts the inertial scroll for a fling that began in `GestureDetector.onFling`
+     * (T-0082 Q-T82-6).
+     *
+     * The content follows the finger, so the platform velocities are negated. The
+     * start comes from the clamped offsets and the end from [maxScrollX] / [maxScrollY],
+     * so a fling can never scroll past the content.
+     */
+    fun fling(
+        velocityX: Float,
+        velocityY: Float,
+    ) {
+        pointer.scroller.fling(
+            layout.scrollX.roundToInt(),
+            layout.scrollY.roundToInt(),
+            -velocityX.roundToInt(),
+            -velocityY.roundToInt(),
+            0,
+            maxScrollX().roundToInt(),
+            0,
+            maxScrollY().roundToInt(),
+        )
+        host.postInvalidateOnAnimation()
     }
 
     /**

@@ -254,7 +254,8 @@ M1 欠账（并行，先跑基线）
   它们的人不能改语句，否则违反“逐字搬移”。收口：T-0082 按
   Q-T82-6 把 `onFling` 的 scroller 调用收进
   `EditorScrollController.fling`，`maxScrollX`/`maxScrollY` 不再有
-  滚动控制器外的产出调用者；
+  滚动控制器外的产出调用者（**已落地**，见
+  `T-0082-editor-pointer-controller.md` 的“实现记录” 3）；
   `contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 在
   T-0080 之后仍被选区控制器与布局回调使用，无法收窄。这些成员统一到
   T-0085 复核（可先把三者合并成 `revealCaret()` 再收窄）；T-0085 复核
@@ -333,7 +334,7 @@ M1 欠账（并行，先跑基线）
     不变）；新增控制器 264 行；无行为变化，V1–V10 全部核对。
 
 - [ ] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
-  - 任务单 `T-0082-editor-pointer-controller.md` - Ready
+  - 任务单 `T-0082-editor-pointer-controller.md` - Review
   - 分支 `refactor/t82-editor-pointer`
   - 范围：搬 `onTouchEvent` 主体、`onGenericMotionEvent`、
     `performClick` 的调用点、`gestureDetector`/`DoubleTapDetector`
@@ -343,8 +344,17 @@ M1 欠账（并行，先跑基线）
     `onDetachedFromWindow`、`setInputSuppressed`、`isKeyboardVisible`、
     `keyboardOpenAtWindowFocusLoss`（约 390 行）；`showKeyboard`
     留作 host 实现。
+  - 实现记录：`EditorView.kt` 1825 → **1484** 行、新增控制器 **482** 行；
+    `private fun` 27 → **20**（少一个来自 Q-T82-4）；
+    `override fun` 视图 23 + 控制器内手势回调 5 = 28。
 
-- [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**（依赖 T-0080、T-0081）
+- [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**（依赖 T-0080、T-0081、T-0082）
+  - 任务单 `T-0083-editor-key-input-controller.md`（待起草）
+  - 注（T-0082）：`EditorPointerController` 的两个临时接缝
+    `finishComposition`/`resetHardwareState` 在本任务换成
+    `EditorKeyInputController` 的方法；`showKeyboard`/`openSoftKeyboard`
+    仍是视图的 host 实现。`EditorView` 的 `performEditorKey` 等键盘
+    路径还会用到 `selection.anchorForExtension()`（Q-T82-4 已搬好）。
   - 范围：搬 `onCreateInputConnection` 的 `EditorInfo` 填充、IME 桥（`commitText`/`setComposingText`/`finishComposingText`/`deleteSurroundingText*`/`textBefore/AfterCursor`/`selectedTextForIme`/`setSelectionFromIme`/`byteOffsetForUtf16`/`handleImeKeyEvent`）、`performEditorKey`、`isArrowKey`/`isEditorKey`、`handleHardwareKey`、`strokeOf`、`performKeyCommand`、`extendCaretBy`、`moveCaretToTarget`、`selectionAnchorForExtension`、`finishComposingForCaretMove`、硬件修饰键与底栏高亮镜像、底栏文本动作（`insertTextBarAction`/`insertTabBarAction`/`moveCaret*BarAction`/`undo/redoBarAction`/`finishBarAction`/`moveCaretVertically`/`tabText`）。
   - 注意：`EditorInputConnection` 依赖的 11 个 `internal fun` 签名不得变化；`inputSuppressed` 语义（T-0049）保持不变。
   - 注（T-0082 Q-T82-4）：`selectionAnchorForExtension` 已在
