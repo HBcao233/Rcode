@@ -354,9 +354,8 @@ M1 欠账（并行，先跑基线）
     渲染前后 `drawnRunCount` 语义不变。
   - 相关 skill：editor-rendering、perf-benchmark、testing-qa
 
-- [ ] **T-0078 命中测试 `EditorHitTester`**（依赖 T-0076）
-  - 任务单 `T-0078-editor-hit-tester.md` - Review（2026-12-13 实现完成，
-    Q-T78-1…Q-T78-5 已确认；Q32 设备项未执行）
+- [x] **T-0078 命中测试 `EditorHitTester`**（依赖 T-0076）
+  - 任务单 `T-0078-editor-hit-tester.md` - Reviewed（2026-12-13 实现完成；Q32 设备项未执行）
   - 实现分支 `refactor/t78-editor-hit-tester`
   - 范围：搬 `byteOffsetAt`、`byteAtRow`、`byteInRow`、`layoutForTap`、
     `rowUnderFinger`、`rowForDrag`、`byteForDrag`；长行加宽测量（Q-T15-4）

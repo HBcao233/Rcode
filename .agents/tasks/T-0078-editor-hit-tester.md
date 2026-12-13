@@ -3,7 +3,7 @@
 - **ID**：T-0078
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Review（2026-12-13 实现完成，待独立会话审查）
+- **状态**：Reviewed（2026-12-13 实现完成，待独立会话审查）
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t78-editor-hit-tester`（实现分支；本任务单提交在
   `main`）
