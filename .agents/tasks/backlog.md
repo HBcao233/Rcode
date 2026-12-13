@@ -355,8 +355,19 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、perf-benchmark、testing-qa
 
 - [ ] **T-0078 命中测试 `EditorHitTester`**（依赖 T-0076）
-  - 范围：搬 `moveCaretTo`、`byteOffsetAt`、`byteAtRow`、`byteInRow`、`layoutForTap`、`rowUnderFinger`、`rowForDrag`、`byteForDrag`；长行加宽测量（Q-T15-4）语义不变。
-  - 验收：`EditorHitTestTest`、`LaidOutLineHitTest`、`EditorTouchInstrumentedTest`。
+  - 任务单 `T-0078-editor-hit-tester.md`（草案，Q-T78-1…Q-T78-5 待确认）
+  - 实现分支 `refactor/t78-editor-hit-tester`
+  - 范围：搬 `byteOffsetAt`、`byteAtRow`、`byteInRow`、`layoutForTap`、
+    `rowUnderFinger`、`rowForDrag`、`byteForDrag`；长行加宽测量（Q-T15-4）
+    语义不变。
+  - 事实修正（2026-12-13）：原行列的 `moveCaretTo` 主体是选区胶水
+    （`placeCaretOrExtend` 归 T-0080），本任务只把它改成调用
+    `hitTester.byteOffsetAt(...)` 的 1 行，不搬进测试器。
+  - 注：`rowForDrag`/`byteForDrag` 只读
+    `EditorSelectionInteractionState` 的 `selectionDrag`/`dragOriginLine`/
+    `dragGrabContentY`；手柄拖动仍经 `SelectionHandleGeometry`，行为不变。
+  - 验收：`EditorHitTestTest`、`LaidOutLineHitTest`、
+    `EditorTouchInstrumentedTest`；未装载行的一次性窗口查询保留。
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
