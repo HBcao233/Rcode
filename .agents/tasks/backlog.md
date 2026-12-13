@@ -308,10 +308,10 @@ M1 欠账（并行，先跑基线）
 
 - [x] **T-0080 选区控制器 `EditorSelectionController`**（依赖 T-0078、
   T-0079）
-  - 任务单：`T-0080-editor-selection-controller.md` - Review
+  - 任务单：`T-0080-editor-selection-controller.md` - Reviewed
   - 分支：`refactor/t80-editor-selection`
   - 范围：长按/双击/手柄拖动/边缘滚动/选区几何与 IME 上报。
-    实现记录：`EditorView.kt` 2497 → **1999** 行、`private fun`
+  - 实现记录：`EditorView.kt` 2497 → **1999** 行、`private fun`
     63 → **37**；新增控制器 596 行；`EditorViewHost` 新增
     `updateImeSelection`；构造签名多一个 `pointer` 参数（见任务单
     “实现记录” 2）。
