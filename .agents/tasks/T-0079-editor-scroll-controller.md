@@ -5,8 +5,7 @@
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
 - **状态**：Reviewed
 - **负责人**：deepseek-v4p1-flash-1017
-- **分支**：`refactor/t79-editor-scroll`（实现分支；本任务单提交在
-  `main`）
+- **分支**：`refactor/t79-editor-scroll`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
   （新增 `EditorScrollController.kt`；改 `EditorView.kt`；
   改 `EditorLayoutController.kt`，新增 `applyViewSize`）

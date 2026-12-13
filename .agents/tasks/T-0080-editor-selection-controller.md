@@ -3,11 +3,9 @@
 - **ID**：T-0080
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-13 起草；Q-T80-1…Q-T80-4 已给推荐，
-  待人类确认后开工）
+- **状态**：Ready
 - **负责人**：（未领取）
-- **分支**：`refactor/t80-editor-selection`（实现分支；本任务单提交在
-  `main`）
+- **分支**：`refactor/t80-editor-selection`
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
   （新增 `EditorSelectionController.kt`；改 `EditorView.kt`；
   若 Q-T80-2 选推荐，改 `EditorViewHost.kt` 并新增
@@ -256,55 +254,42 @@ T-0077（渲染器）、T-0078（命中测试）与 T-0079（滚动控制器）�
 
 ## 待确认/已确认
 
-- [ ] **Q-T80-1 `moveCaretTo` 是否随选区一起搬走**：
-  - 推荐：搬进控制器。它是“点按 → 定位/扩选”的选区胶水
+- [x] **Q-T80-1 `moveCaretTo` 是否随选区一起搬走**：
+  - 搬进控制器。它是“点按 → 定位/扩选”的选区胶水
     （`hitTester.byteOffsetAt` + `placeCaretOrExtend`），T-0078 只因
     `placeCaretOrExtend` 尚在视图而暂留；搬走后 `onSingleTapUp`
     （T-0082）与 `moveCaretForTest` 直接调用控制器。
-  - 备选：留在视图到 T-0082，作为 1 行
-    `hitTester.byteOffsetAt(x, y)?.let { selection.placeCaretOrExtend(it) }`；
-    代价是 T-0082 还要再搬一次这行胶水。
 
-- [ ] **Q-T80-2 IME 选区上报如何跨 `EditorViewHost`**：
+- [x] **Q-T80-2 IME 选区上报如何跨 `EditorViewHost`**：
   - 背景：`notifySelectionChanged` 需要
     `InputMethodManager.updateSelection(view, …)`；host 故意不暴露
     `View`，控制器拿不到 `this`。
-  - 推荐：`EditorViewHost` 新增
+  - `EditorViewHost` 新增
     `fun updateImeSelection(startUtf16: Int, endUtf16: Int)`，视图用
     `context` 与 `this` 实现；`notifySelectionChanged`/
     `selectionUtf16` 整体搬进控制器。与 `showKeyboard`/
     `getWindowVisibleDisplayFrame` 同一模式，假 host 也能记录调用。
-  - 备选：控制器只算 `(start, end)`，经构造参数
-    `onSelectionChanged: (Int, Int) -> Unit` 回调给视图，由视图调
-    IMM；host 不变，代价是多一条与 T-0083 会重复的间接层。
 
-- [ ] **Q-T80-3 T-0079 可见性欠账的收口口径**：
+- [x] **Q-T80-3 T-0079 可见性欠账的收口口径**：
   - 背景：§4.8 的 T-0079 审查记录原文写“T-0080 搬
     `refreshSelectionVisual` 后，`contentHeight`/`clampScrollOffsets`/
     `revealCaretHorizontally` 可收为 `private`”（本次起草已附事实
     修正）。但三者在搬完后仍被选区控制器调用，且 `clampScrollOffsets`
     还是布局控制器构造参数的回调，无法私有。
-  - 推荐：保持模块内可见，本任务只修正 §4.8 的收口描述：T-0082 搬
+  - 保持模块内可见，本任务只修正 §4.8 的收口描述：T-0082 搬
     `onFling` 后 `maxScrollX`/`maxScrollY` 只剩测试钩子，
     `contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally`
     仍被选区控制器与布局回调使用；这些成员统一到 T-0085 复核
     （可先把三者合并成 `revealCaret()` 再收窄）。
-  - 备选：本任务就在 `EditorScrollController` 增加 `revealCaret()`，
-    把 `scrollYToRevealRow` + 两次 `clamp` + 水平露出收进去；代价是
-    `refreshSelectionVisual` 不再是逐字搬移，且 `clampScrollOffsets`
-    仍不能私有（布局回调）。
 
-- [ ] **Q-T80-4 Shift 锚点与 `setShiftSelecting` 的归属**：
+- [x] **Q-T80-4 Shift 锚点与 `setShiftSelecting` 的归属**：
   - 背景：起草前的 T-0080 行写“Shift 锚点状态”，但
     `setShiftSelecting` 在 T-0084 的范围、`selectionAnchorForExtension`
     在 T-0083 的范围；两者都被搬运表以外的调用点使用。
-  - 推荐：本任务只搬 `placeCaretOrExtend`（直接读
+  - 本任务只搬 `placeCaretOrExtend`（直接读
     `sel.shiftSelecting`/`sel.shiftAnchorByte`）；`setShiftSelecting`
     留到 T-0084、`selectionAnchorForExtension` 留到 T-0083，避免与
     两个已排期任务重复。
-  - 备选：本任务把两者一并收进选区控制器，T-0082/T-0083/T-0084 改调
-    控制器；好处是“选区写入只有一个入口”更早成立，代价是本任务多搬
-    两个不属于选区几何的函数。
 
 ## 验收标准
 
