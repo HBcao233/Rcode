@@ -3,8 +3,8 @@
 - **ID**：T-0078
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：（未领取）
+- **状态**：Review（2026-12-13 实现完成，待独立会话审查）
+- **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t78-editor-hit-tester`（实现分支；本任务单提交在
   `main`）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -215,41 +215,41 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorHitTester.kt`：`internal class`，构造签名与
+- [x] **V1** 新增 `editor/EditorHitTester.kt`：`internal class`，构造签名与
   范围 §2 一致；KDoc 含“单位/线程/状态所有权/边界”四项，并写明允许的
   两处 FFI；`rg -n 'import android.view.View' EditorHitTester.kt` 为空，
   `rg -n 'EditorView' EditorHitTester.kt` 只命中 KDoc 与
   `EditorViewHost`/`EditorViewportSnapshot` 之类类型名。
-- [ ] **V2** 范围表中的函数在 `EditorView.kt` 中不再有实现体：
+- [x] **V2** 范围表中的函数在 `EditorView.kt` 中不再有实现体：
   对 `byteOffsetAt`、`byteAtRow`、`byteInRow`、`layoutForTap`、
   `byteForDrag`、`rowForDrag`、`rowUnderFinger` 逐个跑
   `rg -n 'private fun <名字>'`（作用文件：
   `app/src/main/kotlin/com/hbcao/rcode/editor/EditorView.kt`），
   均无结果；`moveCaretTo` 只剩签名 + 1 行调用。
-- [ ] **V3** 指标：`EditorView.kt` ≤ **2760** 行（预期 2725–2750）；
+- [x] **V3** 指标：`EditorView.kt` ≤ **2760** 行（预期 2725–2750）；
   `private fun` = **76**（±1，由 83 减去 7）；`override fun` = **22**、
   `override val` = **19**、`ForTest` = **32**（与基线 `6cb44fd` 相同）；
   `EditorHitTester.kt` 约 150–200 行。实测值写入交接记录。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、`hitTester`
+- [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、`hitTester`
   字段块、5 处调用点改名、7 个函数体（含 KDoc）删除、`moveCaretTo`
   主体缩成 1 行；不存在条件/顺序/注释改写；“不包含”里列出的文件零改动。
-- [ ] **V5** `git diff --stat` 在上述五处为空：`app/src/test`、
+- [x] **V5** `git diff --stat` 在上述五处为空：`app/src/test`、
   `app/src/androidTest`、`app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
   `app/src/main/kotlin/com/hbcao/rcode/platform`。
-- [ ] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug
+- [x] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug
   :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` 全部
   `BUILD SUCCESSFUL`，命令与结果摘要写入“交接记录”。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、
+- [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、
   0 skipped（T-0077 基线），且 `EditorHitTestTest`、`LaidOutLineHitTest`
   均在报告中且通过。
-- [ ] **V8** 单个提交，信息形如
+- [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorHitTester (T-0078)`；在
   `refactor/t78-editor-hit-tester` 上；无 `CHANGELOG.md` 改动。
-- [ ] **V9** “不改行为”七条逐条核对并记录：gutter 不命中、末行以下算
+- [x] **V9** “不改行为”七条逐条核对并记录：gutter 不命中、末行以下算
   文档末尾、未装载行的一次性窗口查询、Q-T15-4 的加宽窗口公式与“不缓存”、
   W2 的长按拖动限制、手柄拖动的起始行、UTF-8 字节换算。
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
+- [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
   测试未执行、只编译通过，不声称通过。
 
 ## 计划
@@ -273,17 +273,66 @@ T-0074（字段分组）、T-0075（`EditorViewHost` 接缝）、T-0076（布局
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只要求
   `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
+  （2026-12-13 复核：`adb devices` 只输出表头、无设备）
 
 ## 交接记录
 
-- 日期：2026-12-13（起草）
-- 分支：`main`（起草提交；实现分支为 `refactor/t78-editor-hit-tester`，
-  基于 `6cb44fd`）
-- 已完成：任务单起草；`backlog.md` §4.8 的 T-0078 行修正（任务单链接、
-  分支、`moveCaretTo` 只留 1 行胶水）
-- 未完成：Q-T78-1…Q-T78-5 待人类确认；实现与验证
-- 测试结果：未运行
-- 下一步建议：人类确认 Q-T78-1…Q-T78-5 后，实现 agent 在
-  `refactor/t78-editor-hit-tester` 上按“计划”执行；独立会话审查时重点看
-  未装载行的一次性窗口查询是否逐字保留、`layoutForTap` 的加宽窗口公式
-  是否未变，以及 V3 的行数与函数计数是否成立。
+- 实现：2026-12-13，`deepseek-v4p1-flash-1017`，分支
+  `refactor/t78-editor-hit-tester`（基于 `main` 的 `503e253`，即
+  `6cb44fd` + 本任务单确认提交）
+- 已完成：`editor/EditorHitTester.kt`（167 行，`internal class`，无伴生
+  对象、无顶层函数）；`EditorView.kt` 接入 `hitTester` 字段、5 处调用点
+  改名、`moveCaretTo` 缩成 1 行、7 个函数体（含 KDoc）删除；
+  Q-T78-1…Q-T78-5 全部按推荐方案落地（`moveCaretTo` 留视图；注入
+  `EditorLayoutController`；`byteForDrag`/`rowForDrag` 一并搬入；未新增
+  测试；未抽 `oneLineViewport`）
+- 未完成：独立会话审查；`roadmap.md`/`backlog.md` 的“已合并”勾选需在人类
+  审批合并后由审查会话完成
+- 实测指标（基线 `6cb44fd`）：`EditorView.kt` 2843 → **2741** 行；
+  `private fun` 83 → **76**；`override fun` **22**（类级，匿名对象内 6 个
+  不计）、`override val` **19**、`internal fun …ForTest` **32** 均不变；
+  `EditorHitTester.kt` **167** 行；`EditorLayoutController.kt` 475 行未改
+- 测试结果：
+  - `./gradlew --offline :app:ktlintCheck :app:assembleDebug` →
+    `BUILD SUCCESSFUL in 40s`（47 tasks，`compileDebugKotlin` 与
+    `runKtlintCheckOverMainSourceSet` 实际执行）
+  - `./gradlew --offline :app:testDebugUnitTest
+    :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL in 17s`
+  - `app/build/test-results/testDebugUnitTest/*.xml` 汇总：
+    **535 tests, 0 failures, 0 errors, 0 skipped**（与 T-0077 基线一致）；
+    `EditorHitTestTest`（5 例）、`LaidOutLineHitTest`（9 例）均在报告中
+    且通过
+  - 仪器测试：未执行（Q32，`adb devices` 无设备），仅
+    `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过
+- V9 零行为变化逐条核对（每条都已对照 `git diff -w` 与搬移后的
+  `EditorHitTester.kt` 逐字确认）：
+  1. gutter 不命中：`if (x < geometry.textOriginX()) return null` 未变
+     （Q-T21-2）。
+  2. 末行以下算文档末尾：`byteOffsetAt` 的
+     `contentY > rowCount() * lineHeight → Int.MAX_VALUE`（C3）未变；
+     `rowUnderFinger` 的 `return last` 未变。
+  3. 未装载行的一次性窗口查询：折行开走
+     `lineAtVisualRow` + `segmentsFrom` + `segmentLayout`，折行关走
+     `sliceForLine` + `layoutForTap`；两处 `?: return null` 保留（丢一次
+     调用会让点击静默失效）。
+  4. Q-T15-4：`layoutForTap` 的 `!cached.truncated || lineX <=
+     cached.width` 条件、`maxOf(layoutWindowPx, lineX + lineHeight)` 与
+     `coerceIn(lineHeight.coerceAtLeast(1f), MAX_LINE_LAYOUT_WINDOW_PX)`
+     未变，结果仍不入 `layoutCache`；常量仍引用
+     `EditorViewConstants.kt`，未复制数值。
+  5. W2：`selection.selectionDrag == DRAG_LONG_PRESS &&
+     geometry.rowAt(row) == null → null` 未变。
+  6. 手柄拖动起始行：`rowForDrag` 仍以 `selection.dragOriginLine` /
+     `dragGrabContentY` 调 `SelectionHandleGeometry.lineForHandleDrag`，
+     其余拖动走 `rowUnderFinger`（未变）。
+  7. UTF-8 字节换算：`startByte + Utf8Offsets.utf8Length(substring(0,
+     utf16))` 的四处写法与 `coerceIn(0, length)` 掩码未变。
+- 接收者替换核对：`width`/`height` → `host.widthPx`/`host.heightPx`，
+  `paddingTop` → `host.paddingTopPx`，`session` → `host.session`，
+  `layoutController` → `geometry`，`sel` → `selection`；`paint`/`layout`
+  字段名不变，语句顺序、条件与注释未改写。
+- 下一步建议：审查会话重点看（a）`EditorHitTester.kt` 的 7 个函数体是否
+  与 `6cb44fd` 的 `EditorView.kt` 逐字一致（除接收者），（b）两处 FFI
+  是否仍只在未装载行发生，（c）`hitTester` 字段的构造顺序在
+  `layoutController`/`renderer` 之后、且构造期不读 `this` 的成员。
+  合并（需人类审批）后由审查会话勾选 `backlog.md` §4.8 的 T-0078 行。
