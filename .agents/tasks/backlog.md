@@ -314,10 +314,6 @@ M1 欠账（并行，先跑基线）
   - 任务单：`T-0080-editor-selection-controller.md` - Reviewed
   - 分支：`refactor/t80-editor-selection`
   - 范围：长按/双击/手柄拖动/边缘滚动/选区几何与 IME 上报。
-  - 实现记录：`EditorView.kt` 2497 → **1999** 行、`private fun`
-    63 → **37**；新增控制器 596 行；`EditorViewHost` 新增
-    `updateImeSelection`；构造签名多一个 `pointer` 参数（见任务单
-    “实现记录” 2）。
 
 - [x] **T-0081 剪贴板与浮动菜单控制器
   `EditorClipboardController`**（依赖 T-0080）
@@ -329,12 +325,9 @@ M1 欠账（并行，先跑基线）
     `pasteFromClipboard` 与两个 `toast` 重载（171 行、10 个
     `private fun`），加上菜单定位；`selectionMenu` 改为视图构造后
     注入；1 MiB 上限与“截断不剪切”规则不变。
-  - 实现记录：`EditorView.kt` 1999 → **1825** 行、`private fun`
-    37 → **27**（`override fun` 28、`override val` 19、`ForTest` 32
-    不变）；新增控制器 264 行；无行为变化，V1–V10 全部核对。
 
-- [ ] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
-  - 任务单 `T-0082-editor-pointer-controller.md` - Review
+- [x] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
+  - 任务单 `T-0082-editor-pointer-controller.md` - Reviewed
   - 分支 `refactor/t82-editor-pointer`
   - 范围：搬 `onTouchEvent` 主体、`onGenericMotionEvent`、
     `performClick` 的调用点、`gestureDetector`/`DoubleTapDetector`
@@ -344,9 +337,6 @@ M1 欠账（并行，先跑基线）
     `onDetachedFromWindow`、`setInputSuppressed`、`isKeyboardVisible`、
     `keyboardOpenAtWindowFocusLoss`（约 390 行）；`showKeyboard`
     留作 host 实现。
-  - 实现记录：`EditorView.kt` 1825 → **1484** 行、新增控制器 **482** 行；
-    `private fun` 27 → **20**（少一个来自 Q-T82-4）；
-    `override fun` 视图 23 + 控制器内手势回调 5 = 28。
 
 - [ ] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**（依赖 T-0080、T-0081、T-0082）
   - 任务单 `T-0083-editor-key-input-controller.md`（待起草）

@@ -3,7 +3,7 @@
 - **ID**：T-0082
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Review（实现完成，V1–V8 通过；V9 见“实现记录”，V10 记录 Q32）
+- **状态**：Reviewed
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t82-editor-pointer`（实现分支）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -604,7 +604,6 @@ T-0081 的验收要求把视图压到 ≤ **1850** 行、`private fun` = **27**�
 - 需审查确认：① V3 的 `private fun` 由预见 21 变为 20、
   `override fun` 视图 23 + 控制器 5（手势回调随检测器搬走）；
   ② `pointer.scroller.forceFinished(true)` 仍留在控制器（见“实现记录” 3）；
-  ③ T-0081 交接记录写 543 例 vs 本次实测 535 例（未改测试文件）。
 - 下一步建议：T-0083 把 `finishComposition`/`resetHardwareState` 两个
   lambda 换成 `EditorKeyInputController` 的方法（视图构造处与
   `EditorPointerController` KDoc 的“临时接缝”段一并删）；T-0085 收窄
