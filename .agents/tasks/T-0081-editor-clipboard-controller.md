@@ -4,8 +4,7 @@
 - **ID**：T-0081
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready（2026-12-13 起草；Q-T81-1…Q-T81-4 已给推荐，
-  待人类确认后开工）
+- **状态**：Ready
 - **负责人**：（未领取）
 - **分支**：`refactor/t81-editor-clipboard`（实现分支；本任务单提交在
   `main`）
@@ -252,55 +251,42 @@ T-0077（渲染器）、T-0078（命中测试）、T-0079（滚动控制器）�
 
 ## 待确认/已确认
 
-- [ ] **Q-T81-1 菜单对象如何跨 `EditorViewHost` 传入**：
+- [x] **Q-T81-1 菜单对象如何跨 `EditorViewHost` 传入**：
   - 背景：`SelectionMenu` 构造需要 `anchor: View` 才能
     `showAtLocation` 与取 composition owner；host 故意不暴露 `View`。
-  - 推荐：视图构造
+  - 视图构造
     `SelectionMenu(anchor = this, …)`（三个回调都转调 `clipboard`）
     并作为构造参数注入控制器；控制器只调 `show`/`dismiss`/
     `isShowing`，不 import `View`。同步更新 `SelectionMenu` 与
     `EditorViewHost` 里“只有 `EditorView` 知道锚点几何”的注释。
-  - 备选：在 `EditorViewHost` 增加
-    `showSelectionMenu(...)`/`dismissSelectionMenu()`，把定位留在
-    视图。否决理由：会把 §范围 3 的定位逻辑推回视图，且假 host 单测
-    无法记录菜单调用。
 
-- [ ] **Q-T81-2 右键菜单（T-0082 范围）的接缝**：
+- [x] **Q-T81-2 右键菜单（T-0082 范围）的接缝**：
   - 背景：`showContextMenuAt` 归属 T-0082，但其中的
     `placementForPoint` 菜单块属于本任务的“菜单定位”。若本任务不提供
     出口，T-0082 只能直接摸 `selectionMenu`，破坏控制器边界。
-  - 推荐：本任务新增
+  - 本任务新增
     `showContextMenuAt(pointX, pointY, copyEnabled)`（只做
     `pasteEnabled` + `placementForPoint` + `show`），视图的
     `showContextMenuAt` 保留选择逻辑并一行调用；T-0082 搬走时整块
     换成一行调用，行为不变。任务单与 `backlog.md` 同时记录这条接缝。
-  - 备选：控制器只暴露通用 `showMenu(pasteEnabled, copyEnabled,
-    cutEnabled, place)`，由 T-0082 自己构造 placement lambda。否决
-    理由：把纯几何散到两个任务，且 T-0082 会再次重写同一块。
 
-- [ ] **Q-T81-3 剪贴板与 `Toast` 的平台访问方式**：
+- [x] **Q-T81-3 剪贴板与 `Toast` 的平台访问方式**：
   - 背景：`clipboardManager()` 用 `context.getSystemService`，
     `toast` 用 `Toast.makeText(getContext(), ...)`；host 已有
     `viewContext`，且其 KDoc 明确 `Context` 只用于 `Toast`/
     `ViewConfiguration` 一类非视图服务。
-  - 推荐：控制器内保留 `private fun clipboardManager()`，改用
+  - 控制器内保留 `private fun clipboardManager()`，改用
     `host.viewContext.getSystemService(...)`；`toast` 改用
     `Toast.makeText(host.viewContext, ...)`。**不新增 host 成员**，
     不改 `EditorViewHost.kt` 的接口。
-  - 备选：host 增加 `readClipboardText()`/`showToast(resId)`。否决
-    理由：平台细节上移，且 `ClipData`/`SecurityException` 语义需要
-    在 host 重写一遍。
 
-- [ ] **Q-T81-4 菜单 pending 状态与 `selection` 写入的归属**：
+- [x] **Q-T81-4 菜单 pending 状态与 `selection` 写入的归属**：
   - 背景：`selectionMenuPending` 今天只由这块代码读写；
     `copySelection` 还会写 `sel.selection`。T-0080 的控制器 KDoc 已
     声明“只写选区相关字段”，两个控制器因此都碰 `sel.selection`。
-  - 推荐：本任务在 KDoc 中明确写 `selectionMenuPending`，并且在
+  - 本任务在 KDoc 中明确写 `selectionMenuPending`，并且在
     `copySelection` 开头刷新 `selection`（与今天一致）；`selection`
     其余字段仍归 T-0080 的控制器。控制器之间不新增回调。
-  - 备选：把 `copySelection` 的 `sel.selection = state` 删掉，改让
-    `selectionController.notifySelectionChanged()` 刷新。否决理由：
-    它会改变“空选区也先同步缓存”的时序，属于行为变化。
 
 ## 验收标准
 
