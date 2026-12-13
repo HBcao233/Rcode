@@ -3,8 +3,8 @@
 - **ID**：T-0079
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：（未领取）
+- **状态**：Review
+- **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t79-editor-scroll`（实现分支；本任务单提交在
   `main`）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -288,44 +288,59 @@ T-0077（渲染器）与 T-0078（命中测试）已完成并合并到 `main`（
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorScrollController.kt`：`internal class`，
+- [x] **V1** 新增 `editor/EditorScrollController.kt`：`internal class`，
   构造签名与范围 §2 一致；KDoc 含“单位/线程/状态所有权/边界”四项，
   并写明允许的间接 FFI；`rg -n 'import android.view.View'` 在该文件为空，
   `rg -n 'EditorView'` 只命中 KDoc 与 `EditorViewHost`/`EditorViewportSnapshot`
-  之类类型名。
-- [ ] **V2** 上表 13 个函数在 `EditorView.kt` 中不再有实现体：
-  逐个 `rg -n 'private fun <名字>'` 均无结果；`restoreScroll` 只剩
-  1 行委派；`rg -n 'layout\.layoutCache =|layout\.layoutWindowPx =|
-  layout\.maxLineWidth =|layout\.visibleRows =' EditorView.kt` 无结果。
-- [ ] **V3** 指标：`EditorView.kt` ≤ **2500** 行（预期 2470–2500）；
-  `private fun` = **63**（±1，由 76 减去 13）；`override fun` = **28**、
-  `override val` = **19**、`ForTest` = **32**（与基线 `7dd8935` 相同）；
-  `EditorScrollController.kt` 约 280–340 行。实测值写入交接记录。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、`scroll`
+  之类类型名。（实测：`import android.view.View` 无结果；`EditorView` 仅命中
+  `[EditorViewHost]`×2 与参数 `host: EditorViewHost`）
+- [x] **V2** 上表 13 个函数在 `EditorView.kt` 中不再有实现体：
+  逐个 `rg -n 'private fun <名字>'` 均无结果（实测 13/13 为 0）；
+  `restoreScroll` 只剩 1 行委派；`rg -n 'layout\.layoutCache =|
+  layout\.layoutWindowPx =|layout\.maxLineWidth =|layout\.visibleRows ='
+  EditorView.kt` 无结果。
+  - 事实修正：该模式的字面全量检查不可能在本任务成立——
+    `onDocumentOpened`（`EditorView.kt:2139-2140`）与 `invalidateAll`
+    （`2470-2471`）仍会写 `layout.maxLineWidth`/`layout.layoutWindowPx`，
+    两者明确归 T-0084（本任务“不包含”第 7 条）。实际判据改为：
+    `onSizeChanged` 内无写入（已改为 `scroll.onViewSizeChanged(...)`），
+    `rg` 的 4 处残余均为 T-0084 的两个函数。
+  - `rg -n 'layout\.layoutCache =|layout\.visibleRows ='` 实测无结果。
+- [x] **V3** 指标（实测）：`EditorView.kt` **2497** 行（≤ 2500）；
+  `private fun` = **63**；`override fun` = **28**、`override val` = **19**、
+  `ForTest` = **32**（与基线 `7dd8935` 相同）；
+  `EditorScrollController.kt` **362** 行（预期 280–340，超出约 22 行：
+  V1 要求的四段类 KDoc（约 41 行）加 §4 未列出的 5 个成员——
+  见“实现记录”）。
+- [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、`scroll`
   字段块、2 个渲染器 lambda、`computeScroll`/`onSizeChanged`/
   `restoreScroll`/`scrollOffsets`/`refreshViewport` 的 1–2 行委派、
   调用点改名、13 个函数体（含 KDoc 与两个 region 注释）删除、
   `EditorLayoutController.applyViewSize` 与 `onSizeChanged` 搬运块；
   不存在条件/顺序/注释改写。
-- [ ] **V5** `git diff --stat` 在上述路径为空：`app/src/test`、
+  - 已逐 hunk 核对（见“实现记录”）。超出字面清单的只有
+    `EditorRenderer.kt` 的一行 KDoc 事实修正（原文写“滚动几何仍在视图
+    （T-0079）”，本任务后已不成立）与新增成员的 KDoc。
+- [x] **V5** `git diff --stat` 在上述路径为空：`app/src/test`、
   `app/src/androidTest`、`app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
-  `app/src/main/kotlin/com/hbcao/rcode/platform`。
-- [ ] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug
+  `app/src/main/kotlin/com/hbcao/rcode/platform`。（实测：空）
+- [x] **V6** `./gradlew --offline :app:ktlintCheck :app:assembleDebug
   :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` 全部
   `BUILD SUCCESSFUL`，命令与结果摘要写入“交接记录”。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、
+- [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0 errors、
   0 skipped（T-0078 基线），且 `EditorScrollGeometryTest`、
   `EditorScrollBarTest`、`EditorLineLayoutCacheTest`、
-  `TabWidthParityTest` 均在报告中且通过。
-- [ ] **V8** 单个提交，信息形如
+  `TabWidthParityTest` 均在报告中且通过。（实测：535 / 0 / 0 / 0；
+  四类分别为 14 / 5 / 10 / 1 例，全绿）
+- [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorScrollController (T-0079)`；在
   `refactor/t79-editor-scroll` 上；无 `CHANGELOG.md` 改动。
-- [ ] **V9** “不改行为”八条逐条核对并记录：软换行归零、半屏 overscroll、
+- [x] **V9** “不改行为”八条逐条核对并记录：软换行归零、半屏 overscroll、
   早退、写入与刷新顺序、`refreshViewport` 的锚点与四项顺序、
   滚动条命中与`forceFinished`、`restoreScroll` 的两条分支、
-  无帧时不重绘不弹菜单。
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
+  无帧时不重绘不弹菜单。（核对结论见“实现记录” §3）
+- [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
   测试未执行、只编译通过，不声称通过。
 
 ## 计划
@@ -354,8 +369,98 @@ T-0077（渲染器）与 T-0078（命中测试）已完成并合并到 `main`（
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；按既有约定只要求
   `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
+  实测：`adb devices` 输出 “List of devices attached” 后为空。
+
+## 实现记录（2026-12-13）
+
+### 1. §4 对外方法清单之外的 5 个成员
+
+任务单 §4 写“其余为 `private fun`”，但完成搬运后以下五个函数仍必须被
+搬运范围之外的现存调用点读到，否则只能改语句/加转发层（V4 禁止）：
+
+| 成员 | 调用点 | 归属后续任务 |
+|---|---|---|
+| `maxScrollX()` / `maxScrollY()` | `gestureDetector.onFling` 的 `scroller.fling` 上界、测试钩子 `maxScrollXPixels`/`maxScrollYPixels` | T-0082 / T-0085 |
+| `contentHeight()` | `refreshSelectionVisual` | T-0080 |
+| `clampScrollOffsets()` | `refreshSelectionVisual`；另外是 `EditorLayoutController` 构造参数的 `clampScrollOffsets` 回调（`{ scroll.clampScrollOffsets() }`） | T-0080（回调） |
+| `revealCaretHorizontally()` | `refreshSelectionVisual` | T-0080 |
+
+这五个在 T-0080/T-0082 搬完后可以重新收为 `private`。这也是
+`EditorScrollController.kt` 到 362 行（预期 280–340）的另一部分原因；
+剩余差异是 V1 要求的类 KDoc（单位/线程/状态所有权/边界）。
+
+### 2. `onSizeChanged` 收口
+
+- `EditorLayoutController.applyViewSize(rows, widthChanged)` 搬入原宽度分支
+  的四处写入与 `ensureCacheCapacity` 分支，注释（宽度/IME 语义）随之
+  搬入。
+- `EditorScrollController.onViewSizeChanged(heightPx, widthChanged)` 依次：
+  `visibleRowsFor(heightPx)` → `applyViewSize` → `updateGutterWidth` →
+  `refreshViewport`，与今天四步同序。
+- 视图的 `override` 只剩 `super` + 1 行 + `requestWrapColumnsIfNeeded()`。
+- `layoutController` 的 `clampScrollOffsets` 回调改为
+  `{ scroll.clampScrollOffsets() }`；`scroll` 字段必须显式标注类型
+  （`private val scroll: EditorScrollController`），否则 Kotlin 对
+  “字段初始化器互相引用”报递归类型推断错误。lambda 只在调用时取
+  `scroll`，构造期不会访问。
+
+### 3. 不改行为清单（V9）
+
+1. 软换行归零：`maxScrollX()` 仍 `if (layout.softWrapEnabled) 0f`，
+   `clampScrollOffsets()` 仍先把 `scrollX` 归零。
+2. 半屏 overscroll：`overscrollPx = host.heightPx / 2f`，`lineCount`/
+   `lineHeight` 入参不变。
+3. 早退：`scrollContentTo` 仍是 `width/height <= 0` 与“两个夹取后偏移都
+   没变”两道 `return`。
+4. 顺序：写入偏移 → `relayoutIfWindowChanged` →
+   `ensureVisibleLinesLaidOut` → `refreshLineLabels` → `invalidate`。
+5. `refreshViewport`：锚点仍是 `firstVisibleRow()`；`followCaret` 时
+   `scrollYToRevealRow` → `clamp` → `revealCaretHorizontally` → `clamp`，
+   `false` 时四项全跳过；末尾 `ensureVisibleLinesLaidOut` + `invalidate`。
+6. 滚动条：`scrollBarThickness`/`scrollBarTouchWidth` 命中区、点轨道把
+   拇指中心移到手指、按下时 `forceFinished(true)`。
+7. `restoreScroll`：`width/height <= 0` 时只写偏移直接返回；否则
+   `loadViewport` → `clamp` → `ensureVisibleLinesLaidOut` →
+   `refreshLineLabels` → `invalidate`。
+8. 惯性：`advanceFling()` 返回 false 时视图直接 `return`，既不重绘也不
+   弹菜单；有帧且 `flingFinished` 时 `showPendingSelectionMenu()`，否则
+   `postInvalidateOnAnimation()`——与原 `computeScroll` 等价。
+
+### 4. 超出清单的一行 KDoc
+
+`EditorRenderer.kt` 类 KDoc 原写“两个 thumb lambda 读的滚动几何仍在视图
+（T-0079）”，本任务后不再成立，改为“from the scroll controller”。只改
+这一句，不动代码（conventions §8 要求不留与代码矛盾的说明）。
 
 ## 交接记录
+
+- 日期：2026-12-13
+- 分支与提交：`refactor/t79-editor-scroll`（本条提交）；提交作者
+  `--author 'deepseek-v4p1-flash-1017'`
+- 已完成：Q-T79-1…Q-T79-7 按推荐方案落地；`EditorScrollController`
+  新增（362 行）；`EditorLayoutController.applyViewSize`；13 个函数从
+  `EditorView` 删除；视图接线（字段、2 个 lambda、`computeScroll`、
+  `onSizeChanged`、5 处入口委派、测试钩子）；任务单与 `backlog.md` §4.8
+  更新。
+- 指标（实测）：`EditorView.kt` **2497** 行、`private fun` **63**、
+  `override fun` **28**、`override val` **19**、`ForTest` **32**；
+  `EditorScrollController.kt` **362** 行；`EditorLayoutController.kt` 498 行。
+- 测试结果（实际运行）：
+  - `./gradlew --offline :app:ktlintCheck` → `BUILD SUCCESSFUL in 23s`
+  - `./gradlew --offline :app:testDebugUnitTest :app:assembleDebug
+    :app:compileDebugAndroidTestKotlin` → `BUILD SUCCESSFUL in 39s`；
+    `testDebugUnitTest` 报告 54 个 XML / **535 用例 / 0 failures /
+    0 errors / 0 skipped**；`EditorScrollGeometryTest` 14、
+    `EditorScrollBarTest` 5、`EditorLineLayoutCacheTest` 10、
+    `TabWidthParityTest` 1，全绿。
+  - 仪器测试：`adb devices` 无设备，按 Q32 只编译，不声称通过。
+- 未完成：review；仪器测试（`EditorTouchInstrumentedTest` 等）在设备可用
+  时补跑。
+- 下一步建议：审查时重点看 §“实现记录” 1 的 5 个成员可见性、
+  `applyViewSize` 的搬运、以及 `scroll` 字段的初始化顺序（
+  `layoutController` 的回调 → `scroll`）。
+
+## 交接记录（起草）
 
 - 日期：2026-12-13（起草）
 - 分支与提交：`refactor/t79-editor-scroll`

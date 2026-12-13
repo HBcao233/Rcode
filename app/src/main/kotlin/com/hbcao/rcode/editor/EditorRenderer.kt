@@ -37,7 +37,7 @@ import android.graphics.Paint
  * It never creates or replaces a holder. [geometry] is read through its side-effect-free
  * queries ([EditorLayoutController.firstVisibleRow], [EditorLayoutController.rowTop],
  * [EditorLayoutController.textOriginX]); the row transitions stay with the controller.
- * The two thumb lambdas read the scroll geometry that still lives in the view (T-0079).
+ * The two thumb lambdas read the scroll geometry from the scroll controller (T-0079).
  *
  * **Boundaries**
  * This file must not import `android.view.View` and must not refer to the view class.

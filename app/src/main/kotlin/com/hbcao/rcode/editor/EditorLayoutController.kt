@@ -408,6 +408,29 @@ internal class EditorLayoutController(
         onCaretGeometryChanged(snapshot)
     }
 
+    /**
+     * Applies a new view size: row count and, on a width change, the layout cache.
+     *
+     * A layout depends on the width (the x window it was measured against), not on the
+     * height; only a width change invalidates every entry. The IME opening or closing
+     * (adjustResize) changes the height alone, so the cache survives it and only the row
+     * count / capacity is recomputed (T-0014). The gutter and the viewport follow in
+     * [EditorScrollController.onViewSizeChanged] (Q-T79-3).
+     */
+    fun applyViewSize(
+        rows: Int,
+        widthChanged: Boolean,
+    ) {
+        layout.visibleRows = rows
+        if (widthChanged) {
+            layout.layoutCache = EditorLineLayoutCache(layout.layoutBuilder, EditorLineLayoutCache.capacityFor(rows))
+            layout.layoutWindowPx = 0f
+            layout.maxLineWidth = 0f
+        } else {
+            ensureCacheCapacity(rows)
+        }
+    }
+
     fun visibleRowsFor(height: Int): Int =
         ((height - host.paddingTopPx - host.paddingBottomPx).toFloat() / paint.lineHeight).toInt().coerceAtLeast(1)
 

@@ -371,14 +371,22 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
-  - 任务单 `T-0079-editor-scroll-controller.md` - Ready
+  - 任务单 `T-0079-editor-scroll-controller.md` - Review（2026-12-13 实现完成；Q32 设备项未执行）
   - 实现分支 `refactor/t79-editor-scroll`
   - 范围：从 `EditorView` 搬 `scrollContentBy`/`scrollContentTo`、
     `maxScrollX`/`maxScrollY`/`contentHeight`、`refreshViewport`、
     `clampScrollOffsets`、`revealCaretHorizontally`、`computeScroll`、
     `restoreScroll`、滚动条（`vertical/horizontalScrollBarThumb`、
     `beginScrollBarDrag`、`dragScrollBarTo`、`handleScrollBarTouch`）。
-  - 事实修正（2026-12-13，Q-T79-7 待确认）：原行列的“从
+  - 进展（2026-12-13）：`EditorView.kt` 2741→2497 行（`private fun`
+    76→63、`override fun` 28、`override val` 19、`ForTest` 32），新增
+    `EditorScrollController.kt` 362 行，`EditorLayoutController` 新增
+    `applyViewSize`；`ktlintCheck`、`assembleDebug`、
+    `testDebugUnitTest`（535 用例全绿）、`compileDebugAndroidTestKotlin`
+    均通过。
+  - Q-T79-7 已按推荐方案落地（四项留在布局控制器，本任务只调用），
+    详见任务单“已确认”。
+  - 事实修正（2026-12-13）：原行列的“从
     `EditorLayoutController` 抽出 `textAreaWidthPx`/
     `computeLayoutWindowPx`/`relayoutIfWindowChanged`/
     `ensureVisibleLinesLaidOut`”按推荐方案改为留在布局控制器、本任务只
@@ -386,10 +394,11 @@ M1 欠账（并行，先跑基线）
     T-0080 的边缘自动滚动也要用）。
   - 备注（T-0076 审查）：`onSizeChanged` 的宽度变化分支仍直接写
     `layout.layoutCache`/`layoutWindowPx`/`maxLineWidth`/`visibleRows`；
-    本任务一并收走（新增 `EditorLayoutController.applyViewSize`），否则
-    「layout 状态只由控制器写」不会成立。
+    本任务已收走（新增 `EditorLayoutController.applyViewSize`）。
+    视图仍剩 `onDocumentOpened`/`invalidateAll` 的两处
+    `layoutWindowPx`/`maxLineWidth` 写入，归 T-0084。
   - 注（2026-12-13）：渲染器的 `verticalThumb`/`horizontalThumb` 两个
-    lambda 改读控制器（T-0077 时滚动几何尚未搬出，暂由视图持有）。
+    lambda 已改读控制器（T-0077 时滚动几何尚未搬出，暂由视图持有）。
   - 验收：`EditorScrollGeometryTest`、`EditorScrollBarTest`、
     `EditorTouchInstrumentedTest`；`EditorView.kt` ≤ 2500 行、
     `private fun` 63。
