@@ -279,7 +279,7 @@ M1 欠账（并行，先跑基线）
 | `EditorKeyInputController.kt` | IME 桥（`commitText` 等）、硬件键分发与快捷键、底栏镜像回调 |
 | `EditorDocumentBinder.kt` | `onDocumentOpened`/`showDocument`/`rebindSession`/`restoreScroll`/组合提交 |
 | `EditorAppearance.kt` | `applySettings`、字号/行号/软换行/Tab/配色 |
-| `EditorViewTestHooks.kt` | 32 个 `internal fun …ForTest()`（签名不变，androidTest 直接调用） |
+| `EditorViewTestHooks.kt` | 44 个 test-only 成员（41 个方法 + 3 个属性；签名不变，androidTest 直接调用）。不含 `ForTest` 后缀的成员有 10 个，旧计数“32”只统计了带后缀者。 |
 
 - [x] **T-0074 状态分组与常量抽取（重构 1/12，无行为变化）** - Reviewed by HBcao
   - 范围：新建 `EditorViewState.kt`，把 103 个字段按 5 组（paint / layout / selectionInteraction / pointer / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
@@ -354,9 +354,13 @@ M1 欠账（并行，先跑基线）
   - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
 
 - [ ] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
-  - 范围：`EditorView.kt` 删除全部已迁出的 `private fun`，21 个 `override` 改成 1–3 行委派；32 个 test hook 搬到 `EditorViewTestHooks.kt`（签名不变）；新增 `editor/README.md`（职责、状态所有权、控制器边界、绘制约束）；核对 `EditorView.kt` ≤ 300 行、`wc -l` 与 `rg -c 'private fun'` 结果写入任务单；复核 §4.8 “可见性欠账”，把 `EditorScrollController` 中只服务 `EditorView` 的成员收为 `private`。
-  - 验收：`./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 通过；instrumented 测试清单在设备可用时全跑、无设备时记 Q32；`EditorView` 不再出现布局/绘制/手势实现代码。
-  - 相关 skill：editor-rendering、testing-qa、task-handoff
+  - 任务单：`T-0085-editor-view-finalize.md` - Pending
+  - 分支：`refactor/t85-editor-finalize`
+  - 范围：44 个 test-only 成员（41 个方法 + 3 个属性）移入
+    `EditorViewTestHooks.kt`，androidTest 调用点不变；视图 KDoc 压缩
+    并把细节移入 `editor/README.md`；收窄 `EditorScrollController`
+    可见性。目标行数见任务单 Q-T85-2（实测 ≤ 300 不可达，推荐
+    ≤ 500）；“32 个 test hook”为过时计数，实测 44 个成员。
 
 - [x] **T-0086 修复 main 上 `ThemeLaunchHintTest` / `MainViewModelSettingsTest` 的编译错误（chore）**
   - 验收：`:app:testDebugUnitTest` 全绿；“缺失/损坏回退 SYSTEM”与“写入后可读回”两个语义仍有断言覆盖。
