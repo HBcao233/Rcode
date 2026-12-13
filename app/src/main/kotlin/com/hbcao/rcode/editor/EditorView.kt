@@ -1,7 +1,5 @@
 package com.hbcao.rcode.editor
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.text.InputType
@@ -14,8 +12,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
-import android.widget.Toast
-import com.hbcao.rcode.R
 import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.ui.theme.EditorColors
@@ -134,8 +130,8 @@ class EditorView(
             layout = layout,
             pointer = pointer,
             geometry = layoutController,
-            hideSelectionMenuForScroll = { hideSelectionMenuForScroll() },
-            showPendingSelectionMenu = { showPendingSelectionMenu() },
+            hideSelectionMenuForScroll = { clipboard.hideSelectionMenuForScroll() },
+            showPendingSelectionMenu = { clipboard.showPendingSelectionMenu() },
         )
 
     /**
@@ -184,8 +180,35 @@ class EditorView(
             geometry = layoutController,
             scroll = scroll,
             hitTester = hitTester,
-            dismissSelectionMenu = { dismissSelectionMenu() },
-            showSelectionMenu = { showSelectionMenu() },
+            dismissSelectionMenu = { clipboard.dismissSelectionMenu() },
+            showSelectionMenu = { clipboard.showSelectionMenu() },
+        )
+
+    /** Copies/cuts/pastes for the floating selection menu (T-0031, Q-T31-4). */
+    private val selectionMenu =
+        SelectionMenu(
+            anchor = this,
+            onCopy = { clipboard.copySelection(deleteAfterCopy = false) },
+            onCut = { clipboard.copySelection(deleteAfterCopy = true) },
+            onPaste = { clipboard.pasteFromClipboard() },
+        )
+
+    /**
+     * Clipboard and floating menu controller (T-0081): copy/cut/paste, the clipboard read
+     * and the show/hide/placement of [selectionMenu]. Declared after [selectionMenu] so the
+     * menu object can be injected; `this` and the controllers are only read when a method
+     * runs, never during construction.
+     */
+    private val clipboard: EditorClipboardController =
+        EditorClipboardController(
+            host = this,
+            paint = paint,
+            layout = layout,
+            selection = sel,
+            geometry = layoutController,
+            scroll = scroll,
+            selectionController = selection,
+            menu = selectionMenu,
         )
 
     // region EditorViewHost (T-0075)
@@ -221,15 +244,6 @@ class EditorView(
     /** Document shown by this view; a change resets the viewport and drops layouts (T-0012). */
     private var documentId: Long = 0
 
-    /** Copies/cuts/pastes for the floating selection menu (T-0031, Q-T31-4). */
-    private val selectionMenu =
-        SelectionMenu(
-            anchor = this,
-            onCopy = { copySelection(deleteAfterCopy = false) },
-            onCut = { copySelection(deleteAfterCopy = true) },
-            onPaste = { pasteFromClipboard() },
-        )
-
     private val gestureDetector =
         GestureDetector(
             context,
@@ -242,7 +256,7 @@ class EditorView(
                     // the IME; a drag must not (it would pop the keyboard up on scroll).
                     if (!isFocused) requestFocus()
                     showKeyboard()
-                    dismissSelectionMenu()
+                    clipboard.dismissSelectionMenu()
                     // Double taps are recognised from completed taps instead of an
                     // OnDoubleTapListener, which would swallow scrolling (T-0015).
                     if (pointer.doubleTapDetector.onTap(e.eventTime, e.x, e.y)) {
@@ -266,7 +280,7 @@ class EditorView(
                 ): Boolean {
                     // Content follows the finger: swiping up shows the lines below.
                     pointer.doubleTapDetector.reset()
-                    hideSelectionMenuForScroll()
+                    clipboard.hideSelectionMenuForScroll()
                     scroll.scrollContentBy(distanceX, distanceY)
                     return true
                 }
@@ -278,7 +292,7 @@ class EditorView(
                     velocityY: Float,
                 ): Boolean {
                     if (e1 == null) return false
-                    hideSelectionMenuForScroll()
+                    clipboard.hideSelectionMenuForScroll()
                     pointer.scroller.fling(
                         layout.scrollX.roundToInt(),
                         layout.scrollY.roundToInt(),
@@ -332,7 +346,7 @@ class EditorView(
         input.inputHandler.commitText(text, newCursorPosition)
         refreshViewport()
         selection.notifySelectionChanged()
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
     }
 
     /** Applies `InputConnection.setComposingText` to the document (replaces a selection). */
@@ -343,7 +357,7 @@ class EditorView(
         onEditorInteraction()
         input.inputHandler.setComposingText(text, newCursorPosition)
         refreshViewport()
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
     }
 
     /** Ends composing without changing text. */
@@ -401,7 +415,7 @@ class EditorView(
         val anchor = byteOffsetForUtf16(start)
         val focus = byteOffsetForUtf16(end)
         session.setSelection(anchor, focus)
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
         // Reload the snapshot: the caret and selection changed without a version bump.
         refreshViewport()
         selection.notifySelectionChanged()
@@ -481,7 +495,7 @@ class EditorView(
             }
         if (handled) {
             onEditorInteraction()
-            dismissSelectionMenu()
+            clipboard.dismissSelectionMenu()
             refreshViewport()
             selection.notifySelectionChanged()
         }
@@ -604,17 +618,17 @@ class EditorView(
 
             EditorKeyCommand.Copy -> {
                 onEditorInteraction()
-                copySelection(deleteAfterCopy = false)
+                clipboard.copySelection(deleteAfterCopy = false)
             }
 
             EditorKeyCommand.Cut -> {
                 onEditorInteraction()
-                copySelection(deleteAfterCopy = true)
+                clipboard.copySelection(deleteAfterCopy = true)
             }
 
             EditorKeyCommand.Paste -> {
                 onEditorInteraction()
-                pasteFromClipboard()
+                clipboard.pasteFromClipboard()
             }
 
             EditorKeyCommand.SelectAll -> {
@@ -752,12 +766,12 @@ class EditorView(
             selection.handleAt(event.x, event.y) == null &&
             scroll.beginScrollBarDrag(event.x, event.y)
         ) {
-            dismissSelectionMenu()
+            clipboard.dismissSelectionMenu()
             return true
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                dismissSelectionMenu()
+                clipboard.dismissSelectionMenu()
                 // Touching the editor stops an ongoing fling (S3). Focus and the IME wait for
                 // `onSingleTapUp`: a drag starts with the same ACTION_DOWN and must not open
                 // the keyboard.
@@ -797,7 +811,7 @@ class EditorView(
         if ((event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) &&
             pointer.scroller.isFinished
         ) {
-            showPendingSelectionMenu()
+            clipboard.showPendingSelectionMenu()
         }
         return true
     }
@@ -833,7 +847,7 @@ class EditorView(
             // A wheel turn is a deliberate scroll: stop a running fling and close a menu
             // that would otherwise hang over the text that just moved.
             pointer.scroller.forceFinished(true)
-            dismissSelectionMenu()
+            clipboard.dismissSelectionMenu()
             scroll.scrollContentBy(delta.dx, delta.dy)
             postInvalidateOnAnimation()
         }
@@ -922,7 +936,7 @@ class EditorView(
         performClick()
         if (!isFocused) requestFocus()
         showKeyboard()
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
         pointer.scroller.forceFinished(true)
         // A mouse click is not a tap: it must not complete a double tap that a previous
         // touch tap started, and it must not inherit an edge auto-scroll still queued.
@@ -971,23 +985,7 @@ class EditorView(
         // and the menu must reflect the current state either way.
         selection.notifySelectionChanged()
         val copyEnabled = !sel.selection.isEmpty
-        selectionMenu.show(
-            pasteEnabled = clipboardPlainText() != null,
-            copyEnabled = copyEnabled,
-            cutEnabled = copyEnabled,
-        ) { menuWidth, menuHeight ->
-            SelectionMenuGeometry.placementForPoint(
-                pointX = x,
-                pointY = y,
-                menuWidth = menuWidth,
-                menuHeight = menuHeight,
-                viewWidth = width,
-                viewHeight = height,
-                paddingTop = paddingTop,
-                paddingBottom = paddingBottom,
-                margin = dp(MENU_MARGIN_DP),
-            )
-        }
+        clipboard.showContextMenuAt(x, y, copyEnabled)
     }
 
     /** `true` when [byte] lies inside the current, non-empty selection. */
@@ -1001,7 +999,7 @@ class EditorView(
     /** Wraps the inertial scroll started by [GestureDetector.SimpleOnGestureListener.onFling]. */
     override fun computeScroll() {
         if (!scroll.advanceFling()) return
-        if (scroll.flingFinished) showPendingSelectionMenu() else postInvalidateOnAnimation()
+        if (scroll.flingFinished) clipboard.showPendingSelectionMenu() else postInvalidateOnAnimation()
     }
 
     override fun onFocusChanged(
@@ -1013,7 +1011,7 @@ class EditorView(
         if (gainFocus) {
             showKeyboard()
         } else {
-            dismissSelectionMenu()
+            clipboard.dismissSelectionMenu()
             resetHardwareModifiers()
         }
         // The caret handle only exists while focused (Q-T31-1).
@@ -1039,7 +1037,7 @@ class EditorView(
         }
         input.inputSuppressed = true
         if (isFocused) clearFocus()
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
         resetHardwareModifiers()
     }
 
@@ -1074,7 +1072,7 @@ class EditorView(
     }
 
     override fun onDetachedFromWindow() {
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
         selection.stopEdgeAutoScroll()
         pointer.mouseButton = MouseInput.Button.NONE
         resetHardwareModifiers()
@@ -1100,178 +1098,6 @@ class EditorView(
     ) {
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         manager?.updateSelection(this, startUtf16, endUtf16, -1, -1)
-    }
-
-    // endregion
-
-    // region clipboard and floating menu (T-0031)
-
-    private fun dismissSelectionMenu() {
-        sel.selectionMenuPending = false
-        selectionMenu.dismiss()
-    }
-
-    /**
-     * Hides the menu while the finger or a fling moves the content (T-0031).
-     *
-     * Showing it again on every dragged frame made it chase the text, so a scroll only
-     * records that the menu is pending; [showPendingSelectionMenu] reopens it when the
-     * drag ends or the fling settles.
-     */
-    private fun hideSelectionMenuForScroll() {
-        sel.selectionMenuPending = !sel.selection.isEmpty
-        selectionMenu.dismiss()
-    }
-
-    /** Reopens the menu after a scroll, when a selection is still around. */
-    private fun showPendingSelectionMenu() {
-        if (!sel.selectionMenuPending) return
-        sel.selectionMenuPending = false
-        showSelectionMenu()
-    }
-
-    /**
-     * Shows Copy/Cut/Paste above the selection, or below when there is no room.
-     *
-     * The menu only exists for a non-empty selection (Q-T31-4); Paste is disabled
-     * when the clipboard holds no plain text.
-     */
-    private fun showSelectionMenu() {
-        if (sel.selection.isEmpty || width <= 0 || height <= 0 || !isAttachedToWindow) {
-            dismissSelectionMenu()
-            return
-        }
-        val topRow = layoutController.firstVisibleRow()
-        val bottomRowExclusive = topRow + layout.visibleRows
-        var left = Float.MAX_VALUE
-        var right = -Float.MAX_VALUE
-        var top = Float.MAX_VALUE
-        var bottom = -Float.MAX_VALUE
-        for (row in sel.selectionRows) {
-            if (row.lineIndex < topRow || row.lineIndex >= bottomRowExclusive) continue
-            left = minOf(left, row.left)
-            right = maxOf(right, row.right)
-            top = minOf(top, row.top)
-            bottom = maxOf(bottom, row.bottom)
-        }
-        if (left > right || top > bottom) {
-            dismissSelectionMenu()
-            return
-        }
-        val pasteEnabled = clipboardPlainText() != null
-        selectionMenu.show(pasteEnabled = pasteEnabled) { menuWidth, menuHeight ->
-            val w = width.toFloat()
-            SelectionMenuGeometry.placement(
-                anchorLeft = (left - layout.scrollX).coerceIn(0f, w),
-                anchorRight = (right - layout.scrollX).coerceIn(0f, w),
-                anchorTop = top - layout.scrollY,
-                anchorBottom = bottom - layout.scrollY,
-                menuWidth = menuWidth,
-                menuHeight = menuHeight,
-                viewWidth = width,
-                viewHeight = height,
-                paddingTop = paddingTop,
-                paddingBottom = paddingBottom,
-                margin = dp(MENU_MARGIN_DP),
-                // The teardrops hang `gap` plus half a shape below the last selected
-                // line; clear them so a flipped menu never covers the handles.
-                belowClearance = paint.handleGap + paint.handleHalfSize,
-            )
-        }
-    }
-
-    private fun clipboardManager(): ClipboardManager? = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-
-    /**
-     * Plain text on the clipboard, or `null` for an empty/URI/Intent clip.
-     *
-     * URI and Intent clips are ignored on purpose (T-0031): pasting a file path or a
-     * share target into a document is not a text edit.
-     */
-    private fun clipboardPlainText(): String? {
-        val clip =
-            try {
-                clipboardManager()?.primaryClip
-            } catch (error: SecurityException) {
-                Log.w(LOG_TAG, "clipboard read denied", error)
-                null
-            } ?: return null
-        if (clip.itemCount == 0) return null
-        val item = clip.getItemAt(0)
-        if (item.uri != null || item.intent != null) return null
-        return item.text?.toString()
-    }
-
-    /** Copy (or cut) the selection; Rust supplies the bounded text (Q-T31-6). */
-    private fun copySelection(deleteAfterCopy: Boolean) {
-        val state = session.selection()
-        sel.selection = state
-        if (state.isEmpty) {
-            dismissSelectionMenu()
-            return
-        }
-        val text = session.selectedText(EditorSelectionState.MAX_SELECTED_TEXT_BYTES)
-        if (text.isEmpty()) {
-            Log.w(LOG_TAG, "selection copy produced no text (bytes=${state.byteCount})")
-            dismissSelectionMenu()
-            return
-        }
-        val manager = clipboardManager()
-        if (manager == null) {
-            toast(R.string.editor_clipboard_failed)
-            dismissSelectionMenu()
-            return
-        }
-        try {
-            manager.setPrimaryClip(ClipData.newPlainText(getContext().getString(R.string.app_name), text))
-        } catch (error: RuntimeException) {
-            Log.w(LOG_TAG, "clipboard write failed", error)
-            toast(R.string.editor_clipboard_failed)
-            dismissSelectionMenu()
-            return
-        }
-        dismissSelectionMenu()
-        val truncated = state.byteCount > EditorSelectionState.MAX_SELECTED_TEXT_BYTES
-        if (truncated) {
-            // A cut would delete more than it copied: copy the prefix, keep the text.
-            toast(
-                getContext().getString(
-                    R.string.editor_selection_too_large,
-                    android.text.format.Formatter.formatShortFileSize(
-                        getContext(),
-                        EditorSelectionState.MAX_SELECTED_TEXT_BYTES.toLong(),
-                    ),
-                ),
-            )
-            return
-        }
-        if (deleteAfterCopy) {
-            session.deleteRange(state.startByte, state.endByte)
-            refreshViewport()
-            selection.notifySelectionChanged()
-        }
-    }
-
-    /** Insert clipboard text at the caret, replacing the selection (one undo step). */
-    private fun pasteFromClipboard() {
-        dismissSelectionMenu()
-        val text = clipboardPlainText()
-        if (text == null) {
-            toast(R.string.editor_paste_unsupported)
-            return
-        }
-        if (text.isEmpty()) return
-        session.insertText(text)
-        refreshViewport()
-        selection.notifySelectionChanged()
-    }
-
-    private fun toast(message: Int) {
-        Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun toast(message: String) {
-        Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show()
     }
 
     // endregion
@@ -1407,7 +1233,7 @@ class EditorView(
     /** Refreshes text, caret, selection and the IME after a bar action (T-0028). */
     private fun finishBarAction(editorInteraction: Boolean) {
         if (editorInteraction) onEditorInteraction()
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
         refreshViewport()
         selection.notifySelectionChanged()
     }
@@ -1489,7 +1315,7 @@ class EditorView(
         x: Float,
         y: Float,
     ) {
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
         selection.moveCaretTo(x, y)
     }
 
@@ -1592,12 +1418,12 @@ class EditorView(
 
     /** Test hook: Copy; `deleteAfterCopy` mirrors Cut. */
     internal fun copySelectionForTest(deleteAfterCopy: Boolean) {
-        copySelection(deleteAfterCopy)
+        clipboard.copySelection(deleteAfterCopy)
     }
 
     /** Test hook: Paste from the primary clipboard. */
     internal fun pasteForTest() {
-        pasteFromClipboard()
+        clipboard.pasteFromClipboard()
     }
 
     /** Test hook: `true` while the floating menu is showing. */
@@ -1628,7 +1454,7 @@ class EditorView(
     ) {
         layout.firstViewportStartedNanos = System.nanoTime()
         input.inputHandler.finishComposingText()
-        dismissSelectionMenu()
+        clipboard.dismissSelectionMenu()
         selection.stopEdgeAutoScroll()
         pointer.scroller.forceFinished(true)
         sel.selectionDrag = DRAG_NONE

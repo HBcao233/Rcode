@@ -4,8 +4,8 @@
 - **ID**：T-0081
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 编辑器视图解耦重构）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Ready
-- **负责人**：（未领取）
+- **状态**：Review
+- **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`refactor/t81-editor-clipboard`（实现分支；本任务单提交在
   `main`）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -290,27 +290,27 @@ T-0077（渲染器）、T-0078（命中测试）、T-0079（滚动控制器）�
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorClipboardController.kt`：
+- [x] **V1** 新增 `editor/EditorClipboardController.kt`：
   `internal class`，构造签名与范围 §2 一致；KDoc 含“单位/线程/状态
   所有权/边界”四项，并写明允许的同步 FFI 与注入的菜单生命周期；
   `rg -n 'import android.view.View'`、`rg -n 'MotionEvent'` 无命中；
   `rg -n 'EditorView'` 只命中 `EditorViewHost` 之类类型名。
-- [ ] **V2** 10 个函数在 `EditorView.kt` 中不再有实现体：逐个
+- [x] **V2** 10 个函数在 `EditorView.kt` 中不再有实现体：逐个
   `rg -n 'private fun <名字>'` 均无结果；
   `rg -n '// region clipboard'` 无结果；
   `rg -n 'selectionMenuPending'` 只命中 `EditorViewState.kt` 与
   新控制器；`selectionMenu` 字段只保留在视图（anchor 与测试钩子）。
-- [ ] **V3** 指标（实测写入交接记录）：`EditorView.kt` ≤ **1850** 行
+- [x] **V3** 指标（实测写入交接记录）：`EditorView.kt` ≤ **1850** 行
   （基线 1999，删 171 行、加约 10 行接线）；`private fun` = **27**
   （37 − 10）；`override fun` = **28**、`override val` = **19**、
   `ForTest` = **32** 与基线相同；新控制器约 **220–260** 行（含四段
   KDoc 与 `showContextMenuAt`）。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
+- [x] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件、
   `selectionMenu` 字段上移与回调改名、`clipboard` 字段与四个控制器
   回调接线、10 个函数体与 region 删除、调用点 1 行改名、右键菜单块
   换成一行、4 个 import 删除、`SelectionMenu`/`EditorViewHost` 注释
   更新；不存在条件/顺序/注释改写。
-- [ ] **V5** 下列路径在 `git diff --stat` 中为空：
+- [x] **V5** 下列路径在 `git diff --stat` 中为空：
   `app/src/test`、`app/src/androidTest`、
   `app/src/main/kotlin/com/hbcao/rcode/ui`、
   `app/src/main/kotlin/com/hbcao/rcode/state`、
@@ -319,21 +319,21 @@ T-0077（渲染器）、T-0078（命中测试）、T-0079（滚动控制器）�
   `EditorLayoutController.kt`、`EditorRenderer.kt`、`EditorHitTester.kt`、
   `EditorViewState.kt`、`EditorViewConstants.kt`、
   `SelectionMenuGeometry.kt` 无改动。
-- [ ] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
+- [x] **V6** 下列命令全部 `BUILD SUCCESSFUL`，命令与结果摘要写入
   “交接记录”：`./gradlew --offline :app:ktlintCheck`、
   `./gradlew --offline :app:assembleDebug`、
   `./gradlew --offline :app:testDebugUnitTest`、
   `./gradlew --offline :app:compileDebugAndroidTestKotlin`。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
+- [x] **V7** `testDebugUnitTest` 用例数 ≥ **535**、0 failures、0
   errors、0 skipped（T-0080 基线），且 `SelectionMenuGeometryTest`
   14 例在报告中且通过。
-- [ ] **V8** 单个提交，信息形如
+- [x] **V8** 单个提交，信息形如
   `refactor(editor): extract the EditorClipboardController (T-0081)`；
   在 `refactor/t81-editor-clipboard` 上；无 `CHANGELOG.md` 改动。
-- [ ] **V9** “不改行为”九条逐条核对并记录（菜单前置条件、定位与
+- [x] **V9** “不改行为”九条逐条核对并记录（菜单前置条件、定位与
   净空、滚动暂隐与重开、复制/剪切、1 MiB 截断不剪切、粘贴、剪贴板
   读取过滤、右键标志、`Toast` 文案）。（核对结论写入“实现记录”）
-- [ ] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
+- [x] **V10** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
   测试未执行、只编译通过，不声称通过。
 
 ## 计划
@@ -363,11 +363,67 @@ T-0077（渲染器）、T-0078（命中测试）、T-0079（滚动控制器）�
   实测（2026-12-13）：`adb devices` 输出 “List of devices attached”
   后为空。
 
-## 交接记录（起草）
+## 实现记录
 
-- 日期：2026-12-13（起草）
-- 分支与提交：`refactor/t81-editor-clipboard`（本任务单提交在 `main`）
-- 已完成：任务单起草；`backlog.md` 的 T-0081 行补充任务单与分支
-- 未完成：Q-T81-1…Q-T81-4 确认；实现与验证
-- 测试结果：未运行
-- 下一步建议：由人类确认四个 Q 后，实现 agent 按“计划”执行。
+### 1. 不改行为九条逐条核对（V9）
+
+| # | 规则 | 核对结论 |
+|---|---|---|
+| 1 | 菜单前置条件：选区非空、`width`/`height` > 0、已挂到窗口；否则先 `dismiss` 再返回 | `showSelectionMenu` 的守卫与 `dismissSelectionMenu(); return` 逐字；`width`/`height` → `host.widthPx`/`host.heightPx`，`isAttachedToWindow` → `host.attachedToWindow` |
+| 2 | 菜单定位：只算可见行、空矩形 `dismiss`、水平夹取到 `[0, width]` 后减 `scrollX`、纵向减 `scrollY`、`margin = 8dp`、`belowClearance = handleGap + handleHalfSize` | 循环体、四个 `minOf`/`maxOf`、`coerceIn(0f, w)`、两次减法与 `dp(MENU_MARGIN_DP, host.density)` 逐字；翻转判定仍在 `SelectionMenuGeometry.placement` |
+| 3 | 滚动暂隐：仅选区非空时记 pending；`dismissSelectionMenu` 先清 pending；重开前清 pending 再 `show`；pending 为 false 直接返回 | 三个函数逐字，`sel` → `selection`、`selectionMenu` → `menu` |
+| 4 | 复制/剪切顺序：`session.selection()` 刷新 → 空选区关菜单 → `selectedText(1 MiB)` 空则 `Log.w` + 关 → manager 为 null → toast + 关 → `setPrimaryClip` 抛 `RuntimeException` → `Log.w` + toast + 关 → 成功先关 | `copySelection` 逐字；`session` → `host.session`、`getContext()` → `host.viewContext`，`android.text.format.Formatter` 仍为全限定调用 |
+| 5 | 1 MiB 截断：`state.byteCount > MAX_SELECTED_TEXT_BYTES` 时 toast `editor_selection_too_large`（传入上限）并**直接返回、不删除**；只有未截断且 `deleteAfterCopy` 才 `deleteRange` → `refreshViewport` → `notifySelectionChanged` | 顺序与早退逐字；`refreshViewport()` → `scroll.refreshViewport()`，`selection.notifySelectionChanged()` → `selectionController.notifySelectionChanged()` |
+| 6 | 粘贴：先关菜单；纯文本为 null → `editor_paste_unsupported`；空串返回；否则 `insertText`（替换选区、一个撤销步）→ `refreshViewport` → `notifySelectionChanged` | `pasteFromClipboard` 逐字 |
+| 7 | 剪贴板读取：`SecurityException` 记 `Log.w` 后 null；`itemCount == 0` null；只看第一条；`uri`/`intent` 非空 null；标签 `R.string.app_name` | `clipboardPlainText` 逐字；`clipboardManager()` 改用 `host.viewContext.getSystemService(...)` |
+| 8 | 右键标志：`pasteEnabled` 取决于剪贴板纯文本；`copyEnabled`/`cutEnabled` 同值；`placementForPoint` + `margin = 8dp` + host 的 padding | 菜单块整块搬入 `showContextMenuAt(pointX, pointY, copyEnabled)`，视图里只剩一行调用；`x`/`y` → `pointX`/`pointY` |
+| 9 | `Toast` 文案与类型：`editor_clipboard_failed`（资源）、`editor_selection_too_large`（格式化文本）、`editor_paste_unsupported`（资源）、`LENGTH_SHORT` | 两个 `toast` 重载逐字，`getContext()` → `host.viewContext`；三个调用点未变 |
+
+另核对：`showContextMenuAt` 的选择/光标处理、`isInsideSelection`、鼠标与触摸路径
+（T-0082）、IME 桥与硬件键（T-0083）、`onDocumentOpened` 与外观
+（T-0084）**函数体未动**，本任务只在调用处把接收者改成 `clipboard.*`。
+
+### 2. 与任务单的偏差（供审查）
+
+1. **新控制器 264 行**（预估 220–260）：多出的是一整屏类 KDoc
+   （单位/线程/状态所有权/边界四段，范围 §1 强制）与 `showContextMenuAt`
+   的短 KDoc。函数体本身逐字。
+2. **`showContextMenuAt` 加了 5 行 KDoc**：它是本任务新增的对外方法，
+   按 `conventions.md` 的注释习惯写了行为说明，未改菜单块内容。
+3. `EditorView` 的 `clipboard` 字段带了 6 行 KDoc（声明顺序与前向引用
+   写法同 T-0080）。
+
+## 交接记录
+
+- 日期：2026-12-13
+- 分支与提交：`refactor/t81-editor-clipboard`（本条提交）；提交作者
+  `--author 'deepseek-v4p1-flash-1017'`
+- 已完成：Q-T81-1…Q-T81-4 按推荐落地；
+  `EditorClipboardController.kt` 新增（264 行：8 个搬运方法 +
+  `showContextMenuAt` + 2 个私有 `toast` + `clipboardManager` +
+  `clipboardPlainText`）；`EditorView` 搬移 171 行、删除
+  `// region clipboard and floating menu (T-0031)`、删除 4 个 import、
+  `selectionMenu` 字段上移并注入控制器、新增 `clipboard` 字段、
+  4 个控制器回调与 21 处调用点改名；`SelectionMenu`/`EditorViewHost`
+  的锚点注释改指控制器；`backlog.md` §4.8 的 T-0081 行更新。
+- 指标（实测）：`EditorView.kt` **1825** 行（基线 1999，−174）、
+  `private fun` **27**（37 − 10）、`override fun` **28**、
+  `override val` **19**、`ForTest` **32**（后三项与基线相同）；
+  `EditorClipboardController.kt` **264** 行；`EditorViewHost.kt` 208 行。
+- 测试结果（实际运行）：
+  - `./gradlew --offline :app:ktlintCheck` → `BUILD SUCCESSFUL in 21s`
+  - `./gradlew --offline :app:compileDebugKotlin` → `BUILD SUCCESSFUL in 14s`
+  - `./gradlew --offline :app:assembleDebug` → `BUILD SUCCESSFUL in 12s`
+  - `./gradlew --offline :app:testDebugUnitTest` → `BUILD SUCCESSFUL in 13s`；
+    报告 54 个 XML / **543 用例 / 0 failures / 0 errors / 0 skipped**；
+    `SelectionMenuGeometryTest` **14** 例在报告中且通过。
+  - `./gradlew --offline :app:compileDebugAndroidTestKotlin` →
+    `BUILD SUCCESSFUL in 9s`
+  - 仪器测试：`adb devices` 只输出 “List of devices attached”，按 Q32
+    只编译，不声称通过。
+- 未完成：review；`EditorSelectionInstrumentedTest`（29 例）、
+  `EditorMouseInstrumentedTest`（20 例）在设备可用时补跑。
+- 下一步建议：审查时重点看“实现记录” 2（264 行高于预估 220–260 的原因）、
+  `showContextMenuAt` 作为 T-0082 接缝的形状，以及控制器 KDoc 的
+  “状态所有权/边界”两份声明（`selectionMenuPending` 与
+  `copySelection` 开头的 `selection` 写入）。

@@ -318,7 +318,7 @@ M1 欠账（并行，先跑基线）
 
 - [ ] **T-0081 剪贴板与浮动菜单控制器
   `EditorClipboardController`**（依赖 T-0080）
-  - 任务单 `T-0081-editor-clipboard-controller.md` - Ready
+  - 任务单 `T-0081-editor-clipboard-controller.md` - Review
   - 实现分支 `refactor/t81-editor-clipboard`
   - 范围：搬 `dismissSelectionMenu`、`hideSelectionMenuForScroll`、
     `showPendingSelectionMenu`、`showSelectionMenu`、
@@ -326,6 +326,9 @@ M1 欠账（并行，先跑基线）
     `pasteFromClipboard` 与两个 `toast` 重载（171 行、10 个
     `private fun`），加上菜单定位；`selectionMenu` 改为视图构造后
     注入；1 MiB 上限与“截断不剪切”规则不变。
+  - 实现记录：`EditorView.kt` 1999 → **1825** 行、`private fun`
+    37 → **27**（`override fun` 28、`override val` 19、`ForTest` 32
+    不变）；新增控制器 264 行；无行为变化，V1–V10 全部核对。
 
 - [ ] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
   - 范围：搬 `onTouchEvent` 主体、`onGenericMotionEvent`、`performClick`、`gestureDetector`/`DoubleTapDetector` 接线、鼠标路径（`handleMouseEvent`、`beginMousePress`、`showContextMenuAt`、`isInsideSelection`、`isShiftHeld`）、`onFocusChanged`、`onWindowFocusChanged`、`onAttachedToWindow`、`onDetachedFromWindow`、`setInputSuppressed`、`showKeyboard`、`isKeyboardVisible`、`keyboardOpenAtWindowFocusLoss`。

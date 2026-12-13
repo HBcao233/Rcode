@@ -23,9 +23,12 @@ import com.hbcao.rcode.state.ActionBarItemId
  * not a way back to the view hierarchy.
  *
  * Known exceptions that predate this seam and stay as they are: `SelectionMenu` takes
- * its `anchor: View` directly (T-0081 passes `EditorView` as that argument), and
- * `EditorViewConstants.kt`'s `View.dp` extension and the `EditorView` test hook
- * `selectionMenuRootViewForTest()` mention `View`.
+ * its `anchor: View` directly, and that anchor is still the `EditorView` (T-0081
+ * Q-T81-1): the view constructs the menu with `anchor = this` and injects it into
+ * `EditorClipboardController`, which only calls `show` / `dismiss` / `isShowing` and
+ * so never needs a `View` itself. `EditorViewConstants.kt`'s `View.dp` extension and the
+ * `EditorView` test hook `selectionMenuRootViewForTest()` mention `View` for the same
+ * reason.
  *
  * ### Units
  *

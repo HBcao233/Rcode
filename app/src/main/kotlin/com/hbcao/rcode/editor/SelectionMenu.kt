@@ -50,7 +50,8 @@ import kotlin.math.roundToInt
  * Since T-0030 the menu is also the editor's right-click context menu: it can be
  * placed at a pointer instead of over the selection, and Copy/Cut can be disabled
  * when there is nothing selected (Q-T30-5). Placement is always supplied by the
- * caller, because only the `EditorView` knows the anchor geometry.
+ * caller, because only the `EditorClipboardController` knows the anchor geometry
+ * (`EditorView` still constructs this menu with itself as the anchor, T-0081 Q-T81-1).
  *
  * The content joins the anchor's composition through
  * [findViewTreeCompositionContext] so it does not need its own window recomposer,
@@ -60,9 +61,9 @@ import kotlin.math.roundToInt
  * so both steps are required.
  *
  * Placement is delegated to a lambda so the window can be measured first and the
- * final position computed from the real menu size (the `EditorView` supplies
- * [SelectionMenuGeometry.placement] with the selection block or the pointer in view
- * coordinates).
+ * final position computed from the real menu size (the `EditorClipboardController`
+ * supplies [SelectionMenuGeometry.placement] with the selection block or the pointer
+ * in view coordinates).
  */
 internal class SelectionMenu(
     private val anchor: View,
