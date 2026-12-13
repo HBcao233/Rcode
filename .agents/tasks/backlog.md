@@ -294,7 +294,23 @@ M1 欠账（并行，先跑基线）
 - **约束**：每个任务单独分支（`refactor/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
 - **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
 - **测试欠账（T-0076/T-0077 审查记录）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取；渲染器的版本门控与 run 重建）。T-0075/T-0076/T-0077 按批准结论未新增测试。建议在 T-0085 或单独 `chore` 任务补 `EditorLayoutController` 与 `EditorRenderer` 的假 host 单测。
-- **可见性欠账（T-0079 审查记录）**：`EditorScrollController` 的 `maxScrollX`/`maxScrollY`/`contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 暂为 public，因为它们要服务于搬运范围之外的现存调用点（`EditorView` 的 `onFling`、`refreshSelectionVisual`、测试钩子，以及 `EditorLayoutController` 的 `clampScrollOffsets` 回调）；搬它们的人不能改语句，否则违反“逐字搬移”。收口：T-0080 搬 `refreshSelectionVisual` 与边缘自动滚动后，`contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 可收为 `private`；T-0082 搬 `onFling` 后，`maxScrollX`/`maxScrollY` 可收为 `private`。T-0085 复核 `EditorScrollController` 不再有超出 `EditorView` 所需的 public 成员。
+- **可见性欠账（T-0079 审查记录）**：`EditorScrollController` 的
+  `maxScrollX`/`maxScrollY`/`contentHeight`/`clampScrollOffsets`/
+  `revealCaretHorizontally` 暂为 public，因为它们要服务于搬运范围
+  之外的现存调用点（`EditorView` 的 `onFling`、
+  `refreshSelectionVisual`、测试钩子，以及 `EditorLayoutController`
+  的 `clampScrollOffsets` 回调）；搬它们的人不能改语句，否则违反
+  “逐字搬移”。收口：T-0082 搬 `onFling` 后，
+  `maxScrollX`/`maxScrollY` 只剩测试钩子；
+  `contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 在
+  T-0080 之后仍被选区控制器与布局回调使用。上述成员统一留到
+  T-0085 复核收窄（可先把后三者合并成 `revealCaret()`）。T-0085 复核
+  `EditorScrollController` 不再有超出 `EditorView` 所需的 public
+  成员。
+  - 事实修正（2026-12-13，T-0080 起草，Q-T80-3 待确认）：原文写
+    “T-0080 后三者可收 private”，但三者仍被
+    `EditorSelectionController` 调用，且 `clampScrollOffsets` 还是
+    布局控制器的回调，无法收窄。
 - **目标结构**（最终文件，均在同包）：
 
 | 文件 | 职责 |
@@ -405,9 +421,30 @@ M1 欠账（并行，先跑基线）
     `private fun` 63。
   - 相关 skill：editor-rendering、perf-benchmark、testing-qa
 
-- [ ] **T-0080 选区控制器 `EditorSelectionController`**（依赖 T-0078、T-0079）
-  - 范围：搬 `handleLongPress`、`handleDoubleTap`、`selectWordAt`、`placeCaretOrExtend`、`handleAt`、`beginHandleDrag`、`trackSelectionDrag`、`applyDragTo`、`finishSelectionDrag`、边缘自动滚动（`edgeScrollRunnable` 等）、`rebuildSelectionVisuals`、`wrappedSelectionRows`、`rowOfByte`、`endpointLineIndex`、`selectionLayout`、`buildHandleCenters`、`endpointCenter`、`caretHandleCenter`、`refreshSelectionVisual`、`syncFromSession`、`selectionInLoadedWindow`、`notifySelectionChanged`、`selectionUtf16`、Shift 锚点状态。
-  - 验收：`EditorSelectionInstrumentedTest`、`EditorSelectionGeometryTest`、`EditorWrappedSelectionGeometryTest`、`SelectionHandleGeometryTest`。
+- [ ] **T-0080 选区控制器 `EditorSelectionController`**（依赖 T-0078、
+  T-0079）
+  - 任务单 `T-0080-editor-selection-controller.md`（草案，
+    Q-T80-1…Q-T80-4 待确认）
+  - 实现分支 `refactor/t80-editor-selection`
+  - 范围：搬 `moveCaretTo`、`handleLongPress`、`handleDoubleTap`、
+    `selectWordAt`、`placeCaretOrExtend`、`handleAt`、
+    `beginHandleDrag`、`trackSelectionDrag`、`applyDragTo`、
+    `finishSelectionDrag`、边缘自动滚动（`edgeScrollRunnable` 等）、
+    `rebuildSelectionVisuals`、`wrappedSelectionRows`、`rowOfByte`、
+    `endpointLineIndex`、`selectionLayout`、`buildHandleCenters`、
+    `endpointCenter`、`caretHandleCenter`、`refreshSelectionVisual`、
+    `syncFromSession`、`selectionInLoadedWindow`、
+    `notifySelectionChanged`、`selectionUtf16`；共 26 个
+    `private fun` 与 1 个 `Runnable`，约 490 行。
+  - 注（2026-12-13，Q 待确认）：`moveCaretTo` 是否随搬见 Q-T80-1；
+    IME 上报跨 host 见 Q-T80-2；`setShiftSelecting` 留 T-0084、
+    `selectionAnchorForExtension` 留 T-0083（Q-T80-4）；
+    `EditorScrollController` 的可见性收口口径见 Q-T80-3 与 §4.8。
+  - 验收：`EditorSelectionInstrumentedTest`（29 例）、
+    `EditorSelectionGeometryTest`（9 例）、
+    `EditorWrappedSelectionGeometryTest`（5 例）、
+    `SelectionHandleGeometryTest`（14 例）；
+    `EditorView.kt` ≤ 2100 行、`private fun` 37–38。
   - 相关 skill：editor-rendering、testing-qa
 
 - [ ] **T-0081 剪贴板与浮动菜单控制器 `EditorClipboardController`**（依赖 T-0080）
