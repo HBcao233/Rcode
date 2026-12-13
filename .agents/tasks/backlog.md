@@ -345,7 +345,7 @@ M1 欠账（并行，先跑基线）
     `EditorKeyInputController` 的方法（Q-T83-5）。
 
 - [ ] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
-  - 任务单：`T-0084-editor-document-binder-appearance.md` - Pending
+  - 任务单：`T-0084-editor-document-binder-appearance.md` - Ready
   - 分支：`refactor/t84-editor-binder-appearance`
   - 范围：搬文档绑定（`onDocumentOpened`/`showDocument`/`rebindSession`/组合提交/滚动偏移）与外观设置（`applySettings` 一链/`setColors`/`invalidateAll`/`setShiftSelecting`），并给 `EditorViewHost` 补三个平台成员。
   - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。

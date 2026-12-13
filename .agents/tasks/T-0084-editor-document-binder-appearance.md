@@ -3,7 +3,7 @@
 - **ID**：T-0084
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8）
 - **类型**：refactor（提交前缀 `refactor(editor):`，无用户可见变化）
-- **状态**：Pending
+- **状态**：Ready
 - **负责人**：（未领取）
 - **分支**：`refactor/t84-editor-binder-appearance`（实现分支）
 - **涉及模块**：`app/src/main/kotlin/com/hbcao/rcode/editor/`
@@ -211,19 +211,17 @@ T-0074…T-0083 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 
 ## 待确认/已确认
 
-- [ ] **Q-T84-1 `boundSession` 与 `documentId` 的归属**：
+- [x] **Q-T84-1 `boundSession` 与 `documentId` 的归属**：
   - 背景：今天是视图字段（`boundSession` 86 行、`documentId`
     282 行），`EditorViewHost.session` 是只读视图，
     `EditorLayoutController` 通过 lambda 读取 `documentId`。
-  - 推荐：两个字段搬进 `EditorDocumentBinder`（构造参数给初始
+  - 两个字段搬进 `EditorDocumentBinder`（构造参数给初始
     session），视图 `session` 改为 `documentBinder.session`，布局
     控制器的 lambda 改为 `{ documentBinder.documentId }`，删除视图
     字段。前向引用安全：这些读取都发生在方法运行时。KDoc 的
     Lifetime 段改为“唯一写路径是 binder 的 `rebindSession`”。
-  - 备选：字段留在视图，binder 经新 host setter 写入 → 把只读接缝
-    变成读写，不推荐。
 
-- [ ] **Q-T84-2 需要新增的 `EditorViewHost` 成员**：
+- [x] **Q-T84-2 需要新增的 `EditorViewHost` 成员**：
   - 背景：`onDocumentOpened` 末尾
     `InputMethodManager.restartInput(this)`；`setColors` 的
     `setBackgroundColor`；`setTextSizeSp` 用 `View.sp`
@@ -233,55 +231,46 @@ T-0074…T-0083 已完成：字段分组、`EditorViewHost` 接缝、布局、�
     `fun spToPx(value: Float): Float`（视图用现有 `sp(value)` 实现，
     数值与今天逐位相同），并把 Units 段改成“`density` 与
     `spToPx` 是仅有的两个换算”。
-  - 备选：`sp` 走纯函数 `sp(value, scaledDensity)` + host 新增
-    `val scaledDensity`（与 Q-T76-3 的 `dp` 对称）。成员总数相同但
-    多一个可读字段，不推荐。
 
-- [ ] **Q-T84-3 `setShiftSelecting` 放哪个控制器**：
+- [x] **Q-T84-3 `setShiftSelecting` 放哪个控制器**：
   - 背景：它由 `MainScreen` 的 `AndroidView.update` 调用，写
     `sel.shiftSelecting`/`shiftAnchorByte`，读侧在
     `EditorSelectionController`。
-  - 推荐：放进 `EditorAppearance`（与其它“应用设置”同形），KDoc
+  - 放进 `EditorAppearance`（与其它“应用设置”同形），KDoc
     写明“只写这两个字段，读侧归选区控制器”。
-  - 备选：放进 `EditorSelectionController`（读写同处，但要改
-    T-0080 已验收文件，且它不再是纯粹的输入控制器）。
 
-- [ ] **Q-T84-4 `requestWrapColumnsIfNeeded` 的调用点**：
+- [x] **Q-T84-4 `requestWrapColumnsIfNeeded` 的调用点**：
   - 背景：今天由 `setSoftWrap`、`setTextSizeSp` 与
     `onSizeChanged`（视图）三处调用。
-  - 推荐：在 `EditorAppearance` 内改为 `fun`
+  - 在 `EditorAppearance` 内改为 `fun`
     （`internal class` 内等价 internal），视图 `onSizeChanged`
     末尾调 `appearance.requestWrapColumnsIfNeeded()`；不保留 private
     包装（会多一层无意义委派）。
-  - 备选：视图保留 private 同名包装转调控制器。
 
-- [ ] **Q-T84-5 两个控制器的依赖与声明顺序**：
+- [x] **Q-T84-5 两个控制器的依赖与声明顺序**：
   - 背景：binder 需要 `paint`/`layout`/`sel`/`pointer`/`input`/
     `scroll`/`selection`/`clipboard`；appearance 需要
     `paint`/`layout`/`sel`/`geometry`/`scroll` 与
     `host.onWrapColumnsRequested`。
-  - 推荐：两者都声明在 `pointerController` 之后（最后两个字段），
+  - 两者都声明在 `pointerController` 之后（最后两个字段），
     appearance 在前、binder 在后；binder 不依赖 appearance（
     `onDocumentOpened` 直接复位状态字段，不调 appearance 方法）。
     控制器只在方法运行时读 `host.session`，构造期不读。
-  - 备选：appearance 提前到 `keyInput` 之前——没有必要。
 
-- [ ] **Q-T84-6 约 370 行搬移是否拆成两个任务**：
+- [x] **Q-T84-6 约 370 行搬移是否拆成两个任务**：
   - 背景：`conventions.md` §1 建议单个任务 ≤ 约 400 行有效改动。
-  - 推荐：**不拆分**。两块的“复位集合”必须一致：
+  - **不拆分**。两块的“复位集合”必须一致：
     `onDocumentOpened` 复位布局缓存、行号标签、折行列、Tab 宽度与
     `scrollX/Y`，正是 appearance 的私有状态；拆开会让同一张清单跨
     两个任务维护。预计视图净减约 370 行、新文件合计约 420 行。
-  - 备选：11a（binder）/ 11b（appearance），两个分支两个提交。
 
-- [ ] **Q-T84-7 “不改行为”的核对口径**：
+- [x] **Q-T84-7 “不改行为”的核对口径**：
   - 背景：搬移 20 个入口，包含 `EditorViewport` 的 5 个 `override`
     与 `MainScreen` 直接调用的 5 个公开方法，任何签名或可见性变化
     都会破坏已有仪器测试。
-  - 推荐：沿用 T-0083——`git diff -w` 只允许“新文件 + 字段/委派 +
+  - 沿用 T-0083——`git diff -w` 只允许“新文件 + 字段/委派 +
     接收者替换 + host 成员新增 + 成员删除”，全部公开签名与可见性
     不变，V9 的 15 条行为不变量逐条核对并写入实现记录。
-  - 备选：顺便补假 host 单测（§4.8 测试欠账），本任务不做。
 
 ## 验收标准
 
@@ -347,9 +336,6 @@ T-0074…T-0083 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行，只要求
   `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-- Q-T84-1…Q-T84-7 待人类确认；确认前不实现。
-- 上游 T-0083 的代码已在 `main`（`28f7a26`），仅待独立审查，未阻塞
-  本任务起草。
 
 ## 交接记录
 
@@ -358,5 +344,4 @@ T-0074…T-0083 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 - 已完成：起草任务单；更新 `backlog.md` 的 T-0084 条目
 - 未完成：Q-T84-1…Q-T84-7 待确认；实现、测试与提交
 - 测试结果：未运行（起草阶段）
-- 下一步建议：人类回答 Q-T84-1…Q-T84-7 后置为 Ready，按“计划”
-  第 1 步重测基线
+- 下一步建议：按“计划”第 1 步重测基线
