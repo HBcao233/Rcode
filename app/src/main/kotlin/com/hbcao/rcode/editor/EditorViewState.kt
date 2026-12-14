@@ -314,7 +314,7 @@ internal class EditorSelectionInteractionState {
  * the fling, so both are per-view state, not configuration.
  */
 internal class EditorPointerState(
-    context: Context,
+    private val context: Context,
 ) {
     /** Mouse button that started the current press, or [MouseInput.Button.NONE] (T-0030). */
     internal var mouseButton: MouseInput.Button = MouseInput.Button.NONE
@@ -328,15 +328,27 @@ internal class EditorPointerState(
      * `ViewConfiguration` supplies the same timeout and slop that `GestureDetector`
      * uses, so the feel matches the platform without disabling `onScroll` for a drag
      * that starts right after a tap (T-0015).
+     *
+     * Created on first use (T-0087 Q-T87-1), like [scroller], so constructing the
+     * holder from a JVM test no longer reads `ViewConfiguration`; production still
+     * creates it before the first tap, so behaviour is unchanged.
      */
-    internal val doubleTapDetector =
+    internal val doubleTapDetector: DoubleTapDetector by lazy(LazyThreadSafetyMode.NONE) {
         DoubleTapDetector(
             timeoutMillis = ViewConfiguration.getDoubleTapTimeout().toLong(),
             minTimeMillis = DOUBLE_TAP_MIN_TIME_MS,
             slopPx = ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat(),
         )
+    }
 
-    internal val scroller = OverScroller(context)
+    /**
+     * Owns the inertial scroll after a fling.
+     *
+     * Created on first use (T-0087 Q-T87-1): `revealCaret` and `refreshViewport` never
+     * read it, so JVM tests can construct the holder with `MockContext`; the editor
+     * allocates it on the first fling or drag, still on the main thread.
+     */
+    internal val scroller: OverScroller by lazy(LazyThreadSafetyMode.NONE) { OverScroller(context) }
 
     /** Which draggable scrollbar currently owns the touch stream (issue 3). */
     internal var scrollBarDragAxis: Int = SCROLLBAR_NONE

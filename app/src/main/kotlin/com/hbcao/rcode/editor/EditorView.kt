@@ -9,6 +9,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import androidx.annotation.VisibleForTesting
 import com.hbcao.rcode.state.ActionBarItemId
 import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.ui.theme.EditorColors
@@ -215,17 +216,46 @@ class EditorView(
             initialSession = session,
         )
 
-    // Test-only seam (T-0085): the 44 hooks are in `com.hbcao.rcode.EditorViewTestHooks`,
-    // which must share the androidTest package to keep the call sites import-free. These
-    // `internal` accessors are the only members the view keeps for them.
+    // Test-only seam (T-0085, T-0087): the 44 hooks are in
+    // `com.hbcao.rcode.EditorViewTestHooks`, which must share the androidTest package to
+    // keep the call sites import-free. These `internal` accessors are the only members
+    // the view keeps for them; they serve `app/src/androidTest` only and no `ui/`,
+    // `state/` or `platform/` code may read them.
+
+    /** androidTest-only seam: paint and palette holder; never read outside the hooks. */
+    @VisibleForTesting
     internal val testPaint: EditorPaintState get() = paint
+
+    /** androidTest-only seam: layout and viewport holder; never read outside the hooks. */
+    @VisibleForTesting
     internal val testLayout: EditorLayoutState get() = layout
+
+    /** androidTest-only seam: selection-drag holder; never read outside the hooks. */
+    @VisibleForTesting
     internal val testSelectionInteraction: EditorSelectionInteractionState get() = sel
+
+    /** androidTest-only seam: IME/key holder; never read outside the hooks. */
+    @VisibleForTesting
     internal val testInput: EditorInputState get() = input
+
+    /** androidTest-only seam: scroll controller; never read outside the hooks. */
+    @VisibleForTesting
     internal val testScroll: EditorScrollController get() = scroll
+
+    /** androidTest-only seam: layout controller; never read outside the hooks. */
+    @VisibleForTesting
     internal val testGeometry: EditorLayoutController get() = layoutController
+
+    /** androidTest-only seam: selection controller; never read outside the hooks. */
+    @VisibleForTesting
     internal val testSelectionController: EditorSelectionController get() = selection
+
+    /** androidTest-only seam: clipboard controller; never read outside the hooks. */
+    @VisibleForTesting
     internal val testClipboard: EditorClipboardController get() = clipboard
+
+    /** androidTest-only seam: floating menu; never read outside the hooks. */
+    @VisibleForTesting
     internal val testMenu: SelectionMenu get() = selectionMenu
 
     // One-line delegation to the `View` primitives and the session; this seam's KDoc is

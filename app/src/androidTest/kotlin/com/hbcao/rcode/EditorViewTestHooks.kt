@@ -11,7 +11,7 @@ import com.hbcao.rcode.editor.SelectionHandleKind
 import com.hbcao.rcode.ui.theme.EditorColors
 
 /**
- * Test-only seam of [EditorView] (T-0085).
+ * Test-only seam of [EditorView].
  *
  * Forty-four members here exist only for the instrumented tests in
  * `app/src/androidTest` (read the loaded layout, plant an IME state, grab a selection
@@ -26,8 +26,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
  * reads, and an abstract class is impossible because `EditorView` already extends `View`.
  * Extension functions are the only form that keeps `app/src/androidTest` untouched: the
  * tests live in `com.hbcao.rcode`, so declarations in this package are in scope without
- * an import, while `internal` keeps them out of every other module. The trade-off is the
- * file location: it cannot live under `editor/`, whose package differs.
+ * an import, while `internal` keeps them out of every other module.
  *
  * **Contract.** Read-only views over the state holders and the controllers, plus the
  * forwarding entry points the tests need in order to act without a `MotionEvent`: move

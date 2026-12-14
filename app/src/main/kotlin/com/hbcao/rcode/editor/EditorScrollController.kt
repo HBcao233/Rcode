@@ -359,17 +359,9 @@ internal class EditorScrollController(
 
         if (followCaret) {
             // S4 / V7: after an edit, a caret move or a size change the caret row is
-            // scrolled into view with the smallest possible movement.
-            layout.scrollY =
-                EditorScrollGeometry.scrollYToRevealRow(
-                    row = geometry.caretRow() ?: geometry.firstVisibleRow(),
-                    lineHeight = paint.lineHeight,
-                    scrollY = layout.scrollY,
-                    contentHeight = contentHeight(),
-                )
-            clampScrollOffsets()
-            revealCaretHorizontally()
-            clampScrollOffsets()
+            // scrolled into view with the smallest possible movement. Same four steps as
+            // an explicit reveal, so the two can never drift apart (T-0087 Q-T87-4).
+            revealCaret(geometry.caretRow() ?: geometry.firstVisibleRow())
         }
         // Load whatever the (possibly clamped, possibly revealed) viewport needs. This
         // covers the caret jump case, a clamp after the document or the view height
