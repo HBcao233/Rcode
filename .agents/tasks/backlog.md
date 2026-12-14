@@ -370,26 +370,13 @@ M1 欠账（并行，先跑基线）
   - 分支：`chore/t86-launch-hint-tests`
 
 - [ ] **T-0087 编辑器测试债与测试配置清理（chore）**（T-0085 审查遗留）
-  - 分支：领取时新建 `chore/t87-editor-test-debt`
-  - 范围：
-    1. 补 `EditorScrollController` 的 JVM 测试：`revealCaret()` 的四步
-       顺序与两次 clamp（T-0085 只做了人工等价核对），以及
-       `refreshViewport(followCaret = true)` 与它的一致性。阻碍是
-       `EditorPointerState(context)` 需要真实 `Context`，而 JVM 依赖只有
-       JUnit + coroutines-test。需人类裁决：引入 Robolectric（新依赖，
-       按 `conventions.md` §6 审批，需联网），或给 `EditorPointerState`
-       抽可注入的 scroller/手势接缝。
-    2. `app/src/main/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`
-       （248 行）与视图上 9 个 `test*` 访问器仍在 main 源集，会进入
-       debug 产物（release 由 R8 裁剪）。评估搬进 `app/src/androidTest`
-       （需放宽 T-0085 的“androidTest 零改动”约束）；若保留，给访问器
-       加 `@VisibleForTesting`。
-    3. 把 `testOptions.unitTests.isReturnDefaultValues` 的背景写进
-       `conventions.md` §4 或 `skills/testing-qa`，并明确“断言不得
-       依赖桩测量值”。
-    4. 让 `refreshViewport(followCaret = true)` 复用 `revealCaret()`：
-       目前两处 4 行仍重复，改一处易漏另一处；或在两处互相注明
-       必须同步。
+  - 任务单：`T-0087-editor-test-debt.md` - Pending
+  - 分支：`chore/t87-editor-test-debt`
+  - 范围：`revealCaret()`/`refreshViewport(followCaret)` 的 JVM 测试与
+    去重；44 个 test hook 移出 main 源集（或至少加
+    `@VisibleForTesting`）；`isReturnDefaultValues` 的规则写进
+    `conventions.md` §4。待裁决见任务单 Q-T87-1~4（测试接缝、hook
+    归位、文档落点、去重方式）。
 
 - [ ] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪贴”按钮不起作用**（**推迟**：依赖 T-0085 完成后再排期，届时在 `EditorKeyInputController`/`EditorInputConnection` 上定位 `performContextMenuAction` 路径）
 
