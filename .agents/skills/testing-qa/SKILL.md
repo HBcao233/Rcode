@@ -18,6 +18,8 @@ description: Write and run tests for Rcode across Rust unit/property/snapshot te
 | Compose / 仪器 | `./gradlew :app:connectedDebugAndroidTest` | 修改 UI 流程时 |
 | Lint | `./gradlew :app:lintDebug` | 提交前 |
 
+Kotlin 单元测试在 `isReturnDefaultValues` 下运行：可断言的类型与禁止依赖的桩测量值见 `conventions.md` §4。
+
 ## Bug 修复流程
 1. 写一个能复现 bug 的测试，运行确认失败。
 2. 修复代码。

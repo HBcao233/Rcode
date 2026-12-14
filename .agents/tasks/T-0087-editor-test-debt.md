@@ -3,9 +3,9 @@
 - **ID**：T-0087
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 之后的 chore）
 - **类型**：chore（提交前缀 `chore(editor):` / `docs(test):`）
-- **状态**：Ready
-- **负责人**：未领取
-- **分支**：`chore/t87-editor-test-debt`（任务单在该分支起草，实现续用）
+- **状态**：Review
+- **负责人**：deepseek-v4p1-flash-1017
+- **分支**：`chore/t87-editor-test-debt`
 - **涉及模块**：`editor/`、`app/src/main/kotlin/com/hbcao/rcode/`、
   `app/src/androidTest/`、`app/src/test/`、`.agents/conventions.md`、
   `.agents/skills/testing-qa/SKILL.md`、`.agents/tasks/backlog.md`
@@ -148,6 +148,9 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
     12 个月维护、体积、替代方案、FFI/线程影响），需要联网安装依赖
     与人类批准；单测启动变慢，但覆盖面最大。
   - 决定：**选择 B**
+    （实现事实修正：compileSdk 36 的 `android.jar` 已不含
+    `android.test.mock.MockContext`，测试改用 `ContextWrapper(null)`；
+    见“实现记录”。）
 
 - [x] **Q-T87-2 test hook 归位到哪里**：
   - 背景：44 个扩展在 main 源集，包 `com.hbcao.rcode`；androidTest
@@ -161,6 +164,9 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
     零风险，但 debug 包与“产品源集含测试代码”的问题保留到以后。
   - 无论哪个方案，访问器都必须标注；差异只记在交接记录。
   - 决定：**选择 A**
+    （实现事实修正：`app/src/androidTest` 中 `platform/` 子包共 6 个
+    仪器测试文件且都未引用 hook，搬家后 import 改动为 0；见
+    “实现记录”。）
 
 - [x] **Q-T87-3 `isReturnDefaultValues` 的规则写在哪里**：
   - 正文写进 `conventions.md` §4（与“Bug 修复必须先写测试”同一
@@ -177,34 +183,34 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
 
 ## 验收标准
 
-- [ ] **V1**（按 Q-T87-1 落地）`EditorScrollControllerTest.kt` 存在，
+- [x] **V1**（按 Q-T87-1 落地）`EditorScrollControllerTest.kt` 存在，
   覆盖范围 §1 的六类情形，用例数与结果写入交接记录；除 Q-T87-1 批准
   的接缝外没有新增生产 API，接缝逐条列在“实现记录”。
-- [ ] **V2**（按 Q-T87-2 落地）若选 A：
+- [x] **V2**（按 Q-T87-2 落地）若选 A：
   `rg --files app/src/main | rg EditorViewTestHooks` 为空；
   `app/src/androidTest/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`
   存在且 `package com.hbcao.rcode`；`git diff -w` 显示逐字搬移；
   `git diff -w` 中的 import 只新增
   `FileDraftStoreInstrumentedTest.kt` 一处。若选 B：文件仍在 main，
-  差异只在注解与 KDoc。
-- [ ] **V3** 9 个 `test*` 访问器都有 `@VisibleForTesting` 与一句
+  差异只在注解与 KDoc。（实测：无任何 import 改动，见“实现记录”。）
+- [x] **V3** 9 个 `test*` 访问器都有 `@VisibleForTesting` 与一句
   KDoc；`rg -n '@VisibleForTesting' app/src/main` 命中 9 处。
-- [ ] **V4** Q-T87-4 落地：`refreshViewport(followCaret = true)` 只调用
+- [x] **V4** Q-T87-4 落地：`refreshViewport(followCaret = true)` 只调用
   `revealCaret(...)`，`git diff -w` 中这一处之外没有滚动逻辑改动；
   等价用例通过。
-- [ ] **V5** `conventions.md` §4 新增段落包含：开关用途、允许的断言
+- [x] **V5** `conventions.md` §4 新增段落包含：开关用途、允许的断言
   类型、禁止依赖桩测量值、T-0085 的 6/6 `RuntimeException` 实测；
   `rg -n 'isReturnDefaultValues' .agents` 命中 `conventions.md` 与
   `testing-qa` 各一处（skill 那处指向 §4）。
-- [ ] **V6** `editor/README.md` 的 test hook 约定与落地形态一致
+- [x] **V6** `editor/README.md` 的 test hook 约定与落地形态一致
   （路径、import、9 个访问器、`@VisibleForTesting`）。
-- [ ] **V7** 四条 gradle 命令全部 `BUILD SUCCESSFUL`；JVM 用例数
+- [x] **V7** 四条 gradle 命令全部 `BUILD SUCCESSFUL`；JVM 用例数
   ≥ 555 + 新增数，0 failures / 0 errors / 0 skipped。
-- [ ] **V8** Q32：无设备，仪器测试未执行，只做到
+- [x] **V8** Q32：无设备，仪器测试未执行，只做到
   `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-- [ ] **V9** `git diff --stat` 不含 `ui/`、`state/`、`platform/`、
+- [x] **V9** `git diff --stat` 不含 `ui/`、`state/`、`platform/`、
   `core/`；`CHANGELOG.md` 未改。
-- [ ] **V10** `backlog.md` 条目与本任务单状态更新为 Review；分支
+- [x] **V10** `backlog.md` 条目与本任务单状态更新为 Review；分支
   `chore/t87-editor-test-debt` 内提交（代码与文档可分两个提交），
   提交信息用 `chore(editor):` / `docs(test):` 前缀。
 
@@ -226,11 +232,54 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；只要求
   `compileDebugAndroidTestKotlin` 通过。
 
+## 实现记录
+
+- 基线（实现前实测）：`:app:testDebugUnitTest` **563** 例，0 failures /
+  0 errors / 0 skipped（56 个测试类）。任务单写的 555 是 T-0085 的
+  数值，T-0086 之后已增加。
+- 接缝（Q-T87-1，无新增生产 API）：
+  1. `EditorPointerState.scroller` → `by lazy(LazyThreadSafetyMode.NONE)`；
+  2. `EditorPointerState.doubleTapDetector` → 同上；
+  3. `EditorPointerState.context` 收窄为 `private val`，供两个 lazy 捕获。
+  构造 holder 不再触碰 `ViewConfiguration` / `OverScroller`；首次
+  fling、拖动滚动条或双击时才分配，仍在主线程，行为等价。
+- 事实修正（Q-T87-1 的 `MockContext`）：compileSdk 36 的 `android.jar`
+  已不含 `android.test.mock.*`，编译期即 `Unresolved reference`。测试
+  改用 `ContextWrapper(null)`；两个 lazy 字段从不被滚动用例读取。
+- 事实修正（Q-T87-2 的 import）：`app/src/androidTest` 中 23 个测试与
+  hook 同包；其余 6 个在 `platform/...` 的仪器测试都没有引用 hook，
+  因此搬家后 import 改动为 0。
+- 事实修正（`isReturnDefaultValues`）：该开关下 `RectF(left, top,
+  right, bottom)` 的构造函数体被去掉、参数不保存，所以水平用例用字段
+  赋值构造 `caretRect`（测试内有注释）。
+- 新增用例（8 例）：垂直向下最小移动、垂直向上最小移动、已可见时不
+  动、文档末尾夹到 `maxScrollY()`（用越界 row 表达 stale row）、右界
+  水平揭示、`maxLineWidth` 过小时的第二次 clamp、软换行保持
+  `scrollX = 0`、`refreshViewport(true)` 与显式 `revealCaret(row)` 等价。
+- 去重（Q-T87-4）：`refreshViewport(followCaret = true)` 现只调用
+  `revealCaret(...)`；`git diff -w` 中该处之外无滚动逻辑改动。
+- 搬移核对：git 识别为重命名（相似度 96%），差异只在文件头 KDoc
+  （补源集说明），44 个声明逐字未改。
+
 ## 交接记录
 
-- 日期：—
-- 分支与提交：—
-- 已完成：—
-- 未完成：—
-- 测试结果：—
-- 下一步建议：—
+- 日期：2026-12-14 11:56
+- 分支与提交：`chore/t87-editor-test-debt`
+  （`chore(editor): cover revealCaret and move test hooks to
+  androidTest`），文档提交为本提交（分支 tip）。作者为
+  `deepseek-v4p1-flash-1017 <high>`：按人类要求用 `--author` 指定
+  名字，git 匹配到仓库内既有同名作者条目。
+- 已完成：Q-T87-1/2/3/4 全部落地；V1–V10 逐条自检通过；hooks 文件
+  从 main 逐字搬移到 androidTest。
+- 未完成：无（Q32 无设备，仪器测试按 V8 只编译）。
+- 测试结果：
+  - `./gradlew --offline :app:ktlintCheck` → BUILD SUCCESSFUL
+  - `./gradlew --offline :app:testDebugUnitTest` → BUILD SUCCESSFUL，
+    571 例（563 + 8），0 failures / 0 errors / 0 skipped
+  - `./gradlew --offline :app:assembleDebug` → BUILD SUCCESSFUL
+  - `./gradlew --offline :app:compileDebugAndroidTestKotlin` →
+    BUILD SUCCESSFUL
+  - `rg --files app/src/main | rg EditorViewTestHooks` → 无输出
+  - `rg -c '@VisibleForTesting' .../EditorView.kt` → 9
+- 下一步建议：审查 `git diff -w` 的 hooks 搬移（只改 KDoc）
+  与 `refreshViewport` 的等价替换。

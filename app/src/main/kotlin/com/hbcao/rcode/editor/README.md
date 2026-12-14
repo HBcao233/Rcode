@@ -72,22 +72,26 @@
 
 ## test hook 约定
 
-- 44 个只服务仪器测试的成员在 `app/src/main/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`。
-  它们被声明为 `internal` 的 **`EditorView` 扩展函数/属性**，且所在包是 `com.hbcao.rcode`
-  ——与 `app/src/androidTest` 同包，因此测试调用 `view.visibleTextAt(0)` 不需要任何 import，
-  Android 测试文件保持零改动。
+- 44 个只服务仪器测试的成员在
+  `app/src/androidTest/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`（T-0087 从 main
+  源集移入）。它们被声明为 `internal` 的 **`EditorView` 扩展函数/属性**，且所在包是
+  `com.hbcao.rcode`（与 23 个测试同包，调用 `view.visibleTextAt(0)` 不需要任何 import）。
+  放在 androidTest 意味着 44 个成员不再进入 debug/release 产物；所有同包测试与
+  `platform/` 下的 6 个仪器测试都无需 import 改动。
 - 视图只为它们保留 9 个 `internal val test*` 访问器（`paint`/`layout`/`sel`/`input`/
-  `scroll`/`layoutController`/`selection`/`clipboard`/`selectionMenu`）；hook 不得再写回
+  `scroll`/`layoutController`/`selection`/`clipboard`/`selectionMenu`），每个都带
+  `@VisibleForTesting` 与一句“只服务 androidTest”的 KDoc；hook 不得再写回
   `EditorView`，也不得新增公共成员。
 - 另有 2 个遗留测试成员留在 `SelectionMenu.kt`（`rootViewForTest`、
   `isOutsideTouchableForTest`，`internal`），不属于上面这 44 个；新增测试入口优先走
   hooks 文件，不要继续往产品类上挂。
 - 只在 `app/src/androidTest` 使用：`ui/`、`state/`、`platform/` 与 `app/src/test` 都不得
   调用这些扩展；新增 hook 只用于断言既有行为，不引入产品逻辑。
-- 该文件放在 `editor/` 之外是本任务的**事实修正**：Kotlin 不允许 `internal` 接口成员
-  （`Modifier 'internal' is not applicable inside 'interface'`），而 public 接口成员不能暴露
-  内部持有者类型，抽象类又被 `View` 的单继承挡住。改用同包扩展是唯一能同时满足“internal
-  可见性”和“androidTest 零改动”的形态。
+- 该文件不放在 `editor/`、也不在 main 源集，是两次约束的结果：Kotlin 不允许
+  `internal` 接口成员（`Modifier 'internal' is not applicable inside 'interface'`），
+  而 public 接口成员不能暴露内部持有者类型，抽象类又被 `View` 的单继承挡住；改用同包
+  扩展是唯一能同时满足“internal 可见性”和“同包测试零 import”的形态（T-0085），
+  而 main 源集会把 249 行测试代码带进 debug 包，所以 T-0087 把它整体移到 androidTest。
 
 ## 文件表
 
@@ -109,7 +113,7 @@
 | `EditorKeyInputController.kt` | IME 桥（`commitText` 等）、硬件键与快捷键、底栏镜像与光标动作 |
 | `EditorDocumentBinder.kt` | `onDocumentOpened`/`showDocument`/`rebindSession`/`restoreScroll`/组合提交 |
 | `EditorAppearance.kt` | `applySettings`、字号/行号/软换行/Tab/配色 |
-| `../EditorViewTestHooks.kt` | 44 个 test-only 扩展（41 方法 + 3 属性），仅 `androidTest` 使用 |
+| `app/src/androidTest/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt` | 44 个 test-only 扩展（41 方法 + 3 属性），仅 `androidTest` 使用 |
 
 其余 27 个文件按职责归组：
 

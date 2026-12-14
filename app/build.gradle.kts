@@ -57,6 +57,8 @@ android {
             // TypedValue) eagerly. Returning defaults lets the fake-host tests build them
             // without Robolectric (a new dependency that also needs network). The tests
             // assert controller arithmetic and session arguments, never measured widths.
+            // The allowed/forbidden assertions are written down in conventions.md §4
+            // (T-0087 Q-T87-3).
             isReturnDefaultValues = true
         }
     }

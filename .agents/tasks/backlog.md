@@ -370,7 +370,7 @@ M1 欠账（并行，先跑基线）
   - 分支：`chore/t86-launch-hint-tests`
 
 - [ ] **T-0087 编辑器测试债与测试配置清理（chore）**（T-0085 审查遗留）
-  - 任务单：`T-0087-editor-test-debt.md` - Ready
+  - 任务单：`T-0087-editor-test-debt.md` - Review
   - 分支：`chore/t87-editor-test-debt`
   - 范围：`revealCaret()`/`refreshViewport(followCaret)` 的 JVM 测试与
     去重；44 个 test hook 移出 main 源集（或至少加

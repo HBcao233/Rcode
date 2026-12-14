@@ -53,6 +53,25 @@
 
 Bug 修复必须先写能复现的测试。
 
+### JVM 单元测试的 `isReturnDefaultValues`
+
+`app/build.gradle.kts` 打开 `testOptions.unitTests.isReturnDefaultValues`（T-0085 Q-T85-6，
+规则由 T-0087 Q-T87-3 落地），让 JVM 测试能在没有 Robolectric 的情况下构造编辑器状态
+持有者。使用规则：
+
+- **作用**：`android.jar` 里的方法调用返回默认值（`0` / `false` / `null`），不再抛
+  "not mocked"；构造函数体同样被去掉，所以 `RectF(left, top, right, bottom)` 之类的
+  `android.graphics` 构造参数不会被保存（字段仍可直接赋值）。
+- **允许断言**：控制器自己的算术（滚动偏移、行数、布局窗口、夹取结果）、传给会话或平台
+  的参数、状态持有者上的普通字段。
+- **禁止依赖桩测量值**：`Paint.measureText` / `fontMetrics` 恒为 `0` / `null`，`Canvas`
+  绘制结果、`RectF` 的构造参数、`toString()` / `equals()` 的结果都不可信；需要真实测量值
+  的行为留给仪器测试。
+- **实测**（T-0085）：去掉该开关后，6/6 个渲染器用例抛 `RuntimeException`。
+- **收窄接缝优先**：需要绕过平台对象时先缩小构造期的平台依赖（例如
+  `EditorPointerState` 的 `scroller` / `doubleTapDetector` 改成 `by lazy`），
+  引入 Robolectric 必须按 §6 逐项审批。
+
 ## 5. Git 与提交
 
 - 分支：`main` 受保护；功能分支命名 `feat/<短描述>`、`fix/<短描述>`、`chore/<短描述>`。
