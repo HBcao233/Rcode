@@ -15,7 +15,7 @@
 //! are `tree_sitter::Point` (row, and *byte* column within the row).
 //!
 //! The session is `Send` but not `Sync` (`tree_sitter::Tree` is not `Sync`):
-//! one session per document, used serially by its owner (T-0020 runs it on
+//! one session per document, used serially by its owner (runs it on
 //! `Dispatchers.Default`, one document per coroutine).
 
 use core::ops::Range;
@@ -54,8 +54,8 @@ pub struct TextEdit {
 /// How much work the last [`SyntaxSession::highlight`] call actually did.
 ///
 /// Byte counts are UTF-8 bytes of the document. They are the input of the
-/// "incremental highlighting must not re-query the whole document" test
-/// (Q-T19-6): outside the first call and a document-wide change, `queried_bytes`
+/// "incremental highlighting must not re-query the whole document" test:
+/// outside the first call and a document-wide change, `queried_bytes`
 /// is far below the document size while `reused_spans` is nonzero.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HighlightStats {
@@ -276,7 +276,7 @@ impl SyntaxSession {
     /// finishing a multi-second parse. A cancelled pass never installs its
     /// partial tree or spans: the session drops its incremental state and the
     /// next call is a correct full pass, which is what the app relies on when a
-    /// tab is switched away (ADR-0005 §4).
+    /// tab is switched away.
     ///
     /// # Errors
     ///
@@ -665,8 +665,7 @@ fn transform_range(
 /// turns the following text into a comment, removing a `*/` extends a comment to
 /// the end of the line), and a range query only returns nodes that intersect the
 /// range. Whole-line dirty ranges keep those neighbours in the query; the
-/// property tests in `session/tests.rs` are the evidence that this is enough
-/// (Q-T19-5).
+/// property tests in `session/tests.rs` are the evidence that this is enough.
 fn expand_to_lines(range: Range<u32>, text: &str) -> Range<u32> {
     let bytes = text.as_bytes();
     let start = (range.start as usize).min(bytes.len());

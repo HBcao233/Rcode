@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * T-0023 on a device: a draft written by T-0022 is restored at startup, without a
+ * A draft written is restored at startup, without a
  * dialog, as a dirty document.
  *
  * The first test drives [MainViewModel] with the real [FileDraftStore] and the real
@@ -212,10 +212,10 @@ class DraftRecoveryInstrumentedTest {
     }
 
     private companion object {
-        /** The first tab of a fresh process; the draft is keyed by tab id (T-0039). */
+        /** The first tab of a fresh process; the draft is keyed by tab id. */
         const val TAB_ID = 1L
 
-        /** `MainActivity` writes drafts here (T-0022). */
+        /** `MainActivity` writes drafts here. */
         const val APP_DRAFT_DIRECTORY = "drafts"
 
         const val RECOVERY_TIMEOUT_MILLIS = 10_000L

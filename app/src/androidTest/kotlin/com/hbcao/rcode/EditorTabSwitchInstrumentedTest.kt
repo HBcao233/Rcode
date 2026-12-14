@@ -15,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0038 on a device: the editor side of the ADR-0005 §3 tab hand-over, against two
+ * The editor side of the tab hand-over, against two
  * real Rust sessions.
  *
  * Covers V4: `scrollX`/`scrollY` are saved and restored per document and clamped to
@@ -54,7 +54,7 @@ class EditorTabSwitchInstrumentedTest {
         try {
             withEditor(first, LONG_DOCUMENT) { view ->
                 // A short document cannot scroll that far, and its single line does not
-                // scroll horizontally either (T-0038: restore clamps, no fling).
+                // scroll horizontally either (restore clamps, no fling).
                 view.rebindSession(second, documentId = 1L, scrollX = 10_000f, scrollY = 1_000_000f)
 
                 assertTrue(view.scrollOffsets().second <= view.maxScrollYPixels())

@@ -1,4 +1,4 @@
-//! Property tests for the soft-wrap index (T-0034, ADR-0003 §10).
+//! Property tests for the soft-wrap index.
 //!
 //! The incremental [`VisualIndex`] must always equal a full rebuild: after every
 //! random edit the text is indexed twice (incrementally and from scratch) and every

@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JVM tests for the manual double-tap detection used for word selection (T-0031). */
+/** JVM tests for the manual double-tap detection used for word selection. */
 class DoubleTapDetectorTest {
     private val detector = DoubleTapDetector(timeoutMillis = 300, minTimeMillis = 40, slopPx = 100f)
 

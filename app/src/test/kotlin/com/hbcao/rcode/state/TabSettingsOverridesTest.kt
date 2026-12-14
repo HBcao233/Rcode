@@ -11,11 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * T-0049 V1: the per-tab session container.
+ * the per-tab session container.
  *
  * The container is deliberately a plain in-memory map: these tests pin the per-tab
- * isolation, the normalization, and the "clear one key / clear a tab" rules that
- * T-0066 exposes in the UI.
+ * isolation
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TabSettingsOverridesTest {
@@ -51,7 +50,7 @@ class TabSettingsOverridesTest {
         assertTrue(tab1.isOverridden(SettingsOverrideKey.TAB_WIDTH))
         assertTrue(tab1.isOverridden(SettingsOverrideKey.SOFT_TABS))
 
-        // Another tab is untouched: this is the T-0066 isolation requirement.
+        // Another tab is untouched: this is the isolation requirement.
         assertEquals(SettingsOverrides(), overrides.of(2L))
     }
 

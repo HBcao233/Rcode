@@ -3,7 +3,7 @@ package com.hbcao.rcode.state
 import androidx.compose.runtime.Immutable
 
 /**
- * Whether the bottom bar's Undo / Redo buttons can act (T-0028, E1).
+ * Whether the bottom bar's Undo / Redo buttons can act.
  *
  * Derived from the Rust session ([com.hbcao.rcode.editor.EditorSessionApi.canUndo] /
  * `canRedo`); the view model recomputes it on every document version change, so an

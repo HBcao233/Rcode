@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 200 MiB / 180 MiB hysteresis of the memory soft hint (T-0037 V7, ADR-0005 §6).
+ * 200 MiB / 180 MiB hysteresis of the memory soft hint.
  */
 class MemoryPressureControllerTest {
     private class Factory : EditorSessionFactory {

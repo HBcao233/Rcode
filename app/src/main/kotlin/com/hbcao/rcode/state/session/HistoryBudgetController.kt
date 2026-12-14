@@ -9,7 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Outcome of one global undo-budget check (ADR-0005 §5). */
+/** Outcome of one global undo-budget check. */
 data class HistoryBudgetResult(
     /** Total history bytes after the check. */
     val totalBytes: Long,
@@ -21,7 +21,7 @@ data class HistoryBudgetResult(
  * Keeps the undo/redo histories of all tabs under one global budget.
  *
  * The per-document Rust limit (64 MiB) is still active; this controller adds the
- * cross-tab budget of [globalBudgetBytes] (default 128 MiB, ADR-0005 §5):
+ * cross-tab budget of [globalBudgetBytes] (default 128 MiB):
  *
  * 1. sum `historyBytes()` over every tab;
  * 2. while over budget, trim the background tab that was edited least recently to
@@ -159,10 +159,10 @@ class HistoryBudgetController(
     }
 
     companion object {
-        /** ADR-0005 §5: cross-tab undo budget. */
+        /** cross-tab undo budget. */
         const val DEFAULT_GLOBAL_BUDGET_BYTES: Long = 128L * 1024 * 1024
 
-        /** ADR-0005 §5: check this long after the last edit. */
+        /** check this long after the last edit. */
         const val DEFAULT_DEBOUNCE_MILLIS: Long = 500L
     }
 }

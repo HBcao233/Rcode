@@ -3,7 +3,7 @@ package com.hbcao.rcode.ui
 import com.hbcao.rcode.state.ACTION_BAR_TINT_MILLIS
 
 /**
- * Press-tint timing for the bottom action bar (T-0028 / T-0032).
+ * Press-tint timing for the bottom action bar.
  *
  * A short tap can deliver `PressInteraction.Press` and `Release` before the next
  * frame, so a tint derived from `collectIsPressedAsState()` loses the tap entirely:
@@ -11,7 +11,7 @@ import com.hbcao.rcode.state.ACTION_BAR_TINT_MILLIS
  * The timing therefore lives here as plain data, fed from the raw interaction
  * stream.
  *
- * The countdown starts at **the last release** (Q-T32-4): a long press as well as
+ * The countdown starts at **the last release**: a long press as well as
  * a quick second tap keeps the tint for [visibleAfterReleaseMillis] after the
  * finger is lifted, so every interaction ends with a visible flash instead of
  * vanishing the moment the finger leaves.
@@ -45,10 +45,10 @@ internal class PressTint(
 /** Shared constants for the bottom bar's momentary press feedback. */
 internal object ActionBarFeedback {
     /**
-     * How long the press tint stays visible after the last release (Q-T32-4):
+     * How long the press tint stays visible after the last release:
      * 150 ms ≈ 9 frames at 60 Hz, long enough to be seen and short enough not to
      * feel laggy. Single source: [ACTION_BAR_TINT_MILLIS] (also used by the hardware
-     * key highlight, T-0033).
+     * key highlight).
      */
     const val TINT_AFTER_RELEASE_MILLIS: Long = ACTION_BAR_TINT_MILLIS
 }

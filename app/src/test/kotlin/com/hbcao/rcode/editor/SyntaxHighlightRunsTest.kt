@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for the span → display-run mapping (T-0020 V7).
+ * JVM tests for the span → display-run mapping.
  *
  * All offsets in [HighlightSpanState] are document UTF-8 bytes; run indices address
  * the tab-expanded `displayText` of one row.

@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
  * JVM tests for the save transaction (A7): real files, injected failures.
  *
  * `EditorSession.encode` is covered by Rust tests; here the bytes are passed in
- * directly, which is exactly the seam T-0013 uses.
+ * directly, which is exactly the seam uses.
  */
 class AtomicDocumentSaverTest {
     @get:Rule

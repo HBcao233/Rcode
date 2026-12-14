@@ -21,7 +21,7 @@ import com.hbcao.rcode.state.MainViewModel
 /** Duration of the settings page cross-fade; the navigation default (700 ms) felt slow. */
 private const val SETTINGS_TRANSITION_MILLIS = 300
 
-/** Routes of the T-0049/T-0050 settings overlay; no arguments, so plain strings suffice. */
+/** Routes of the settings overlay; no arguments, so plain strings suffice. */
 private object SettingsRoutes {
     const val HOME: String = "settings"
     const val EDITOR: String = "settings/editor"
@@ -29,7 +29,7 @@ private object SettingsRoutes {
 }
 
 /**
- * T-0049: the settings overlay.
+ * The settings overlay.
  *
  * The editor stays composed **under** this route on purpose: navigating by replacing
  * the editor would detach its `AndroidView`, and `detachEditorViewport()` does not
@@ -39,7 +39,7 @@ private object SettingsRoutes {
  *
  * The page reads [MainViewModel.persistedSettings] (the global layer) and never the
  * effective value of the active tab, so opening the page cannot write a temporary
- * `Edit`-menu value back to DataStore (ADR-0008 §2).
+ * `Edit`-menu value back to DataStore.
  */
 @Composable
 fun SettingsRoute(
@@ -49,7 +49,6 @@ fun SettingsRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val coreStatus = coreStatusText(state)
     val settings by viewModel.persistedSettings.collectAsStateWithLifecycle()
-    val sessionOverrides by viewModel.activeTabSettingsOverrides.collectAsStateWithLifecycle()
     val navController = rememberNavController()
 
     // The editor stays composed under this page, so it must stop taking input: a
@@ -83,7 +82,6 @@ fun SettingsRoute(
         composable(SettingsRoutes.EDITOR) {
             EditorSettingsScreen(
                 settings = settings,
-                hasSessionOverrides = !sessionOverrides.isEmpty,
                 onBack = { navController.popBackStack() },
                 onFontSizeStep = viewModel::stepGlobalTextSizeSp,
                 onLineNumbersChange = viewModel::setGlobalLineNumbers,

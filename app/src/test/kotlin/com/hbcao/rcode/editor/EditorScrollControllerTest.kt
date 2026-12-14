@@ -17,7 +17,7 @@ private val TEXT: String = (1..40).joinToString("\n") { line -> "line $line" }
 private fun displayMetrics(): DisplayMetrics = DisplayMetrics().apply { density = DENSITY }
 
 /**
- * JVM tests for the caret reveal of the scroll controller (T-0087 Q-T87-1).
+ * JVM tests for the caret reveal of the scroll controller.
  *
  * `revealCaret` is the shared four-step sequence (vertical reveal, clamp, horizontal
  * reveal, clamp again) that `refreshViewport(followCaret = true)` now reuses, so these

@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 import com.hbcao.rcode.state.ThemeMode
 
 /**
- * Decides whether the dark palette is active (Q28, Q-T50-3).
+ * Decides whether the dark palette is active.
  *
  * [ThemeMode.SYSTEM] follows [systemInDarkTheme] (the `uiMode` configuration);
  * [ThemeMode.LIGHT] and [ThemeMode.DARK] override it. The result is a pure function so
@@ -29,7 +29,7 @@ fun resolveDarkTheme(
 fun resolveColorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme) RcodeDarkColorScheme else RcodeLightColorScheme
 
 /**
- * T-0050: the app theme.
+ * The app theme.
  *
  * The Material scheme and the two editor palettes are always switched together,
  * so a page can never end up with light surfaces and a dark canvas.

@@ -162,7 +162,7 @@ impl TextBuffer {
 
     /// Replaces the whole document content and increments the version exactly once.
     ///
-    /// Used when a session opens or replaces a document (T-0011). This is not a
+    /// Used when a session opens or replaces a document. This is not a
     /// buffer edit: it returns no [`Edit`], and undo history is left to the
     /// caller (the FFI session clears it right after). `text` must already be
     /// normalized by the codec: no BOM, only `\n` line breaks.
@@ -452,7 +452,7 @@ impl TextBuffer {
 
     /// Returns the byte range of the word around byte offset `byte`.
     ///
-    /// Used to select a word on long press (T-0016). `byte` is clamped to
+    /// Used to select a word on long press. `byte` is clamped to
     /// `0..=len_bytes()` and floored to a character boundary first. The
     /// character that decides the class is the one starting at that offset; at
     /// the end of the document the last character decides, so asking for the end
@@ -477,7 +477,7 @@ impl TextBuffer {
     /// - No grapheme-cluster segmentation: a combining sequence (flags, emoji with
     ///   modifiers, letters with combining marks) is split between scalars.
     /// - CJK ideographs are `is_alphanumeric()`, so a run of Chinese characters
-    ///   with no spaces forms one word (Q-T16-2, accepted).
+    ///   with no spaces forms one word.
     ///
     /// Runs in `O(log n + word length)`; only characters of one line are read.
     pub fn word_range_at(&self, byte: usize) -> Range<usize> {

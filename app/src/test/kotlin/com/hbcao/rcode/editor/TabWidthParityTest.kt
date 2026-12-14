@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * T-0064 parity with the Rust `wrap::tests::tab_width_parity_cases_with_cjk_and_emoji`
+ * Parity with the Rust `wrap::tests::tab_width_parity_cases_with_cjk_and_emoji`
  * case: the same mixed CJK / tab / emoji text must produce the same segments for
  * every supported tab width. The measurer mirrors the Unicode rules used by
  * `IcuWrapMeasurer` on these characters, so no Android runtime is needed.

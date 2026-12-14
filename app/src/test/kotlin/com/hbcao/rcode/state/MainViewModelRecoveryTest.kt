@@ -38,7 +38,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Startup draft recovery in [MainViewModel] (T-0023, V1–V9): a fake session, a fake
+ * Startup draft recovery in [MainViewModel]: a fake session, a fake
  * [DocumentIo] and a recording [DraftStore] seeded with the drafts of a previous
  * process.
  */
@@ -641,7 +641,7 @@ class MainViewModelRecoveryTest {
             assertEquals("", viewModel.editorSession.text())
             assertFalse(viewModel.dirty.value)
             assertTrue(
-                "T-0070: the tab still refers to its key, so the failed read keeps its grant",
+                "The tab still refers to its key, so the failed read keeps its grant",
                 io.released.isEmpty(),
             )
 

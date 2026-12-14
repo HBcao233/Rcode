@@ -1,4 +1,4 @@
-//! Public-API tests for [`SyntaxSession`] (T-0019 V1, V4, V5).
+//! Public-API tests for [`SyntaxSession`].
 //!
 //! The heavy property tests (random edit sequences, tree equality) live in
 //! `src/session/tests.rs`, because they need the private tree. These tests use

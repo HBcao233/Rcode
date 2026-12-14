@@ -1,12 +1,12 @@
 package com.hbcao.rcode.editor
 
 /**
- * Minimal double-tap detector for [EditorView] (T-0031).
+ * Minimal double-tap detector for [EditorView].
  *
  * `GestureDetector.setOnDoubleTapListener` cannot be used here: it marks the second
  * press as "double tapping" and routes every `ACTION_MOVE` to `onDoubleTapEvent`
- * instead of `onScroll`, so a drag that starts right after a tap stops scrolling
- * (the T-0015 regression). This detector only looks at completed taps (the
+ * instead of `onScroll`, so a drag that starts right after a tap stops scrolling.
+ * This detector only looks at completed taps (the
  * `onSingleTapUp` stream), which leaves the drag/fling state machine untouched.
  *
  * The timing and distance rules mirror `GestureDetector.isConsideredDoubleTap`; the

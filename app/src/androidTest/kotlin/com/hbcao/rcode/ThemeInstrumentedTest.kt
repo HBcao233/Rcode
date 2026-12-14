@@ -37,8 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0050 on a device: `MoreMenu -> Settings -> Theme`, live palette switching and the
- * rotation lifecycle.
+ * `MoreMenu -> Settings -> Theme`, live palette switching and the rotation lifecycle.
  *
  * The assertions use `testTag` and `SemanticsProperties.Selected`, so they do not depend
  * on the device language. The palette is read from the live `EditorView` instead of a
@@ -102,8 +101,8 @@ class ThemeInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
 
         composeRule.onNodeWithTag(SETTINGS_THEME_DARK_TAG).performClick()
-        // T-0086: the view model mirrors every stored mode into the hint, so the next
-        // cold start paints DARK before DataStore answers (T-0050).
+        // The view model mirrors every stored mode into the hint, so the next
+        // cold start paints DARK before DataStore answers.
         composeRule.waitUntil(TIMEOUT_MILLIS) { ThemeLaunchHint(context).read() == ThemeMode.DARK }
 
         // A stale hint is corrected by the source of truth: a mode stored elsewhere (or

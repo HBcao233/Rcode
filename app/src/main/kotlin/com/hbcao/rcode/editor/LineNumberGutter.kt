@@ -1,7 +1,7 @@
 package com.hbcao.rcode.editor
 
 /**
- * Pure geometry of the line-number gutter (T-0021, Q-T21-2/Q-T21-3).
+ * Pure geometry of the line-number gutter.
  *
  * The gutter is a fixed strip on the left of the editor: it does not follow `scrollX`,
  * it never takes part in text hit testing, and the text area starts at
@@ -47,8 +47,7 @@ internal object LineNumberGutter {
 
     /**
      * Content x where the first character of every line is drawn: the view's own left
-     * padding plus the gutter. With the gutter hidden this is exactly `paddingLeft`, so
-     * the pre-T-0021 layout is unchanged.
+     * padding plus the gutter. With the gutter hidden this is exactly `paddingLeft`.
      */
     fun textOriginX(
         viewPaddingLeftPx: Float,

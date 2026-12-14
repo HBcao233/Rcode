@@ -5,7 +5,7 @@ import org.junit.Test
 
 /**
  * JVM tests for `EditorHitTest.byteOffsetFor`: the byte offset Rust receives after a
- * tap (T-0015, C1/C4). UTF-16 indices must be converted back to UTF-8 bytes and the
+ * tap. UTF-16 indices must be converted back to UTF-8 bytes and the
  * line's `startByte` must be added.
  */
 class EditorHitTestTest {

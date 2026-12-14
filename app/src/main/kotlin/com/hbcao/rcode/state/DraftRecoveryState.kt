@@ -1,7 +1,7 @@
 package com.hbcao.rcode.state
 
 /**
- * State of the automatic draft recovery that runs at startup (T-0023, A8).
+ * State of the automatic draft recovery that runs at startup.
  *
  * M1 restores at most one draft and never asks the user: the newest draft becomes the
  * current document in a dirty state, and the user saves or abandons it through the

@@ -6,7 +6,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
 /**
  * View settings and palette of one editor view: the body font size, the line-number
  * gutter, both Tab policies, soft wrap, the theme switch and the layout reset they all
- * end in (T-0084, `backlog.md` §4.8).
+ * end in.
  *
  * Every entry is idempotent, because `AndroidView.update` calls [applySettings] and
  * [setColors] on every recomposition: a value that did not change does nothing. None of
@@ -14,7 +14,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
  * the caret or the selection — a font or palette change only re-measures and repaints.
  * [setShiftSelecting] is the one exception in scope: it is the bottom bar's Shift toggle
  * rather than a persisted setting, but it is applied the same way (record the value, no
- * session write) so it lives here instead of in the selection controller (Q-T84-3).
+ * session write) so it lives here instead of in the selection controller.
  *
  * **Units**
  * - [applySettings] takes the session's [EditorViewSettings]: `textSizeSp` is an `Int`
@@ -27,7 +27,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
  *   font conversion, `lineHeight`, `gutterWidth`, `gutterDigitWidth` and
  *   [EditorLayoutState.scrollX] / [EditorLayoutState.scrollY] stay content pixels, and
  *   [requestWrapColumnsIfNeeded] divides [EditorLayoutController.textAreaWidthPx] by the
- *   advance of one monospace digit (ADR-0003 §2).
+ *   advance of one monospace digit.
  * - [setShiftSelecting] carries no unit: the anchor is a UTF-8 byte offset.
  *
  * **Threading**
@@ -37,22 +37,6 @@ import com.hbcao.rcode.ui.theme.EditorColors
  * the background rebuild — it only asks for a new column count through
  * [EditorViewHost.onWrapColumnsRequested] and keeps the installed geometry until
  * [setInstalledWrapColumns] reports back. This class creates no thread.
- *
- * **State ownership**
- * [EditorPaintState], [EditorLayoutState], [EditorSelectionInteractionState] and the
- * already built layout/scroll controllers are injected; this controller creates,
- * replaces and caches none of them, and never caches [EditorViewHost.session]. It writes
- * the font and palette half of [EditorPaintState] (`textSizeSp`, `textPaint.textSize`,
- * `lineHeight`, `syntaxPaints`, `gutterPaint.textSize`, `gutterDigitWidth`,
- * `lineNumbersVisible`, `lineNumberLabels` when hidden, every `*Paint.color`,
- * `colors`) and the soft-wrap/Tab half of [EditorLayoutState] (`softTabs`,
- * `softWrapRequested`, `softWrapEnabled`, `wrapColumns`, `requestedWrapColumns`,
- * `tabWidth`, `requestedTabWidth`, `scrollX`, `scrollY`). From
- * [EditorSelectionInteractionState] it writes only `shiftSelecting` and
- * `shiftAnchorByte`; the read side stays in `EditorSelectionController` (Q-T84-3). The
- * two resets ([invalidateAll] and the layout cache) are shared with
- * `EditorDocumentBinder.onDocumentOpened`, which is why both were extracted in one task
- * (Q-T84-6).
  *
  * **Boundaries**
  * This file must not import `android.view.View` (or the view class) and must not touch
@@ -70,9 +54,9 @@ internal class EditorAppearance(
     private val scroll: EditorScrollController,
 ) {
     /**
-     * Applies the bottom bar's Shift toggle (Q-T84-3).
+     * Applies the bottom bar's Shift toggle.
      *
-     * Switching it on records the current caret as the anchor (Q-T28-3); switching it
+     * Switching it on records the current caret as the anchor; switching it
      * off stops extending the selection. Repeated calls with the same value do nothing,
      * so the screen can call this from every recomposition.
      */
@@ -87,11 +71,11 @@ internal class EditorAppearance(
     }
 
     /**
-     * Applies the session view settings (T-0021): body font size and line numbers.
+     * Applies the session view settings: body font size and line numbers.
      *
      * Idempotent, so `AndroidView.update` calls it on every recomposition and nothing
      * happens unless a value really changed. Neither setting touches the Rust buffer,
-     * the version, the undo stack or `dirty` (U2).
+     * the version, the undo stack or `dirty`.
      */
     fun applySettings(settings: EditorViewSettings) {
         setTextSizeSp(settings.textSizeSp.toFloat())
@@ -107,7 +91,7 @@ internal class EditorAppearance(
     }
 
     /**
-     * Applies the Tab key policy (ADR-0007). It only changes future input; the
+     * Applies the Tab key policy. It only changes future input; the
      * document bytes, version, caret, selection and undo history stay untouched.
      */
     fun setSoftTabs(enabled: Boolean) {
@@ -115,7 +99,7 @@ internal class EditorAppearance(
     }
 
     /**
-     * Applies the tab width the active Rust index installed (ADR-0007).
+     * Applies the tab width the active Rust index installed.
      *
      * The view only receives installed values, so a background rebuild can never make
      * the drawn geometry disagree with `visualRowOfLine`/`lineAtVisualRow`. Every
@@ -130,7 +114,7 @@ internal class EditorAppearance(
     }
 
     /**
-     * Turns soft wrap on or off (T-0034, Q7, Q-T34-6).
+     * Turns soft wrap on or off.
      *
      * Turning it on only *asks* for the new column count: the view keeps the unwrapped
      * path until [setInstalledWrapColumns] reports that the Rust index is ready, so a
@@ -158,7 +142,7 @@ internal class EditorAppearance(
     /**
      * Asks for the columns the current text area width needs, once per distinct value.
      *
-     * ADR-0003 §2/§5: `columnAdvancePx = textPaint.measureText("0")`, columns =
+     * `columnAdvancePx = textPaint.measureText("0")`, columns =
      * `floor(textAreaWidth / advance)`, and the rebuild runs in the view model on a
      * background dispatcher.
      */
@@ -173,12 +157,11 @@ internal class EditorAppearance(
     }
 
     /**
-     * Applies the wrap width the session installed (ADR-0003 §5).
+     * Applies the wrap width the session installed.
      *
      * Switching between the wrapped and unwrapped geometry drops every layout and keeps
      * the top row where it was, so content does not jump; the caret is revealed again by
-     * [EditorScrollController.refreshViewport]. `0` means the Rust index is unwrapped
-     * (Q-T34-4).
+     * [EditorScrollController.refreshViewport]. `0` means the Rust index is unwrapped.
      */
     fun setInstalledWrapColumns(columns: Int) {
         val installed = columns.coerceAtLeast(0)
@@ -195,7 +178,7 @@ internal class EditorAppearance(
     /**
      * Sets the body font size in sp (Q8 8..32, step 1; fractions round).
      *
-     * Q-T21-4: the first visible logical line stays the anchor across the change, then
+     * the first visible logical line stays the anchor across the change, then
      * the caret is revealed with the smallest scroll. The line geometry was measured
      * with the old font, so it is dropped and rebuilt (U5).
      */
@@ -213,12 +196,12 @@ internal class EditorAppearance(
         // Keep the top row where it was before the rows got taller or shorter.
         layout.scrollY = anchorRow * paint.lineHeight
         invalidateAll()
-        // A new font can fit a different number of columns per row (ADR-0003 §5).
+        // A new font can fit a different number of columns per row.
         requestWrapColumnsIfNeeded()
     }
 
     /**
-     * Shows or hides the line-number gutter (Q-T21-2).
+     * Shows or hides the line-number gutter.
      *
      * The text moves right by the gutter width and back again; the layout window, the
      * horizontal scroll range and every coordinate follow `textOriginX`.
@@ -232,7 +215,7 @@ internal class EditorAppearance(
     }
 
     /**
-     * Applies a new palette in place (T-0050).
+     * Applies a new palette in place.
      *
      * Switching the theme must not rebuild the view: a new view instance would lose the
      * viewport and the IME composing state. Colours do not affect font metrics, line
@@ -258,7 +241,7 @@ internal class EditorAppearance(
     }
 
     /**
-     * Drops every cached line layout and redraws; T-0021 calls this after a font change.
+     * Drops every cached line layout and redraws; calls this after a font change.
      *
      * The cache key already contains the [FontConfig], so a new font would also miss;
      * clearing here releases the old geometry instead of waiting for eviction.

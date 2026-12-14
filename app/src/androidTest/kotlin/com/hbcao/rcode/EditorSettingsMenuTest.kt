@@ -25,13 +25,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0021 U1 / U3 / U4: the `Edit` settings menu of the real screen.
+ * The `Edit` settings menu of the real screen.
  *
  * The assertions use the menu's test tags instead of its text, so they do not depend
  * on the device language. Font values are compared through the same string resource
  * the UI uses.
  *
- * T-0068: since T-0049 the menu shows the merged global + session settings, so the
+ * Since the menu shows the merged global + session settings, so the
  * DataStore file is part of the baseline. It survives between test cases (and a previous
  * `SettingsPageInstrumentedTest` leaves non-default values behind), therefore every test
  * resets the global layer through [SettingsBaseline] before it starts.
@@ -57,7 +57,7 @@ class EditorSettingsMenuTest {
         composeRule.onNodeWithTag(FONT_VALUE_TAG).assertTextEquals(sizeText(14))
     }
 
-    /** Q-T21-1: the stepper moves one point per tap and keeps the menu open. */
+    /** The stepper moves one point per tap and keeps the menu open. */
     @Test
     fun stepperStepsOnePointAtATime() {
         openMenu()
@@ -95,7 +95,7 @@ class EditorSettingsMenuTest {
         waitForDefaultSettings()
         composeRule.onNodeWithTag(FONT_INCREASE_TAG).performClick()
         composeRule.onNodeWithTag(FONT_INCREASE_TAG).performClick()
-        // T-0068: line numbers start on, so one tap turns the session value off.
+        // Line numbers start on, so one tap turns the session value off.
         composeRule.onNodeWithTag(LINE_NUMBERS_ITEM_TAG).performClick()
         composeRule.onNodeWithTag(FONT_VALUE_TAG).assertTextEquals(sizeText(16))
         composeRule.onNodeWithTag(LINE_NUMBERS_CHECKBOX_TAG, useUnmergedTree = true).assertIsOff()
@@ -112,7 +112,6 @@ class EditorSettingsMenuTest {
     fun lineNumbersCheckboxFollowsTheSetting() {
         openMenu()
         waitForDefaultSettings()
-        // T-0068: 0337fb6 changed the default on both layers; only the assertion was stale.
         composeRule.onNodeWithTag(LINE_NUMBERS_CHECKBOX_TAG, useUnmergedTree = true).assertIsOn()
 
         composeRule.onNodeWithTag(LINE_NUMBERS_ITEM_TAG).performClick()
@@ -138,12 +137,12 @@ class EditorSettingsMenuTest {
     }
 
     /**
-     * T-0068: [resetGlobalSettings] runs after the activity created its view model, so the
+     * [resetGlobalSettings] runs after the activity created its view model, so the
      * DataStore flow delivers the defaults asynchronously. Wait until the menu shows them
      * before a test asserts a default or steps away from the baseline.
      *
      * Must only be called while the session layer of the tab has no override: a session
-     * value wins over the global one (ADR-0008 §1), so an override would keep the menu
+     * value wins over the global one, so an override would keep the menu
      * off the defaults and this wait would time out.
      */
     private fun waitForDefaultSettings() {

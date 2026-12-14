@@ -12,9 +12,9 @@ import com.hbcao.rcode.state.PersistedSettings
 import com.hbcao.rcode.state.ThemeMode
 
 /**
- * T-0050: the theme page (Q-T50-2).
+ * The theme page.
  *
- * Three mutually exclusive choices bound to the **global** layer (ADR-0008 §2): the
+ * Three mutually exclusive choices bound to the **global** layer: the
  * selection shows the stored value, never a session override (there is none for the
  * theme). Each tap writes exactly one key through `MainViewModel.setGlobalThemeMode`;
  * the page never applies the theme optimistically, the Flow drives the repaint.
@@ -55,7 +55,7 @@ fun ThemeSettingsScreen(
             )
         }
 
-        // Q-T50-2: custom colours and contrast stay a visible but disabled placeholder.
+        // Custom colours and contrast stay a visible but disabled placeholder.
         SettingsSectionHeader(stringResource(R.string.settings_section_custom))
         SettingsPlaceholderRow(
             title = stringResource(R.string.settings_theme_custom),

@@ -48,13 +48,13 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: MainViewModel
 
-    /** T-0050: first-frame theme (see [ThemeLaunchHint]), read before Compose starts. */
+    /** First-frame theme (see [ThemeLaunchHint]), read before Compose starts. */
     private var initialThemeMode: ThemeMode = ThemeMode.DEFAULT
 
-    /** T-0050: synchronous mirror of the stored theme mode, written by the view model. */
+    /** Synchronous mirror of the stored theme mode, written by the view model. */
     private lateinit var themeLaunchHint: ThemeLaunchHint
 
-    /** Timestamp of the first Back press that showed the exit hint (Q-T22-6). */
+    /** Timestamp of the first Back press that showed the exit hint. */
     private var lastBackPressedAt = 0L
 
     private val exitOnBack =
@@ -89,12 +89,12 @@ class MainActivity : ComponentActivity() {
         // read them, so manual testing works without adb (see CrashLog).
         CrashLog.install(this)
 
-        // Q-T22-6: a single Back shows the hint, a second one within two seconds exits.
+        // A single Back shows the hint, a second one within two seconds exits.
         onBackPressedDispatcher.addCallback(this, exitOnBack)
 
         viewModel = mainViewModel()
         setContent {
-            // T-0050: the stored theme mode drives the palette; `SYSTEM` follows the
+            // The stored theme mode drives the palette; `SYSTEM` follows the
             // `uiMode` configuration, so a system light/dark switch recomposes without
             // rebuilding the editor (the palette is applied by `EditorView.setColors`).
             val settings by viewModel.persistedSettings.collectAsStateWithLifecycle()
@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
                 // the settings page is an overlay, so the editor stays
                 // composed underneath and keeps its viewport and caret (V6).
                 if (showSettings) {
-                    // T-0049: an opaque backdrop is essential. The settings
+                    // An opaque backdrop is essential. The settings
                     // NavHost fades between its pages; without this Surface
                     // the semi-transparent page would blend with the editor
                     // underneath and reveal it during the transition.
@@ -146,10 +146,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // T-0039: persist the tab set (order, active tab, caret, scroll) as well. This
+        // Persist the tab set (order, active tab, caret, scroll) as well. This
         // first commits a composing IME and captures the live viewport.
         viewModel.flushSessionSnapshot()
-        // Q-T22-1: leaving the app is a pause, so the pending draft must reach disk.
+        // Leaving the app is a pause, so the pending draft must reach disk.
         viewModel.flushDraftNow()
         super.onStop()
     }
@@ -166,19 +166,18 @@ class MainActivity : ComponentActivity() {
     private fun newMainViewModel(): MainViewModel =
         MainViewModel(
             bridge = UniffiCoreBridge(),
-            // ADR-0005 §1: one Rust session per tab; the ViewModel creates the first
+            // One Rust session per tab; the ViewModel creates the first
             // untitled tab itself.
             sessionFactory = EditorSessionFactory { UniffiEditorSession() },
             // Only the platform layer touches ContentResolver (architecture.md §2).
             documentIo = ContentResolverDocumentIo(contentResolver),
             documentSaver = AtomicDocumentSaver(cacheDir),
-            // Drafts live in the private files directory and never leave the device
-            // (Q5, T-0022).
+            // Drafts live in the private files directory and never leave the device.
             draftStore = FileDraftStore(File(filesDir, DRAFT_DIRECTORY), logger = ::log),
-            // T-0039: the tab set of the previous process (not the folder workspace).
+            // The tab set of the previous process (not the folder workspace).
             snapshotStore = FileSessionSnapshotStore(File(filesDir, SESSION_DIRECTORY), logger = ::log),
-            // T-0064: read the global `tab_width` / `soft_tabs` baseline. The editor
-            // never writes here; T-0049 adds the settings page and session overrides.
+            // Read the global `tab_width` / `soft_tabs` baseline. The editor
+            // never writes here
             settingsRepository = DataStoreSettingsRepository(SettingsDataStore.get(applicationContext, ::log), ::log),
             themeLaunchHint = themeLaunchHint,
             initialThemeMode = initialThemeMode,
@@ -203,13 +202,13 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val LOG_TAG = "rcode-open"
 
-        /** Directory under `filesDir` that holds draft files (T-0022). */
+        /** Directory under `filesDir` that holds draft files. */
         const val DRAFT_DIRECTORY = "drafts"
 
-        /** Directory under `filesDir` that holds the tab-set snapshot (T-0039). */
+        /** Directory under `filesDir` that holds the tab-set snapshot. */
         const val SESSION_DIRECTORY = "session"
 
-        /** Q-T22-6: the second Back press must arrive within this window. */
+        /** The second Back press must arrive within this window. */
         const val EXIT_CONFIRM_WINDOW_MS = 2_000L
     }
 }

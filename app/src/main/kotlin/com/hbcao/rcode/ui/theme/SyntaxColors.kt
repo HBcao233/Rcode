@@ -4,11 +4,9 @@ import androidx.compose.runtime.Immutable
 import com.hbcao.rcode.editor.HighlightKind
 
 /**
- * Colours of the 18 syntax categories plus the default text colour (T-0020).
+ * Colours of the 18 syntax categories plus the default text colour.
  *
- * M1 used one light palette with no font styles; T-0050 adds the dark palette and
- * `ThemePalettes.kt` owns both (bold/italic Markdown styles are T-0072, not this
- * task). Every field is a plain ARGB `Int` so the custom editor view can hand it to a
+ * Every field is a plain ARGB `Int` so the custom editor view can hand it to a
  * `Paint` without allocation. [colorFor] is exhaustive over [HighlightKind], so adding
  * a category fails compilation until a colour exists.
  *

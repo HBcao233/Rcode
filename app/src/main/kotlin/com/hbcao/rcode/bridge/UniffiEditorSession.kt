@@ -342,7 +342,7 @@ class UniffiEditorSession(
 
     private fun Int.offset(): UInt = coerceAtLeast(0).toUInt()
 
-    // Q-T31-6: bound the heap cost of a copy even if a caller passes a huge value.
+    // Bound the heap cost of a copy even if a caller passes a huge value.
     private fun Int.selectedBytes(): UInt = coerceIn(0, EditorSelectionState.MAX_SELECTED_TEXT_BYTES).toUInt()
 
     private fun Int.contextUnits(): UInt = coerceIn(0, MAX_CONTEXT_UNITS).toUInt()

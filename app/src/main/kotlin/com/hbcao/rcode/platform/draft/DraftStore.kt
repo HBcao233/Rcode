@@ -4,14 +4,13 @@ import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.platform.document.DocumentKey
 
 /**
- * One recoverable draft: the encoded document plus the metadata recovery needs
- * (T-0022, T-0039).
+ * One recoverable draft: the encoded document plus the metadata recovery needs.
  *
  * @property tabId identity of the tab the draft belongs to. It is the draft primary
  *   key (file name `<tabId>.rcdraft`): stable across processes, persisted with the
  *   session snapshot and never reused, so a draft cannot be attributed to another tab.
  * @property documentKey SAF URI backing the tab, or `null` when the tab has no
- *   persisted document (the display name alone is not a key; ADR-0005 §8).
+ *   persisted document (the display name alone is not a key).
  * @property path readable location for the UI; `null` when there is none.
  * @property displayName file name shown by the recovery UI.
  * @property documentVersion version of the encoded text; recovery marks the restored tab
@@ -32,7 +31,7 @@ class DraftRecord(
 )
 
 /**
- * Metadata of one draft, parsed from its header without loading payloads (T-0023).
+ * Metadata of one draft, parsed from its header without loading payloads.
  *
  * Fields mirror [DraftRecord].
  */
@@ -67,11 +66,11 @@ sealed interface DraftWriteResult {
 }
 
 /**
- * Stores one draft per tab for crash recovery (T-0022, T-0039).
+ * Stores one draft per tab for crash recovery.
  *
  * Implementations perform file I/O and never throw for a corrupt or missing record:
- * [read] returns `null` instead, so startup recovery can delete it and continue
- * (Q-T23-5). Cancellation propagates as `CancellationException`.
+ * [read] returns `null` instead, so startup recovery can delete it and continue.
+ * Cancellation propagates as `CancellationException`.
  */
 interface DraftStore {
     /** Writes [record], replacing the draft of the same [DraftRecord.tabId]. */

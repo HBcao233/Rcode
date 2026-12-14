@@ -1,7 +1,7 @@
 package com.hbcao.rcode.platform.document
 
 /**
- * Save transaction the UI can drive (T-0013); [AtomicDocumentSaver] is the production
+ * Save transaction the UI can drive; [AtomicDocumentSaver] is the production
  * implementation.
  *
  * The view model depends on this interface instead of the concrete saver so the JVM

@@ -4,7 +4,7 @@ import com.hbcao.rcode.state.EditorViewSettings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** T-0064: the one policy shared by the bottom-bar and hardware Tab (ADR-0007). */
+/** The one policy shared by the bottom-bar and hardware Tab. */
 class TabPolicyTest {
     @Test
     fun softTabsInsertTheConfiguredNumberOfSpaces() {

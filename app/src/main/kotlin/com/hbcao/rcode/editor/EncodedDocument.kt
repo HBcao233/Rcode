@@ -12,7 +12,7 @@ class EncodedDocument(
      *
      * Edits after the [EditorSessionApi.encode] call do not appear in [bytes]; compare
      * this with [EditorSessionApi.version] when saving to tell whether the document
-     * changed in the meantime (T-0013).
+     * changed in the meantime.
      */
     val version: Long,
     /** File contents: BOM (when requested) and the text with its line ending. */

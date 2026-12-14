@@ -21,13 +21,13 @@ import java.io.File
 
 /**
  * JVM tests for [DataStoreSettingsRepository] against a real `PreferenceDataStoreFactory`
- * store on a temporary file (T-0048, V2/V3/V4).
+ * store on a temporary file.
  *
  * Two separate DataStore instances are opened on purpose: cancelling the first instance's
  * scope and reopening the same file with a new scope is the closest JVM equivalent of a
  * process restart. If a future dependency upgrade stops DataStore from running without an
  * Android `Context`, these assertions move to `SettingsPersistenceInstrumentedTest`
- * instead (Q-T48-5).
+ * instead.
  */
 class SettingsRepositoryTest {
     @get:Rule

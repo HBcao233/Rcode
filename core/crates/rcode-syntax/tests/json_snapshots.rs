@@ -2,7 +2,7 @@
 //!
 //! The fixture covers keys, strings (with escapes, CJK and emoji), numbers,
 //! `true`/`false`/`null`, punctuation and an empty object. Snapshots are
-//! reviewed by a human before `cargo insta accept` (ADR-0004 §8).
+//! reviewed by a human before `cargo insta accept`.
 
 mod support;
 

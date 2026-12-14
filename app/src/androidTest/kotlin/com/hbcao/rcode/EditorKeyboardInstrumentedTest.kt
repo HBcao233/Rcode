@@ -18,7 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0029 on a device: hardware-keyboard input against the real Rust session.
+ * Hardware-keyboard input against the real Rust session.
  *
  * The tests drive `EditorView.onKeyDown` / `onKeyUp` with real `KeyEvent`s, which is
  * the same path a Bluetooth/USB keyboard takes once the view is focused. Display and
@@ -272,7 +272,7 @@ class EditorKeyboardInstrumentedTest {
             assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.MoveUp, null), reported)
             reported.clear()
 
-            // Shift+[ is `{`, Shift+] is `}` (Q-T33-2).
+            // Shift+[ is `{`, Shift+] is `}`.
             press(view, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.META_SHIFT_ON)
             assertEquals(listOf<ActionBarItemId?>(ActionBarItemId.BraceOpen, null), reported)
             reported.clear()

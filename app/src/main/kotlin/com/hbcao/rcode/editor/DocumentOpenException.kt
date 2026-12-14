@@ -30,7 +30,7 @@ sealed class UnsupportedEncodingKind {
  *
  * Thrown by the bridge for the two `EditorError` variants `open` can produce; the
  * Rust side leaves the current document untouched, so callers can keep editing after
- * catching this. T-0012 maps these to user-facing strings.
+ * catching this. Maps these to user-facing strings.
  */
 sealed class DocumentOpenException(
     message: String,

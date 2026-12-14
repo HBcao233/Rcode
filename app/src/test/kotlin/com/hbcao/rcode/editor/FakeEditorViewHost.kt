@@ -5,7 +5,7 @@ import android.graphics.Rect
 import com.hbcao.rcode.state.ActionBarItemId
 
 /**
- * Fake [EditorViewHost] for the JVM tests of the editor controllers (T-0085 Q-T85-6).
+ * Fake [EditorViewHost] for the JVM tests of the editor controllers.
  *
  * Only the geometry the controllers read is mutable; every platform call is a no-op that
  * records how often it happened, so a test can assert "one repaint per applied highlight

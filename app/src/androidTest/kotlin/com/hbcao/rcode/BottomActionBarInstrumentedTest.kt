@@ -39,7 +39,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * T-0028 on a device: the bottom action bar against a real Rust session.
+ * The bottom action bar against a real Rust session.
  *
  * Buttons are located by `testTag` (`row1_0` = CTRL, `row1_2` = SHFT, `row1_3` = Undo,
  * `row1_4` = Redo, `row1_6` = Save) so the assertions do not depend on the language,
@@ -96,7 +96,7 @@ class BottomActionBarInstrumentedTest {
             assertTrue(viewModel.actionBarState.value.shiftActive)
         }
 
-        // A non-modifier button releases both (Q-T28-2).
+        // A non-modifier button releases both.
         composeRule.onNodeWithTag(SEARCH).performClick()
         composeRule.runOnIdle {
             assertFalse(viewModel.actionBarState.value.ctrlActive)
@@ -207,8 +207,8 @@ class BottomActionBarInstrumentedTest {
     }
 
     /**
-     * H7/H8: holding an arrow repeats, and the release stops it without one more step
-     * (Q-T33-5). The repeat waits on real time, so the hold is a real 800 ms pause
+     * holding an arrow repeats, and the release stops it without one more step.
+     * The repeat waits on real time, so the hold is a real 800 ms pause
      * between the injected down and up events.
      */
     @Test
@@ -261,7 +261,7 @@ class BottomActionBarInstrumentedTest {
     }
 }
 
-/** Delegating session that counts the bulk reads (T-0028, P). */
+/** Delegating session that counts the bulk reads. */
 private class CountingSession(
     private val delegate: EditorSessionApi,
 ) : EditorSessionApi by delegate {
@@ -323,7 +323,7 @@ private class InMemoryDocumentIo : DocumentIo {
     override suspend fun holdsReadGrant(key: DocumentKey): Boolean = documents.containsKey(key)
 }
 
-/** Saver that always succeeds; the atomic transaction is covered by T-0010 tests. */
+/** Saver that always succeeds; the atomic transaction is covered by tests. */
 private class InMemorySaver : DocumentSaver {
     override suspend fun save(
         document: SavableDocument,

@@ -3,7 +3,7 @@ package com.hbcao.rcode.state
 import androidx.compose.runtime.Immutable
 
 /**
- * Session-layer settings of one tab (ADR-0008 §1, T-0049/T-0066).
+ * Session-layer settings of one tab.
  *
  * Every field is nullable on purpose: `null` means "this tab does not override the
  * key", so the effective value falls through to the global layer. A non-null value was
@@ -11,7 +11,7 @@ import androidx.compose.runtime.Immutable
  * or writes it, and it is not stored in DataStore, a draft or the session snapshot.
  *
  * Only the keys the editor can change at runtime are overridable. Font family and the
- * theme come from the global layer only (T-0050).
+ * theme come from the global layer only.
  *
  * @property textSizeSp body font size in sp, normalized when it is stored.
  * @property lineNumbers whether the line-number gutter is shown.
@@ -46,7 +46,7 @@ data class SettingsOverrides(
             SettingsOverrideKey.SOFT_TABS -> softTabs != null
         }
 
-    /** Drops [key] so the next merge falls back to the global value (T-0066 uses this). */
+    /** Drops [key] so the next merge falls back to the global value. */
     fun cleared(key: SettingsOverrideKey): SettingsOverrides =
         when (key) {
             SettingsOverrideKey.TEXT_SIZE_SP -> copy(textSizeSp = null)
@@ -57,7 +57,7 @@ data class SettingsOverrides(
         }
 }
 
-/** Persisted keys the session layer may override per tab (ADR-0008 §2). */
+/** Persisted keys the session layer may override per tab. */
 enum class SettingsOverrideKey {
     TEXT_SIZE_SP,
     LINE_NUMBERS,

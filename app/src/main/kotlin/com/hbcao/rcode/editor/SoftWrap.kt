@@ -8,7 +8,7 @@ import com.hbcao.rcode.state.EditorViewSettings
 import java.util.Locale
 
 /**
- * One grapheme cluster of a line, as needed by [SoftWrap] (T-0034, ADR-0003 §1).
+ * One grapheme cluster of a line, as needed by [SoftWrap].
  *
  * A cluster is the atomic unit of line breaking: a break never splits a surrogate
  * pair, a ZWJ sequence or a base character plus its combining marks. Offsets are
@@ -16,8 +16,8 @@ import java.util.Locale
  *
  * @property startUtf16 inclusive index of the cluster in the line text.
  * @property endUtf16 exclusive index of the cluster.
- * @property columns display columns of the cluster (ADR-0003 §1, tab width
- *   ADR-0007: tab = `tabWidth`, East Asian Wide/Fullwidth scalar = 2,
+ * @property columns display columns of the cluster
+ *   (tab = `tabWidth`, East Asian Wide/Fullwidth scalar = 2,
  *   combining/format/control = 0, others = 1).
  * @property breakAfter `true` when a break may be placed right after this cluster,
  *   i.e. its last scalar is Unicode `White_Space` or general category `P*`.
@@ -45,7 +45,7 @@ internal interface WrapMeasurer {
 }
 
 /**
- * One visual line: a wrapped segment of a logical line (ADR-0003 §7).
+ * One visual line: a wrapped segment of a logical line.
  *
  * @property startUtf16 inclusive UTF-16 offset of the segment in the line text.
  * @property endUtf16 exclusive UTF-16 offset; equal to [startUtf16] for an empty line.
@@ -59,13 +59,14 @@ internal data class VisualSegment(
 )
 
 /**
- * Greedy display-column wrapping shared by rendering and hit testing (T-0034).
+ * Greedy display-column wrapping shared by rendering and hit testing.
  *
- * Implements ADR-0003 §2 exactly; the Rust `rcode_buffer::wrap` module implements the
- * same rules so per-line `visual_rows` from the document index always matches the
+ * the Rust `rcode_buffer::wrap` module implements the same rules
+ * so per-line `visual_rows` from the document index always matches the
  * segments drawn here. Keep the two in sync through `core/tests/fixtures/soft-wrap/`.
  *
- * Rules:
+ * # Rules
+ *
  * 1. Fill a segment cluster by cluster until adding the next cluster would exceed
  *    `columnsPerRow`.
  * 2. Before breaking, retreat over at most [FALLBACK_CODEPOINTS] code points to the
@@ -77,7 +78,7 @@ internal data class VisualSegment(
  * 5. A cluster wider than `columnsPerRow` gets its own segment and overflows.
  */
 internal object SoftWrap {
-    /** ADR-0003 §2.2: how many code points the fallback search may retreat. */
+    /** how many code points the fallback search may retreat. */
     const val FALLBACK_CODEPOINTS: Int = 8
 
     /**
@@ -141,8 +142,8 @@ internal object SoftWrap {
     /**
      * Index of the segment that shows [utf16Offset].
      *
-     * A caret exactly on a segment boundary belongs to the next segment (ADR-0003 §7:
-     * "画在下一段的段首", except at the line end); an empty line maps to segment 0.
+     * A caret exactly on a segment boundary belongs to the next segment
+     * (except at the line end); an empty line maps to segment 0.
      */
     fun segmentIndexFor(
         segments: List<VisualSegment>,
@@ -162,13 +163,13 @@ internal object SoftWrap {
 }
 
 /**
- * Production [WrapMeasurer] built on `android.icu` (API 24+, ADR-0003 §1).
+ * Production [WrapMeasurer] built on `android.icu`.
  *
  * Uses the platform's grapheme `BreakIterator`, East Asian Width and general category
  * data. Not thread-safe: `EditorView` calls it from the UI thread only, and the Rust
  * document index computes its own counts off the UI thread.
  *
- * Known limitation (ADR-0003 §1): a ZWJ emoji sequence counts every emoji scalar as
+ * Known limitation: a ZWJ emoji sequence counts every emoji scalar as
  * two columns, so it wraps earlier than its rendered width suggests.
  */
 internal class IcuWrapMeasurer(
@@ -219,7 +220,7 @@ internal class IcuWrapMeasurer(
         const val TAB_CODE_POINT = '\t'.code
 
         /**
-         * Display columns of one scalar (ADR-0003 §1, tab width ADR-0007).
+         * Display columns of one scalar.
          *
          * Wide (`W`) and fullwidth (`F`) count 2; marks (`Mn`, `Me`), format (`Cf`)
          * and control (`Cc`) count 0; everything else, ambiguity included, counts 1.
@@ -248,7 +249,7 @@ internal class IcuWrapMeasurer(
             }
         }
 
-        /** `White_Space` or general category `P*` (ADR-0003 §2.2). */
+        /** `White_Space` or general category `P*`. */
         fun isBreakCharacter(codePoint: Int): Boolean {
             if (UCharacter.isUWhiteSpace(codePoint)) return true
             return when (UCharacter.getType(codePoint)) {

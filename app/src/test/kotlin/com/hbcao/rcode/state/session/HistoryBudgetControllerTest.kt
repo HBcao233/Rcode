@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Global undo budget (T-0037 V6, ADR-0005 §5). The fake sessions expose their
+ * Global undo budget. The fake sessions expose their
  * history size, so the controller can be exercised without a 128 MiB document.
  */
 @OptIn(ExperimentalCoroutinesApi::class)

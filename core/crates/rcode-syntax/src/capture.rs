@@ -1,21 +1,20 @@
 //! Capture name → [`Category`] mapping.
 //!
-//! The queries in `queries/` are vendored (ADR-0004 §2), so this table is the
+//! The queries in `queries/` are vendored, so this table is the
 //! single place where the capture vocabulary of the pinned grammars meets the
 //! frozen category set. Every capture name that appears in a vendored query
 //! must have an explicit entry here, including the ones that are deliberately
 //! not highlighted — see the audit in `README.md` and the
 //! `every_query_capture_is_audited` unit test.
 //!
-//! The table is the **union** of the capture names of all five grammars
-//! (ADR-0004 §3): the same name always paints the same category, whichever
+//! The table is the **union** of the capture names of all five grammars:
+//! the same name always paints the same category, whichever
 //! grammar produced it.
 
 use crate::Category;
 
 /// Captures that are explicitly mapped to a paint category.
 ///
-/// This is the audited table required by ADR-0004 §8 / T-0017 V13 / T-0018 V6.
 /// Adding a language means adding its capture names here; the audit test fails
 /// if a vendored query uses a capture this table does not list.
 pub(crate) const MAPPED: &[(&str, Category)] = &[
@@ -35,13 +34,12 @@ pub(crate) const MAPPED: &[(&str, Category)] = &[
     ("punctuation.delimiter", Category::Punctuation),
     ("string.escape", Category::String),
     // Markdown inline grammar (tree-sitter-md 0.5.4,
-    // tree-sitter-markdown-inline/queries). Bold and italic share a category
-    // in M1 (ADR-0004 §3).
+    // tree-sitter-markdown-inline/queries). Bold and italic share a category.
     ("text.emphasis", Category::MarkupEmphasis),
     ("text.strong", Category::MarkupEmphasis),
-    // Kotlin / Python / Rust (T-0018). `keyword.*`, `function.*`, `type.*` and
+    // Kotlin / Python / Rust. `keyword.*`, `function.*`, `type.*` and
     // `variable.*` are collapsed onto their base category: the 18-category set
-    // has no separate slots for modifiers, methods or builtins (ADR-0004 §3).
+    // has no separate slots for modifiers, methods or builtins.
     ("keyword", Category::Keyword),
     ("keyword.conditional", Category::Keyword),
     ("keyword.coroutine", Category::Keyword),
@@ -96,9 +94,9 @@ pub(crate) const MAPPED: &[(&str, Category)] = &[
 
 /// Captures that are known but must not produce a span.
 ///
-/// This is the explicit "deliberately not highlighted" half of the audit
-/// (ADR-0004 §8). `none` is the upstream convention for "explicitly leave this
-/// node alone" (for example `code_fence_content` in Markdown, Q-T17-3, and the
+/// This is the explicit "deliberately not highlighted" half of the audit.
+/// `none` is the upstream convention for "explicitly leave this
+/// node alone" (for example `code_fence_content` in Markdown, and the
 /// interpolated identifier inside a Kotlin string). Injection and local-variable
 /// captures are consumed by tree-sitter-highlight itself and are not paint
 /// instructions; the vendored queries do not use them today but an upgrade
@@ -108,8 +106,8 @@ const NOT_HIGHLIGHTED: &[&str] = &[
     // Neovim-only marker for "leave spelling to the spell checker"; it carries
     // no paint instruction.
     "spell",
-    // Neovim-only marker for embedded/injected languages. M1 has no injections
-    // (Q-T18-4); painting the whole interpolation would overpaint the braces
+    // Neovim-only marker for embedded/injected languages.
+    // Painting the whole interpolation would overpaint the braces
     // and the identifier inside.
     "embedded",
     // Private helper captures of the Kotlin query: they only exist to feed a
@@ -129,7 +127,7 @@ const NOT_HIGHLIGHTED: &[&str] = &[
 ///
 /// Returns `None` for captures that are deliberately not highlighted. Capture
 /// names that are neither mapped nor skipped fall back to [`Category::Other`]
-/// (ADR-0004 §3) — except private `_`-prefixed captures, which are internals of
+/// — except private `_`-prefixed captures, which are internals of
 /// a query and never paint.
 #[must_use]
 pub(crate) fn category_for(capture: &str) -> Option<Category> {

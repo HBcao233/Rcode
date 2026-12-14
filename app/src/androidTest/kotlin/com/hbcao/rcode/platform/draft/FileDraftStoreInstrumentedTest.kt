@@ -16,7 +16,7 @@ import java.io.File
 
 /**
  * Real-device check of [FileDraftStore] on the app's private files directory: the
- * `fd.sync` + `renameTo` path and the actual `filesDir` permissions (T-0022).
+ * `fd.sync` + `renameTo` path and the actual `filesDir` permissions.
  */
 @RunWith(AndroidJUnit4::class)
 class FileDraftStoreInstrumentedTest {

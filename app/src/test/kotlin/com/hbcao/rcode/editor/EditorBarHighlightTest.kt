@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** T-0033: which bottom-bar button a hardware key lights (H1–H4). */
+/** Which bottom-bar button a hardware key lights (H1–H4). */
 class EditorBarHighlightTest {
     @Test
     fun tabLightsTheTabButton() {

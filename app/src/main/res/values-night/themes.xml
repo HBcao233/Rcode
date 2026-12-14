@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- T-0050 / Q-T50-4: the system-dark variants (see values/themes.xml). -->
+    <!-- The system-dark variants (see values/themes.xml). -->
     <style name="RcodeTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/bg_window_dark</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

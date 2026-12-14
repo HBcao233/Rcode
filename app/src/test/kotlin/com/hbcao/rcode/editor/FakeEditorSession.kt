@@ -16,7 +16,7 @@ class FakeEditorSession(
     private var document: String = initialText
     private var caret: Int = initialText.length
 
-    /** Selection anchor as a UTF-16 index; the caret is the focus end (T-0031). */
+    /** Selection anchor as a UTF-16 index; the caret is the focus end. */
     private var selectionAnchor: Int = initialText.length
     private var documentVersion: Long = 1
     private var documentFormat: DocumentFormat = DocumentFormat.NEW_FILE
@@ -33,10 +33,10 @@ class FakeEditorSession(
     private var composing: Boolean = false
     private var compositionStart: Snapshot? = null
 
-    // Test hook (T-0012): lets open-error mapping be exercised without a Rust session.
+    // Test hook: lets open-error mapping be exercised without a Rust session.
     var openFailure: Exception? = null
 
-    // Test hooks (T-0020): highlighting scheduling without the Rust parser.
+    // Test hooks: highlighting scheduling without the Rust parser.
 
     /** Number of `refreshHighlight` calls; the controller tests assert coalescing. */
     var highlightRefreshCalls: Int = 0
@@ -44,7 +44,7 @@ class FakeEditorSession(
     /** Overrides what `refreshHighlight` reports; `null` means "an empty complete pass". */
     var highlightResult: HighlightRefreshResult? = null
 
-    // Test hooks (T-0037): history budget and highlight lifecycle without Rust.
+    // Test hooks: history budget and highlight lifecycle without Rust.
 
     /** Text bytes reported by [historyBytes]. */
     var historyBytesValue: Long = 0L
@@ -71,7 +71,7 @@ class FakeEditorSession(
     var viewportSpans: List<HighlightSpanState> = emptyList()
     var viewportHighlightedVersion: Long = 0
 
-    /** `(firstLine, maxLines)` of every [viewport] call, in order (T-0085). */
+    /** `(firstLine, maxLines)` of every [viewport] call, in order. */
     val viewportCalls: MutableList<Pair<Int, Int>> = mutableListOf()
 
     override fun text(): String = document
@@ -101,7 +101,7 @@ class FakeEditorSession(
     override fun format(): DocumentFormat = documentFormat
 
     // Test fake: mirrors the Rust codec closely enough for the IME tests. Production
-    // encoding always goes through EditorSessionApi -> Rust (T-0010).
+    // encoding always goes through EditorSessionApi -> Rust.
     override fun encode(format: DocumentFormat): EncodedDocument {
         val newline =
             when (format.lineEnding) {
@@ -491,21 +491,21 @@ class FakeEditorSession(
         return text.substring(0, index)
     }
 
-    // region soft wrap (T-0034)
+    // region soft wrap
 
     /** Wrap width the fake index is built with; `0` means off, like the Rust session. */
     private var wrapColumns: Int = 0
 
-    /** Tab width the fake index is built with (T-0064); default matches Rust. */
+    /** Tab width the fake index is built with; default matches Rust. */
     var tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH
         private set
 
-    /** Every width passed to [setTabWidth], in order (T-0064 test hook). */
+    /** Every width passed to [setTabWidth], in order. */
     val setTabWidthCalls: MutableList<Int> = mutableListOf()
 
     /**
      * When `true`, the next [setTabWidth] reports `complete = false` and installs
-     * nothing, like a Rust rebuild that lost to typing (T-0064 test hook).
+     * nothing, like a Rust rebuild that lost to typing.
      */
     var failNextTabWidth: Boolean = false
 
@@ -554,7 +554,7 @@ class FakeEditorSession(
 
     override fun visualRowCount(): Int = rowsPerLine().sum()
 
-    // region syntax (T-0020)
+    // region syntax
 
     override fun setLanguageHint(fileName: String?): SyntaxLanguage? {
         languageHint = languageForTest(fileName)

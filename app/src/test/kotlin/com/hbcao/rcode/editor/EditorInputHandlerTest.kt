@@ -268,7 +268,7 @@ class EditorInputHandlerTest {
         assertEquals("", session.text())
     }
 
-    // region T-0031 selection integration
+    // region selection integration
 
     @Test
     fun `commitText replaces the selection in one edit`() {

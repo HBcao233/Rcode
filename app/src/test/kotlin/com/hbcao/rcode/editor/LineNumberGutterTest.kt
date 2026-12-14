@@ -3,7 +3,7 @@ package com.hbcao.rcode.editor
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** T-0021 U7–U9: gutter width follows the decimal digit count only. */
+/** Gutter width follows the decimal digit count only. */
 class LineNumberGutterTest {
     private val digitWidth = 10f
     private val paddingStart = 8f

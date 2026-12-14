@@ -3,7 +3,7 @@ package com.hbcao.rcode.state
 import androidx.compose.runtime.Immutable
 
 /**
- * Physical Ctrl/Shift state reported by the editor view (T-0029, Q-T29-5).
+ * Physical Ctrl/Shift state reported by the editor view.
  *
  * Kept separate from [ActionBarState] because the two sources must not overwrite
  * each other: the bottom-bar toggles belong to touch, this one mirrors a held

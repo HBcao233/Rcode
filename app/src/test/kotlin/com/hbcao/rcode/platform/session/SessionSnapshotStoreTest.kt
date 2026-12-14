@@ -15,7 +15,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 
-/** JVM tests for [FileSessionSnapshotStore] (T-0039): round trip, validation, atomicity. */
+/** JVM tests for [FileSessionSnapshotStore]: round trip, validation, atomicity. */
 class SessionSnapshotStoreTest {
     @get:Rule
     val folder = TemporaryFolder()

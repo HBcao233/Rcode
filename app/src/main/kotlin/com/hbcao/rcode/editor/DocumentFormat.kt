@@ -18,7 +18,7 @@ enum class LineEnding {
  * How a document is saved: whether the file had a UTF-8 BOM and which line ending it
  * uses.
  *
- * Produced by the codec when opening a file (T-0012) and passed to
+ * Produced by the codec when opening a file and passed to
  * [EditorSessionApi.encode]; Kotlin never derives it from the buffer text.
  */
 data class DocumentFormat(

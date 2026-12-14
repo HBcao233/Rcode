@@ -19,7 +19,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
  * `View` / [EditorViewport] / [EditorViewHost] overrides, each a one-line delegation.
  *
  * Text lives in Rust ([EditorSessionApi]); this view only caches the visible lines and
- * caret geometry of the current version (ADR-0002). Every behaviour is a controller
+ * caret geometry of the current version. Every behaviour is a controller
  * under `editor/` — see `editor/README.md` for the layer map, ownership and drawing
  * rules; `onDraw` calls no FFI and allocates nothing per frame, and no controller reads
  * `this` during construction (so the fields below may refer forward to each other).
@@ -27,26 +27,26 @@ import com.hbcao.rcode.ui.theme.EditorColors
 class EditorView(
     context: Context,
     session: EditorSessionApi,
-    /** Active palette; replaced by [setColors] when the theme changes (T-0050). */
+    /** Active palette; replaced by [setColors] when the theme changes. */
     colors: EditorColors,
     /** Receives the new document version after every edit, open or undo/redo. */
     override val onVersionChanged: (Long) -> Unit = {},
-    /** Ctrl+S from a hardware keyboard (T-0013, Q-T13-1). */
+    /** Ctrl+S from a hardware keyboard. */
     override val onSaveRequested: () -> Unit = {},
-    /** IME or hardware-key input happened; the bottom bar releases Ctrl (Q-T28-7). */
+    /** IME or hardware-key input happened; the bottom bar releases Ctrl. */
     override val onEditorInteraction: () -> Unit = {},
     /**
-     * Physical Ctrl/Shift went down or up; the bottom bar mirrors it visually
-     * (Q-T29-5). Not called for touch toggles.
+     * Physical Ctrl/Shift went down or up; the bottom bar mirrors it visually.
+     * Not called for touch toggles.
      */
     override val onHardwareModifiersChanged: (ctrl: Boolean, shift: Boolean) -> Unit = { _, _ -> },
     /**
      * A non-modifier hardware key that the bottom bar also has as a button went down
-     * or up (T-0033); the bar lights that button. `null` means "released".
+     * or up; the bar lights that button. `null` means "released".
      */
     override val onHardwareActionChanged: (ActionBarItemId?) -> Unit = {},
     /**
-     * Asks for a new soft-wrap width in display columns (T-0034, ADR-0003 §5).
+     * Asks for a new soft-wrap width in display columns.
      *
      * The view owns the text metrics, so it computes the column count; the
      * receiver rebuilds the Rust index off the UI thread and publishes the installed
@@ -59,7 +59,7 @@ class EditorView(
     /** Editing session of the active tab; replaced on a tab switch by [EditorDocumentBinder]. */
     override val session: EditorSessionApi get() = documentBinder.session
 
-    // State holders (T-0074): every controller below receives them; values only.
+    // State holders: every controller below receives them; values only.
 
     /** Colours, typeface, font and gutter metrics. */
     private val paint = EditorPaintState(resources.displayMetrics, colors)
@@ -186,7 +186,7 @@ class EditorView(
             resetHardwareState = { keyInput.resetHardwareModifiers() },
         )
 
-    /** Font size, line numbers, Tab, soft wrap and the palette (T-0084). */
+    /** Font size, line numbers, Tab, soft wrap and the palette. */
     private val appearance =
         EditorAppearance(
             host = this,
@@ -198,7 +198,7 @@ class EditorView(
         )
 
     /**
-     * Bound session/document, per-document reset and the tab hand-over (T-0084).
+     * Bound session/document, per-document reset and the tab hand-over.
      * `initialSession = session` is the primary-constructor parameter, not the delegating
      * [session] property, which can only be read after this field is assigned.
      */
@@ -216,7 +216,7 @@ class EditorView(
             initialSession = session,
         )
 
-    // Test-only seam (T-0085, T-0087): the 44 hooks are in
+    // Test-only seam: the 44 hooks are in
     // `com.hbcao.rcode.EditorViewTestHooks`, which must share the androidTest package to
     // keep the call sites import-free. These `internal` accessors are the only members
     // the view keeps for them; they serve `app/src/androidTest` only and no `ui/`,
@@ -381,7 +381,7 @@ class EditorView(
         pointerController.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
     }
 
-    /** Drops/returns keyboard input for a covering page (T-0049, ADR-0008 §2, Q-T15-3). */
+    /** Drops/returns keyboard input for a covering page. */
     override fun setInputSuppressed(suppressed: Boolean) {
         pointerController.setInputSuppressed(suppressed)
     }
@@ -410,7 +410,7 @@ class EditorView(
         manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
     }
 
-    /** One-line `InputMethodManager.updateSelection`; the endpoints are UTF-16 (T-0080). */
+    /** One-line `InputMethodManager.updateSelection`; the endpoints are UTF-16. */
     override fun updateImeSelection(
         startUtf16: Int,
         endUtf16: Int,
@@ -419,7 +419,7 @@ class EditorView(
         manager?.updateSelection(this, startUtf16, endUtf16, -1, -1)
     }
 
-    /** One-line `InputMethodManager.restartInput` after a document switch (T-0084). */
+    /** One-line `InputMethodManager.restartInput` after a document switch. */
     override fun restartInput() {
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.restartInput(this)
     }
@@ -432,7 +432,7 @@ class EditorView(
     ) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         scroll.onViewSizeChanged(height, width != oldWidth)
-        // A width change also changes the columns per row (ADR-0003 §5).
+        // A width change also changes the columns per row.
         appearance.requestWrapColumnsIfNeeded()
     }
 
@@ -459,12 +459,12 @@ class EditorView(
         keyInput.moveCaretVerticalBarAction(deltaLines)
     }
 
-    /** One edit at the caret replacing the selection: a single undoable step (3/5). */
+    /** One edit at the caret replacing the selection: a single undoable step. */
     fun insertTextBarAction(text: String) {
         keyInput.insertTextBarAction(text)
     }
 
-    /** Exactly what a hardware Tab inserts, through [commitText] (T-0064). */
+    /** Exactly what a hardware Tab inserts, through [commitText]. */
     fun insertTabBarAction() {
         keyInput.insertTabBarAction()
     }
@@ -501,7 +501,7 @@ class EditorView(
         y: Float,
     ) = documentBinder.restoreScroll(x, y)
 
-    // Session overrides (T-0084/T-0050): font, gutter, wrapping, Tab and palette.
+    // Session overrides: font, gutter, wrapping, Tab and palette.
     fun applySettings(settings: EditorViewSettings) = appearance.applySettings(settings)
 
     fun setSoftTabs(enabled: Boolean) = appearance.setSoftTabs(enabled)
@@ -525,6 +525,6 @@ class EditorView(
         renderer.draw(canvas)
     }
 
-    /** Public entry point of a completed highlight pass; the renderer owns the body (T-0077). */
+    /** Public entry point of a completed highlight pass; the renderer owns the body. */
     fun applyHighlightedVersion(highlightedVersion: Long) = renderer.applyHighlightedVersion(highlightedVersion)
 }

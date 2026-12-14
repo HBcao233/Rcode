@@ -1,4 +1,4 @@
-//! Display-column model and soft-wrap segmentation (ADR-0003 §1–§2).
+//! Display-column model and soft-wrap segmentation.
 //!
 //! Soft wrap turns one logical line into one or more **segments** (visual rows). The
 //! rules are normative for both sides of the FFI: Kotlin's `SoftWrap` implements the
@@ -7,14 +7,14 @@
 //!
 //! Units: a *column* is one display cell of a monospace font, not a byte, a UTF-16
 //! unit or a Unicode scalar. A tab advances the configured `tab_width` columns
-//! (default 4; ADR-0007 replaces the fixed-width rule of ADR-0003 §1); East Asian Wide
+//! (default 4; replaces the fixed-width rule of §1); East Asian Wide
 //! (W) and Fullwidth (F) scalars take two; combining marks, format characters and
 //! control characters take none; everything else (ambiguity included) takes one. A
 //! space always takes one column, whatever `tab_width` is. A grapheme cluster is the
 //! atomic unit of a line break: a break never splits a surrogate pair, a ZWJ sequence
 //! or a base character plus its combining marks.
 //!
-//! Known limitation (ADR-0003 §1): a ZWJ emoji sequence counts every emoji scalar as
+//! Known limitation: a ZWJ emoji sequence counts every emoji scalar as
 //! two columns, so it may wrap earlier than it is drawn.
 
 use std::ops::Range;
@@ -23,14 +23,14 @@ use unicode_general_category::GeneralCategory;
 use unicode_general_category::get_general_category;
 use unicode_width::UnicodeWidthChar;
 
-/// Default columns a `\t` expands to (ADR-0007; mirrors Kotlin
+/// Default columns a `\t` expands to (mirrors Kotlin
 /// `EditorViewSettings.DEFAULT_TAB_WIDTH`).
 pub const DEFAULT_TAB_WIDTH: u32 = 4;
 
-/// Lower bound of the tab width setting (ADR-0007).
+/// Lower bound of the tab width setting.
 pub const MIN_TAB_WIDTH: u32 = 1;
 
-/// Upper bound of the tab width setting (ADR-0007).
+/// Upper bound of the tab width setting.
 pub const MAX_TAB_WIDTH: u32 = 8;
 
 /// Clamps a requested tab width into [`MIN_TAB_WIDTH`]..=[`MAX_TAB_WIDTH`].
@@ -38,10 +38,10 @@ pub fn clamp_tab_width(tab_width: u32) -> u32 {
     tab_width.clamp(MIN_TAB_WIDTH, MAX_TAB_WIDTH)
 }
 
-/// How many code points the fallback search may retreat (ADR-0003 §2.2).
+/// How many code points the fallback search may retreat.
 pub const FALLBACK_CODE_POINTS: usize = 8;
 
-/// Segment interval between two [`WrapCheckpoint`]s of a very long line (ADR-0003 §3).
+/// Segment interval between two [`WrapCheckpoint`]s of a very long line.
 pub const CHECKPOINT_SEGMENTS: u32 = 64;
 
 /// One wrapped segment of a logical line: a UTF-8 byte range inside that line.
@@ -68,7 +68,7 @@ impl Segment {
 /// Produced when a line has more than [`CHECKPOINT_SEGMENTS`] segments: every
 /// [`CHECKPOINT_SEGMENTS`]-th segment start gets one entry. Renderers wrap from the
 /// latest checkpoint at or before the target segment, so the cost of reaching a deep
-/// segment stays bounded (ADR-0003 §3).
+/// segment stays bounded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WrapCheckpoint {
     /// Segment index this checkpoint starts at (a multiple of [`CHECKPOINT_SEGMENTS`]).
@@ -88,7 +88,7 @@ pub struct LineWrap {
     pub checkpoints: Box<[WrapCheckpoint]>,
 }
 
-/// Display columns of one scalar (ADR-0003 §1, tab width ADR-0007).
+/// Display columns of one scalar.
 ///
 /// Only `\t` uses `tab_width` (clamped to 1..=8); a space is always one column.
 pub fn char_columns(ch: char, tab_width: u32) -> u32 {
@@ -97,12 +97,12 @@ pub fn char_columns(ch: char, tab_width: u32) -> u32 {
     }
     match ch.width() {
         Some(width) => width as u32,
-        // Control characters have no advance (ADR-0003 §1: `Cc` counts 0).
+        // Control characters have no advance (`Cc` counts 0).
         None => 0,
     }
 }
 
-/// Display columns of `text` (ADR-0003 §1), saturating at [`u32::MAX`].
+/// Display columns of `text`, saturating at [`u32::MAX`].
 pub fn display_columns(text: &str, tab_width: u32) -> u32 {
     text.chars().fold(0u32, |total, ch| {
         total.saturating_add(char_columns(ch, tab_width))
@@ -112,7 +112,7 @@ pub fn display_columns(text: &str, tab_width: u32) -> u32 {
 /// `true` when a line break may be placed after a cluster ending in `ch`.
 ///
 /// Whitespace (`White_Space`, which includes `\t`) and punctuation (general category
-/// `P*`) qualify (ADR-0003 §2.2).
+/// `P*`) qualify.
 pub fn is_break_character(ch: char) -> bool {
     if ch.is_whitespace() {
         return true;
@@ -224,7 +224,7 @@ fn visit_segments(
 
 /// Splits `text` into visual segments for `columns_per_row` columns per row.
 ///
-/// Implements ADR-0003 §2: greedy fill, a whitespace/punctuation fallback that may
+/// Implements: greedy fill, a whitespace/punctuation fallback that may
 /// retreat at most [`FALLBACK_CODE_POINTS`] code points, a hard break otherwise, one
 /// empty segment for an empty line and no empty trailing segment when the line is
 /// exactly as wide as the row. `columns_per_row` is clamped to at least 1; `tab_width`
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn zwj_sequences_count_every_emoji_scalar_but_stay_one_cluster() {
-        // ADR-0003 §1 known limitation: 3 emoji scalars = 6 columns, ZWJ = 0.
+        // known limitation: 3 emoji scalars = 6 columns, ZWJ = 0.
         let family = "👨\u{200D}👩\u{200D}👧";
         assert_eq!(display_columns(family, DEFAULT_TAB_WIDTH), 6);
         assert_eq!(pieces_default(family, 6), vec![family]);
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn only_tabs_use_the_configured_width() {
-        // Four spaces are four columns no matter how wide a tab is (ADR-0007 §1).
+        // Four spaces are four columns no matter how wide a tab is.
         for width in MIN_TAB_WIDTH..=MAX_TAB_WIDTH {
             assert_eq!(display_columns("    ", width), 4);
             assert_eq!(pieces("    ab", 4, width), vec!["    ", "ab"]);

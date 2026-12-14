@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0020 on a device: the highlight worker's cached spans must reach the painted rows
+ * The highlight worker's cached spans must reach the painted rows
  * without any FFI while drawing, and scrolling inside the prefetched window must not
  * fetch spans again (V5/V6/V7).
  *
@@ -122,9 +122,9 @@ class SyntaxHighlightInstrumentedTest {
 
     @Test
     fun runsArePaintedAtTheirMeasuredOffsets() {
-        // Regression (T-0020 drawing fix): `Canvas.drawText(text, start, end, x, ...)`
-        // takes x as the origin of the **range**; passing the line origin for every run
-        // would paint all of them in the first column on top of each other.
+        // `Canvas.drawText(text, start, end, x, ...)` takes x as the origin of
+        // the **range**; passing the line origin for every run would paint all
+        // of them in the first column on top of each other.
         val session = UniffiEditorSession()
         try {
             session.open("val answer = 42\n".encodeToByteArray())

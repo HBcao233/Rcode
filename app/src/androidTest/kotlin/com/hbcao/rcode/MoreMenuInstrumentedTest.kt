@@ -53,7 +53,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * T-0062 on a device: the "More options" menu of the real screen, its named new-file
+ * The "More options" menu of the real screen, its named new-file
  * dialog, "Close file" and "Exit".
  *
  * Every node is addressed by `testTag`, so the assertions do not depend on the device

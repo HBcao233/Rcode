@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JVM tests for the handle placement and hit testing (T-0031, Q-T31-2, H2/H4). */
+/** JVM tests for the handle placement and hit testing. */
 class SelectionHandleGeometryTest {
     private val lineHeight = 16f
     private val gap = 6f

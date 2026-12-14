@@ -6,7 +6,7 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 /**
- * JVM tests for the layout cache (T-0014, V2): key composition, invalidation, eviction.
+ * JVM tests for the layout cache: key composition, invalidation, eviction.
  */
 class EditorLineLayoutCacheTest {
     private val font = FontConfig(typefaceId = 1, textSizePx = 14f, lineHeightPx = 18f)

@@ -13,7 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Coalesced snapshot writes (T-0039).
+ * Coalesced snapshot writes.
  *
  * The tab set changes on every switch, edit, save and close, but only the newest state
  * matters. [schedule] keeps at most one writer coroutine alive: while it runs, newer

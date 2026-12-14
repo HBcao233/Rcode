@@ -1,8 +1,7 @@
 //! Highlight categories.
 //!
-//! The category set is frozen by ADR-0004 §3: it is the only highlighting
-//! semantic that crosses the Rust/Kotlin boundary. Adding a variant is a
-//! compatible change; renaming or removing one is not.
+//! It is the only highlighting semantic that crosses the Rust/Kotlin boundary.
+//! Adding a variant is a compatible change; renaming or removing one is not.
 
 /// What a [`Span`](crate::Span) should be painted as.
 ///

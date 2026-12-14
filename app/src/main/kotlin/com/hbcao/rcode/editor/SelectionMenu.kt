@@ -35,11 +35,11 @@ import com.hbcao.rcode.icons.ContentPaste
 import kotlin.math.roundToInt
 
 /**
- * Floating Copy / Cut / Paste menu for the current selection (T-0031, Q-T31-5).
+ * Floating Copy / Cut / Paste menu for the current selection.
  *
  * Implemented as a [PopupWindow] whose content is a [ComposeView], so the buttons
  * reuse Compose theming and the editor view stays a single custom `View` (no extra
- * child views, ADR-0002). The popup is not focusable, so the IME keeps working.
+ * child views). The popup is not focusable, so the IME keeps working.
  *
  * Outside touches never dismiss the popup: only the `EditorView` decides when the menu
  * goes away (tap/drag/scroll in the editor, selection or text change, focus loss). A
@@ -47,11 +47,11 @@ import kotlin.math.roundToInt
  * selection menu that is still valid, yet a watch-outside-touch popup did exactly that:
  * the platform delivers `ACTION_OUTSIDE` to it for every touch elsewhere on the display.
  *
- * Since T-0030 the menu is also the editor's right-click context menu: it can be
+ * Since the menu is also the editor's right-click context menu: it can be
  * placed at a pointer instead of over the selection, and Copy/Cut can be disabled
- * when there is nothing selected (Q-T30-5). Placement is always supplied by the
+ * when there is nothing selected. Placement is always supplied by the
  * caller, because only the `EditorClipboardController` knows the anchor geometry
- * (`EditorView` still constructs this menu with itself as the anchor, T-0081 Q-T81-1).
+ * (`EditorView` still constructs this menu with itself as the anchor).
  *
  * The content joins the anchor's composition through
  * [findViewTreeCompositionContext] so it does not need its own window recomposer,
@@ -115,7 +115,7 @@ internal class SelectionMenu(
      *
      * [copyEnabled] / [cutEnabled] default to `true` for the selection menu; the
      * right-click entry point passes `false` when nothing is selected, so the menu can
-     * still offer Paste (Q-T30-5).
+     * still offer Paste.
      *
      * The content is composed by the anchor's recomposer (with the activity's view
      * tree owners copied over), measured first, and only then placed with absolute
@@ -241,7 +241,7 @@ internal class SelectionMenu(
     }
 }
 
-/** Buttons of the selection menu; only plain text actions for M1 (Q-T31-4). */
+/** Buttons of the selection menu; only plain text actions for M1. */
 @Composable
 private fun SelectionMenuContent(
     copyEnabled: Boolean,

@@ -5,7 +5,7 @@
 //! string templates (`"$name"`, `"${…}"`), the `@Deprecated` annotation,
 //! strings with escapes, CJK and emoji, numbers, type names, calls, member
 //! access, operators and punctuation. Snapshots are reviewed by a human before
-//! `cargo insta accept` (ADR-0004 §8).
+//! `cargo insta accept`.
 
 mod support;
 

@@ -7,7 +7,7 @@
 //!
 //! Fenced code content is painted by the enclosing `fenced_code_block`
 //! (`@text.literal` → `MarkupCode`) but is never re-read as Markdown, so the
-//! `*a*` inside a fence stays verbatim (Q-T17-3).
+//! `*a*` inside a fence stays verbatim.
 
 mod support;
 

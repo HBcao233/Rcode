@@ -61,22 +61,22 @@ internal fun documentPath(
 }
 
 /**
- * Production [DocumentIo] backed by [ContentResolver] (T-0012).
+ * Production [DocumentIo] backed by [ContentResolver].
  *
- * Reads at most [sizeLimitBytes] into one `ByteArray` (Q-T11-2 decided on a single
- * `Vec<u8>` across the FFI, and Q-T12-3 caps it at 64 MiB), takes a persisted
+ * Reads at most [sizeLimitBytes] into one `ByteArray` (on a single
+ * `Vec<u8>` across the FFI, and caps it at 64 MiB), takes a persisted
  * read/write grant for the picked URI, and exposes the same URI as a
- * [SavableDocument] so T-0013 can save in place.
+ * [SavableDocument] so can save in place.
  *
  * The picker must request `FLAG_GRANT_READ_URI_PERMISSION or
  * FLAG_GRANT_WRITE_URI_PERMISSION` (see `MainScreen`); a provider that grants read
  * only still opens, with [ReadDocument.canWrite] `false`.
  *
- * T-0070: the grant is taken **before** the bytes are read and verified in
+ * the grant is taken **before** the bytes are read and verified in
  * `persistedUriPermissions` ([PersistedGrantPolicy]), so a provider that refuses a
  * persistent grant is reported instead of being mistaken for a read-only one. This class
  * never releases a grant on its own: the caller owns its lifetime ([release]) because only
- * it knows whether another tab still needs the same URI (ADR-0005 §2).
+ * it knows whether another tab still needs the same URI.
  */
 class ContentResolverDocumentIo(
     private val resolver: ContentResolver,
@@ -86,7 +86,7 @@ class ContentResolverDocumentIo(
 
     override suspend fun open(key: DocumentKey): ReadDocument {
         val uri = Uri.parse(key.uri)
-        // T-0070: persist the picker's grant before reading, not after. The read is the
+        // persist the picker's grant before reading, not after. The read is the
         // part that can fail (size limit, provider hiccup) and it must not be the reason
         // a grant the next process needs was never taken. A failed read leaves the grant
         // to the caller, which knows whether a tab still holds the URI.
@@ -103,7 +103,7 @@ class ContentResolverDocumentIo(
     }
 
     /**
-     * Q-T13-4: the created document is adopted, not read.
+     * The created document is adopted, not read.
      *
      * `ACTION_CREATE_DOCUMENT` grants read/write for the result; persisting it here
      * keeps the save-as target usable after the process restarts. Providers that
@@ -124,7 +124,7 @@ class ContentResolverDocumentIo(
     /**
      * Drops the persisted grant of [key]; a no-op when there is none.
      *
-     * ADR-0005 §2: the caller releases only when this was the last tab using the URI, so
+     * The caller releases only when this was the last tab using the URI, so
      * this method never has to decide whether the grant is still needed. The flags come
      * from the platform's own list ([PersistedGrantPolicy.releaseFlags]) instead of a
      * "read+write then read" chain, because releasing a flag set that is not held throws.
@@ -138,7 +138,7 @@ class ContentResolverDocumentIo(
     }
 
     /**
-     * T-0069: `ContentResolver.persistedUriPermissions` is the only authoritative list
+     * `ContentResolver.persistedUriPermissions` is the only authoritative list
      * of grants that survived the process; a provider's answer for a revoked URI can be
      * an empty stream, which would look like an empty file.
      *
@@ -195,7 +195,7 @@ class ContentResolverDocumentIo(
                 }
             if (read < 0) break
             if (output.size().toLong() + read > sizeLimitBytes) {
-                // Q-T12-3: refuse instead of loading a document we cannot hold.
+                // Refuse instead of loading a document we cannot hold.
                 throw DocumentReadException.TooLarge(sizeLimitBytes)
             }
             output.write(chunk, 0, read)
@@ -243,7 +243,7 @@ class ContentResolverDocumentIo(
         }
 
     /**
-     * Persists the picker's grant of [key] and records what survived (T-0070).
+     * Persists the picker's grant of [key] and records what survived.
      *
      * Only `content://` URIs can carry a persisted grant; a `file://` URI keeps working on
      * the plain file permission and is never a candidate.
@@ -285,14 +285,14 @@ class ContentResolverDocumentIo(
         }
 
     companion object {
-        /** Q-T12-3: hard read limit; larger documents are refused with [DocumentReadException.TooLarge]. */
+        /** Hard read limit; larger documents are refused with [DocumentReadException.TooLarge]. */
         const val DEFAULT_SIZE_LIMIT_BYTES: Long = 64L * 1024 * 1024
 
         private const val READ_CHUNK_BYTES = 64 * 1024
     }
 }
 
-/** [UriGrantApi] over the real [ContentResolver] (T-0070). */
+/** [UriGrantApi] over the real [ContentResolver]. */
 private class ResolverGrantApi(
     private val resolver: ContentResolver,
 ) : UriGrantApi {
@@ -304,7 +304,7 @@ private class ResolverGrantApi(
     }
 
     /**
-     * T-0069/T-0070: the only authoritative list of grants that survive the process.
+     * the only authoritative list of grants that survive the process.
      *
      * A resolver that refuses the query reports `null`, never an empty list, so callers
      * can tell "no grants" from "cannot ask" and stay best effort in the second case.

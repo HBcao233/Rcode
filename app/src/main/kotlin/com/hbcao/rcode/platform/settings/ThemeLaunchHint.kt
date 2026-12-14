@@ -7,7 +7,7 @@ import androidx.core.content.edit
 import com.hbcao.rcode.state.ThemeMode
 
 /**
- * T-0050: a tiny synchronous mirror of the stored theme mode.
+ * a tiny synchronous mirror of the stored theme mode.
  *
  * The theme has to be known **before the first frame** or a cold start with "dark"
  * selected flashes the light theme while DataStore is still loading. DataStore can only

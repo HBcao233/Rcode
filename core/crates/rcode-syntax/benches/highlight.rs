@@ -3,16 +3,11 @@
 //! Data shapes are generated in memory from a fixed seed so no large fixture is
 //! committed:
 //!
-//! - 10 MB JSON and 10 MB Markdown, the size used by A1–A3 (Q10);
-//! - 4 KiB and 1 MiB of JSON, Markdown, Kotlin, Python and Rust (Q-T18-7):
+//! - 10 MB JSON and 10 MB Markdown;
+//! - 4 KiB and 1 MiB of JSON, Markdown, Kotlin, Python and Rust:
 //!   4 KiB is the "editor cold path" size, 1 MiB the "large file" proxy.
 //!   The 10 MB runs stay JSON/Markdown only, because five languages × 10 MB
-//!   would be dominated by the Markdown inline pass (T-0018 F).
-//!
-//! The numbers feed T-0025 (A1/A2/A3 calibration) and the T-0020 decision about
-//! viewport-only or chunked highlighting (ADR-0004 §4). There is no pass/fail
-//! threshold here. See `.agents/skills/perf-benchmark/SKILL.md` for the report
-//! template.
+//!   would be dominated by the Markdown inline pass
 
 use std::hint::black_box;
 use std::sync::Arc;
@@ -192,7 +187,7 @@ fn point_at(text: &str, offset: usize) -> Point {
     Point::new(row, column)
 }
 
-/// One-character replacement edit plus incremental highlight (T-0019 G).
+/// One-character replacement edit plus incremental highlight.
 ///
 /// The edit lands inside an ASCII word that sits in a comment, string or
 /// Markdown text, so it never changes the tree shape in a way that forces the

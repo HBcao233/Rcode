@@ -4,7 +4,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 
 /**
- * `InputConnection` for [EditorView], per ADR-0002.
+ * `InputConnection` for [EditorView].
  *
  * Every text mutation is forwarded to the Rust session through [EditorView]; this
  * class does not keep a text copy and does not build an `Editable`. Lengths coming

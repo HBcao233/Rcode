@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Ordered set of open tabs and the active one (ADR-0005 §1–§2).
+ * Ordered set of open tabs and the active one.
  *
  * The host allocates [DocumentSession.tabId] and [DocumentSession.documentId], decides
  * which tab a new file goes into, and keeps the `tabs` flow the UI observes. It never
@@ -23,7 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * ## Identity
  *
  * - `tabId` is assigned once and never changes or gets reused; it is the draft primary
- *   key and is persisted with the session snapshot (T-0039).
+ *   key and is persisted with the session snapshot.
  * - `documentId` is assigned when an [EditorSessionApi] is installed. It changes only
  *   via [replaceSession] (blank tab reused for a file); saving, save-as and reloading
  *   the same file keep it so the editor does not reset its viewport.
@@ -36,7 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 class DocumentSessionHost(
     private val sessionFactory: EditorSessionFactory,
-    /** First tab id; startup passes a watermark above every id on disk (T-0039). */
+    /** First tab id; startup passes a watermark above every id on disk. */
     initialNextTabId: Long = 1L,
     private val logger: (String, Throwable?) -> Unit = { _, _ -> },
 ) {
@@ -71,12 +71,12 @@ class DocumentSessionHost(
     /** All tabs in order; callers must not mutate the returned list. */
     fun allSessions(): List<DocumentSession> = sessions.toList()
 
-    /** Next id a new tab will get; the session snapshot records it (T-0039). */
+    /** Next id a new tab will get; the session snapshot records it. */
     val nextTabIdValue: Long get() = nextTabId
 
     /**
      * Raises the id watermark so new tabs cannot collide with a draft left by a killed
-     * process. It never lowers the watermark (T-0039).
+     * process. It never lowers the watermark.
      */
     fun ensureNextTabIdAtLeast(watermark: Long) {
         if (watermark > nextTabId) nextTabId = watermark
@@ -102,7 +102,7 @@ class DocumentSessionHost(
      * Creates a new blank tab at the end and activates it: empty content and no URI.
      *
      * @param displayName name shown in the tab strip; the default is
-     *   [DocumentSession.UNTITLED_DISPLAY_NAME], and a user-given name (T-0062) is the
+     *   [DocumentSession.UNTITLED_DISPLAY_NAME], and a user-given name is the
      *   only difference — a name is not a URI, so [DocumentSession.documentKey] stays
      *   `null` until the tab is saved.
      */
@@ -153,13 +153,13 @@ class DocumentSessionHost(
     /**
      * Installs [session] (already opened successfully) into [tab], keeping its `tabId`.
      *
-     * Used when the active tab is the pristine untitled one (ADR-0005 §2): the old
+     * Used when the active tab is the pristine untitled one: the old
      * session is closed only now, after the new document loaded, so a failed open
      * leaves the tab untouched. A new `documentId` is assigned so the editor resets
      * its viewport and line layout cache.
      *
      * The caller owns the previous session: the highlight worker releases it and
-     * closes it once its cancelled pass exits (ADR-0005 §4). This method does **not**
+     * closes it once its cancelled pass exits. This method does **not**
      * close it, because closing while a parse is still running would race the worker.
      */
     fun replaceSession(
@@ -189,7 +189,7 @@ class DocumentSessionHost(
     }
 
     /**
-     * Replaces the startup tab with the tabs of [snapshot] (T-0039).
+     * Replaces the startup tab with the tabs of [snapshot].
      *
      * Every restored tab gets a fresh empty `EditorSession` (`create()` is O(1)) and a
      * new `documentId`, but keeps its persisted `tabId`; content is not loaded here, so
@@ -198,7 +198,7 @@ class DocumentSessionHost(
      *
      * The startup tab's session is **not** closed here: it is still referenced by the
      * highlight controller, which releases and closes it after the first
-     * `onDocumentOpened` (ADR-0005 §4).
+     * `onDocumentOpened`.
      *
      * @param nextTabIdWatermark lower bound for the next tab id, usually chosen above
      *   every draft on disk so a new tab can never reuse an orphaned draft.
@@ -263,7 +263,7 @@ class DocumentSessionHost(
      * closing while a parse may still be running would race it.
      *
      * Closing the last tab creates a fresh empty untitled tab, so there is always an
-     * editor surface (ADR-0005 §2). The caller is responsible for deleting the draft
+     * editor surface. The caller is responsible for deleting the draft
      * and releasing the URI grant.
      *
      * @return the tab that is active afterwards, or `null` when [tabId] is unknown.
@@ -313,7 +313,7 @@ class DocumentSessionHost(
      * Drops one reference to [key].
      *
      * @return `true` when this was the last reference, so the caller must call
-     *   `DocumentIo.release` (ADR-0005 §2); `false` while other tabs still use it.
+     *   `DocumentIo.release`; `false` while other tabs still use it.
      */
     fun releaseDocument(key: DocumentKey): Boolean {
         val count = documentReferences[key.uri] ?: return true
@@ -336,7 +336,7 @@ class DocumentSessionHost(
      * cleared.
      *
      * Tabs whose close is already queued on the highlight worker are passed in
-     * [except] so they are not closed twice (ADR-0005 §4).
+     * [except] so they are not closed twice.
      */
     fun closeAll(except: Set<EditorSessionApi> = emptySet()) {
         sessions.filter { it.session !in except }.forEach { it.session.close() }

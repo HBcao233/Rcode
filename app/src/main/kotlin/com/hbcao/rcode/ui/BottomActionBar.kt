@@ -73,18 +73,18 @@ private val ACTION_BAR_ROW_HEIGHT_DP = 36.dp
 /** Distance from the icon's top-right corner;. */
 private val DIRTY_DOT_OFFSET_DP = 5.dp
 
-/** One bottom-bar button; the list is rebuilt whenever the editor state changes (T-0028). */
+/** One bottom-bar button; the list is rebuilt whenever the editor state changes. */
 data class ActionItem(
     val id: ActionBarItemId,
     val enabled: Boolean = true,
     /** Modifier toggles (Ctrl/Shift) keep the SelectedAction tint while active. */
     val active: Boolean = false,
-    /** Save: show the unsaved-changes dot (Q-T28-5). */
+    /** Save: show the unsaved-changes dot. */
     val showDirtyDot: Boolean = false,
     val onClick: () -> Unit,
     val icon: @Composable (Color) -> Unit,
     /**
-     * T-0033: action repeated while the button is held (Q-T33-4). Only the four
+     * Action repeated while the button is held. Only the four
      * arrows set it; `null` keeps the button a plain tap.
      */
     val onRepeatStep: (() -> Unit)? = null,
@@ -382,14 +382,14 @@ private fun ActionBarRow(
 
 /**
  * One button: the SelectedAction blue while pressed (every item) or while a modifier
- * toggle is active, the disabled content color when it cannot act (T-0028, B1/E1/V2).
+ * toggle is active, the disabled content color when it cannot act.
  *
- * The press itself is one `pointerInput` gesture (T-0033, Q-T33-6) instead of
+ * The press itself is one `pointerInput` gesture instead of
  * `clickable`, because a held arrow has to repeat: the gesture emits
- * [PressInteraction]s manually so the tint still works (T-0032), runs [HoldRepeat]
+ * [PressInteraction]s manually so the tint still works, runs [HoldRepeat]
  * through the four arrows, and exposes `role` + `onClick` semantics so TalkBack and
  * `performClick()` keep working. The press tint is held for
- * [ActionBarFeedback.TINT_AFTER_RELEASE_MILLIS] after the last release (Q-T32-4), so
+ * [ActionBarFeedback.TINT_AFTER_RELEASE_MILLIS] after the last release, so
  * a quick tap does not flash by unseen; the click itself fires on release without
  * extra delay.
  */
@@ -445,7 +445,7 @@ private fun ActionBarButton(
                                 },
                             )
                         }
-                        // Q-T33-5: a hold that already repeated must not click again.
+                        // A hold that already repeated must not click again.
                         if (outcome.end == PressEnd.Released && !outcome.stepped) click()
                     }
                 }.testTag(item.id.tag),
@@ -453,9 +453,6 @@ private fun ActionBarButton(
     ) {
         item.icon(tint)
         if (item.showDirtyDot) {
-            // Q-T28-5 (user feedback): the dot sits beside the icon's top-right
-            // corner instead of on top of it; it is drawn outside the icon bounds
-            // and the button keeps its size.
             Box(
                 modifier =
                     Modifier
@@ -471,7 +468,7 @@ private fun ActionBarButton(
 
 /**
  * `true` while a button should be tinted: during the press and for the rest of the
- * window after the last release (Q-T32-4).
+ * window after the last release.
  *
  * The raw interaction stream is collected instead of `collectIsPressedAsState()`:
  * a quick tap delivers Press and Release before the next frame, so the derived
@@ -513,7 +510,7 @@ private fun rememberPressTint(interactionSource: InteractionSource): Boolean {
 
 /**
  * One bottom-bar press: a tap clicks on release; a held arrow repeats every
- * [HoldRepeat.delayForStep] until the pointer is released or cancelled (T-0033).
+ * [HoldRepeat.delayForStep] until the pointer is released or cancelled.
  *
  * The waits use [AwaitPointerEventScope.withTimeoutOrNull], the timeout that is
  * allowed inside Compose's restricted pointer coroutine. [onStep] is `null` for
@@ -548,7 +545,7 @@ private suspend fun AwaitPointerEventScope.awaitPress(
  * Waits until [pointerId] is released ([PressEnd.Released]) or the press is cancelled
  * ([PressEnd.Cancelled]). A move beyond [touchSlop] from the down position is a
  * cancel: that is how a held arrow stops when the finger slides off the button, and
- * how an unconsumed down lets the parent `LazyRow` take over the drag (T-0033).
+ * how an unconsumed down lets the parent `LazyRow` take over the drag.
  */
 private suspend fun AwaitPointerEventScope.awaitPressEnd(
     pointerId: PointerId,

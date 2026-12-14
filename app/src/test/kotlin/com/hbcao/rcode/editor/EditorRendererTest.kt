@@ -8,7 +8,7 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 /**
- * JVM tests for the renderer's span-application path (T-0077, T-0085 Q-T85-6).
+ * JVM tests for the renderer's span-application path.
  *
  * `draw` stays with the instrumented tests (a stub `Canvas` has no font metrics and
  * would assert nothing), but the asynchronous highlight pass is pure state: version

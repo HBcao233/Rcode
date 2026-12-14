@@ -5,9 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for the selection contract of [FakeEditorSession] (T-0031).
+ * JVM tests for the selection contract of [FakeEditorSession].
  *
- * The fake mirrors the Rust session documented in T-0016 (UTF-8 byte offsets,
+ * The fake mirrors the Rust session documented (UTF-8 byte offsets,
  * normalized endpoints, no version bump on selection changes). These tests pin the
  * contract the editor UI and the IME path rely on.
  */

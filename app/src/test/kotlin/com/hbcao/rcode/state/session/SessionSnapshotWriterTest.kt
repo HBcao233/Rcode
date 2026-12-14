@@ -14,7 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Coalescing and flush behaviour of [SessionSnapshotWriter] (T-0039). */
+/** Coalescing and flush behaviour of [SessionSnapshotWriter]. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionSnapshotWriterTest {
     private fun snapshot(

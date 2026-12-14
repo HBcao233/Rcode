@@ -3,7 +3,7 @@ package com.hbcao.rcode.platform
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JVM tests for the crash report layout used when there is no adb (T-0031 debug aid). */
+/** JVM tests for the crash report layout used. */
 class CrashLogTest {
     @Test
     fun `report carries the thread, device and stack trace`() {

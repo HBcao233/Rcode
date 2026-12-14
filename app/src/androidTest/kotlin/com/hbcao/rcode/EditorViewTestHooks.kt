@@ -13,27 +13,9 @@ import com.hbcao.rcode.ui.theme.EditorColors
 /**
  * Test-only seam of [EditorView].
  *
- * Forty-four members here exist only for the instrumented tests in
+ * The members here exist only for the instrumented tests in
  * `app/src/androidTest` (read the loaded layout, plant an IME state, grab a selection
- * handle without a `MotionEvent`). They used to live on the view and made up a quarter of
- * it; the view now only exposes the nine `test*` accessors they read, and the tests keep
- * calling `view.visibleTextAt(0)` unchanged.
- *
- * **Why extensions in this package (fact correction to Q-T85-1).** The approved design
- * was a public interface with `internal` members implemented by the view. Kotlin forbids
- * `internal` interface members ("Modifier 'internal' is not applicable inside
- * 'interface'"), a public interface member cannot expose the internal holders this file
- * reads, and an abstract class is impossible because `EditorView` already extends `View`.
- * Extension functions are the only form that keeps `app/src/androidTest` untouched: the
- * tests live in `com.hbcao.rcode`, so declarations in this package are in scope without
- * an import, while `internal` keeps them out of every other module.
- *
- * **Contract.** Read-only views over the state holders and the controllers, plus the
- * forwarding entry points the tests need in order to act without a `MotionEvent`: move
- * the caret, scroll, drive a handle drag, copy/paste and plant the IME state observed at
- * window-focus loss. A hook must stay free of behaviour — reading one field or forwarding
- * one call to the controller it exercises is the whole budget; anything more belongs on
- * that controller. No `ui/`, `state/` or `platform/` code may call them.
+ * handle without a `MotionEvent`).
  */
 internal fun EditorView.scrollOffsetsForTest(): Pair<Float, Float> = scrollOffsets()
 
@@ -49,7 +31,7 @@ internal val EditorView.scrollYPixels: Float
 internal val EditorView.firstVisibleLine: Int
     get() = testGeometry.firstLine
 
-/** Test hook (T-0030): how often the view asked the IME to open (U5). */
+/** Test hook: how often the view asked the IME to open (U5). */
 internal fun EditorView.keyboardShowCountForTest(): Int = testInput.keyboardShowCount
 
 /**
@@ -63,7 +45,7 @@ internal fun EditorView.recordKeyboardAtWindowFocusLossForTest(open: Boolean) {
 }
 
 /**
- * Test hook (T-0014): drawable text of [lineIndex]'s first segment when it is drawn.
+ * Test hook: drawable text of [lineIndex]'s first segment when it is drawn.
  *
  * Returns `null` for lines outside the drawn rows (including prefetch rows above or
  * below the viewport), so tests can assert both the drawn content and the range.
@@ -73,26 +55,26 @@ internal fun EditorView.visibleTextAt(lineIndex: Int): String? {
     return entry.layout.displayText.takeIf { isRowDrawn(entry.row) }
 }
 
-/** Test hook (T-0034): drawable text of visual [row] when it is drawn. */
+/** Test hook: drawable text of visual [row] when it is drawn. */
 internal fun EditorView.visibleRowTextAt(row: Int): String? {
     val entry = testGeometry.rowAt(row) ?: return null
     return entry.layout.displayText.takeIf { isRowDrawn(row) }
 }
 
-/** `true` when [row] is inside the painted range (T-0014); only the hooks need it. */
+/** `true` when [row] is inside the painted range; only the hooks need it. */
 private fun EditorView.isRowDrawn(row: Int): Boolean {
     val top = testGeometry.firstVisibleRow()
     return row in top until top + testLayout.visibleRows + 1
 }
 
-/** Test hook (T-0034): total visual rows after soft wrap (equals lines when off). */
+/** Test hook: total visual rows after soft wrap (equals lines when off). */
 internal fun EditorView.visualRowCountForTest(): Int = testLayout.visualRowCount
 
-/** Test hook (T-0034): `true` when the wrapped geometry is active. */
+/** Test hook: `true` when the wrapped geometry is active. */
 internal fun EditorView.softWrapEnabledForTest(): Boolean = testLayout.softWrapEnabled
 
 /**
- * Test hook (T-0034): top edge of [segment] of [line] in content coordinates.
+ * Test hook: top edge of [segment] of [line] in content coordinates.
  *
  * Returns `null` when the row cannot be resolved.
  */
@@ -101,10 +83,10 @@ internal fun EditorView.rowTopForTest(
     segment: Int = 0,
 ): Float? = testGeometry.rowTop(testGeometry.rowForLineSegment(line, segment))
 
-/** Test hook (T-0014): number of cached line layouts. */
+/** Test hook: number of cached line layouts. */
 internal fun EditorView.cachedLayoutCount(): Int = testLayout.layoutCache.size
 
-/** Test hook (T-0015): tap without synthesizing a MotionEvent. */
+/** Test hook: tap without synthesizing a MotionEvent. */
 internal fun EditorView.moveCaretForTest(
     x: Float,
     y: Float,
@@ -113,7 +95,7 @@ internal fun EditorView.moveCaretForTest(
     testSelectionController.moveCaretTo(x, y)
 }
 
-/** Test hook (T-0015): scroll without synthesizing a MotionEvent. */
+/** Test hook: scroll without synthesizing a MotionEvent. */
 internal fun EditorView.scrollContentForTest(
     dx: Float,
     dy: Float,
@@ -121,34 +103,34 @@ internal fun EditorView.scrollContentForTest(
     testScroll.scrollContentBy(dx, dy)
 }
 
-/** Test hook (T-0015): maximum horizontal offset. */
+/** Test hook: maximum horizontal offset. */
 internal fun EditorView.maxScrollXPixels(): Float = testScroll.maxScrollX()
 
-/** Test hook (T-0015): maximum vertical offset. */
+/** Test hook: maximum vertical offset. */
 internal fun EditorView.maxScrollYPixels(): Float = testScroll.maxScrollY()
 
-/** Test hook (T-0015): baseline-to-baseline distance in px. */
+/** Test hook: baseline-to-baseline distance in px. */
 internal fun EditorView.lineHeightPx(): Float = testPaint.lineHeight
 
-/** Test hook (T-0021): body font size in sp. */
+/** Test hook: body font size in sp. */
 internal fun EditorView.textSizeSpForTest(): Int = testPaint.textSizeSp
 
-/** Test hook (T-0021): `true` while the line-number gutter is shown. */
+/** Test hook: `true` while the line-number gutter is shown. */
 internal fun EditorView.lineNumbersVisibleForTest(): Boolean = testPaint.lineNumbersVisible
 
-/** Test hook (T-0021): number of fully visible rows at the current font size. */
+/** Test hook: number of fully visible rows at the current font size. */
 internal fun EditorView.visibleRowsForTest(): Int = testLayout.visibleRows
 
-/** Test hook (T-0021): width of the gutter in px, `0` while it is hidden. */
+/** Test hook: width of the gutter in px, `0` while it is hidden. */
 internal fun EditorView.gutterWidthPixels(): Float = testPaint.gutterWidth
 
-/** Test hook (T-0021): content x where the text starts (padding plus gutter). */
+/** Test hook: content x where the text starts (padding plus gutter). */
 internal fun EditorView.textOriginXPixels(): Float = testGeometry.textOriginX()
 
-/** Test hook (T-0021): cached label of a document line, or `null` outside the drawn range. */
+/** Test hook: cached label of a document line, or `null` outside the drawn range. */
 internal fun EditorView.lineNumberLabelForTest(lineIndex: Int): String? = testPaint.lineNumberLabels.labelAt(lineIndex)
 
-/** Test hook (T-0015): caret x in view coordinates, or `null` when not loaded. */
+/** Test hook: caret x in view coordinates, or `null` when not loaded. */
 internal fun EditorView.caretScreenXPixels(): Float? = testLayout.caretRect?.let { it.left + testPaint.caretInset - testLayout.scrollX }
 
 /** Test hook: a long press without waiting for `GestureDetector`'s timeout. */
@@ -162,7 +144,7 @@ internal fun EditorView.longPressForTest(
 /** Test hook: the selection as Rust currently reports it. */
 internal fun EditorView.selectionForTest(): EditorSelectionState = session.selection()
 
-/** Test hook: `true` while the IME owns a composing span (T-0029, K11). */
+/** Test hook: `true` while the IME owns a composing span. */
 internal fun EditorView.isComposingForTest(): Boolean = testInput.inputHandler.isComposing
 
 /** Test hook: number of painted highlight rows. */
@@ -234,15 +216,15 @@ internal fun EditorView.selectionMenuRootViewForTest(): View? = testMenu.rootVie
 /** Test hook: `true` when the menu popup watches outside touches (it must not). */
 internal fun EditorView.isSelectionMenuOutsideTouchableForTest(): Boolean = testMenu.isOutsideTouchableForTest()
 
-/** Test hook (T-0050): the palette currently applied to the view. */
+/** Test hook: the palette currently applied to the view. */
 internal fun EditorView.colorsForTest(): EditorColors = testPaint.colors
 
-/** Test hook (T-0020): runs painted by the last `onDraw`. */
+/** Test hook: runs painted by the last `onDraw`. */
 internal fun EditorView.drawnRunCountForTest(): Int = testLayout.drawnRunCount
 
-/** Test hook (T-0020): `highlightedVersion` of the loaded viewport. */
+/** Test hook: `highlightedVersion` of the loaded viewport. */
 internal fun EditorView.highlightedVersionForTest(): Long = testLayout.viewportSnapshot?.highlightedVersion ?: 0
 
-/** Test hook (T-0020): runs of the first loaded row of [lineIndex]. */
+/** Test hook: runs of the first loaded row of [lineIndex]. */
 internal fun EditorView.highlightRunsForTest(lineIndex: Int): List<HighlightRun> =
     testLayout.laidOutRows.firstOrNull { it.lineIndex == lineIndex }?.runs ?: emptyList()

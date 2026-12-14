@@ -27,7 +27,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * JVM coverage of the save state machine (T-0013): encoding in the real Rust session
+ * JVM coverage of the save state machine: encoding in the real Rust session
  * is replaced by [FakeEditorSession], the write by [FakeDocumentSaver]. V1/V2/V4/V6/V7
  * and the concurrency rules (V8, V9) are asserted here.
  */

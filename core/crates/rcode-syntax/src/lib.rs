@@ -11,7 +11,7 @@
 //!
 //! Neither entry point owns or copies the text: callers pass a `&str` and get
 //! back [`Span`]s whose offsets are UTF-8 bytes relative to that string. Colours
-//! and themes stay in Kotlin (ADR-0004 §3).
+//! and themes stay in Kotlin.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -60,10 +60,10 @@ use std::sync::{Arc, OnceLock};
 /// Process-wide compiled engine, built on first use.
 ///
 /// Building the engine compiles every grammar query, so sharing one instance
-/// keeps the cost and the memory constant in the number of open documents
-/// (ADR-0005 §4). The result, including a construction failure, is cached: a
+/// keeps the cost and the memory constant in the number of open documents.
+/// The result, including a construction failure, is cached: a
 /// broken engine is reported by every caller instead of being retried per
-/// document, and callers degrade to no highlighting (ADR-0004 §7).
+/// document, and callers degrade to no highlighting.
 ///
 /// # Errors
 ///

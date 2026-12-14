@@ -24,8 +24,8 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Multi-tab behaviour of [MainViewModel] with **distinct** sessions per tab
- * (T-0037 V1/V2/V3/V8). The M1 single-tab tests keep using one shared fake; these
+ * Multi-tab behaviour of [MainViewModel] with **distinct** sessions per tab.
+ * The M1 single-tab tests keep using one shared fake; these
  * tests verify that tabs never see each other's text, cursor or history.
  */
 @OptIn(ExperimentalCoroutinesApi::class)

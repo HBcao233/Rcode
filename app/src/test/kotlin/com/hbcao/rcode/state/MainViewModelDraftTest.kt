@@ -23,7 +23,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Draft autosave wiring in [MainViewModel] (T-0022, V4, V5, V6): a fake session
+ * Draft autosave wiring in [MainViewModel]: a fake session
  * drives the version callbacks, a recording store observes the writes and deletes.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -174,7 +174,7 @@ class MainViewModelDraftTest {
             viewModel.openDocument(key)
             advanceUntilIdle()
 
-            // ADR-0005 §2: the dirty untitled tab stays open, so its draft must stay
+            // The dirty untitled tab stays open, so its draft must stay
             // too; nothing is "discarded" by opening a file.
             assertNull(viewModel.openRequest.value)
             assertFalse(store.deleted.contains(1L))

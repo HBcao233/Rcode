@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for the pure layout math (T-0014, V1/V5/V6).
+ * JVM tests for the pure layout math.
  *
  * The measurer is faked with fixed advances, so Tab expansion, CJK, surrogate pairs and
  * the long-line window can be asserted without an Android framework.
@@ -161,7 +161,7 @@ class LineLayoutBuilderTest {
 
     @Test
     fun combiningMarksAreSeparateUnits() {
-        // Known limitation (Q-T14-7): scalar-level layout, not grapheme clusters.
+        // Known limitation: scalar-level layout, not grapheme clusters.
         val layout = builder().layout(line("e\u0301"), maxWidthPx = 1_000f)
 
         assertEquals("e\u0301", layout.displayText)

@@ -1,7 +1,7 @@
 package com.hbcao.rcode.state
 
 /**
- * Pure merge of the settings layers (ADR-0008 §1/§3, T-0049).
+ * Pure merge of the settings layers.
  *
  * `effective = merge(defaults, global, tabOverrides)`: a non-null session override
  * wins, otherwise the global value is used, otherwise the code defaults. The function is

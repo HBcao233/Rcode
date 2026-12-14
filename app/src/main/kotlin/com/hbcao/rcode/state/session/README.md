@@ -1,7 +1,7 @@
-# state/session — 多标签会话层（T-0037）
+# state/session — 多标签会话层
 
 职责：在 Kotlin 侧管理“每个标签一个 Rust `EditorSession`”，不搬运文本，不引入 Rust
-文档注册表（ADR-0005 方案 A）。
+文档注册表。
 
 | 类型 | 职责 |
 |---|---|
@@ -12,9 +12,9 @@
 | `HistoryBudgetController` | 全局 128 MiB 撤销预算：后台标签按最后编辑时间由旧到新裁到 0，最后才裁活动标签；组合输入/保存中的标签跳过。 |
 | `MemoryPressureController` | 所有标签 `byteLength` 之和的 200 MiB / 180 MiB 迟滞软提示；不阻断打开。 |
 
-## 身份语义（ADR-0005 §1）
+## 身份语义
 
-- `tabId`：创建时分配，标签生命周期内不变、不复用；同时是草稿主键（T-0039 持久化）。
+- `tabId`：创建时分配，标签生命周期内不变、不复用；同时是草稿主键。
 - 名字与 URI 正交：`displayName` 是标签名字（默认 `untitled.txt`）；`DocumentKey` 只表示已持久化的 SAF URI，`null` = 尚未落盘，不得用文件名冒充。
 - 复用条件 `isReusableBlank`：默认名 + 无 URI + 空缓冲 + 无未保存修改；用户命名过的标签（如 `a.txt`）即使无 URI 也不复用。
 - `unloaded`：启动时由快照恢复的标签为 `true`，正文尚未装载；首次激活时由 `MainViewModel` 读取草稿或文件后清除。

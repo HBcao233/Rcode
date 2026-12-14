@@ -1,7 +1,7 @@
 package com.hbcao.rcode.editor
 
-// Types the editor view internals pass between layout, drawing and hit testing
-// (T-0074). They are top-level declarations in the `editor` package so a collaborator
+// Types the editor view internals pass between layout, drawing and hit testing.
+// They are top-level declarations in the `editor` package so a collaborator
 // can name them without depending on the view class.
 
 /** Underline of the IME composing span, in content coordinates. */
@@ -12,10 +12,10 @@ internal class ComposingUnderline(
 )
 
 /**
- * One drawn row (T-0034): a segment of a logical line.
+ * One drawn row: a segment of a logical line.
  *
  * With soft wrap off a row is the whole logical line (`segment == 0`), so every
- * drawing and hit-testing path uses the same unit (ADR-0003 §7).
+ * drawing and hit-testing path uses the same unit.
  *
  * @property row global visual row, used for `y` and for the number of the row.
  * @property lineIndex logical line this row belongs to.

@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for the selection highlight geometry (T-0031, H3).
+ * JVM tests for the selection highlight geometry.
  *
  * Advances are faked: ASCII is 1px, CJK and emoji are 2px, so byte/UTF-16/UTF-8 unit
  * mistakes show up in the expected x coordinates.
@@ -107,7 +107,7 @@ class EditorSelectionGeometryTest {
         val narrowRows = rows(selection(0, 6), document, listOf(narrow), firstVisible = 0, visible = 10)
         assertEquals(paddingLeft + narrow.width, narrowRows[0].right, 0f)
 
-        // EditorView measures the endpoint line once with a wide window (Q-T15-4).
+        // EditorView measures the endpoint line once with a wide window.
         val wide = LineLayoutBuilder(measurer()).layout(slice("abcdef", 0), maxWidthPx = 1_000f)
         val wideRows = rows(selection(0, 6), document, listOf(wide), firstVisible = 0, visible = 10)
         assertEquals(paddingLeft + 6f, wideRows[0].right, 0f)

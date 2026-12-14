@@ -5,14 +5,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 200 MiB / 180 MiB hysteresis soft hint for the total size of all open tabs
- * (ADR-0005 §6).
+ * 200 MiB / 180 MiB hysteresis soft hint for the total size of all open tabs.
  *
  * The number is only a UX indicator: it compares `byteLength()` (decoded UTF-8 bytes)
  * summed over every tab, never blocks opening and never closes a tab. [pressure]
  * becomes `true` once the total reaches [thresholdBytes] and returns to `false` only
  * when it drops below [resetBytes], so the "many documents are open" prompt is shown
- * once instead of on every check. The UI for the prompt belongs to T-0038.
+ * once instead of on every check.
  *
  * Checks are cheap but `O(tabs)`; callers throttle them (after open/new/close/switch
  * and about every 2 s while editing), never per keystroke.
@@ -51,10 +50,10 @@ class MemoryPressureController(
     }
 
     companion object {
-        /** ADR-0005 §6: first soft hint at 200 MiB. */
+        /** First soft hint at 200 MiB. */
         const val DEFAULT_THRESHOLD_BYTES: Long = 200L * 1024 * 1024
 
-        /** ADR-0005 §6: reset below 180 MiB (hysteresis). */
+        /** Reset below 180 MiB (hysteresis). */
         const val DEFAULT_RESET_BYTES: Long = 180L * 1024 * 1024
     }
 }

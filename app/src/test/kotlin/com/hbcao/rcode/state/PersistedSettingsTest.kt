@@ -3,14 +3,14 @@ package com.hbcao.rcode.state
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Pure-model tests for the persisted settings defaults and clamping (T-0048, V2). */
+/** Pure-model tests for the persisted settings defaults and clamping. */
 class PersistedSettingsTest {
     @Test
     fun defaultsMatchTheCurrentEditorBehaviour() {
         val settings = PersistedSettings()
 
         assertEquals(EditorViewSettings.DEFAULT_TEXT_SIZE_SP, settings.textSizeSp)
-        // T-0068: the session default and `DEFAULT_LINE_NUMBERS` must not drift apart.
+        // The session default and `DEFAULT_LINE_NUMBERS` must not drift apart.
         assertEquals(EditorViewSettings().lineNumbers, settings.lineNumbers)
         assertEquals(true, settings.lineNumbers)
         assertEquals(false, settings.softWrap)

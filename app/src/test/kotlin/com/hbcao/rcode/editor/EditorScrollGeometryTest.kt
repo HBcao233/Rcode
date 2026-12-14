@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * JVM tests for the viewport arithmetic of T-0015 (S1, S2 and the caret-follow rule).
+ * JVM tests for the viewport arithmetic (the caret-follow rule).
  *
  * The values are px, matching `EditorView`'s pixel scroll offsets; no Android framework
  * is involved, so a scroll boundary that is wrong can be caught without a device.

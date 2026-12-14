@@ -8,7 +8,7 @@ import com.hbcao.rcode.state.ActionBarItemId
 /**
  * Keyboard and IME input of one editor view: the `InputConnection` bridge, the hardware
  * key dispatcher and its shortcuts, the bottom-bar modifier/action mirror and the
- * bottom-bar text and caret actions (T-0083, `backlog.md` §4.8).
+ * bottom-bar text and caret actions.
  *
  * This is the single entry of every keyboard input. The platform's `InputConnection`
  * callbacks arrive through one-line delegations, `onKeyDown` / `onKeyUp` and the IME's
@@ -17,7 +17,8 @@ import com.hbcao.rcode.state.ActionBarItemId
  * [finishBarAction]'s refresh path. The soft-keyboard requests themselves
  * (`showKeyboard`, `updateImeSelection`, `onCheckIsTextEditor`) stay on the host.
  *
- * **Units**
+ * # Units
+ *
  * - IME text lengths, the offsets of [setSelectionFromIme] and the arguments of both
  *   `deleteSurroundingText` variants are **UTF-16 code units**, the platform's own unit;
  *   [commitText]'s `newCursorPosition` follows the Android convention (`1` = after the
@@ -29,25 +30,16 @@ import com.hbcao.rcode.state.ActionBarItemId
  * - No pixel value enters or leaves this file: the vertical caret move forwards the
  *   caret's content x to the layout controller, which owns the pixel semantics.
  *
- * **Threading**
+ * # Threading
+ *
  * Main thread only, like every collaborator of [EditorViewHost]. `InputMethodManager`
  * calls stay inside the host ([EditorViewHost.updateImeSelection],
  * [EditorViewHost.showKeyboard]); the FFI is reached only through
  * [EditorViewHost.session] and [EditorViewHost.inputHandler], always synchronously. This
  * class creates no thread and no `KeyEvent` may come back from another one.
  *
- * **State ownership**
- * [EditorLayoutState] and [EditorInputState] are created by the view and injected here.
- * This controller writes `input.reportedCtrl`, `input.reportedShift` and
- * `input.reportedBarKeyCode` (the de-duplication state of the bottom-bar mirror) and
- * reads `input.inputSuppressed`; it never writes `input.keyboardShowCount`,
- * `input.keyboardOpenAtWindowFocusLoss` (the pointer controller owns those) or
- * `input.inputHandler` itself. From [EditorLayoutState] it only reads
- * `softWrapEnabled`, `softTabs`, `requestedTabWidth`, `caretRect` and
- * `visualRowCount`. It creates or replaces no holder and never caches
- * [EditorViewHost.session] / [EditorViewHost.inputHandler]: a tab hand-over swaps both.
+ * # Boundaries
  *
- * **Boundaries**
  * This file must not import `android.view.View`, `InputMethodManager`, the
  * `InputConnection` subclass or the editor view class. Platform capabilities arrive only
  * through [EditorViewHost] ([EditorViewHost.session], [EditorViewHost.inputHandler],
@@ -67,7 +59,7 @@ internal class EditorKeyInputController(
     private val selection: EditorSelectionController,
     private val clipboard: EditorClipboardController,
 ) {
-    /** Fills the IME attributes of `InputConnection.onCreateInputConnection` (Q-T83-3). */
+    /** Fills the IME attributes of `InputConnection.onCreateInputConnection`. */
     fun configureEditorInfo(outAttrs: EditorInfo) {
         outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
@@ -132,7 +124,7 @@ internal class EditorKeyInputController(
 
     /**
      * `InputConnection.getSelectedText`: `null` when nothing is selected or when the
-     * selection exceeds the 1 MiB copy cap (Q-T31-6).
+     * selection exceeds the 1 MiB copy cap.
      */
     fun selectedTextForIme(): CharSequence? {
         val state = host.session.selection()
@@ -181,14 +173,14 @@ internal class EditorKeyInputController(
     /**
      * `InputConnection.sendKeyEvent`: the IME can forward hardware keys (Gboard does
      * this for a Bluetooth keyboard), so this path must use the same dispatcher as
-     * `onKeyDown` or letters would be dropped (T-0029).
+     * `onKeyDown` or letters would be dropped.
      */
     fun handleImeKeyEvent(event: KeyEvent): Boolean = handleHardwareKey(event, viaIme = true)
 
-    /** Hardware key press; the host adds its own `super.onKeyDown` fallback (Q-T83-2). */
+    /** Hardware key press; the host adds its own `super.onKeyDown` fallback. */
     fun onKeyDown(event: KeyEvent): Boolean = handleHardwareKey(event, viaIme = false)
 
-    /** Hardware key release; the host adds its own `super.onKeyUp` fallback (Q-T83-2). */
+    /** Hardware key release; the host adds its own `super.onKeyUp` fallback. */
     fun onKeyUp(event: KeyEvent): Boolean = handleHardwareKey(event, viaIme = false)
 
     private fun performEditorKey(keyCode: Int): Boolean {
@@ -272,7 +264,7 @@ internal class EditorKeyInputController(
         }
 
     /**
-     * Single dispatcher for hardware keys, whichever way they arrive (T-0029).
+     * Single dispatcher for hardware keys, whichever way they arrive.
      *
      * A physical keyboard usually reaches `onKeyDown`, but an active IME may consume
      * the keys first and forward them through `InputConnection.sendKeyEvent`; before
@@ -283,13 +275,13 @@ internal class EditorKeyInputController(
         event: KeyEvent,
         viaIme: Boolean,
     ): Boolean {
-        // T-0049: a covering page owns the input; never edit the hidden document.
+        // a covering page owns the input; never edit the hidden document.
         if (input.inputSuppressed) return false
         reportHardwareModifiers(event)
         val command = EditorKeyCommands.commandFor(strokeOf(event))
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (command != null) {
-                // Q-T29-4: movement and text repeat while held; shortcuts run once.
+                // movement and text repeat while held; shortcuts run once.
                 if (event.repeatCount == 0 || command.repeatable) performKeyCommand(command)
                 reportHardwareAction(event.keyCode, EditorKeyCommands.barItemFor(command))
                 return true
@@ -307,14 +299,14 @@ internal class EditorKeyInputController(
             )
             return false
         }
-        // The matching release ends the bottom-bar highlight (T-0033) and consumes the
+        // The matching release ends the bottom-bar highlight and consumes the
         // release of every key whose press was consumed, so keyboards never see an
         // unbalanced pair (the command is not executed again here).
         releaseHardwareAction(event.keyCode)
         return command != null || isEditorKey(event.keyCode)
     }
 
-    /** Platform-neutral view of [event] for [EditorKeyCommands] (T-0029). */
+    /** Platform-neutral view of [event] for [EditorKeyCommands]. */
     private fun strokeOf(event: KeyEvent) =
         EditorKeyStroke(
             keyCode = event.keyCode,
@@ -327,7 +319,7 @@ internal class EditorKeyInputController(
         )
 
     /**
-     * Runs a hardware-keyboard command (T-0029). Commands share the bottom bar's
+     * Runs a hardware-keyboard command. Commands share the bottom bar's
      * refresh path: the Rust session stays authoritative, cursor-only changes do
      * not touch the document version, and input releases the bottom-bar Ctrl.
      */
@@ -439,7 +431,7 @@ internal class EditorKeyInputController(
     }
 
     /**
-     * Lights [item] for [keyCode] (T-0033). Unmapped keys leave the current
+     * Lights [item] for [keyCode]. Unmapped keys leave the current
      * highlight alone: a still-held arrow followed by a letter keeps the arrow lit.
      */
     private fun reportHardwareAction(
@@ -464,14 +456,14 @@ internal class EditorKeyInputController(
         host.onHardwareActionChanged(null)
     }
 
-    /** Bottom-bar Undo: one undo group, then a full refresh (T-0028, E1). */
+    /** Bottom-bar Undo: one undo group, then a full refresh. */
     fun undoBarAction(): Boolean {
         if (host.session.undo() == null) return false
         finishBarAction(editorInteraction = false)
         return true
     }
 
-    /** Bottom-bar Redo: one redo group, then a full refresh (T-0028, E1). */
+    /** Bottom-bar Redo: one redo group, then a full refresh. */
     fun redoBarAction(): Boolean {
         if (host.session.redo() == null) return false
         finishBarAction(editorInteraction = false)
@@ -496,7 +488,7 @@ internal class EditorKeyInputController(
     }
 
     /**
-     * Moves the caret by [deltaRows] visual rows, keeping the caret's x (Q-T34-3).
+     * Moves the caret by [deltaRows] visual rows, keeping the caret's x.
      *
      * The target row is resolved through the Rust index, so a wrapped line maps to the
      * segment the user actually sees; a target segment narrower than the caret's x puts
@@ -534,7 +526,7 @@ internal class EditorKeyInputController(
 
     /**
      * Bottom-bar text (Tab spaces, brackets): one edit at the caret, replacing the
-     * selection, so it is a single undoable step (T-0028, range 3/5).
+     * selection, so it is a single undoable step.
      */
     fun insertTextBarAction(text: String) {
         if (text.isEmpty()) return
@@ -542,14 +534,14 @@ internal class EditorKeyInputController(
     }
 
     /**
-     * Bottom-bar Tab button (T-0064): inserts exactly what a hardware Tab inserts.
+     * Bottom-bar Tab button: inserts exactly what a hardware Tab inserts.
      * Goes through [commitText], so a selection is replaced as one undoable step.
      */
     fun insertTabBarAction() {
         commitText(tabText(), 1)
     }
 
-    /** Refreshes text, caret, selection and the IME after a bar action (T-0028). */
+    /** Refreshes text, caret, selection and the IME after a bar action. */
     private fun finishBarAction(editorInteraction: Boolean) {
         if (editorInteraction) host.onEditorInteraction()
         clipboard.dismissSelectionMenu()
@@ -557,6 +549,6 @@ internal class EditorKeyInputController(
         selection.notifySelectionChanged()
     }
 
-    /** Text one Tab key or the bottom-bar Tab button inserts (ADR-0007). */
+    /** Text one Tab key or the bottom-bar Tab button inserts. */
     private fun tabText(): String = TabPolicy.text(layout.softTabs, layout.requestedTabWidth)
 }

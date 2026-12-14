@@ -47,8 +47,8 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * T-0038 on a device: the tab strip, its active/dirty state, the dirty-close dialog and
- * the 200 MiB "manage tabs" sheet, driven through `MainScreen` with a real Rust session
+ * The tab strip, its active/dirty state, the dirty-close dialog and the 200 MiB
+ * "manage tabs" sheet, driven through `MainScreen` with a real Rust session
  * per tab (`instrumentedSessionFactory`).
  *
  * The strip is addressed only by `testTag`, so the assertions do not depend on the

@@ -1,9 +1,4 @@
 //! Languages understood by the syntax engine.
-//!
-//! T-0017 shipped JSON and Markdown; T-0018 adds Kotlin, Python and Rust plus
-//! the file-extension mapping. The engine itself never guesses a language: it
-//! always receives one, and [`Language::from_path`] is the only place where a
-//! file name is turned into a language.
 
 use core::fmt;
 
@@ -61,8 +56,7 @@ impl Language {
     /// extension.
     ///
     /// The function is pure, allocates nothing and touches no files; the
-    /// Kotlin side passes the SAF display name without reading the document
-    /// (T-0020 wiring).
+    /// Kotlin side passes the SAF display name without reading the document.
     ///
     /// ```
     /// use rcode_syntax::Language;

@@ -14,7 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A0 with the tab strip (T-0038, V7): cold start still lands directly on the untitled
+ * A0 with the tab strip: cold start still lands directly on the untitled
  * editor, and the title is addressed by tag so the duplicate `untitled.txt` text on
  * the first tab cannot make the assertion ambiguous.
  */

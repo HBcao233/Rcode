@@ -16,7 +16,7 @@ data class EditorLineSlice(
     val startByte: Int,
     val text: String,
     /**
-     * Display columns of the whole line (ADR-0003 §1, tab width ADR-0007); `0` when
+     * Display columns of the whole line; `0` when
      * soft wrap is off.
      *
      * Counted on a display grid, not in characters: a configured tab width for `\t`
@@ -26,11 +26,11 @@ data class EditorLineSlice(
     val displayColumns: Int = 0,
     /** Visual rows of the line after soft wrap; at least 1, and 1 with wrap off. */
     val visualRows: Int = 1,
-    /** Resume points for a very long line (ADR-0003 §3); empty for normal lines. */
+    /** Resume points for a very long line; empty for normal lines. */
     val wrapCheckpoints: List<WrapCheckpoint> = emptyList(),
 )
 
-/** Where wrapping of a very long line may resume (ADR-0003 §3). */
+/** Where wrapping of a very long line may resume. */
 data class WrapCheckpoint(
     /** Segment index the checkpoint starts at (a multiple of 64). */
     val segment: Int,
@@ -38,7 +38,7 @@ data class WrapCheckpoint(
     val utf16Offset: Int,
 )
 
-/** Logical line and segment of one visual row (ADR-0003 §6). */
+/** Logical line and segment of one visual row. */
 data class VisualRowLocation(
     /** Version of the text the answer was computed from. */
     val version: Long,
@@ -48,7 +48,7 @@ data class VisualRowLocation(
     val segment: Int,
 )
 
-/** Result of [EditorSessionApi.setWrapColumns] (ADR-0003 §5). */
+/** Result of [EditorSessionApi.setWrapColumns]. */
 data class WrapUpdateResult(
     /** `columnsPerRow` the document index is built with; `0` means off. */
     val installedColumnsPerRow: Int,
@@ -61,7 +61,7 @@ data class WrapUpdateResult(
     val complete: Boolean,
 )
 
-/** Result of [EditorSessionApi.setTabWidth] (ADR-0007 §5). */
+/** Result of [EditorSessionApi.setTabWidth]. */
 data class TabUpdateResult(
     /** Tab width the document index is built with; always 1..8. */
     val installedTabWidth: Int,
@@ -74,7 +74,7 @@ data class TabUpdateResult(
     val complete: Boolean,
 )
 
-/** Which end of a logical line [EditorSessionApi.lineEdgeOffset] returns (T-0029). */
+/** Which end of a logical line [EditorSessionApi.lineEdgeOffset] returns. */
 enum class LineEdge {
     /** Byte offset of the first character of the line (its start byte). */
     Start,
@@ -84,7 +84,7 @@ enum class LineEdge {
 }
 
 /**
- * Highlighting language selected from the document's file name (T-0020).
+ * Highlighting language selected from the document's file name.
  *
  * One-to-one with the Rust `SyntaxLanguage`. [EditorSessionApi.setLanguageHint] maps
  * the extension; a file with no known extension is plain text (`null`), not an
@@ -99,9 +99,9 @@ enum class SyntaxLanguage {
 }
 
 /**
- * What a [HighlightSpanState] should be painted as (T-0020).
+ * What a [HighlightSpanState] should be painted as.
  *
- * One-to-one with the frozen 18-value Rust `Category` (ADR-0004 §3).
+ * One-to-one with the frozen 18-value Rust `Category`.
  * `ui/theme/SyntaxColors` maps every variant to a colour with an exhaustive `when`,
  * so adding a variant here fails compilation until a colour exists.
  */
@@ -140,7 +140,7 @@ data class HighlightSpanState(
 )
 
 /**
- * Result of [EditorSessionApi.refreshHighlight] (T-0020).
+ * Result of [EditorSessionApi.refreshHighlight].
  *
  * Highlighting problems are degraded, not thrown: [complete] `false` means the text
  * (or the language) changed during the parse, so the result was discarded and the
@@ -153,7 +153,7 @@ data class HighlightRefreshResult(
     val spanCount: Int,
     /** `false` when the result was discarded because a newer version exists. */
     val complete: Boolean,
-    /** `true` when a full re-highlight was needed after an error tree (T-0019 D1). */
+    /** `true` when a full re-highlight was needed after an error tree. */
     val fallbackFull: Boolean,
     /** Parse + query time in milliseconds (logs and benchmarks only). */
     val elapsedMillis: Int,
@@ -185,9 +185,9 @@ data class EditorSelectionState(
         /**
          * Upper bound for [EditorSessionApi.selectedText] and `getSelectedText`.
          *
-         * A 10 MB selection must not be copied into the Java heap or the clipboard
-         * (Q-T31-6): callers pass this value, detect truncation with
-         * [EditorSelectionState.byteCount], and tell the user only the prefix was copied.
+         * A 10 MB selection must not be copied into the Java heap or the clipboard:
+         * callers pass this value, detect truncation with [EditorSelectionState.byteCount],
+         * and tell the user only the prefix was copied.
          */
         const val MAX_SELECTED_TEXT_BYTES: Int = 1 shl 20
     }
@@ -202,14 +202,14 @@ data class EditorViewportSnapshot(
     val cursor: EditorCursorState,
     val selection: EditorSelectionState,
     /**
-     * Total visual rows after soft wrap (ADR-0003 §6); at least 1, and equal to
+     * Total visual rows after soft wrap; at least 1, and equal to
      * [lineCount] while soft wrap is off.
      */
     val visualRowCount: Int = lineCount,
     /** Global visual row of the first segment of [firstLine]. */
     val firstVisualRow: Int = firstLine,
     /**
-     * Highlight spans of the returned lines only (T-0020 Q-T20-6).
+     * Highlight spans of the returned lines only.
      *
      * UTF-8 bytes from the document start, clipped to the window covered by [lines],
      * sorted by [HighlightSpanState.startByte] and non-overlapping. Empty while no
@@ -222,7 +222,7 @@ data class EditorViewportSnapshot(
      * After an edit the spans of unaffected tokens are shifted by the edit and still
      * returned, so this value can be older than [version] until the background pass
      * catches up; the renderer keeps its colours meanwhile instead of flashing to
-     * plain text (T-0020 flicker fix). `0` means there are no spans for the current
+     * plain text. `0` means there are no spans for the current
      * document (plain text, or the document just opened).
      */
     val highlightedVersion: Long = 0,
@@ -230,7 +230,7 @@ data class EditorViewportSnapshot(
     val highlightTruncated: Boolean = false,
 )
 
-/** Result of [EditorSessionApi.trimHistoryTo] (ADR-0005 §5). */
+/** Result of [EditorSessionApi.trimHistoryTo]. */
 data class HistoryTrimResult(
     /** Text bytes still held by the history after the trim. */
     val remainingBytes: Long,
@@ -243,7 +243,7 @@ data class HistoryTrimResult(
  *
  * Kotlin must never keep a full text copy as authoritative state: the UI only stores
  * the viewport snapshot for the current version. All offsets are UTF-8 bytes. The
- * Rust side stores the text in a rope (`rcode-buffer`, T-0007).
+ * Rust side stores the text in a rope (`rcode-buffer`).
  */
 interface EditorSessionApi : AutoCloseable {
     /**
@@ -305,7 +305,7 @@ interface EditorSessionApi : AutoCloseable {
      * Current selection, normalized to `startByte <= endByte` (UTF-8 bytes).
      *
      * Changing the selection does not change [version], so the line layout cache
-     * stays valid while a handle drags (T-0016): callers must redraw themselves
+     * stays valid while a handle drags: callers must redraw themselves
      * instead of waiting for an edit.
      */
     fun selection(): EditorSelectionState
@@ -430,7 +430,7 @@ interface EditorSessionApi : AutoCloseable {
      *
      * Rust clamps [byteOffset] to the document and floors it to a character
      * boundary; [LineEdge.End] excludes the `\n` terminator. Does not move the
-     * caret and does not change the selection, version or undo history (T-0029).
+     * caret and does not change the selection, version or undo history.
      */
     fun lineEdgeOffset(
         byteOffset: Int,
@@ -442,7 +442,7 @@ interface EditorSessionApi : AutoCloseable {
      * `\n`).
      *
      * Hardware-keyboard `Ctrl+End` / `Ctrl+A` use it as the document edge without
-     * copying the text to Kotlin (T-0029, Q-T29-1).
+     * copying the text to Kotlin.
      */
     fun byteLength(): Int
 
@@ -471,8 +471,7 @@ interface EditorSessionApi : AutoCloseable {
     fun contextAfterCursor(maxUtf16Units: Int): String
 
     /**
-     * Sets the soft-wrap width of the document index and returns what was installed
-     * (ADR-0003 §5–§6).
+     * Sets the soft-wrap width of the document index and returns what was installed.
      *
      * `0` turns soft wrap off (one visual row per line, no text scanning); any other
      * value is the display-column width of one row and is clamped to at least 1.
@@ -486,8 +485,7 @@ interface EditorSessionApi : AutoCloseable {
     fun setWrapColumns(columnsPerRow: Int): WrapUpdateResult
 
     /**
-     * Sets the tab display width of the document index and returns what was installed
-     * (ADR-0007 §5).
+     * Sets the tab display width of the document index and returns what was installed.
      *
      * [tabWidth] is clamped to 1..=8. It only changes how many columns an existing
      * `\t` occupies (a space always counts one column) and never rewrites text.
@@ -511,7 +509,7 @@ interface EditorSessionApi : AutoCloseable {
     fun visualRowCount(): Int
 
     /**
-     * Text bytes currently held by the undo/redo history (ADR-0005 §5).
+     * Text bytes currently held by the undo/redo history.
      *
      * Same count as the Rust `History::byte_len`: removed plus inserted text of
      * every undo group, redo group and the open group. Read-only; it never changes
@@ -523,7 +521,7 @@ interface EditorSessionApi : AutoCloseable {
 
     /**
      * Drops the oldest closed undo/redo groups until at most [maxBytes] text bytes
-     * remain (ADR-0005 §5).
+     * remain.
      *
      * The newest group and an open IME composition group are always kept, so the
      * result may still exceed [maxBytes]. Only the history changes: text, version,
@@ -533,7 +531,7 @@ interface EditorSessionApi : AutoCloseable {
     fun trimHistoryTo(maxBytes: Long): HistoryTrimResult = HistoryTrimResult(historyBytes(), 0)
 
     /**
-     * Asks an in-flight [refreshHighlight] to stop without blocking (ADR-0005 §4).
+     * Asks an in-flight [refreshHighlight] to stop without blocking.
      *
      * Only the pass that had already started is affected; the next call refreshes
      * normally. Safe to call from any thread. The default is a no-op.
@@ -553,23 +551,23 @@ interface EditorSessionApi : AutoCloseable {
     fun releaseHighlight(keepSpanCache: Boolean) = Unit
 
     /**
-     * Selects the highlighting language from a file name (T-0020 Q-T20-2).
+     * Selects the highlighting language from a file name.
      *
      * Only the extension is inspected; `null`, a name without an extension or an
      * unknown extension selects plain text (returned as `null`), which is not an
      * error. Stored on the Rust session; the text, version, caret, selection and undo
      * history are untouched. The default implementation reports plain text, so a fake
-     * session does not have to support highlighting (Q-T20-10).
+     * session does not have to support highlighting.
      *
      * @return the language that was selected.
      */
     fun setLanguageHint(fileName: String?): SyntaxLanguage? = null
 
     /**
-     * Parses and highlights the document; **background threads only** (T-0020).
+     * Parses and highlights the document; **background threads only**.
      *
      * A call may take seconds on a large file. The default implementation reports a
-     * completed pass with zero spans, so fake sessions stay usable (Q-T20-10).
+     * completed pass with zero spans, so fake sessions stay usable.
      * `complete == false` means a newer version exists and the caller should retry;
      * highlight failures never throw.
      */

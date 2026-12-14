@@ -1,12 +1,12 @@
 package com.hbcao.rcode.editor
 
 /**
- * Mouse rules for the editor (T-0030): which button an event carries, whether a stream
+ * Mouse rules for the editor: which button an event carries, whether a stream
  * comes from a mouse at all, and how wheel axis values become a pixel scroll delta.
  *
  * This object is pure Kotlin on purpose: `EditorView` extracts the raw ints and float
- * axis values from `MotionEvent`, so the rules that are easy to get wrong (Q-T30-1,
- * Q-T30-6, Q-T30-7) are JVM-testable and the Android side only dispatches. The
+ * axis values from `MotionEvent`, so the rules that are easy to get wrong are
+ * JVM-testable and the Android side only dispatches. The
  * platform constants are mirrored instead of imported to keep the file free of
  * `android.view`; `MouseInputTest` pins their values.
  */
@@ -23,10 +23,10 @@ internal object MouseInput {
     /** `MotionEvent.BUTTON_SECONDARY` (right button). */
     const val BUTTON_SECONDARY: Int = 2
 
-    /** Q-T30-6: one wheel notch scrolls this many lines vertically. */
+    /** one wheel notch scrolls this many lines vertically. */
     const val LINES_PER_NOTCH: Float = 3f
 
-    /** Q-T30-6: one wheel notch scrolls this many dp horizontally. */
+    /** one wheel notch scrolls this many dp horizontally. */
     const val HORIZONTAL_NOTCH_DP: Float = 48f
 
     /** Mouse button an event acts on, as far as the editor cares. */
@@ -44,7 +44,7 @@ internal object MouseInput {
     ): Boolean = source == SOURCE_MOUSE || toolType == TOOL_TYPE_MOUSE
 
     /**
-     * Button for an event, from either source the platform offers (Q-T30-1).
+     * Button for an event, from either source the platform offers.
      *
      * `ACTION_BUTTON_PRESS` / `ACTION_BUTTON_RELEASE` report the button through
      * [actionButton] only, while some devices send a plain `ACTION_DOWN` /
@@ -79,9 +79,10 @@ internal object MouseInput {
      * adding them up and emitting only whole notches keeps the scrolling smooth without
      * losing the small movements. The banked fraction is a fraction of a notch, never of
      * a pixel, so a font-size change applies to the next notch with the new
-     * [lineHeightPx] (Q-T30-6).
+     * [lineHeightPx].
      *
-     * Rules, from Q-T30-6 / Q-T30-7:
+     * # Rules
+     *
      * - vertical notch: [LINES_PER_NOTCH] lines;
      * - `Shift` + vertical: horizontal, one [HORIZONTAL_NOTCH_DP] step per notch;
      * - native horizontal axis (`AXIS_HSCROLL`): same step size;

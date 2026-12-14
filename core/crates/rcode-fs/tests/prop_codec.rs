@@ -236,7 +236,7 @@ proptest! {
         let encoded = encode(&decoded.text, &decoded.format);
         prop_assert_eq!(&encoded, &reference_encode(&decoded.text, &decoded.format));
         // Byte-for-byte fidelity only holds when all line breaks share one form
-        // (Q-T9-2: mixed files are normalised on save).
+        // (mixed files are normalised on save).
         if is_uniform(&document.bytes) {
             prop_assert_eq!(&encoded, &document.bytes);
         }

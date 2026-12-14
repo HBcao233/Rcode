@@ -37,7 +37,7 @@ sealed class SaveResult {
      * @property originalPreserved `true` when the document still (or again) contains
      *   its pre-save bytes. `false` only when the restore itself failed.
      * @property backupPath path of the backup that holds the original bytes, kept only
-     *   when [originalPreserved] is `false`; the caller must surface it (T-0013).
+     *   when [originalPreserved] is `false`; the caller must surface it.
      * @property restoreCause error from the rollback, when [stage] is
      *   [SaveStage.RESTORE].
      */

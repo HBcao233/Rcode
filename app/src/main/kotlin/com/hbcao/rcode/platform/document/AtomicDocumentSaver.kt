@@ -35,13 +35,13 @@ import java.io.OutputStream
  * **kept**: it is the only remaining copy of the original bytes, and its path is
  * reported so the UI can tell the user where it is.
  *
- * # Guarantee boundary (Q-T10-1, Q-T10-2)
+ * # Guarantee boundary
  *
  * This class guarantees **failure atomicity for catchable errors**: a failed save
  * leaves the document with its pre-save bytes. It does **not** guarantee crash
  * atomicity: if the process is killed between truncating the document and finishing
  * the restore, the file on disk can be incomplete. No save has reported success in
- * that case, so the draft mechanism (T-0022/T-0023) remains the recovery path for
+ * that case, so the draft mechanism remains the recovery path for
  * unsaved text (G4). Disk-level crash recovery (journal, startup check) is an M2
  * evaluation and out of scope here.
  *
@@ -259,7 +259,7 @@ class AtomicDocumentSaver(
         }
 
     /**
-     * Best-effort `fsync` (Q-T10-4).
+     * Best-effort `fsync`.
      *
      * A provider-backed stream may not support it, and failing the save for that would
      * reject otherwise valid documents; the write itself has already been flushed.

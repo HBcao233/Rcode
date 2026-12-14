@@ -1,14 +1,14 @@
-//! T-0020 benchmarks: the cost of the FFI-side highlight work.
+//! benchmarks: the cost of the FFI-side highlight work.
 //!
 //! - `refresh_4kib_full`: first (full) pass of a 4 KiB Rust document, the size the
 //!   editor opens most often.
 //! - `refresh_1mib_edit`: one-character edit plus incremental refresh of a 1 MiB
 //!   Rust document (the typing path).
 //! - `viewport_window_1mib`: one `viewport` call carrying the spans of a three-screen
-//!   window, the only highlighted call the UI thread makes (Q-T20-11).
+//!   window, the only highlighted call the UI thread makes.
 //!
 //! Run with `cargo bench -p rcode-ffi --bench highlight`. The results are recorded in
-//! the T-0020 handoff record; the formal A1–A3 thresholds belong to T-0025.
+//! the handoff record; the formal A1–A3 thresholds belong.
 
 use std::hint::black_box;
 use std::sync::Arc;

@@ -5,16 +5,14 @@ import android.util.Log
 import kotlin.math.roundToInt
 
 /**
- * Viewport window, line/segment layout, caret and gutter geometry of one editor view
- * (T-0076, `backlog.md` §4.8).
+ * Viewport window, line/segment layout, caret and gutter geometry of one editor view.
  *
  * This controller owns the transitions of the loaded rows: it fetches the three-screen
  * window from the session, lays out each row through the layout cache, derives the
  * caret rectangle and IME composing underlines, and keeps the line-number labels and
  * the gutter width in step with the loaded lines. Scrolling, hit testing and drawing
  * read these results from [EditorScrollController], [EditorHitTester] and
- * [EditorRenderer] (T-0077, T-0078, T-0079); selection stays with the view until
- * T-0080.
+ * [EditorRenderer]; selection stays with the view.
  *
  * **Units**
  * - Every coordinate is in *content* coordinates: the scroll offsets (`scrollX`,
@@ -29,17 +27,10 @@ import kotlin.math.roundToInt
  * FFI object, so it must never be read from a background thread, and it is read on
  * every use instead of being cached.
  *
- * **State ownership**
- * [paint] and [layout] are created by the view and injected here; the controller reads
- * and writes their fields but never creates or replaces them. [documentId] is a
- * callback into the view and [clampScrollOffsets] one into [EditorScrollController];
- * [onCaretGeometryChanged] is called after the caret geometry is stored, so the view
- * can refresh the selection.
- *
  * **Boundaries**
  * This file must not import `android.view.View` and must not refer to the view class.
  * The constructor reads the [EditorViewHost] at call time only, so the view can hand
- * `this` over during its own initialisation (Q-T76-4).
+ * `this` over during its own initialisation.
  */
 internal class EditorLayoutController(
     private val host: EditorViewHost,
@@ -49,11 +40,11 @@ internal class EditorLayoutController(
     private val clampScrollOffsets: () -> Unit,
     private val onCaretGeometryChanged: (EditorViewportSnapshot) -> Unit,
 ) {
-    /** Everything a line layout depends on besides the text (cache key part, T-0014). */
+    /** Everything a line layout depends on besides the text (cache key part). */
     private val fontConfig: FontConfig
         get() = FontConfig(System.identityHashCode(paint.textPaint.typeface), paint.textPaint.textSize, paint.lineHeight)
 
-    /** Content x where the first character of a line is drawn (T-0021, Q-T21-2). */
+    /** Content x where the first character of a line is drawn. */
     fun textOriginX(): Float = LineNumberGutter.textOriginX(host.paddingLeftPx.toFloat(), paint.gutterWidth)
 
     /** Width available to the text: the view minus horizontal padding and the gutter. */
@@ -78,7 +69,7 @@ internal class EditorLayoutController(
     }
 
     /**
-     * Recomputes the cached line-number strings for the loaded lines (T-0021, U10).
+     * Recomputes the cached line-number strings for the loaded lines.
      *
      * Never called from `onDraw`, so drawing only reads cached strings. The gutter is
      * keyed by logical line, so a wrapped line has one label for all its rows.
@@ -100,9 +91,9 @@ internal class EditorLayoutController(
      * Re-lays out the loaded rows when [EditorLayoutState.scrollX] crossed a layout-window
      * bucket.
      *
-     * The cache key does not include the window (T-0014), so a different window must
+     * The cache key does not include the window, so a different window must
      * drop the old geometry; the slices are still in memory, so no FFI call is needed.
-     * With soft wrap on there is no horizontal window (Q-T34-4), so nothing changes.
+     * With soft wrap on there is no horizontal window, so nothing changes.
      */
     fun relayoutIfWindowChanged() {
         if (layout.softWrapEnabled) return
@@ -149,11 +140,11 @@ internal class EditorLayoutController(
 
     /**
      * Fetches the rows around [anchorRow] (one more screen on each side) and lays out
-     * their segments (T-0014, T-0034).
+     * their segments.
      *
      * With soft wrap on, the line range is derived from the Rust row index
      * (`lineAtVisualRow`), so a 10 MB single-line document still fetches about three
-     * screens of lines (ADR-0003 §6) and a deep segment starts at its checkpoint.
+     * screens of lines and a deep segment starts at its checkpoint.
      */
     fun loadViewport(
         rows: Int,
@@ -199,12 +190,11 @@ internal class EditorLayoutController(
     }
 
     /**
-     * Lays out the loaded window into rows (T-0014, T-0034).
+     * Lays out the loaded window into rows.
      *
-     * With soft wrap off, a row is a whole logical line measured with the horizontal
-     * window (unchanged from T-0014). With it on, a row is one wrapped segment measured
-     * against the text area width; segments start at the nearest checkpoint, so a very
-     * long line never scans from its start (ADR-0003 §7).
+     * With soft wrap off, a row is a whole logical line measured with the horizontal window.
+     * With it on, a row is one wrapped segment measured against the text area width;
+     * segments start at the nearest checkpoint, so a very long line never scans from its start.
      */
     fun layoutAllRows(
         viewport: EditorViewportSnapshot,
@@ -304,7 +294,7 @@ internal class EditorLayoutController(
         return base to segments
     }
 
-    /** Index of the wrapped segment of [line] that shows [utf16] (ADR-0003 §7). */
+    /** Index of the wrapped segment of [line] that shows [utf16]. */
     fun segmentOf(
         line: EditorLineSlice,
         utf16: Int,
@@ -402,7 +392,7 @@ internal class EditorLayoutController(
 
     /**
      * Stores the caret rectangle and composing underlines of the last viewport, then
-     * reports the snapshot so the view can refresh the selection (Q-T76-4).
+     * reports the snapshot so the view can refresh the selection.
      */
     fun updateCaretGeometry() {
         val snapshot = layout.viewportSnapshot ?: return
@@ -417,8 +407,8 @@ internal class EditorLayoutController(
      * A layout depends on the width (the x window it was measured against), not on the
      * height; only a width change invalidates every entry. The IME opening or closing
      * (adjustResize) changes the height alone, so the cache survives it and only the row
-     * count / capacity is recomputed (T-0014). The gutter and the viewport follow in
-     * [EditorScrollController.onViewSizeChanged] (Q-T79-3).
+     * count / capacity is recomputed. The gutter and the viewport follow in
+     * [EditorScrollController.onViewSizeChanged].
      */
     fun applyViewSize(
         rows: Int,
@@ -466,8 +456,8 @@ internal class EditorLayoutController(
     /**
      * Layout of the row that starts [lineIndex].
      *
-     * With soft wrap off this is the whole (possibly truncated) line, exactly as before
-     * T-0034; with it on it is segment 0, which is what a line-level query wants.
+     * With soft wrap off this is the whole (possibly truncated) line, exactly as before;
+     * with it on it is segment 0, which is what a line-level query wants.
      */
     fun layoutAt(lineIndex: Int): LaidOutLine? = rowForLine(lineIndex)?.layout
 

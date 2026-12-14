@@ -14,15 +14,12 @@ import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.state.PersistedSettings
 
 /**
- * The editor settings page (Q-T49-7).
+ * The editor settings page.
  *
- * The page is bound to the **global** layer (ADR-0008 §2): [settings] is never the
- * effective value of the active tab. When [hasSessionOverrides] is true, the page
- * shows the temporary-change hint but still edits the global values.
+ * The page is bound to the **global** layer: [settings] is never the
+ * effective value of the active tab.
  *
  * @param settings global values from `SettingsRepository.settings`.
- * @param hasSessionOverrides whether the active tab overrides at least one key; the
- *   hint is informational in T-0049 (clearing belongs to T-0066).
  * @param onFontSizeStep one step of the font-size stepper (+1 / -1); the view model
  *   applies it to the stored global value so fast taps cannot drop a step.
  * @param onLineNumbersChange global line-number visibility.
@@ -34,7 +31,6 @@ import com.hbcao.rcode.state.PersistedSettings
 @Composable
 fun EditorSettingsScreen(
     settings: PersistedSettings,
-    hasSessionOverrides: Boolean,
     onBack: () -> Unit,
     onFontSizeStep: (Int) -> Unit,
     onLineNumbersChange: (Boolean) -> Unit,
@@ -43,19 +39,6 @@ fun EditorSettingsScreen(
     onSoftTabsChange: (Boolean) -> Unit,
 ) {
     SettingsScaffold(title = stringResource(R.string.settings_editor_title), onBack = onBack) {
-        if (hasSessionOverrides) {
-            Text(
-                text = stringResource(R.string.settings_temporary_overrides),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = SETTINGS_ROW_VERTICAL_PADDING)
-                        .testTag(SETTINGS_TEMPORARY_OVERRIDES_TAG),
-            )
-        }
-
         SettingsSectionHeader(stringResource(R.string.settings_group_text_layout))
         SettingsValueRow(
             title = stringResource(R.string.settings_font),

@@ -106,10 +106,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Q-T15-3: how long to wait for the IME to finish hiding before opening the menu anyway. */
+/** How long to wait for the IME to finish hiding before opening the menu anyway. */
 const val IME_HIDE_TIMEOUT_MILLIS = 400L
 
-/** Q-T15-3: polling interval while waiting for the IME to hide. */
+/** Polling interval while waiting for the IME to hide. */
 const val IME_HIDE_POLL_MILLIS = 16L
 
 /**
@@ -117,50 +117,49 @@ const val IME_HIDE_POLL_MILLIS = 16L
  *
  * The document session lives in [MainViewModel] so it survives rotation; the custom
  * [EditorView] only owns rendering state and is re-created from the Rust session. The
- * SAF picker entry point, the document title and the open-flow prompts live here
- * (T-0012).
+ * SAF picker entry point, the document title and the open-flow prompts live here.
  *
- * @param onExit closes the screen; T-0062 wires the "Exit" menu item to
- *   `MainActivity.finish()`. The default keeps the existing Compose tests unchanged.
+ * @param onExit closes the screen; wires the "Exit" menu item to `MainActivity.finish()`.
+ *   The default keeps the existing Compose tests unchanged.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     viewModel: MainViewModel,
     onExit: () -> Unit = {},
-    /** T-0049: opens the settings overlay; the editor stays composed underneath. */
+    /** Opens the settings overlay; the editor stays composed underneath. */
     onOpenSettings: () -> Unit = {},
 ) {
     val documentState by viewModel.documentState.collectAsStateWithLifecycle()
     val openRequest by viewModel.openRequest.collectAsStateWithLifecycle()
     val openError by viewModel.openError.collectAsStateWithLifecycle()
     val saveRequest by viewModel.saveRequest.collectAsStateWithLifecycle()
-    // T-0069: the persistent banner of a restored-but-unreadable tab and its picker.
+    // The persistent banner of a restored-but-unreadable tab and its picker.
     val unavailableDocument by viewModel.unavailableDocument.collectAsStateWithLifecycle()
     val relinkRequest by viewModel.relinkRequest.collectAsStateWithLifecycle()
     val saveOutcome by viewModel.saveOutcome.collectAsStateWithLifecycle()
     val draftRecovery by viewModel.draftRecovery.collectAsStateWithLifecycle()
     val recoveryOutcome by viewModel.recoveryOutcome.collectAsStateWithLifecycle()
     val dirty by viewModel.dirty.collectAsStateWithLifecycle()
-    // T-0020: changes when the background worker cached spans for the current version.
+    // Changes when the background worker cached spans for the current version.
     val highlightVersion by viewModel.highlightVersion.collectAsStateWithLifecycle()
     val actionBarState by viewModel.actionBarState.collectAsStateWithLifecycle()
     val hardwareModifiers by viewModel.hardwareModifiers.collectAsStateWithLifecycle()
     val hardwareAction by viewModel.hardwareAction.collectAsStateWithLifecycle()
     val editHistoryState by viewModel.editHistoryState.collectAsStateWithLifecycle()
     val editorViewSettings by viewModel.editorViewSettings.collectAsStateWithLifecycle()
-    // T-0038: the tab strip, the dirty-close dialog and the 200 MiB soft hint.
+    // The tab strip, the dirty-close dialog and the 200 MiB soft hint.
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val closeRequest by viewModel.closeRequest.collectAsStateWithLifecycle()
     val memoryPressure by viewModel.memoryPressure.collectAsStateWithLifecycle()
-    // T-0050: the palette of the active theme; `EditorView.setColors` applies it.
+    // The palette of the active theme; `EditorView.setColors` applies it.
     val editorColors = LocalEditorColors.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val isSaving = saveRequest is SaveRequest.Saving
-    // Q-T38-6: a pending close dialog or a save freezes activation, closing and "+".
+    // A pending close dialog or a save freezes activation, closing and "+".
     val tabStripEnabled = closeRequest == null && saveRequest == null
     val openDocumentLauncher =
         rememberLauncherForActivityResult(OpenDocumentWithWriteAccess()) { uri ->
@@ -168,10 +167,10 @@ fun MainScreen(
         }
     val saveAsLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SAVE_MIME_TYPE)) { uri ->
-            // Q-T13-4: a cancelled picker leaves the document untouched.
+            // A cancelled picker leaves the document untouched.
             if (uri != null) viewModel.saveAs(uri.toDocumentKey()) else viewModel.cancelSave()
         }
-    // T-0069: the banner's "pick the file again" re-reads the chosen file into the same
+    // The banner's "pick the file again" re-reads the chosen file into the same
     // tab; a cancelled picker only drops the request.
     val relinkLauncher =
         rememberLauncherForActivityResult(OpenDocumentWithWriteAccess()) { uri ->
@@ -223,7 +222,7 @@ fun MainScreen(
         viewModel.dismissOpenError()
     }
 
-    // T-0023: the recovery result is one-shot as well; a rotation must not re-show it.
+    // The recovery result is one-shot as well; a rotation must not re-show it.
     LaunchedEffect(recoveryOutcome) {
         val message = recoveryMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
@@ -254,7 +253,7 @@ fun MainScreen(
         saveAsLauncher.launch(suggestedSaveName)
     }
 
-    // T-0069: same one-shot rule for the relink picker.
+    // Same one-shot rule for the relink picker.
     var launchedRelinkId by rememberSaveable { mutableStateOf(0L) }
     LaunchedEffect(relinkRequest) {
         val request = relinkRequest ?: return@LaunchedEffect
@@ -263,10 +262,10 @@ fun MainScreen(
         relinkLauncher.launch(ANY_MIME_TYPE)
     }
 
-    // T-0028: the bottom bar drives the editor through the current view instance.
+    // The bottom bar drives the editor through the current view instance.
     // A plain holder (not snapshot state) is enough: callbacks read it on click only.
     val editorHolder = remember { EditorViewHolder() }
-    // T-0038: the view model drives the tab hand-over through the live view; drop the
+    // The view model drives the tab hand-over through the live view; drop the
     // handle when the `AndroidView` leaves the composition so no destroyed view leaks.
     DisposableEffect(viewModel) {
         onDispose { editorHolder.view?.let(viewModel::detachEditorViewport) }
@@ -275,13 +274,13 @@ fun MainScreen(
     val moveHorizontal: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretHorizontalBarAction(delta) }
     val moveVertical: (Int) -> Unit = { delta -> editorHolder.view?.moveCaretVerticalBarAction(delta) }
     val insertText: (String) -> Unit = { text -> editorHolder.view?.insertTextBarAction(text) }
-    // T-0064: the bar asks the view for the current Tab text, so soft tabs / width
+    // The bar asks the view for the current Tab text, so soft tabs / width
     // have one implementation shared with the hardware Tab key.
     val insertTab: () -> Unit = { editorHolder.view?.insertTabBarAction() }
     val undo: () -> Unit = { editorHolder.view?.undoBarAction() }
     val redo: () -> Unit = { editorHolder.view?.redoBarAction() }
 
-    // T-0062: the named new-file dialog keeps its text across a rotation; an empty
+    // The named new-file dialog keeps its text across a rotation; an empty
     // name is never confirmed, so the field cannot create a blank-named tab.
     var showNewFileDialog by rememberSaveable { mutableStateOf(false) }
     var newFileName by rememberSaveable { mutableStateOf("") }
@@ -305,7 +304,7 @@ fun MainScreen(
     }
 
     Scaffold(
-        // T-0050: Material's default snackbar uses `inverseSurface`, which is light in
+        // Material's default snackbar uses `inverseSurface`, which is light in
         // the dark theme. Follow the active scheme instead, so the dark theme shows a
         // dark snackbar (and keep the action/dismiss tint readable on it).
         snackbarHost = {
@@ -371,8 +370,8 @@ fun MainScreen(
                             onSaveAs = viewModel::saveAsNewDocument,
                             openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
                             onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
-                            // Q-T62-4: the same freeze as the strip; closing the active
-                            // tab goes through the T-0038 state machine unchanged.
+                            // The same freeze as the strip; closing the active
+                            // tab goes through the state machine unchanged.
                             closeEnabled = tabStripEnabled,
                             onCloseFile = { viewModel.requestCloseTab(activeTabId) },
                             onExit = onExit,
@@ -383,7 +382,7 @@ fun MainScreen(
                     windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
                 )
 
-                // T-0038 / Q-T38-1: the strip is always visible below the app bar and
+                // Tthe strip is always visible below the app bar and
                 // above the editor; it is part of the top bar, so `innerPadding` keeps
                 // the editor content out from under it.
                 TabStrip(
@@ -393,7 +392,7 @@ fun MainScreen(
                     onSelect = viewModel::requestActivateTab,
                     onClose = viewModel::requestCloseTab,
                 )
-                // T-0069: a restored tab whose file is unreachable keeps a persistent
+                // A restored tab whose file is unreachable keeps a persistent
                 // banner. It lives in the top bar (pure Compose, like the tab strip) so
                 // the `AndroidView` of the editor can never be drawn over it.
                 unavailableDocument?.let { unavailable ->
@@ -452,33 +451,33 @@ fun MainScreen(
                     onEditorInteraction = viewModel::onEditorInteraction,
                     onHardwareModifiersChanged = viewModel::onHardwareModifiersChanged,
                     onHardwareActionChanged = viewModel::onHardwareActionChanged,
-                    // T-0034: the view owns the font metrics; the view model rebuilds the
-                    // Rust row index off the UI thread (ADR-0003 §5).
+                    // The view owns the font metrics; the view model rebuilds the
+                    // Rust row index off the UI thread.
                     onWrapColumnsRequested = viewModel::requestWrapColumns,
                 ).also { view ->
                     editorHolder.view = view
-                    // T-0038: bind to the active tab and restore its viewport; a switch
+                    // Bind to the active tab and restore its viewport; a switch
                     // later goes through `requestActivateTab`.
                     viewModel.attachEditorViewport(view)
                 }
             },
             update = { view ->
-                // T-0050: switching light/dark repaints in place; the view keeps its
+                // Switching light/dark repaints in place; the view keeps its
                 // document, selection, viewport and IME state.
                 view.setColors(editorColors)
-                // T-0038: the session/document binding happens in `attachEditorViewport`
+                // The session/document binding happens in `attachEditorViewport`
                 // and on a tab switch, never per recomposition (that would reset the
                 // restored viewport).
                 if (editorHolder.view !== view) {
                     editorHolder.view = view
                     viewModel.attachEditorViewport(view)
                 }
-                // T-0020: rebuild the row runs without re-laying out the text; a no-op
+                // Rebuild the row runs without re-laying out the text; a no-op
                 // until the worker reports a completed pass for the loaded version.
                 view.applyHighlightedVersion(highlightVersion)
                 // Idempotent: the view records the anchor only when Shift turns on.
                 view.setShiftSelecting(actionBarState.shiftActive)
-                // T-0021: font size and line numbers, applied only when they changed.
+                // Font size and line numbers, applied only when they changed.
                 view.applySettings(editorViewSettings)
             },
             modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -603,16 +602,16 @@ private class OpenDocumentWithWriteAccess : ActivityResultContracts.OpenDocument
     ): Intent = super.createIntent(context, input).addFlags(GRANT_FLAGS)
 
     private companion object {
-        // Q-T12-2: without this the app can read the file but never save into it.
+        // Without this the app can read the file but never save into it.
         val GRANT_FLAGS =
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
 
-/** Q-T12-1: no MIME filter; the Rust UTF-8 check rejects non-text documents with a message. */
+/** No MIME filter; the Rust UTF-8 check rejects non-text documents with a message. */
 private val ANY_MIME_TYPE = arrayOf("*/*")
 
-/** Q-T13-4: `CreateDocument` keeps the extension the user types in the suggested name. */
+/** `CreateDocument` keeps the extension the user types in the suggested name. */
 private const val SAVE_MIME_TYPE = "*/*"
 
 /** Plain text for the crash-report Save as picker. */
@@ -794,14 +793,14 @@ private fun saveOutcomeText(outcome: SaveOutcome): String? =
         is SaveOutcome.Failed -> saveFailureText(outcome.failure)
     }
 
-/** T-0023: one-shot snackbar text for the startup draft recovery. */
+/** One-shot snackbar text for the startup draft recovery. */
 @Composable
 private fun recoveryOutcomeText(outcome: RecoveryOutcome): String =
     when (outcome) {
         is RecoveryOutcome.Restored -> stringResource(R.string.editor_draft_restored)
         is RecoveryOutcome.Failed ->
             when (outcome.failure) {
-                // Q-T23-5: a corrupt draft is deleted, so the next start stays quiet.
+                // A corrupt draft is deleted, so the next start stays quiet.
                 DraftRecoveryFailure.Unreadable, DraftRecoveryFailure.InvalidPayload ->
                     stringResource(R.string.editor_draft_recovery_corrupt)
 
@@ -809,7 +808,7 @@ private fun recoveryOutcomeText(outcome: RecoveryOutcome): String =
             }
     }
 
-/** Q-T13-6: stage-level wording; exception details stay in logcat. */
+/** Stage-level wording; exception details stay in logcat. */
 @Composable
 private fun saveFailureText(failure: SaveFailure): String? =
     when (failure) {
@@ -915,32 +914,32 @@ private fun UnavailableDocumentBanner(
     }
 }
 
-/** Q-T28-5: dirty-dot geometry (range item 3). */
+/** Dirty-dot geometry (range item 3). */
 val DIRTY_DOT_SIZE_DP = 6.dp
 
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
 
-/** Gap between the name field and its error text (T-0062). */
+/** Gap between the name field and its error text. */
 private val NEW_FILE_ERROR_GAP_DP = 4.dp
 
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
 internal const val DIRTY_DOT_TAG = "dirty_dot"
 internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
 
-/** Test tags for the T-0021 settings menu (Compose UI tests). */
+/** Test tags for the settings menu (Compose UI tests). */
 internal const val EDIT_MENU_BUTTON_TAG = "editor_settings_button"
 internal const val LINE_NUMBERS_ITEM_TAG = "editor_settings_line_numbers"
 internal const val LINE_NUMBERS_CHECKBOX_TAG = "editor_settings_line_numbers_checkbox"
 
-/** T-0034 soft-wrap checkbox (disabled while the index rebuilds, Q-T34-6). */
+/** Soft-wrap checkbox (disabled while the index rebuilds). */
 internal const val SOFT_WRAP_ITEM_TAG = "editor_settings_soft_wrap"
 internal const val SOFT_WRAP_CHECKBOX_TAG = "editor_settings_soft_wrap_checkbox"
 internal const val FONT_DECREASE_TAG = "editor_settings_font_decrease"
 internal const val FONT_VALUE_TAG = "editor_settings_font_value"
 internal const val FONT_INCREASE_TAG = "editor_settings_font_increase"
 
-/** Test tags for the T-0038 dirty-close dialog and the memory hint (Compose UI tests). */
+/** Test tags for the dirty-close dialog and the memory hint. */
 internal const val DOCUMENT_TITLE_TAG = "document_title"
 internal const val TABS_CLOSE_SAVE_TAG = "tabs_close_save"
 internal const val TABS_CLOSE_DISCARD_TAG = "tabs_close_discard"
@@ -948,11 +947,11 @@ internal const val TABS_CLOSE_CANCEL_TAG = "tabs_close_cancel"
 internal const val TABS_MEMORY_CONTINUE_TAG = "tabs_memory_continue"
 internal const val TABS_MEMORY_MANAGE_TAG = "tabs_memory_manage"
 
-/** T-0069: the banner's "pick the file again" action (Compose UI tests). */
+/** The banner's "pick the file again" action (Compose UI tests). */
 internal const val UNAVAILABLE_RELINK_TAG = "unavailable_relink"
 
 /**
- * Save / Discard / Cancel dialog for a dirty tab (T-0038, ADR-0005 §2, Q-T38-6).
+ * Save / Discard / Cancel dialog for a dirty tab.
  *
  * Dismissing it (outside tap or back) means Cancel, so no state can leak: the tab
  * keeps its text, its draft and the active selection.
@@ -999,7 +998,7 @@ private fun CloseDirtyTabDialog(
 }
 
 /**
- * T-0062: name dialog of the menu's "New file" (ADR-0005 §8, Q-T62-2).
+ * Name dialog of the menu's "New file".
  *
  * Creating a tab here only gives it a name; no SAF document is created and the tab
  * keeps `documentKey == null` until it is saved. The confirm button stays disabled
@@ -1067,7 +1066,7 @@ private fun NewFileDialog(
 }
 
 /**
- * 200 MiB soft hint and its "manage tabs" sheet (ADR-0005 §6, Q-T38-4).
+ * 200 MiB soft hint and its "manage tabs" sheet.
  *
  * The hint appears once per crossing of the threshold; "Continue" only closes it and
  * does not reset the hysteresis, so it comes back only after the total drops below

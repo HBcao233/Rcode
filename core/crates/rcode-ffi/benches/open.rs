@@ -3,7 +3,7 @@
 //! The text is generated in memory from a fixed seed and has the same shape as
 //! the `rcode-fs` and `rcode-buffer` benchmarks (about 70 % ASCII, 25 % CJK,
 //! 5 % emoji, lines of 60–100 bytes), so the numbers can be compared with
-//! T-0009's `decode` (45.4 ms) and T-0007's `TextBuffer::from_str` (23.9 ms).
+//! `decode` (45.4 ms) and `TextBuffer::from_str` (23.9 ms).
 //! See `.agents/skills/perf-benchmark/SKILL.md` for the reporting template.
 //!
 //! `open` takes `Vec<u8>`, so every iteration also copies the input to hand the

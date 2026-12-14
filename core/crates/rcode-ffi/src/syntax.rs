@@ -1,4 +1,4 @@
-//! FFI types for syntax highlighting (T-0020).
+//! FFI types for syntax highlighting.
 //!
 //! The highlighting engine itself lives in `rcode-syntax`; this module only
 //! mirrors the frozen [`Category`] vocabulary and the language set across the
@@ -7,8 +7,7 @@
 //!
 //! Units: every byte offset is a **UTF-8 byte offset relative to the start of
 //! the document**, the same unit as the rest of the editing session. Ranges are
-//! half-open (`start_byte < end_byte`). Colours and fonts stay in Kotlin
-//! (ADR-0004 §3).
+//! half-open (`start_byte < end_byte`). Colours and fonts stay in Kotlin.
 //!
 //! [`EditorSession::refresh_highlight`]: crate::EditorSession::refresh_highlight
 //! [`EditorSession::viewport`]: crate::EditorSession::viewport
@@ -69,7 +68,7 @@ impl From<SyntaxLanguage> for Language {
 
 /// What to paint a [`HighlightSpan`] as.
 ///
-/// One-to-one with the frozen 18-value [`rcode_syntax::Category`] (ADR-0004 §3).
+/// One-to-one with the frozen 18-value [`rcode_syntax::Category`].
 /// The variant set may only grow; Kotlin maps every variant to a theme colour
 /// with an exhaustive `when`, so adding one here is a compile error there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -165,7 +164,7 @@ impl From<&rcode_syntax::Span> for HighlightSpan {
 /// Result of [`EditorSession::refresh_highlight`](crate::EditorSession::refresh_highlight).
 ///
 /// Highlighting failures do not surface as errors: they are logged in Rust and
-/// reported through [`Self::complete`] (ADR-0004 §7). The caller retries later;
+/// reported through [`Self::complete`]. The caller retries later;
 /// opening, editing and saving are never blocked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct HighlightRefresh {
@@ -180,7 +179,7 @@ pub struct HighlightRefresh {
     /// nothing to do.
     pub complete: bool,
     /// `true` when this pass had to re-highlight the whole text after tree-sitter
-    /// produced an error tree (T-0019 D1) even though edits had been applied.
+    /// produced an error tree even though edits had been applied.
     pub fallback_full: bool,
     /// Time spent in the parse + query call, in milliseconds (logs and
     /// benchmarks only; never a UI value).

@@ -369,8 +369,8 @@ M1 欠账（并行，先跑基线）
   - 验收：`:app:testDebugUnitTest` 全绿；“缺失/损坏回退 SYSTEM”与“写入后可读回”两个语义仍有断言覆盖。
   - 分支：`chore/t86-launch-hint-tests`
 
-- [ ] **T-0087 编辑器测试债与测试配置清理（chore）**（T-0085 审查遗留）
-  - 任务单：`T-0087-editor-test-debt.md` - Review
+- [x] **T-0087 编辑器测试债与测试配置清理（chore）**（T-0085 审查遗留）
+  - 任务单：`T-0087-editor-test-debt.md` - Reviewed
   - 分支：`chore/t87-editor-test-debt`
   - 范围：`revealCaret()`/`refreshViewport(followCaret)` 的 JVM 测试与
     去重；44 个 test hook 移出 main 源集（或至少加

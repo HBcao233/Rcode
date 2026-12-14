@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JVM tests for the floating menu placement (T-0031, M1). */
+/** JVM tests for the floating menu placement. */
 class SelectionMenuGeometryTest {
     private val margin = 8f
 
@@ -114,7 +114,7 @@ class SelectionMenuGeometryTest {
         assertEquals(24f, placement.y, 0f)
     }
 
-    // region pointer-anchored placement (T-0030)
+    // region pointer-anchored placement
 
     @Test
     fun pointMenuOpensAboveThePointerCentredOnIt() {

@@ -28,9 +28,8 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Tab actions and the dirty-close state machine of [MainViewModel] (T-0038, V1–V3,
- * V6). The editor is replaced by a recording [EditorViewport], so the ADR-0005 §3
- * hand-over order is asserted without an instrumented test.
+ * Tab actions and the dirty-close state machine of [MainViewModel].
+ * The editor is replaced by a recording [EditorViewport].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTabActionsTest {
@@ -103,7 +102,7 @@ class MainViewModelTabActionsTest {
             wrapColumns: Int,
         ) {
             // The real EditorView must not touch the outgoing session here; the fake only
-            // records its position in the sequence (T-0038 hand-over ordering).
+            // records its position in the sequence.
             events += "installed"
         }
 
@@ -599,7 +598,7 @@ class MainViewModelTabActionsTest {
             assertFalse("dropping below the reset threshold clears the hint", viewModel.memoryPressure.value)
         }
 
-    // region named new tab (T-0062)
+    // region named new tab
 
     @Test
     fun `new tab with a display name keeps the name without a document key`() =
@@ -618,12 +617,12 @@ class MainViewModelTabActionsTest {
             assertNull(viewModel.documentState.value.path)
             assertFalse(viewModel.dirty.value)
             assertEquals(
-                "Q-T62-3: the extension binds the language immediately",
+                "The extension binds the language immediately",
                 SyntaxLanguage.Kotlin,
                 factory.created.last().languageHint,
             )
 
-            // Q-T62-3: the name, not the missing URI, decides the language again when
+            // The name, not the missing URI, decides the language again when
             // the tab is switched back to; clear the fake as a fresh session would be.
             val named = factory.created.last()
             named.setLanguageHint(null)
@@ -648,7 +647,7 @@ class MainViewModelTabActionsTest {
         assertEquals("a.txt", normalizeBlankTabName("  a.txt  "))
         assertEquals(255, normalizeBlankTabName("x".repeat(300)).length)
 
-        // Q-T62-2: clamping counts code points, so a surrogate pair is never split.
+        // Clamping counts code points, so a surrogate pair is never split.
         val emoji = "\uD83D\uDE00"
         val clamped = normalizeBlankTabName(emoji.repeat(300))
         assertEquals(255, clamped.codePointCount(0, clamped.length))

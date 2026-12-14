@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for the wrapped selection highlight (T-0034, V3).
+ * JVM tests for the wrapped selection highlight.
  *
  * With soft wrap a "line" of [EditorSelectionGeometry] is one *segment*, indexed by the
  * **global visual row**. The interesting regressions are (1) rows being dropped when the

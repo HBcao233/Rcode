@@ -3,7 +3,7 @@ package com.hbcao.rcode.editor
 import com.hbcao.rcode.state.EditorViewSettings
 
 /**
- * The single source of the text a Tab key press inserts (T-0064, ADR-0007 §1).
+ * The single source of the text a Tab key press inserts.
  *
  * Both the bottom-bar Tab button and a hardware `KEYCODE_TAB` go through this
  * function, so they can never disagree about the inserted text. The policy only

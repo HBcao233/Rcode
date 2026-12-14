@@ -5,7 +5,7 @@ import com.hbcao.rcode.state.EditorViewSettings
 import kotlin.math.abs
 
 /**
- * Font metrics that make two line layouts incompatible (T-0014, `editor-rendering` skill).
+ * Font metrics that make two line layouts incompatible.
  *
  * The layout cache key includes this value, so changing the typeface, size or line height
  * can never reuse geometry measured with the old font. It stays a plain data class on
@@ -54,7 +54,7 @@ internal class PaintLineMeasurer(
 }
 
 /**
- * Geometry of one line for one document version, independent of `Canvas` (T-0014).
+ * Geometry of one line for one document version, independent of `Canvas`.
  *
  * @property index zero-based line number in the document.
  * @property startByte UTF-8 byte offset of the line start in the buffer.
@@ -71,7 +71,7 @@ internal class PaintLineMeasurer(
  *   is only the measured prefix of [text].
  * @property hasTabs `true` when [text] contains tabs, so text indices and display
  *   indices differ.
- * @property tabWidth display width the `\t` replacements use (ADR-0007).
+ * @property tabWidth display width the `\t` replacements use.
  */
 internal class LaidOutLine(
     val index: Int,
@@ -98,13 +98,13 @@ internal class LaidOutLine(
     }
 
     /**
-     * UTF-16 index in [text] nearest to [x] (px from the line start; T-0015).
+     * UTF-16 index in [text] nearest to [x] (px from the line start).
      *
      * Only caret boundaries are candidates: never an index inside a surrogate pair and
      * never a position inside an expanded tab. Ties prefer the earlier index, matching
      * the midpoint rule used by tap-to-caret. For a [truncated] line only the measured
      * prefix is considered, so callers that need the rest must lay the line out with a
-     * wider window first (Q-T15-4).
+     * wider window first.
      */
     fun textIndexForX(x: Float): Int {
         val measuredUnits = xOffsets.size - 1
@@ -171,11 +171,11 @@ internal class LaidOutLine(
 }
 
 /**
- * Turns one [EditorLineSlice] into a [LaidOutLine] (T-0014).
+ * Turns one [EditorLineSlice] into a [LaidOutLine].
  *
  * Layout stops once the measured width passes [layout]'s `maxWidthPx` window, so the cost
- * of a very long line depends on the visible width instead of the line length (V6,
- * Q-T14-5). Tabs are expanded to [tabWidth] spaces (ADR-0007); every UTF-16 boundary
+ * of a very long line depends on the visible width instead of the line length.
+ * Tabs are expanded to [tabWidth] spaces; every UTF-16 boundary
  * gets an x offset so the caret and selection never re-measure the line from the start.
  *
  * The measurer is injected: production uses [PaintLineMeasurer] (one
@@ -192,7 +192,7 @@ internal class LineLayoutBuilder(
      *
      * @param maxWidthPx visible width plus a small margin; `<= 0` still measures one
      *   code point so the line is not empty.
-     * @param tabWidth display columns per `\t`, clamped to 1..8 (ADR-0007).
+     * @param tabWidth display columns per `\t`, clamped to 1..8.
      */
     fun layout(
         line: EditorLineSlice,
@@ -323,15 +323,15 @@ internal class LineLayoutBuilder(
 }
 
 /**
- * Per-document, per-version line layout cache (T-0014, `editor-rendering` skill).
+ * Per-document, per-version line layout cache.
  *
  * Key: `(documentId, version, lineIndex, fontConfig)`. Entries are never reused across
  * document versions — a miss lays the line out again — and the map evicts the least
- * recently used entry past [capacity] (`editor-rendering` Q-T14-1).
+ * recently used entry past [capacity].
  *
  * `maxWidthPx` is **not** part of the key: the editor width is fixed between size
  * changes, and the horizontal layout window only grows in 512 px buckets while the user
- * scrolls right (T-0015). `EditorView` drops the whole cache when that window bucket or
+ * scrolls right. `EditorView` drops the whole cache when that window bucket or
  * the view width changes, so an entry can never be reused with a narrower window.
  *
  * @property capacity maximum number of cached lines; `max(3 × visible rows, [MIN_ENTRIES])`

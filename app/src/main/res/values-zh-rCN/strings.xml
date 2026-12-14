@@ -162,7 +162,6 @@
     <string name="settings_indent_guides_summary">显示缩进指示线。</string>
     <string name="settings_rainbow_brackets">彩虹括号</string>
     <string name="settings_rainbow_brackets_summary">按嵌套深度为括号着色。</string>
-    <string name="settings_temporary_overrides">当前标签有来自“编辑”菜单的临时修改；此页面修改的是全局设置。</string>
     <string name="settings_theme_title">主题</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_system_summary">跟随系统的深浅色设置。</string>

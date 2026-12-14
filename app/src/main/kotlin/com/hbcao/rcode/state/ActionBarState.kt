@@ -3,12 +3,12 @@ package com.hbcao.rcode.state
 import androidx.compose.runtime.Immutable
 
 /**
- * Modifier keys shown by the bottom action bar (T-0028).
+ * Modifier keys shown by the bottom action bar.
  *
- * Ctrl and Shift are independent toggles (Q-T28-1). Pressing any other bottom-bar
- * button releases both (Q-T28-2); editor input releases only Ctrl (Q-T28-7), because
+ * Ctrl and Shift are independent toggles. Pressing any other bottom-bar
+ * button releases both; editor input releases only Ctrl, because
  * Shift keeps its anchor while the user types. Search and More keep no state: their
- * highlight lasts only while the button is pressed (Q-T28-4).
+ * highlight lasts only while the button is pressed.
  *
  * Immutable on purpose: the view model publishes a new value on every change and the
  * composables read it as ordinary state.
@@ -21,7 +21,7 @@ data class ActionBarState(
     /** Flips Ctrl and leaves Shift alone. */
     fun toggledCtrl(): ActionBarState = copy(ctrlActive = !ctrlActive)
 
-    /** Flips Shift and leaves Ctrl alone, so Ctrl+Shift can be reached (Q-T28-1). */
+    /** Flips Shift and leaves Ctrl alone, so Ctrl+Shift can be reached. */
     fun toggledShift(): ActionBarState = copy(shiftActive = !shiftActive)
 
     /** A non-modifier bottom-bar button was pressed: both modifiers are released. */

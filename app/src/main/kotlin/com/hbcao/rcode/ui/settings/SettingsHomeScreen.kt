@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.hbcao.rcode.R
 
 /**
- * T-0049: settings landing page (Q-T49-7).
+ * Settings home page.
  *
  * The editor and theme pages are functional; the remaining rows are visibly disabled
  * placeholders for later tasks (app settings, backup and `settings.toml` editing: M3,

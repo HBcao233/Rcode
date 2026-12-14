@@ -4,7 +4,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * Pure viewport math for touch scrolling (T-0015).
+ * Pure viewport math for touch scrolling.
  *
  * `EditorView` owns the pixel scroll offsets; this object only answers questions about
  * them, so the arithmetic that decides whether a fling stops at the end of the document
@@ -101,7 +101,7 @@ internal object EditorScrollGeometry {
     /**
      * Layout window for the current [scrollX], rounded up to [bucketPx].
      *
-     * T-0015 Q-T15-1: lines are laid out only as far right as the user can see. Growing
+     * lines are laid out only as far right as the user can see. Growing
      * the window in coarse buckets keeps the cache stable during a drag while still
      * bounding the measured prefix of a very long line. The returned value is clamped to
      * [maxWindowPx]; text past it is unreachable by scrolling (known limitation).

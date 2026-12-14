@@ -12,7 +12,7 @@ import java.io.OutputStream
  * [ContentResolver].
  *
  * The URI must carry both read and write permission: the saver reads the original to
- * build a backup and to verify the result. T-0012 must persist picked URIs with
+ * build a backup and to verify the result. Must persist picked URIs with
  * `FLAG_GRANT_READ_URI_PERMISSION or FLAG_GRANT_WRITE_URI_PERMISSION`
  * (`ACTION_OPEN_DOCUMENT` does not grant read access by default). With only write
  * permission the save fails before touching the file as

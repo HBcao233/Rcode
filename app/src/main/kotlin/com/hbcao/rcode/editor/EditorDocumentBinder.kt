@@ -5,13 +5,13 @@ import com.hbcao.rcode.state.EditorViewSettings
 /**
  * Document binding of one editor view: which session/document the view is bound to, the
  * full reset that a new document needs, the tab hand-over and the IME composition
- * endpoints the tab switch calls (T-0084, `backlog.md` §4.8, ADR-0005 §3).
+ * endpoints the tab switch calls.
  *
  * This is the only place that changes [session] / [documentId] and the only place that
  * resets the viewport for a new document. The reset is one list on purpose: it clears
  * every cache the appearance settings own (line layouts, gutter labels, wrap columns,
  * tab width, `scrollX` / `scrollY`) together with the selection, the fling and the
- * pointer state, which is why both were extracted in the same task (Q-T84-6).
+ * pointer state, which is why both were extracted in the same task.
  *
  * **Units**
  * - [onDocumentOpened] and [restoreScroll] take **content pixel** offsets
@@ -28,18 +28,6 @@ import com.hbcao.rcode.state.EditorViewSettings
  * during a hand-over; [onDocumentOpened] also stamps [EditorLayoutState]'s first-frame
  * timer with `System.nanoTime()`, which is timing only and starts no work. This class
  * creates no thread and never decodes or copies document text.
- *
- * **State ownership**
- * [session] and [documentId] live here and are written **only** by [rebindSession] /
- * [showDocument]; the view exposes [session] through its `EditorViewHost`
- * implementation and the layout controller reads [documentId] through a lambda
- * (Q-T84-1). This is also the only writer of [EditorInputState.inputHandler]: a session
- * swap replaces it together with [session], after committing the old composition
- * (ADR-0005 §3). Everything else here is a reset of state owned by the other
- * controllers — the layout fields, the gutter labels, the wrap/Tab settings, the
- * selection, the handles, the drag, the Shift anchor and the pointer wheel/button are
- * cleared, never re-created. The holder objects themselves are injected and never
- * replaced, and [EditorViewHost.session] is never cached.
  *
  * **Boundaries**
  * This file must not import `android.view.View` (or the view class) and must not touch
@@ -60,20 +48,20 @@ internal class EditorDocumentBinder(
     private val clipboard: EditorClipboardController,
     initialSession: EditorSessionApi,
 ) {
-    /** Editing session of the active tab; written only by [rebindSession] (T-0075, Q-T75-3). */
+    /** Editing session of the active tab; written only by [rebindSession]. */
     internal var session: EditorSessionApi = initialSession
 
-    /** Document shown by the view; a change resets the viewport (T-0012). */
+    /** Document shown by the view; a change resets the viewport. */
     internal var documentId: Long = 0
 
     /**
-     * Resets rendering and the IME after the session replaced its document (T-0012).
+     * Resets rendering and the IME after the session replaced its document.
      *
      * The composing range, the surrounding-text context and the selection all become
-     * stale when `open` swaps the text, hence `restartInput` (Q-T12-6).
+     * stale when `open` swaps the text, hence `restartInput`.
      *
      * [restoreScrollX] / [restoreScrollY] are the pixel offsets of the document being
-     * shown (T-0038, ADR-0005 §3): the viewport is loaded around them, clamped to the
+     * shown: the viewport is loaded around them, clamped to the
      * new content, and the caret is deliberately **not** revealed, so the restored
      * position wins over "scroll to the caret".
      */
@@ -107,9 +95,9 @@ internal class EditorDocumentBinder(
         layout.visualRowCount = 1
         layout.requestedWrapColumns = -1
         layout.layoutCache.invalidateAll()
-        // The gutter labels belong to the previous document's line numbers (T-0021).
+        // The gutter labels belong to the previous document's line numbers.
         paint.lineNumberLabels.clear()
-        // A banked wheel fraction belongs to the previous document/font (T-0030).
+        // A banked wheel fraction belongs to the previous document/font.
         pointer.mouseWheel.reset()
         pointer.mouseButton = MouseInput.Button.NONE
         // The old anchor points into the previous document; a new one starts at 0
@@ -125,9 +113,9 @@ internal class EditorDocumentBinder(
 
     /**
      * Points the view at the document identified by [documentId], resetting the
-     * viewport and the layout cache when it differs from the previous one (T-0012).
+     * viewport and the layout cache when it differs from the previous one.
      *
-     * A save-as keeps the same id (T-0013): the text did not change, so both the
+     * A save-as keeps the same id: the text did not change, so both the
      * viewport and the cached layouts stay valid.
      */
     fun showDocument(documentId: Long) {
@@ -137,9 +125,9 @@ internal class EditorDocumentBinder(
     }
 
     /**
-     * Rebinds the view to [newSession] and document [documentId] (T-0037, ADR-0005 §3).
+     * Rebinds the view to [newSession] and document [documentId].
      *
-     * Full hand-over (T-0038): finishes the old composition, drops the selection,
+     * Full hand-over: finishes the old composition, drops the selection,
      * handles, menu, fling and layout cache, swaps the session and creates a fresh input
      * handler, restores the `scrollX` / `scrollY` saved for the target tab clamped to
      * its content, and asks the IME to query the new session **after** the restore.
@@ -170,7 +158,7 @@ internal class EditorDocumentBinder(
     }
 
     /**
-     * Applies the visual-index state of the session about to be bound (T-0064).
+     * Applies the visual-index state of the session about to be bound.
      *
      * `MainViewModel` calls this immediately before [rebindSession], so the tab's first
      * frame uses the width its Rust index was built with even when the settings flow
@@ -197,7 +185,7 @@ internal class EditorDocumentBinder(
     fun isComposing(): Boolean = input.inputHandler.isComposing
 
     /**
-     * Commits the pending composition on the bound session (ADR-0005 §3 step 1).
+     * Commits the pending composition on the bound session.
      *
      * The composition text is already in the buffer; this only closes the undo group
      * so the switch does not leave the old session with an open group.
@@ -222,7 +210,7 @@ internal class EditorDocumentBinder(
         host.invalidate()
     }
 
-    /** Current pixel scroll offsets, `x to y` (ADR-0005 §3 step 2). */
+    /** Current pixel scroll offsets, `x to y`. */
     fun scrollOffsets(): Pair<Float, Float> = scroll.scrollOffsets()
 
     /**

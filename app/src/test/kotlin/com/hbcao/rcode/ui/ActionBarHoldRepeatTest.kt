@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * T-0033: the confirmed hold parameters (Q-T33-4) and their step schedule.
+ * The confirmed hold parameters and their step schedule.
  *
  * The repeat loop itself waits on pointer events, so H7/H8 are verified by the
  * instrumented tests; this keeps the timing constants from drifting.

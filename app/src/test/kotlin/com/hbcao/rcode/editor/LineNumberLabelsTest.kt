@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-0021 U10: the line-number strings are cached by first line, rows, version and size. */
+/** The line-number strings are cached by first line, rows, version and size. */
 class LineNumberLabelsTest {
     private val labels = LineNumberLabels()
 

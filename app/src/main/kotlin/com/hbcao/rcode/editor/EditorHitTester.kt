@@ -1,46 +1,41 @@
 package com.hbcao.rcode.editor
 
 /**
- * Screen point → UTF-8 byte offset: the hit-testing chain shared by every input path
- * (T-0078, `backlog.md` §4.8).
+ * Screen point → UTF-8 byte offset: the hit-testing chain shared by every input path.
  *
  * The touch tap, the mouse press, the right click and the selection drag all ask the
  * same two questions: which row is under the finger, and which character of that row is
  * nearest to its x. [byteOffsetAt] answers both for a click, [byteForDrag] for an active
  * drag (a handle drag resolves its line from the grabbed handle instead of the finger).
  * The view keeps only the selection side effects (`placeCaretOrExtend`, menus, IME
- * updates), which move to T-0080.
+ * updates).
  *
- * **Units**
+ * # Units
+ *
  * - [byteOffsetAt], [byteAtRow] and [byteForDrag] take **screen** coordinates: `x` and
  *   `y` are raw device pixels that have *not* had `scrollX` / `scrollY` or
  *   `paddingTopPx` subtracted. The subtraction happens inside, per call.
  * - They return a UTF-8 byte offset in document coordinates (the unit of
  *   [EditorSessionApi.moveCursor]). The UTF-16 indices used to measure a row never
  *   cross a function boundary.
- * - Rows are visual rows: with soft wrap on, one logical line occupies several rows
- *   (T-0034).
+ * - Rows are visual rows: with soft wrap on, one logical line occupies several rows.
  *
- * **Threading**
+ * # Threading
+ *
  * Main thread only. [EditorViewHost] members and the [EditorViewHost.session] FFI are
  * synchronous and not thread-safe, and Android text measurement is main-thread
  * work too.
  *
- * **State ownership**
- * [EditorPaintState], [EditorLayoutState], [EditorSelectionInteractionState] and
- * [EditorLayoutController] are created by the view and injected here. This class only
- * reads them; it never creates, replaces or re-lays them out — scrolling belongs to
- * T-0079 and the layout cache to [EditorLayoutController] (`geometry` is only used
- * through side-effect-free queries: `textOriginX`, `rowCount`, `rowAt`, `layoutAt`,
- * `sliceForLine`, `segmentsFrom`, `segmentLayout`). [EditorViewHost.session] is read on
- * each use, never cached, because a tab switch replaces it.
+ * # Boundaries
  *
- * **Boundaries**
- * This file must not import `android.view.View` and must not refer to the editor view
- * class. The chain is allowed exactly two FFI calls, both inherited unchanged from the
- * pre-T-0078 code and both only when the point lands on a row that is not loaded:
- * `lineAtVisualRow` in [byteAtRow] (soft wrap on) and the `viewport` fallback inside
- * [EditorLayoutController.sliceForLine]. Hitting a loaded row performs zero FFI.
+ * - This file must not import `android.view.View` and must not refer to the editor view
+ *   class.
+ * - The chain is allowed exactly two FFI calls, both only when the point
+ *   lands on a row that is not loaded:
+ *   - `lineAtVisualRow` in [byteAtRow] (soft wrap on)
+ *   - the `viewport` fallback inside [EditorLayoutController.sliceForLine].
+ *
+ * Hitting a loaded row performs zero FFI.
  */
 internal class EditorHitTester(
     private val host: EditorViewHost,
@@ -61,7 +56,7 @@ internal class EditorHitTester(
         y: Float,
     ): Int? {
         if (host.widthPx <= 0 || host.heightPx <= 0) return null
-        // Q-T21-2: the gutter is decoration; a touch there never hits the text.
+        // the gutter is decoration; a touch there never hits the text.
         if (x < geometry.textOriginX()) return null
         val contentY = y + layout.scrollY - host.paddingTopPx
         if (contentY > geometry.rowCount() * paint.lineHeight) {
@@ -73,7 +68,7 @@ internal class EditorHitTester(
     }
 
     /**
-     * UTF-8 byte offset of the character at screen x in [row] (T-0034 §7).
+     * UTF-8 byte offset of the character at screen x in [row].
      *
      * A row that is not loaded is resolved on demand (one FFI call): dropping the hit
      * would leave the tap silently dead, which reads as "the caret does not go there".
@@ -98,7 +93,7 @@ internal class EditorHitTester(
         return EditorHitTest.byteOffsetFor(layoutForTap(slice, lineX), lineX)
     }
 
-    /** UTF-8 byte offset of the character at screen x inside [entry] (T-0034 §7). */
+    /** UTF-8 byte offset of the character at screen x inside [entry]. */
     private fun byteInRow(
         entry: SegmentRow,
         x: Float,
@@ -110,7 +105,7 @@ internal class EditorHitTester(
 
     /**
      * Layout used for a tap. A line that was truncated by the scroll window is measured
-     * once with a window that reaches the tap (Q-T15-4); the result is not cached.
+     * once with a window that reaches the tap; the result is not cached.
      */
     private fun layoutForTap(
         slice: EditorLineSlice,

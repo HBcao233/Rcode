@@ -56,50 +56,49 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Owns the editing session and the "open file" / "save" flows (T-0012, T-0013).
+ * Owns the editing session and the "open file" / "save" flows.
  *
  * Text itself stays in Rust; this view model keeps only the document handle
  * (`uri` + display name + [SavableDocument]) and the version the text had when it was
- * loaded or last saved, which is how `dirty` is derived (`architecture.md` §3.1,
- * Q-T12-4).
+ * loaded or last saved, which is how `dirty` is derived.
  */
 class MainViewModel(
     private val bridge: CoreBridge,
-    /** Creates the Rust session of a new tab (ADR-0005 §1); fake in JVM tests. */
+    /** Creates the Rust session of a new tab; fake in JVM tests. */
     private val sessionFactory: EditorSessionFactory,
     private val documentIo: DocumentIo,
-    /** Save transaction (T-0013); [com.hbcao.rcode.platform.document.AtomicDocumentSaver] in production. */
+    /** Save transaction; [com.hbcao.rcode.platform.document.AtomicDocumentSaver] in production. */
     private val documentSaver: DocumentSaver,
     private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** Files larger than this ask for confirmation before opening (Q6). */
     private val largeFileThresholdBytes: Long = LARGE_FILE_THRESHOLD_BYTES,
-    /** ADR-0005 §6 soft hint threshold over all tabs; overridable for JVM tests. */
+    /** Soft hint threshold over all tabs; overridable for JVM tests. */
     private val memoryPressureThresholdBytes: Long = MemoryPressureController.DEFAULT_THRESHOLD_BYTES,
-    /** ADR-0005 §6 hysteresis reset; overridable for JVM tests. */
+    /** Hysteresis reset; overridable for JVM tests. */
     private val memoryPressureResetBytes: Long = MemoryPressureController.DEFAULT_RESET_BYTES,
     /** Receives open timings and failures for logcat; never shown to the user. */
     private val logger: (String, Throwable?) -> Unit = { _, _ -> },
     /**
-     * Application-private draft storage (T-0022); `null` disables draft autosave, as
+     * Application-private draft storage; `null` disables draft autosave, as
      * in most JVM tests. The production activity passes a `FileDraftStore`.
      */
     private val draftStore: DraftStore? = null,
     /**
-     * Application-private tab set of the previous process (T-0039); `null` disables the
+     * Application-private tab set of the previous process; `null` disables the
      * snapshot, as in most JVM tests. The production activity passes a
      * `FileSessionSnapshotStore`.
      */
     private val snapshotStore: SessionSnapshotStore? = null,
     /**
-     * Persisted settings (T-0048). T-0049 reads the whole global layer and merges it
+     * Persisted settings. Reads the whole global layer and merges it
      * with the active tab's in-memory overrides; the editor still never calls a setter,
      * only the settings page does. `null` keeps the in-memory defaults, which is what
      * most JVM tests use.
      */
     private val settingsRepository: SettingsRepository? = null,
     /**
-     * Synchronous mirror of `theme_mode` for the first frame (T-0050). `null` in most
+     * Synchronous mirror of `theme_mode` for the first frame. `null` in most
      * JVM tests; the activity injects a file-backed hint so a dark setting does not
      * flash the light palette before DataStore emits.
      */
@@ -111,7 +110,7 @@ class MainViewModel(
      */
     initialThemeMode: ThemeMode = ThemeMode.DEFAULT,
 ) : ViewModel() {
-    /** Tabs in display order and the active one (ADR-0005 §1); T-0038 renders them. */
+    /** Tabs in display order and the active one. */
     private val documentHost = DocumentSessionHost(sessionFactory, logger = logger)
 
     /** Immutable tab snapshots for the (future) tab strip. */
@@ -126,7 +125,7 @@ class MainViewModel(
     /** Session of the active tab; survives configuration changes with this ViewModel. */
     val editorSession: EditorSessionApi get() = activeDocument.session
 
-    /** Coalesced session-snapshot writes (T-0039); `null` when no store was injected. */
+    /** Coalesced session-snapshot writes; `null` when no store was injected. */
     private val snapshotWriter =
         snapshotStore?.let { store ->
             SessionSnapshotWriter(store = store, scope = viewModelScope, ioDispatcher = ioDispatcher, logger = logger)
@@ -147,7 +146,7 @@ class MainViewModel(
     val openError: StateFlow<OpenFailure?> = _openError.asStateFlow()
 
     /**
-     * Restored tabs whose file could not be read (T-0069), keyed by tab id.
+     * Restored tabs whose file could not be read, keyed by tab id.
      *
      * The map is the single source of truth: the published banner is derived from it and
      * the active tab, so a write while the tab is active is always visible.
@@ -170,10 +169,10 @@ class MainViewModel(
     private val _saveOutcome = MutableStateFlow<SaveOutcome?>(null)
     val saveOutcome: StateFlow<SaveOutcome?> = _saveOutcome.asStateFlow()
 
-    /** `true` while a save transaction runs; open/save-as entries are ignored meanwhile (Q-T13-7). */
+    /** `true` while a save transaction runs; open/save-as entries are ignored meanwhile. */
     val isSaving: Boolean get() = _saveRequest.value is SaveRequest.Saving
 
-    /** Startup draft recovery (T-0023): non-idle only while the newest draft is restored. */
+    /** Startup draft recovery: non-idle only while the newest draft is restored. */
     private val _draftRecovery = MutableStateFlow<DraftRecoveryState>(DraftRecoveryState.Idle)
     val draftRecovery: StateFlow<DraftRecoveryState> = _draftRecovery.asStateFlow()
 
@@ -181,20 +180,20 @@ class MainViewModel(
     private val _recoveryOutcome = MutableStateFlow<RecoveryOutcome?>(null)
     val recoveryOutcome: StateFlow<RecoveryOutcome?> = _recoveryOutcome.asStateFlow()
 
-    /** `session.version() != lastSavedVersion`: unsaved edits (Q-T12-4, Q-T13-5). */
+    /** `session.version() != lastSavedVersion`: unsaved edits. */
     private val _dirty = MutableStateFlow(false)
     val dirty: StateFlow<Boolean> = _dirty.asStateFlow()
 
-    /** Ctrl / Shift toggles of the bottom action bar (T-0028, Q-T28-1). */
+    /** Ctrl / Shift toggles of the bottom action bar. */
     private val _actionBarState = MutableStateFlow(ActionBarState())
     val actionBarState: StateFlow<ActionBarState> = _actionBarState.asStateFlow()
 
-    /** Physical Ctrl/Shift held on a hardware keyboard (T-0029, Q-T29-5). */
+    /** Physical Ctrl/Shift held on a hardware keyboard. */
     private val _hardwareModifiers = MutableStateFlow(HardwareModifiersState())
     val hardwareModifiers: StateFlow<HardwareModifiersState> = _hardwareModifiers.asStateFlow()
 
     /**
-     * Bottom-bar button lit by a non-modifier hardware key (T-0033), e.g. the Tab
+     * Bottom-bar button lit by a non-modifier hardware key, e.g. the Tab
      * button while the physical Tab is held. `null` means nothing is highlighted.
      */
     private val _hardwareAction = MutableStateFlow<ActionBarItemId?>(null)
@@ -202,15 +201,15 @@ class MainViewModel(
 
     private var hardwareActionClearJob: Job? = null
 
-    /** Undo / Redo availability of the bottom action bar (T-0028, E1). */
+    /** Undo / Redo availability of the bottom action bar. */
     private val _editHistoryState = MutableStateFlow(EditHistoryState())
     val editHistoryState: StateFlow<EditHistoryState> = _editHistoryState.asStateFlow()
 
     /**
-     * Effective editor view settings of the active tab (T-0021, T-0049).
+     * Effective editor view settings of the active tab.
      *
      * They are the merge of the code defaults, the global layer and the active tab's
-     * in-memory overrides (ADR-0008 §1/§3); the runtime visual-index fields
+     * in-memory overrides; the runtime visual-index fields
      * (`wrapColumns`, `wrapBuilding`, `installedTabWidth`) are preserved by the merge.
      * Rotation keeps them with this view model, a process restart falls back to the
      * global layer.
@@ -219,28 +218,22 @@ class MainViewModel(
     val editorViewSettings: StateFlow<EditorViewSettings> = _editorViewSettings.asStateFlow()
 
     /**
-     * Per-tab session overrides (ADR-0008 §1/§2, T-0049). The `Edit` menu writes here;
+     * Per-tab session overrides. The `Edit` menu writes here;
      * the settings page never does. The container is memory-only and keyed by `tabId`.
      */
     private val tabSettingsOverrides = TabSettingsOverrides()
 
     /**
-     * Global settings as stored (T-0048/T-0049): what the settings page shows and edits.
+     * Global settings as stored: what the settings page shows and edits.
      *
      * It never contains a session override, so opening the page cannot accidentally
-     * write a temporary `Edit`-menu value back to DataStore (ADR-0008 §2).
+     * write a temporary `Edit`-menu value back to DataStore.
      */
     private val _persistedSettings = MutableStateFlow(PersistedSettings(themeMode = initialThemeMode))
     val persistedSettings: StateFlow<PersistedSettings> = _persistedSettings.asStateFlow()
 
-    /** Session overrides of the active tab; the settings page shows its temporary hint. */
-    val activeTabSettingsOverrides: StateFlow<SettingsOverrides> =
-        combine(documentHost.activeTabId, tabSettingsOverrides.overrides) { tabId, overrides ->
-            overrides[tabId] ?: SettingsOverrides()
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsOverrides())
-
     /**
-     * Value of the last global font-size write the Flow has not echoed yet (T-0049).
+     * Value of the last global font-size write the Flow has not echoed yet.
      *
      * Without it a stepper tapped faster than the DataStore round trip would base every
      * tap on the same displayed value and drop the extra steps.
@@ -250,7 +243,7 @@ class MainViewModel(
     /** Same as [pendingTextSizeSp], for the global tab width. */
     private var pendingTabWidth: Int? = null
 
-    /** Document the next in-place save writes to; `null` until a file is opened (T-0013). */
+    /** Document the next in-place save writes to; `null` until a file is opened. */
     val currentDocument: SavableDocument? get() = activeDocument.document
 
     private val currentKey: DocumentKey? get() = activeDocument.documentKey
@@ -266,10 +259,10 @@ class MainViewModel(
     private val documentId: Long get() = activeDocument.documentId
     private var openJob: Job? = null
 
-    /** Load of an unloaded restored tab; freezes the tab strip while it runs (T-0039). */
+    /** Load of an unloaded restored tab; freezes the tab strip while it runs. */
     private var loadJob: Job? = null
 
-    /** Read of a re-picked file into an unavailable tab (T-0069). */
+    /** Read of a re-picked file into an unavailable tab. */
     private var relinkJob: Job? = null
 
     /** Distinguishes repeated relink requests for the UI's one-shot picker launch. */
@@ -278,18 +271,18 @@ class MainViewModel(
     /**
      * `true` once the startup recovery decided what the tab set is. Snapshot writes are
      * suppressed before that: an early `onStop` must not overwrite the saved tab set
-     * with the single startup placeholder (T-0039).
+     * with the single startup placeholder.
      */
     private var sessionRecoveryFinished = false
 
-    /** Format detected by the last `open`; drafts encode with it (Q-T22-2). */
+    /** Format detected by the last `open`; drafts encode with it. */
     private var currentFormat: DocumentFormat
         get() = activeDocument.format
         set(value) {
             activeDocument.format = value
         }
 
-    /** Draft autosave of the active tab (T-0022); `null` when no store was injected. */
+    /** Draft autosave of the active tab; `null` when no store was injected. */
     private val draftAutosave: DraftAutosaveController? get() = activeDocument.draftAutosave
 
     /** Identifies the active save, so a cancelled job cannot clear a newer request. */
@@ -304,14 +297,14 @@ class MainViewModel(
     private var pendingConfirmation: CompletableDeferred<Boolean>? = null
 
     /**
-     * Document version whose syntax spans are cached and ready to draw (T-0020).
+     * Document version whose syntax spans are cached and ready to draw.
      * `0` means "plain text"; the editor view redraws when it changes.
      */
     private val _highlightVersion = MutableStateFlow(0L)
     val highlightVersion: StateFlow<Long> = _highlightVersion.asStateFlow()
 
     /**
-     * Serialised background highlighting (T-0020 Q-T20-4). One worker parses, so the
+     * Serialised background highlighting. One worker parses, so the
      * `Send + !Sync` Rust session is never used concurrently; edits only enqueue and
      * never wait for a parse.
      */
@@ -325,7 +318,7 @@ class MainViewModel(
             logger = logger,
             onHighlighted = { version -> _highlightVersion.value = version },
             // Closing a tab is deferred to the worker, after its cancelled pass exits
-            // and its span cache was released (ADR-0005 §4). Only sessions that no tab
+            // and its span cache was released. Only sessions that no tab
             // references any more are closed, so `onCleared` cannot close twice.
             // Only sessions that no tab references are closed by the worker callback;
             // `closingSessions` lets `onCleared` avoid closing one twice.
@@ -340,7 +333,7 @@ class MainViewModel(
         java.util.concurrent.ConcurrentHashMap
             .newKeySet<EditorSessionApi>()
 
-    /** Global 128 MiB undo budget across all tabs (ADR-0005 §5). */
+    /** Global 128 MiB undo budget across all tabs. */
     private val historyBudget =
         HistoryBudgetController(
             scope = viewModelScope,
@@ -356,7 +349,7 @@ class MainViewModel(
             },
         )
 
-    /** 200 MiB / 180 MiB soft hint over all tabs (ADR-0005 §6). */
+    /** 200 MiB / 180 MiB soft hint over all tabs. */
     private val memoryPressureController =
         MemoryPressureController(
             sessions = { documentHost.allSessions() },
@@ -365,13 +358,13 @@ class MainViewModel(
         )
 
     /**
-     * `true` while the total decoded size of all tabs is at or above 200 MiB
-     * (ADR-0005 §6). The UI offers the soft hint once per crossing and never blocks
+     * `true` while the total decoded size of all tabs is at or above 200 MiB.
+     * The UI offers the soft hint once per crossing and never blocks
      * opening or editing; dropping below 180 MiB resets it (hysteresis).
      */
     val memoryPressure: StateFlow<Boolean> = memoryPressureController.pressure
 
-    /** One-shot request to close a dirty tab with Save / Discard / Cancel (T-0038). */
+    /** One-shot request to close a dirty tab with Save / Discard / Cancel. */
     private val _closeRequest = MutableStateFlow<CloseRequest?>(null)
     val closeRequest: StateFlow<CloseRequest?> = _closeRequest.asStateFlow()
 
@@ -379,19 +372,19 @@ class MainViewModel(
     private var closeToken = 0L
 
     /**
-     * Tab whose close is waiting for its save transaction to finish (Q-T38-6).
+     * Tab whose close is waiting for its save transaction to finish.
      * Non-null while the tab strip is frozen for that close.
      */
     private var pendingCloseTabId: Long? = null
 
     /**
-     * The editor view that receives the tab hand-over (ADR-0005 §3), attached by
+     * The editor view that receives the tab hand-over, attached by
      * `MainScreen` and detached when the `AndroidView` leaves the composition.
      */
     private var viewport: EditorViewport? = null
 
     /**
-     * `true` while the settings overlay covers the editor (T-0049).
+     * `true` while the settings overlay covers the editor.
      *
      * Kept here so a re-created editor view (rotation with the page open) is suppressed
      * again in [attachEditorViewport] before it can take focus.
@@ -400,12 +393,12 @@ class MainViewModel(
 
     /**
      * Width installs that are in flight, keyed by tab, so the merge and the editor
-     * view cannot start the same rebuild twice in one frame (T-0049).
+     * view cannot start the same rebuild twice in one frame.
      */
     private var pendingWrapRequest: Pair<Long, Int>? = null
     private var pendingTabWidthRequest: Pair<Long, Int>? = null
 
-    /** Debounced low-frequency memory check while editing (ADR-0005 §6). */
+    /** Debounced low-frequency memory check while editing. */
     private var memoryCheckJob: Job? = null
 
     /**
@@ -424,7 +417,7 @@ class MainViewModel(
         documentHost.refresh()
         memoryPressureController.check()
         observeSettings()
-        // V1/V5 (T-0023/T-0039): once the core version is on its way, restore the saved
+        // Once the core version is on its way, restore the saved
         // tab set (or the newest draft on first upgrade) off the main thread; startup
         // never waits for the draft I/O.
         if (draftStore != null || snapshotStore != null) {
@@ -433,13 +426,13 @@ class MainViewModel(
     }
 
     /**
-     * Wires the settings layers (ADR-0008 §1/§3, T-0049).
+     * Wires the settings layers.
      *
      * The global layer arrives asynchronously from DataStore; the session layer is a
      * per-tab in-memory map. The merge is recomputed for the **active** tab, so a
      * session change and a global change both become the effective
      * [editorViewSettings]. The editor never writes the repository: only the settings
-     * page does (ADR-0008 §2).
+     * page does.
      */
     private fun observeSettings() {
         settingsRepository?.let { repository ->
@@ -447,7 +440,7 @@ class MainViewModel(
                 while (true) {
                     repository.settings.collect { stored ->
                         _persistedSettings.value = stored
-                        // T-0050: keep the first-frame hint in sync with the source of truth,
+                        // Keep the first-frame hint in sync with the source of truth,
                         // so the next cold start does not flash the wrong palette.
                         themeLaunchHint?.write(stored.themeMode)
                         // A write this session made is now visible, so the steppers
@@ -455,7 +448,7 @@ class MainViewModel(
                         pendingTextSizeSp = null
                         pendingTabWidth = null
                     }
-                    // T-0048's repository emits the defaults once and then completes
+                    // Repository emits the defaults once and then completes
                     // when a read failed; without a re-collect the page would stay
                     // frozen on those defaults for the rest of the process.
                     logger("settings: global flow ended, re-reading", null)
@@ -480,14 +473,14 @@ class MainViewModel(
     }
 
     /**
-     * Projects [merged] onto the active tab's settings (T-0049, ADR-0008 §3).
+     * Projects [merged] onto the active tab's settings.
      *
      * The runtime visual-index fields are kept by [SettingsMerge.applyTo]. A soft-wrap
      * change that turns wrapping off releases the Rust row index even when no editor
      * view is attached (JVM tests, background tabs); a tab-width change goes through
-     * [requestTabWidth] so existing `\t` characters are laid out with the new width
-     * (ADR-0007 §5). Turning soft wrap on waits for the attached view to report its
-     * display width, exactly like [setSoftWrap] did before T-0049.
+     * [requestTabWidth] so existing `\t` characters are laid out with the new width.
+     * Turning soft wrap on waits for the attached view to report its
+     * display width.
      */
     private fun applyEffectiveSettings(merged: PersistedSettings) {
         val previous = _editorViewSettings.value
@@ -499,7 +492,7 @@ class MainViewModel(
     }
 
     /**
-     * T-0049: covers or uncovers the editor with the settings page.
+     * Covers or uncovers the editor with the settings page.
      *
      * The overlay keeps the editor in the composition, so its `EditorView` must stop
      * taking keyboard input; otherwise a hardware keyboard or an IME could edit the
@@ -559,10 +552,10 @@ class MainViewModel(
 
     /**
      * Starts opening [key]. Requests during an in-flight open are ignored, so the
-     * provider is read and Rust loads at most one document at a time (V8).
+     * provider is read and Rust loads at most one document at a time.
      *
      * Opening is refused while a save is pending or running: releasing the target
-     * URI's grant in the middle of a save transaction would break it (Q-T13-7, V9).
+     * URI's grant in the middle of a save transaction would break it.
      */
     fun openDocument(key: DocumentKey) {
         if (openJob?.isActive == true) return
@@ -574,13 +567,13 @@ class MainViewModel(
             logger("open: ignored while a save is pending (${key.uri})", null)
             return
         }
-        // T-0038: the close dialog (or the save that answers it) owns the tabs; opening
+        // the close dialog (or the save that answers it) owns the tabs; opening
         // a file would switch tabs behind it and break the "close the active tab" rule.
         if (_closeRequest.value != null || pendingCloseTabId != null) {
             logger("open: ignored while a close is pending (${key.uri})", null)
             return
         }
-        // ADR-0005 §2: a URI that is already open activates its tab; it is not read
+        // a URI that is already open activates its tab; it is not read
         // or opened a second time, so it cannot get two drafts or two writers.
         documentHost.findByUri(key.uri)?.let { existing ->
             activateSession(existing.tabId)
@@ -613,14 +606,14 @@ class MainViewModel(
         _openError.value = null
     }
 
-    // region relink (T-0069)
+    // region relink
 
     /**
      * Asks the UI to open the file picker for [tabId], which must still be unavailable.
      *
      * The request is published synchronously (id included) so a rotation does not launch
      * the picker twice, exactly like [SaveRequest.SaveAs]. It is refused while another
-     * document operation runs: one URI operation at a time (V8/V9).
+     * document operation runs: one URI operation at a time.
      */
     fun requestRelink(tabId: Long) {
         val unavailable = unavailableDocuments.value[tabId]
@@ -646,14 +639,14 @@ class MainViewModel(
             RelinkRequest(id = ++relinkToken, tabId = tabId, displayName = unavailable.displayName)
     }
 
-    /** Drops a [relinkRequest] the user cancelled in the picker (Q-T13-4 for relink). */
+    /** Drops a [relinkRequest] the user cancelled in the picker. */
     fun cancelRelink() {
         _relinkRequest.value = null
     }
 
     /**
      * Reads the file the user picked for an unavailable tab back into that same tab
-     * (T-0069): id, place in the strip, viewport and draft autosave are kept, so the
+     * id, place in the strip, viewport and draft autosave are kept, so the
      * banner simply disappears instead of the tab being replaced.
      *
      * The grant of the URI that could not be read is dropped only when the pick chose
@@ -769,7 +762,7 @@ class MainViewModel(
 
     /**
      * Called by the editor view whenever the document version changes, which is the
-     * main source of `dirty` (Q-T12-4). A successful save does not change the version,
+     * main source of `dirty`. A successful save does not change the version,
      * so [runSave] recomputes it as well.
      */
     fun onDocumentVersionChanged(version: Long) {
@@ -781,14 +774,14 @@ class MainViewModel(
         documentHost.refresh()
         if (dirty) scheduleDraft(version)
         scheduleSnapshot()
-        // T-0020: coalesces edits and parses on the background worker; scrolling and
+        // Coalesces edits and parses on the background worker; scrolling and
         // caret moves never reach this method.
         syntaxHighlight.onVersionChanged(version)
         historyBudget.scheduleCheck()
         scheduleMemoryCheck()
     }
 
-    /** Writes a pending draft immediately; `MainActivity.onStop` calls this (Q-T22-1). */
+    /** Writes a pending draft immediately; `MainActivity.onStop` calls this. */
     fun flushDraftNow() {
         draftAutosave?.flushNow()
     }
@@ -808,30 +801,30 @@ class MainViewModel(
         )
     }
 
-    // region bottom action bar (T-0028)
+    // region bottom action bar
 
-    /** Turns Ctrl on or off; Shift is untouched (Q-T28-1). */
+    /** Turns Ctrl on or off; Shift is untouched. */
     fun toggleCtrl() {
         _actionBarState.update { it.toggledCtrl() }
     }
 
-    /** Turns Shift on or off; Ctrl is untouched (Q-T28-1). */
+    /** Turns Shift on or off; Ctrl is untouched. */
     fun toggleShift() {
         _actionBarState.update { it.toggledShift() }
     }
 
-    /** A non-modifier bottom-bar button released both modifiers (Q-T28-2). */
+    /** A non-modifier bottom-bar button released both modifiers. */
     fun onActionBarButtonPressed() {
         _actionBarState.update { it.otherButtonPressed() }
     }
 
-    /** IME or hardware-key input in the editor releases Ctrl, not Shift (Q-T28-7). */
+    /** IME or hardware-key input in the editor releases Ctrl, not Shift. */
     fun onEditorInteraction() {
         _actionBarState.update { it.editorInputReceived() }
     }
 
     /**
-     * Mirrors a physical Ctrl/Shift press or release (Q-T29-5). Only the visual
+     * Mirrors a physical Ctrl/Shift press or release. Only the visual
      * highlight changes: the touch toggles in [actionBarState] are untouched, so a
      * touch-activated Ctrl stays active after the physical key is released.
      */
@@ -844,9 +837,9 @@ class MainViewModel(
     }
 
     /**
-     * Lights [item] for a physical key the editor consumed (T-0033). `null` means the
+     * Lights [item] for a physical key the editor consumed. `null` means the
      * key went up: the tint stays for [ACTION_BAR_TINT_MILLIS] after the release, the
-     * same minimum as the touch feedback (T-0032), so a quick keypress is seen.
+     * same minimum as the touch feedback, so a quick keypress is seen.
      *
      * A new key cancels a pending clear immediately, so only the current key lights.
      */
@@ -865,7 +858,7 @@ class MainViewModel(
             }
     }
 
-    /** Recomputes [editHistoryState] from the session (T-0028, E1). */
+    /** Recomputes [editHistoryState] from the session. */
     private fun refreshEditHistory() {
         val state = EditHistoryState(canUndo = editorSession.canUndo(), canRedo = editorSession.canRedo())
         if (_editHistoryState.value != state) _editHistoryState.value = state
@@ -873,9 +866,9 @@ class MainViewModel(
 
     // endregion
 
-    // region editor view settings (T-0021 / T-0049)
+    // region editor view settings
 
-    /** `A−` in the Edit menu: one point smaller, clamped at 8 sp (Q-T21-1). */
+    /** `A−` in the Edit menu: one point smaller, clamped at 8 sp. */
     fun decreaseTextSize() {
         val tabId = activeTabId.value
         // Without an override the base is the **stored** global value, not the merged
@@ -892,24 +885,23 @@ class MainViewModel(
     }
 
     /**
-     * Session layer: sets the font size of the active tab only (ADR-0008 §2).
+     * Session layer: sets the font size of the active tab only.
      * The settings page uses [setGlobalTextSizeSp] instead.
      */
     fun setTextSizeSp(textSizeSp: Float) {
         tabSettingsOverrides.setTextSizeSp(activeTabId.value, PersistedSettings.normalizeTextSize(textSizeSp))
     }
 
-    /** Session layer: shows or hides the line-number gutter of the active tab (Q-T21-2). */
+    /** Session layer: shows or hides the line-number gutter of the active tab. */
     fun setLineNumbersVisible(visible: Boolean) {
         tabSettingsOverrides.setLineNumbers(activeTabId.value, visible)
     }
 
     /**
-     * Session layer: turns soft wrap of the active tab on or off (T-0034, Q7).
+     * Session layer: turns soft wrap of the active tab on or off.
      *
      * Turning it off releases the Rust row index in [applyEffectiveSettings]; turning
-     * it on waits for the editor view to report the display width (ADR-0003 §5), exactly
-     * like the pre-T-0049 path.
+     * it on waits for the editor view to report the display width.
      */
     fun setSoftWrap(enabled: Boolean) {
         tabSettingsOverrides.setSoftWrap(activeTabId.value, enabled)
@@ -917,10 +909,10 @@ class MainViewModel(
 
     // endregion
 
-    // region settings page (T-0049)
+    // region settings page
 
     /**
-     * Settings-page writes (ADR-0008 §2). Each call changes exactly one **global** key
+     * Settings-page writes. Each call changes exactly one **global** key
      * through the repository; the page always displays the stored Flow value, so a
      * failed write leaves the old value visible instead of an optimistic wrong one.
      * None of these touch the session overrides.
@@ -936,7 +928,7 @@ class MainViewModel(
     }
 
     /**
-     * Settings page: one step of the font-size stepper (T-0049).
+     * Settings page: one step of the font-size stepper.
      *
      * The base is the stored global value, or the value of a write that is still in
      * flight; the page keeps displaying the Flow value either way.
@@ -952,7 +944,7 @@ class MainViewModel(
     /** Settings page: stores the global soft-wrap flag. */
     fun setGlobalSoftWrap(enabled: Boolean) = writeSettings { it.setSoftWrap(enabled) }
 
-    /** Settings page: stores the global tab width (T-0064 owns the behaviour). */
+    /** Settings page: stores the global tab width. */
     fun setGlobalTabWidth(tabWidth: Int) {
         val normalized = PersistedSettings.normalizeTabWidth(tabWidth)
         pendingTabWidth = normalized
@@ -965,13 +957,13 @@ class MainViewModel(
         setGlobalTabWidth(base + delta)
     }
 
-    /** Settings page: stores the global Tab-key policy (T-0064 owns the behaviour). */
+    /** Settings page: stores the global Tab-key policy. */
     fun setGlobalSoftTabs(enabled: Boolean) = writeSettings { it.setSoftTabs(enabled) }
 
     /**
-     * Settings page: stores the global theme selection (T-0050).
+     * Settings page: stores the global theme selection.
      *
-     * Only this key is written, and only to the global layer (ADR-0008 §2): the theme
+     * Only this key is written, and only to the global layer: the theme
      * has no per-tab override, and the editor applies it from the Flow, so nothing is
      * changed optimistically here.
      */
@@ -1009,7 +1001,7 @@ class MainViewModel(
 
     /**
      * Rebuilds the visual index for [columnsPerRow] on the background dispatcher and
-     * publishes the installed width (ADR-0003 §5, Q-T34-6).
+     * publishes the installed width.
      *
      * The editor view computes the column count from its text area width and calls this
      * when the width, the font size or the gutter changes; `0` disables wrapping. While
@@ -1020,7 +1012,7 @@ class MainViewModel(
         val requested = if (_editorViewSettings.value.softWrap) columnsPerRow.coerceAtLeast(0) else 0
         val tab = activeDocument
         if (requested == tab.installedWrapColumns && !_editorViewSettings.value.wrapBuilding) return
-        // T-0049: turning soft wrap off reaches this method twice (merge + editor view);
+        // Turning soft wrap off reaches this method twice (merge + editor view);
         // an equal in-flight request makes the second call a no-op.
         if (pendingWrapRequest == tab.tabId to requested) return
         pendingWrapRequest = tab.tabId to requested
@@ -1046,7 +1038,7 @@ class MainViewModel(
                     it.withWrapColumns(result.installedColumnsPerRow).withWrapBuilding(!result.complete)
                 }
                 if (!result.complete) {
-                    // The text changed during every attempt; try again when idle (ADR-0003 §5.3).
+                    // The text changed during every attempt; try again when idle.
                     delay(WRAP_RETRY_DELAY_MS)
                     requestWrapColumns(requested)
                 }
@@ -1062,17 +1054,16 @@ class MainViewModel(
     }
 
     /**
-     * Installs [tabWidth] in the active session's Rust visual index off the UI thread
-     * (T-0064, ADR-0007 §5).
+     * Installs [tabWidth] in the active session's Rust visual index off the UI thread.
      *
      * Only the active tab is updated immediately; a background tab keeps its current
-     * width until it is activated (ADR-0005 §3). Until the result arrives, the editor
+     * width until it is activated. Until the result arrives, the editor
      * keeps using [EditorViewSettings.installedTabWidth], so the drawn geometry cannot
      * disagree with the Rust index. The background call is `O(1)` while soft wrap is
      * off and `O(document)` otherwise; failure leaves the old index active and the
      * caller retries with the same value when idle.
      *
-     * This is the only entry that installs a width: T-0049 must call it after a
+     * This is the only entry that installs a width: must call it after a
      * session-level override changes `EditorViewSettings.tabWidth`, otherwise the new
      * value would only change what the Tab key inserts.
      */
@@ -1080,7 +1071,7 @@ class MainViewModel(
         val requested = EditorViewSettings.normalizeTabWidth(tabWidth)
         val tab = activeDocument
         if (requested == tab.installedTabWidth) return
-        // T-0049: the merge and the tab-activation path may ask for the same width.
+        // The merge and the tab-activation path may ask for the same width.
         if (pendingTabWidthRequest == tab.tabId to requested) return
         pendingTabWidthRequest = tab.tabId to requested
         viewModelScope.launch {
@@ -1121,7 +1112,7 @@ class MainViewModel(
         val target = activeDocument
         var created: EditorSessionApi? = null
         try {
-            // ADR-0005 §2: opening never replaces the active tab unless it is still the
+            // Opening never replaces the active tab unless it is still the
             // pristine untitled one, so unsaved edits are not a reason to ask. The new
             // file becomes its own tab and the edited tab stays open behind it.
             // V5: once the read starts, draft I/O must not overlap it.
@@ -1148,12 +1139,12 @@ class MainViewModel(
             }
 
             // Decide whether the pristine untitled tab may be reused before the new
-            // session replaces it (ADR-0005 §2). The version check after `open` catches
+            // session replaces it. The version check after `open` catches
             // the user typing into the tab while the file was loading.
             val reuse = target.isReusableBlank && documentHost.activeSession === target
             val targetVersion = target.session.version()
 
-            // A new session per tab (ADR-0005 §1); the document stays authoritative in
+            // A new session per tab; the document stays authoritative in
             // Rust, Kotlin only chooses which tab receives it.
             val session = sessionFactory.create()
             created = session
@@ -1206,7 +1197,7 @@ class MainViewModel(
             attachDraftAutosave(tab)
             bindActiveTabToView()
             publishActive()
-            // T-0020 Q-T20-2: the language follows the file name, never the path; the
+            // the language follows the file name, never the path; the
             // first frame is already painted as plain text, spans arrive asynchronously.
             syntaxHighlight.onDocumentOpened(session, document.displayName, closePrevious = stillReusable)
             historyBudget.checkSoon()
@@ -1230,7 +1221,7 @@ class MainViewModel(
             publishFailure(OpenFailure.Internal, e)
         } finally {
             target.draftAutosave?.resume()
-            // V5/T-0037: the tab that was just left writes its pending draft in the
+            // the tab that was just left writes its pending draft in the
             // background; switching never waits for the disk.
             target.draftAutosave?.flushNow()
             if (token == openToken) {
@@ -1265,7 +1256,7 @@ class MainViewModel(
     /**
      * Drops one tab's reference to [key] and releases the grant when it was the last.
      *
-     * ADR-0005 §2: the reference count is defensive (M2 opens a URI in at most one
+     * the reference count is defensive (M2 opens a URI in at most one
      * tab), but save-as and future workspace switching can share grants.
      */
     private suspend fun releaseTabDocument(key: DocumentKey) {
@@ -1273,7 +1264,7 @@ class MainViewModel(
         releaseQuietly(key)
     }
 
-    // region tab actions (T-0038, ADR-0005 §2–§3)
+    // region tab actions
 
     /**
      * `true` while the tab strip must not act on a tab.
@@ -1291,20 +1282,20 @@ class MainViewModel(
                 loadJob?.isActive == true ||
                 relinkJob?.isActive == true
 
-    /** Sum of the decoded sizes of all tabs, for the 200 MiB hint (ADR-0005 §6). */
+    /** Sum of the decoded sizes of all tabs, for the 200 MiB hint. */
     fun totalTabBytes(): Long = documentHost.allSessions().sumOf { it.byteLength.toLong() }
 
     /**
-     * Appends an empty tab with [displayName] and activates it (ADR-0005 §2, §8).
+     * Appends an empty tab with [displayName] and activates it.
      *
      * The default is the unnamed `untitled.txt` of the strip's `+`. A user-given name
-     * (T-0062) only changes what the tab is called: `documentKey` stays `null`, no SAF
+     * only changes what the tab is called: `documentKey` stays `null`, no SAF
      * file is created and saving still goes through the M1 save-as flow. The name is
      * trimmed and clamped to the snapshot/draft limits ([normalizeBlankTabName]).
      *
-     * The editor is handed over to the new session with the ADR-0005 §3 order, so the
-     * old tab's composition is committed and its viewport saved first. Focus stays on
-     * the editor; the soft keyboard is not opened on purpose (the user may be reading).
+     * The editor is handed over to the new session, so the old tab's composition is
+     * committed and its viewport saved first. Focus stays on the editor; the soft
+     * keyboard is not opened on purpose (the user may be reading).
      */
     fun newTab(displayName: String = DocumentSession.UNTITLED_DISPLAY_NAME) {
         if (isTabStripFrozen) {
@@ -1317,7 +1308,7 @@ class MainViewModel(
         attachDraftAutosaveIfMissing(tab)
         bindActiveTabToView()
         publishActive()
-        // Q-T62-3: an extension on the name binds the language immediately, exactly
+        // An extension on the name binds the language immediately, exactly
         // like opening a file; the parser only sees an empty buffer.
         syntaxHighlight.onDocumentOpened(tab.session, name)
         historyBudget.checkSoon()
@@ -1325,7 +1316,7 @@ class MainViewModel(
         scheduleSnapshot()
     }
 
-    /** Tab-strip click: activates [tabId] unless the strip is frozen (T-0038). */
+    /** Tab-strip click: activates [tabId] unless the strip is frozen. */
     fun requestActivateTab(tabId: Long) {
         if (isTabStripFrozen) {
             logger("activate: ignored while the tab strip is frozen", null)
@@ -1336,8 +1327,7 @@ class MainViewModel(
 
     /**
      * Tab-strip close: closes [tabId] immediately when it has no unsaved edits, and
-     * publishes a [CloseRequest] for the Save / Discard / Cancel dialog otherwise
-     * (ADR-0005 §2).
+     * publishes a [CloseRequest] for the Save / Discard / Cancel dialog otherwise.
      *
      * A dirty tab is activated before the dialog opens: the save branch of the dialog
      * reuses the M1 save flow, which only ever writes the active tab. Repeated
@@ -1362,7 +1352,7 @@ class MainViewModel(
         _closeRequest.value = CloseRequest(id = ++closeToken, tabId = tabId, displayName = tab.displayName)
     }
 
-    /** Applies the user's choice from [closeRequest] (T-0038, ADR-0005 §2). */
+    /** Applies the user's choice from [closeRequest]. */
     fun resolveCloseRequest(action: CloseTabAction) {
         val request = _closeRequest.value ?: return
         _closeRequest.value = null
@@ -1375,7 +1365,7 @@ class MainViewModel(
     }
 
     /**
-     * Steps 1–2 of the tab hand-over (ADR-0005 §3): commit the IME composition of the
+     * Steps 1–2 of the tab hand-over: commit the IME composition of the
      * active tab and record its pixel viewport, **before** the host switches.
      *
      * Reading the offsets after the commit matters: committing can change the text
@@ -1409,7 +1399,7 @@ class MainViewModel(
 
     /**
      * Publishes the **installed** visual state of [tab] and schedules the missing
-     * install (T-0064, Q-T64-4, ADR-0007 §6).
+     * install.
      *
      * A background tab may have been built with another tab width or wrap width; the
      * activation path therefore starts its rebuild in the background before the tab is
@@ -1429,7 +1419,7 @@ class MainViewModel(
     }
 
     /**
-     * Binds the editor view that receives the tab hand-over (T-0038).
+     * Binds the editor view that receives the tab hand-over.
      *
      * `MainScreen` calls this from the `AndroidView` factory, so a re-created view (after
      * a configuration change, or when the composition re-creates the `AndroidView`) is
@@ -1438,7 +1428,7 @@ class MainViewModel(
      */
     fun attachEditorViewport(viewport: EditorViewport) {
         this.viewport = viewport
-        // T-0049: a re-created view (rotation with the settings page open) must not
+        // A re-created view (rotation with the settings page open) must not
         // steal focus back from the overlay; `onAttachedToWindow` also checks the flag.
         viewport.setInputSuppressed(editorInputSuppressed)
         val tab = activeDocument
@@ -1453,8 +1443,8 @@ class MainViewModel(
     }
 
     /**
-     * Switches the editor to [tabId] with the full ADR-0005 §3 sequence: commit the IME
-     * composition, save the old `scrollX`/`scrollY`, flush the old draft, rebind to the
+     * Switches the editor to [tabId]: commit the IME composition,
+     * save the old `scrollX`/`scrollY`, flush the old draft, rebind to the
      * new session, restore and clamp its viewport, then `restartInput`.
      *
      * @return the new active tab, or `null` when the switch was refused (unknown tab,
@@ -1478,14 +1468,14 @@ class MainViewModel(
         val next = documentHost.activate(tabId) ?: return null
         attachDraftAutosaveIfMissing(next)
         if (next.unloaded) {
-            // Q18/Q-T39-3: the first activation reads the draft or the file.
+            // The first activation reads the draft or the file.
             beginLoad(next)
             scheduleSnapshot()
             return next
         }
         bindActiveTabToView()
         publishActive()
-        // T-0062: the name decides the language, not the presence of a URI; a named
+        // The name decides the language, not the presence of a URI; a named
         // blank tab must keep its highlight when it is switched back to.
         syntaxHighlight.onDocumentOpened(next.session, next.displayName)
         historyBudget.checkSoon()
@@ -1495,9 +1485,9 @@ class MainViewModel(
     }
 
     /**
-     * Loads an unloaded tab off the main thread, freezing the tab strip meanwhile
-     * (T-0039). The header shows the existing "reading" state; the tab is kept with
-     * empty content when the load fails (Q-T39-3).
+     * Loads an unloaded tab off the main thread, freezing the tab strip meanwhile.
+     * The header shows the existing "reading" state; the tab is kept with
+     * empty content when the load fails.
      */
     private fun beginLoad(tab: DocumentSession) {
         if (loadJob?.isActive == true) return
@@ -1523,7 +1513,7 @@ class MainViewModel(
 
     /**
      * Closes [tabId] for real: the discarded content, its draft and its URI grant go
-     * away (ADR-0005 §2, §4). The tab strip reaches this through [requestCloseTab];
+     * away. The tab strip reaches this through [requestCloseTab];
      * tests and the confirmed branches call it directly.
      *
      * A composing IME is **abandoned**, not committed: the composing text belongs to
@@ -1547,17 +1537,17 @@ class MainViewModel(
             viewport?.takeIf { it.isComposing() }?.abandonComposition()
         }
         // Cancel the highlight and let the worker release + close the session after
-        // the cancelled pass exits (ADR-0005 §4). The draft is deleted below, so the
+        // the cancelled pass exits. The draft is deleted below, so the
         // autosave timer is cancelled instead of being allowed to rewrite it.
         tab.draftAutosave?.pause()
-        // T-0049: session overrides die with the tab (ADR-0008 §1); T-0066 owns the
+        // Session overrides die with the tab; owns the
         // switch/restore UI acceptance for them.
         tabSettingsOverrides.clear(tabId)
         closingSessions += tab.session
         val draftTabId = tab.tabId
         val documentKey = tab.documentKey
         val next = documentHost.close(tabId)
-        // T-0069: rebind the editor to the neighbour **before** the closed session is
+        // Rebind the editor to the neighbour **before** the closed session is
         // handed to the highlight worker. That worker may close the session on its own
         // thread immediately, and a view still bound to it crashes on the next layout
         // ("EditorSession object has already been destroyed").
@@ -1592,7 +1582,7 @@ class MainViewModel(
     }
 
     /**
-     * Save branch of the close dialog (Q-T38-6): in-place when the tab has a writable
+     * Save branch of the close dialog: in-place when the tab has a writable
      * document, `ACTION_CREATE_DOCUMENT` otherwise. [runSave] closes the tab once the
      * file is written; a cancelled picker or a failed save keeps it open.
      */
@@ -1638,7 +1628,7 @@ class MainViewModel(
     }
 
     /**
-     * Marks [tab] as restored-but-unreadable (T-0069): empty content, no write handle,
+     * Marks [tab] as restored-but-unreadable: empty content, no write handle,
      * a persistent banner and the one-shot snackbar, so the failure cannot be missed.
      */
     private fun markUnavailable(
@@ -1658,7 +1648,7 @@ class MainViewModel(
     }
 
     /**
-     * Reads [key] off the main thread (T-0070).
+     * Reads [key] off the main thread.
      *
      * `DocumentIo.open` persists the SAF grant **before** it reads, so a read that fails or
      * is cancelled has to drop that grant again; otherwise every failed open would leave a
@@ -1681,7 +1671,7 @@ class MainViewModel(
      * Drops a grant taken by a failed or cancelled read, unless a live tab still needs it.
      *
      * Releasing unconditionally would revoke the persistent permission of a URI another
-     * tab holds (T-0069), and the tab would lose its file for good.
+     * tab holds, and the tab would lose its file for good.
      */
     private suspend fun releaseUnheldDocument(key: DocumentKey) {
         if (documentHost.findByUri(key.uri) != null) return
@@ -1704,7 +1694,7 @@ class MainViewModel(
 
     // endregion
 
-    // region save flow (T-0013)
+    // region save flow
 
     /**
      * Saves the current document in place.
@@ -1712,7 +1702,7 @@ class MainViewModel(
      * Without a writable document (the in-memory `untitled.txt`, or a file opened
      * read-only) this only asks for a location: the request becomes
      * [SaveRequest.SaveAs] and [saveAs] performs the write once the picker returns a
-     * URI (Q-T13-2/3/4). Repeated triggers during a save are ignored (V9).
+     * URI. Repeated triggers during a save are ignored (V9).
      */
     fun saveDocument() {
         if (!beginSave()) return
@@ -1731,7 +1721,7 @@ class MainViewModel(
         requestSaveAs(saveAsReason() ?: SaveAsReason.Manual)
     }
 
-    /** Writes the buffer into [key], the URI returned by `ACTION_CREATE_DOCUMENT` (Q-T13-4). */
+    /** Writes the buffer into [key], the URI returned by `ACTION_CREATE_DOCUMENT`. */
     fun saveAs(key: DocumentKey) {
         // A pending SaveAs request is exactly what this call answers, so it does not
         // block: only an open or a running transaction does.
@@ -1745,7 +1735,7 @@ class MainViewModel(
     /** Drops a pending [SaveRequest.SaveAs] (picker cancelled); a running save is never cancelled. */
     fun cancelSave() {
         if (isSaving) return
-        // Q-T38-6: a cancelled "save before close" aborts the close; the tab stays open.
+        // A cancelled "save before close" aborts the close; the tab stays open.
         if (_saveRequest.value is SaveRequest.SaveAs) pendingCloseTabId = null
         _saveRequest.value = null
     }
@@ -1755,16 +1745,16 @@ class MainViewModel(
         _saveOutcome.value = null
     }
 
-    /** Hides the one-shot [recoveryOutcome] (T-0023, V12). */
+    /** Hides the one-shot [recoveryOutcome]. */
     fun dismissRecoveryOutcome() {
         _recoveryOutcome.value = null
     }
 
-    // region session recovery (T-0023, T-0039)
+    // region session recovery
 
     /**
      * Restores the tab set of the previous process, or the newest draft when no
-     * snapshot exists (M1 upgrade path), without asking (Q-T23-1, Q-T39-6).
+     * snapshot exists (M1 upgrade path), without asking.
      *
      * Strict order: expired drafts and stale `.tmp` files first, then one `list()` and
      * one snapshot read; the active tab is the only payload loaded (Q18). Draft I/O is
@@ -1849,22 +1839,20 @@ class MainViewModel(
             publishActive()
             // The editor view was created before the restore and still points at the
             // startup session. Rebind it **before** the highlight worker is allowed to
-            // close that session, or a later layout would call a destroyed session
-            // (T-0039 crash on startup).
+            // close that session, or a later layout would call a destroyed session.
             bindActiveTabToView()
             // The startup session was replaced by the restored tabs; `closePrevious` lets
-            // the worker release and close it once any cancelled pass exits (ADR-0005 §4).
+            // the worker release and close it once any cancelled pass exits.
             syntaxHighlight.onDocumentOpened(active.session, active.displayName, closePrevious = true)
             logger("session: restored ${snapshot.tabs.size} tabs, active=${active.tabId}", null)
         }
     }
 
     /**
-     * Loads the content of an [DocumentSession.unloaded] tab on first activation
-     * (Q18, Q-T39-3).
+     * Loads the content of an [DocumentSession.unloaded] tab on first activation.
      *
      * A dirty tab reads its draft; a clean file tab reads the file and takes its handle
-     * (a lost grant becomes read-only, Q-T23-3); a tab with neither stays empty without
+     * (a lost grant becomes read-only); a tab with neither stays empty without
      * I/O. A missing or corrupt draft falls back to the file, and only when there is no
      * file does the tab stay empty with the one-shot [openError]. The tab itself is kept
      * alive in every failure case.
@@ -1903,7 +1891,7 @@ class MainViewModel(
                 canWrite = writable?.canWrite == true,
                 document = writable?.savable,
                 opened = opened,
-                // Nothing was written to the file yet: keep the tab dirty (Q-T23-6).
+                // Nothing was written to the file yet: keep the tab dirty.
                 savedVersion = opened.version - 1,
                 caret = caret,
             )
@@ -1933,7 +1921,7 @@ class MainViewModel(
         }
 
         if (!withContext(ioDispatcher) { documentIo.holdsReadGrant(key) }) {
-            // Q-T39-3/T-0069: the persisted SAF grant did not survive; do not ask the
+            // The persisted SAF grant did not survive; do not ask the
             // provider, whose answer for a revoked URI can look like an empty file.
             logger("session: tab=${tab.tabId} lost the persisted grant of ${key.uri}", null)
             markUnavailable(tab, tab.displayName, OpenFailure.PermissionDenied)
@@ -1944,7 +1932,7 @@ class MainViewModel(
             try {
                 readDocument(key)
             } catch (e: DocumentReadException) {
-                // Q-T39-3: keep the tab with empty content and report the failure.
+                // Keep the tab with empty content and report the failure.
                 logger("session: reading tab=${tab.tabId} failed", e)
                 markUnavailable(tab, tab.displayName, readFailure(e))
                 return false
@@ -2033,7 +2021,7 @@ class MainViewModel(
             null
         }
 
-    /** Recomputes and requests the session snapshot (T-0039). */
+    /** Recomputes and requests the session snapshot. */
     private fun scheduleSnapshot() {
         if (!sessionRecoveryFinished) return
         val writer = snapshotWriter ?: return
@@ -2041,7 +2029,7 @@ class MainViewModel(
         writer.schedule(currentSnapshot())
     }
 
-    /** Writes the snapshot immediately; `Activity.onStop` calls this (T-0039). */
+    /** Writes the snapshot immediately; `Activity.onStop` calls this. */
     fun flushSessionSnapshot() {
         if (!sessionRecoveryFinished) return
         val writer = snapshotWriter ?: return
@@ -2106,7 +2094,7 @@ class MainViewModel(
 
     /**
      * The payload of [tabId], or `null` after publishing [DraftRecoveryFailure.Unreadable].
-     * Q-T23-5: a draft that cannot be read is deleted so the next start does not fail again.
+     * A draft that cannot be read is deleted so the next start does not fail again.
      */
     private suspend fun readDraftForRecovery(
         store: DraftStore,
@@ -2131,8 +2119,8 @@ class MainViewModel(
 
     /**
      * Handle for an opened file's draft: adopted without reading the original bytes, so a
-     * file changed while the process was dead is never mistaken for the user's text
-     * (Q-T23-3). `null` means read-only recovery: no URI, or the grant was lost.
+     * file changed while the process was dead is never mistaken for the user's text.
+     * `null` means read-only recovery: no URI, or the grant was lost.
      */
     private suspend fun adoptDraftDocument(documentKey: DocumentKey?): WritableDocument? {
         if (documentKey == null) return null
@@ -2156,7 +2144,7 @@ class MainViewModel(
 
     /**
      * Loads [record]'s payload, or `null` after publishing [DraftRecoveryFailure.InvalidPayload].
-     * Q-T23-5: an unopenable payload is deleted as well.
+     * An unopenable payload is deleted as well.
      */
     private suspend fun openDraftPayload(
         store: DraftStore,
@@ -2175,7 +2163,7 @@ class MainViewModel(
 
     /**
      * Publishes the restored document: dirty on purpose, because nothing was written to
-     * the file yet (Q-T23-6). The draft itself is kept until a save or the discard path
+     * the file yet. The draft itself is kept until a save or the discard path
      * removes it.
      *
      * `lastSavedVersion = opened.version - 1` makes `dirty` true without faking a save;
@@ -2209,7 +2197,7 @@ class MainViewModel(
         bindActiveTabToView()
         publishActive()
 
-        // T-0020: highlight the restored file by its name; an untitled draft is plain text.
+        // Highlight the restored file by its name; an untitled draft is plain text.
         syntaxHighlight.onDocumentOpened(tab.session, displayName)
     }
 
@@ -2217,7 +2205,7 @@ class MainViewModel(
      * The M1 fallback restores the newest draft into the single startup tab, whose id may
      * differ from the draft's. Rewrites the payload under the tab's id and only then drops
      * the source draft, so the next snapshot and draft agree and a second crash cannot
-     * lose the recovered text (T-0039).
+     * lose the recovered text.
      */
     private suspend fun rekeyRestoredDraft(
         store: DraftStore,
@@ -2292,7 +2280,7 @@ class MainViewModel(
      * Save-as reason of [tab]: `null` when it can be written in place.
      *
      * An untitled tab, and a tab whose file is read-only or lost its handle, must ask
-     * for a location (`ACTION_CREATE_DOCUMENT`, Q-T38-6).
+     * for a location (`ACTION_CREATE_DOCUMENT`).
      */
     private fun saveAsReasonFor(tab: DocumentSession): SaveAsReason? =
         when {
@@ -2327,7 +2315,7 @@ class MainViewModel(
         // V5: draft I/O must not overlap a 10 MB save transaction.
         tab.draftAutosave?.pause()
         var needsDraftWrite = false
-        // Q-T38-6: only a successful write closes the tab that asked to be closed.
+        // Only a successful write closes the tab that asked to be closed.
         var saved = false
         try {
             val target =
@@ -2379,12 +2367,12 @@ class MainViewModel(
                 saveJob = null
             }
             tab.draftAutosave?.resume()
-            // Q-T13-5: edits made while the save ran still need a draft, now that the
+            // Edits made while the save ran still need a draft, now that the
             // saved-version marker moved (V5). Only the active tab schedules writes.
             if (needsDraftWrite && tab.dirty && documentHost.activeSession === tab) {
                 scheduleDraft(tab.session.version())
             }
-            // Q-T38-6: a successful "save before close" closes the tab now that the
+            // A successful "save before close" closes the tab now that the
             // transaction is over (and `isSaving` is false again); a failure keeps it.
             finishPendingClose(tab, saved)
         }
@@ -2422,7 +2410,7 @@ class MainViewModel(
     ): Boolean {
         val adopted = target.adopted
         if (adopted != null) {
-            // Q-T13-3/7: the text did not change, so the editor keeps its viewport and
+            // The text did not change, so the editor keeps its viewport and
             // the old grant is dropped only after the new document is the current one.
             switchTo(tab, adopted)
         }
@@ -2430,13 +2418,13 @@ class MainViewModel(
         if (documentHost.activeSession === tab) {
             refreshDirty()
             refreshEditHistory()
-            // T-0020: "save as" may give the document its first (or a new) extension.
+            // "save as" may give the document its first (or a new) extension.
             syntaxHighlight.onFileNameChanged(target.displayName)
         }
         documentHost.refresh()
         val stillDirty = tab.dirty
         tab.draftAutosave?.let { autosave ->
-            // Q-T22-5: the bytes on disk are current, so the draft is redundant. The tab
+            // The bytes on disk are current, so the draft is redundant. The tab
             // id never changes (a save-as keeps it), so there is exactly one draft slot.
             autosave.onSaved(tab.tabId, encoded.version)
         }
@@ -2474,7 +2462,7 @@ class MainViewModel(
 
     /**
      * `dirty` after a save: the version on disk versus the version in the buffer. They
-     * differ when the user edited during the save (version drift, Q-T13-5, V8).
+     * differ when the user edited during the save (version drift).
      */
     private fun refreshDirty() {
         val dirty = editorSession.version() != lastSavedVersion
@@ -2526,7 +2514,7 @@ class MainViewModel(
 
     override fun onCleared() {
         // Stop any running parse before closing sessions; closing while a refresh is
-        // in flight would race the worker (ADR-0005 §4).
+        // in flight would race the worker.
         documentHost.allSessions().forEach { it.session.cancelHighlight() }
         syntaxHighlight.cancel()
         historyBudget.cancel()
@@ -2538,27 +2526,27 @@ class MainViewModel(
     }
 
     companion object {
-        /** Q6/Q-T12-3: files above 10 MiB ask before opening. */
+        /** Files above 10 MiB ask before opening. */
         const val LARGE_FILE_THRESHOLD_BYTES: Long = 10L * 1024 * 1024
 
         private const val NANOS_PER_MILLI = 1_000_000L
 
-        /** Q-T34-6: wait this long before retrying a rebuild whose version moved on. */
+        /** Wait this long before retrying a rebuild whose version moved on. */
         private const val WRAP_RETRY_DELAY_MS = 500L
 
-        /** Pause before re-reading the global settings after their Flow ended (T-0049). */
+        /** Pause before re-reading the global settings after their Flow ended. */
         private const val SETTINGS_REREAD_DELAY_MS = 1_000L
 
-        /** ADR-0005 §6: low-frequency memory check while editing. */
+        /** Low-frequency memory check while editing. */
         private const val MEMORY_CHECK_DELAY_MS = 2_000L
     }
 }
 
-/** Q-T62-2: the longest user-given tab name, in code points. */
+/** The longest user-given tab name, in code points. */
 internal const val BLANK_TAB_NAME_MAX_CHARS: Int = 255
 
 /**
- * Q-T62-2: `SessionSnapshotStore.MAX_NAME_BYTES` and `FileDraftStore.MAX_NAME_BYTES`.
+ * `SessionSnapshotStore.MAX_NAME_BYTES` and `FileDraftStore.MAX_NAME_BYTES`.
  *
  * Both stores **throw** on a longer name instead of truncating, so a name that breaks
  * this limit would lose the whole tab snapshot or draft; the UI clamps to it.
@@ -2566,7 +2554,7 @@ internal const val BLANK_TAB_NAME_MAX_CHARS: Int = 255
 internal const val BLANK_TAB_NAME_MAX_BYTES: Int = 4 * 1024
 
 /**
- * Q-T62-2: normalises a user-given tab name (`MainViewModel.newTab`).
+ * Normalises a user-given tab name (`MainViewModel.newTab`).
  *
  * A blank name falls back to [DocumentSession.UNTITLED_DISPLAY_NAME]. The name is
  * trimmed and clamped to [BLANK_TAB_NAME_MAX_CHARS] code points and
@@ -2594,7 +2582,7 @@ internal fun normalizeBlankTabName(raw: String): String {
 }
 
 /**
- * Q-T62-2: rejects the path separators Android cannot use in a file name.
+ * Rejects the path separators Android cannot use in a file name.
  *
  * The name is only a label until the tab is saved, but a name such as `a/b.txt` would
  * suggest a folder that the save-as picker never honours.

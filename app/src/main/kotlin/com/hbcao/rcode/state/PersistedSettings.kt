@@ -3,10 +3,10 @@ package com.hbcao.rcode.state
 import androidx.compose.runtime.Immutable
 
 /**
- * Settings that survive a process restart (T-0048, M2-A2).
+ * Settings that survive a process restart.
  *
- * The storage layer owns these values; nothing applies them to the editor yet (that is
- * T-0049, with Tab behaviour in T-0064). Every field has a default so a missing or
+ * The storage layer owns these values; nothing applies them to the editor yet.
+ * Every field has a default so a missing or
  * corrupt preference file degrades to the M1 behaviour instead of failing startup.
  *
  * The font size range and rounding come from [EditorViewSettings.normalizeTextSize] on
@@ -18,11 +18,10 @@ import androidx.compose.runtime.Immutable
  *   [EditorViewSettings.DEFAULT_LINE_NUMBERS] the session layer uses).
  * @property softWrap whether long lines are wrapped (Q7: default off).
  * @property fontFamily font family id; M2 only ships [DEFAULT_FONT_FAMILY] (Q27).
- * @property tabWidth display columns per tab character, 1..8 (T-0064 applies it).
- * @property softTabs whether the Tab key inserts spaces instead of `\t` (T-0064).
- * @property themeMode light/dark/system selection (Q28; T-0050 applies it).
- * @property settingsVersion stored format version, reserved for future migrations
- *   (Q-T48-6).
+ * @property tabWidth display columns per tab character, 1..8.
+ * @property softTabs whether the Tab key inserts spaces instead of `\t`.
+ * @property themeMode light/dark/system selection.
+ * @property settingsVersion stored format version, reserved for future migrations.
  */
 @Immutable
 data class PersistedSettings(
@@ -57,28 +56,28 @@ data class PersistedSettings(
         /** Same default as the session-only settings ([EditorViewSettings]). */
         const val DEFAULT_TEXT_SIZE_SP = EditorViewSettings.DEFAULT_TEXT_SIZE_SP
 
-        /** T-0068: the session default, so the two layers cannot drift apart. */
+        /** The session default, so the two layers cannot drift apart. */
         const val DEFAULT_LINE_NUMBERS = EditorViewSettings.DEFAULT_LINE_NUMBERS
 
-        /** Q7: soft wrap is off by default. */
+        /** Soft wrap is off by default. */
         const val DEFAULT_SOFT_WRAP = false
 
-        /** Q27: M2 does not bundle fonts, so this is the only accepted family. */
+        /** Font family is monospace by default. */
         const val DEFAULT_FONT_FAMILY = "monospace"
 
-        /** T-0064 default; also `EditorViewSettings.DEFAULT_TAB_WIDTH` and Rust. */
+        /** Default tab width, also `EditorViewSettings.DEFAULT_TAB_WIDTH` and Rust. */
         const val DEFAULT_TAB_WIDTH = EditorViewSettings.DEFAULT_TAB_WIDTH
 
-        /** Lower bound of the tab width setting (T-0064). */
+        /** Lower bound of the tab width setting. */
         const val MIN_TAB_WIDTH = EditorViewSettings.MIN_TAB_WIDTH
 
-        /** Upper bound of the tab width setting (T-0064). */
+        /** Upper bound of the tab width setting. */
         const val MAX_TAB_WIDTH = EditorViewSettings.MAX_TAB_WIDTH
 
-        /** Current Tab key behaviour inserts spaces (T-0064 keeps it the default). */
+        /** Current Tab key behaviour inserts spaces. */
         const val DEFAULT_SOFT_TABS = EditorViewSettings.DEFAULT_SOFT_TABS
 
-        /** Q-T48-6: first stored format; not written as a bulk default. */
+        /** First stored format; not written as a bulk default. */
         const val SETTINGS_VERSION = 1
 
         /** Reuses [EditorViewSettings.normalizeTextSize] so both layers share one rule. */
@@ -97,7 +96,7 @@ data class PersistedSettings(
 }
 
 /**
- * Persisted theme selection (Q28 / Q-T48-7): a string on disk so an unknown future
+ * Persisted theme selection: a string on disk so an unknown future
  * value degrades instead of crashing.
  *
  * @property wireValue value stored in the preference file; never rename it.

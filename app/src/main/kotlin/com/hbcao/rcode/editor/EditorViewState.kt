@@ -13,7 +13,7 @@ import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.ui.theme.EditorColors
 
 /**
- * Colours, paints and font/gutter metrics of one editor view (T-0074).
+ * Colours, paints and font/gutter metrics of one editor view.
  *
  * The holder exists so drawing can move out of [EditorView] without widening the
  * view's private state. The view writes these values while applying settings and the
@@ -22,7 +22,7 @@ import com.hbcao.rcode.ui.theme.EditorColors
  */
 internal class EditorPaintState(
     metrics: DisplayMetrics,
-    /** Active palette; replaced by [EditorView.setColors] when the theme changes (T-0050). */
+    /** Active palette; replaced by [EditorView.setColors] when the theme changes. */
     internal var colors: EditorColors,
 ) {
     private val density: Float = metrics.density
@@ -33,10 +33,10 @@ internal class EditorPaintState(
 
     private fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, displayMetrics)
 
-    /** Session font size in sp; mirrored from [EditorViewSettings] (T-0021, Q-T21-1). */
+    /** Session font size in sp; mirrored from [EditorViewSettings]. */
     internal var textSizeSp: Int = EditorViewSettings.DEFAULT_TEXT_SIZE_SP
 
-    /** Whether the line-number gutter is drawn (Q-T21-2); default off. */
+    /** Whether the line-number gutter is drawn; default off. */
     internal var lineNumbersVisible: Boolean = false
 
     internal val textPaint =
@@ -47,7 +47,7 @@ internal class EditorPaintState(
         }
 
     /**
-     * Line numbers: one point smaller than the body text (Q-T21-3), right aligned at
+     * Line numbers: one point smaller than the body text, right aligned at
      * the end of the gutter so no measurement is needed while drawing.
      */
     internal val gutterPaint =
@@ -71,7 +71,7 @@ internal class EditorPaintState(
             color = colors.composingUnderline
         }
 
-    /** Selection highlight; drawn under the text (Q-T31-3 supplies the alpha). */
+    /** Selection highlight; drawn under the text. */
     internal val selectionPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
@@ -85,7 +85,7 @@ internal class EditorPaintState(
             color = colors.caret
         }
 
-    /** Q-T31-2: drawn size 12 dp; touch target 32 dp; small gap under the line. */
+    /** drawn size 12 dp; touch target 32 dp; small gap under the line. */
     internal val handleSize: Float = dp(HANDLE_SIZE_DP)
 
     internal val handleHalfSize: Float = handleSize / 2f
@@ -99,15 +99,15 @@ internal class EditorPaintState(
     internal val caretWidth: Float = dp(2f)
     internal val caretInset: Float = dp(1f)
 
-    /** Left and right padding inside the line-number gutter (T-0021). */
+    /** Left and right padding inside the line-number gutter. */
     internal val gutterPaddingStart: Float = dp(LineNumberGutter.PADDING_START_DP)
 
     internal val gutterPaddingEnd: Float = dp(LineNumberGutter.PADDING_END_DP)
 
-    /** Advance of one gutter digit; measured once per font size (Q-T21-3). */
+    /** Advance of one gutter digit; measured once per font size. */
     internal var gutterDigitWidth: Float = gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
 
-    /** Current gutter width in px; `0` when line numbers are off (Q-T21-2). */
+    /** Current gutter width in px; `0` when line numbers are off. */
     internal var gutterWidth: Float =
         LineNumberGutter.widthPx(
             lineCount = 1,
@@ -134,7 +134,7 @@ internal class EditorPaintState(
     internal val scrollBarRadius: Float = scrollBarThickness / 2f
 
     /**
-     * Paints for the 18 syntax kinds (T-0020 Q-T20-7), indexed by
+     * Paints for the 18 syntax kinds, indexed by
      * [HighlightKind.ordinal]. Same typeface and size as [textPaint], colour only, so
      * switching runs while drawing cannot re-shape or re-measure text. The default
      * (unhighlighted) run uses [textPaint] itself.
@@ -152,7 +152,7 @@ internal class EditorPaintState(
 }
 
 /**
- * Viewport, layout and spacing state of one editor view (T-0074).
+ * Viewport, layout and spacing state of one editor view.
  *
  * Holds the pixel scroll offsets, the loaded rows, the layout cache and the soft-wrap
  * and tab configuration. The layout code owns the transitions; other collaborators only
@@ -164,7 +164,7 @@ internal class EditorLayoutState(
     /** Measures advances once per text range; shared by every line of this view. */
     internal val layoutBuilder = LineLayoutBuilder(PaintLineMeasurer(paint.textPaint))
 
-    /** Document version the loaded rows' runs were built from (T-0020). */
+    /** Document version the loaded rows' runs were built from. */
     internal var appliedHighlightVersion: Long = 0
 
     /** First line and line count of the loaded window, for a spans-only refresh. */
@@ -172,7 +172,7 @@ internal class EditorLayoutState(
 
     internal var loadedLineCount: Int = 1
 
-    /** Runs painted by the last `onDraw`, for the rendering tests (T-0020). */
+    /** Runs painted by the last `onDraw`, for the rendering tests. */
     internal var drawnRunCount: Int = 0
 
     /** Laid-out lines for the current document/version/font; see [EditorLineLayoutCache]. */
@@ -186,7 +186,7 @@ internal class EditorLayoutState(
     /** Total lines in the last viewport snapshot; bounds the vertical scroll. */
     internal var lineCount: Int = 1
 
-    /** Widest measured line for the current document state (T-0015 Q-T15-2). */
+    /** Widest measured line for the current document state. */
     internal var maxLineWidth: Float = 0f
 
     /** Layout window (px) used by the row layouts; a change invalidates every layout. */
@@ -198,7 +198,7 @@ internal class EditorLayoutState(
     /** Lines returned by the last `viewport` call, kept to re-layout without FFI. */
     internal var laidOutSlices: List<EditorLineSlice> = emptyList()
 
-    /** Wrap metrics for the visible lines (ADR-0003 §1); ICU-backed in production. */
+    /** Wrap metrics for the visible lines; ICU-backed in production. */
     internal val wrapMeasurer: WrapMeasurer = IcuWrapMeasurer()
 
     /** Q7: soft wrap is off until [EditorView.applySettings] turns it on. */
@@ -214,7 +214,7 @@ internal class EditorLayoutState(
     internal var requestedWrapColumns: Int = -1
 
     /**
-     * Tab width the Rust visual index and this view both use (ADR-0007). Only the
+     * Tab width the Rust visual index and this view both use. Only the
      * installed value from [EditorViewSettings.installedTabWidth] is applied here, so
      * the layout never gets ahead of the background rebuild.
      */
@@ -226,7 +226,7 @@ internal class EditorLayoutState(
      */
     internal var requestedTabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH
 
-    /** Tab key policy (ADR-0007): spaces or a literal `\t`; only affects new input. */
+    /** Tab key policy: spaces or a literal `\t`; only affects new input. */
     internal var softTabs: Boolean = EditorViewSettings.DEFAULT_SOFT_TABS
 
     /** Total visual rows in the document; equals [lineCount] while wrap is off. */
@@ -258,7 +258,7 @@ internal class EditorLayoutState(
 }
 
 /**
- * Selection and selection-drag state of one editor view (T-0074).
+ * Selection and selection-drag state of one editor view.
  *
  * Rust stays authoritative for the selection itself; this holder only mirrors what the
  * last snapshot or session call returned and records which drag (if any) owns the
@@ -268,7 +268,7 @@ internal class EditorSelectionInteractionState {
     /** Selection from the last snapshot or session call; Rust stays authoritative. */
     internal var selection: EditorSelectionState = EditorSelectionState.collapsed(0)
 
-    /** Highlight rows in content coordinates, rebuilt off the draw path (T-0031). */
+    /** Highlight rows in content coordinates, rebuilt off the draw path. */
     internal var selectionRows: List<SelectionRowRect> = emptyList()
 
     /** Cached handle centers in content coordinates; empty when nothing to draw. */
@@ -291,10 +291,10 @@ internal class EditorSelectionInteractionState {
     internal var dragAutoScrollY: Int = 0
     internal var dragAutoScrollX: Int = 0
 
-    /** Bottom-bar Shift toggle: while set, a tap extends from [shiftAnchorByte] (T-0028). */
+    /** Bottom-bar Shift toggle: while set, a tap extends from [shiftAnchorByte]. */
     internal var shiftSelecting: Boolean = false
 
-    /** Byte offset recorded when Shift was switched on; stays fixed while taps extend (Q-T28-3). */
+    /** Byte offset recorded when Shift was switched on; stays fixed while taps extend. */
     internal var shiftAnchorByte: Int = 0
 
     /**
@@ -308,7 +308,7 @@ internal class EditorSelectionInteractionState {
 }
 
 /**
- * Pointer and gesture state of one editor view (T-0074).
+ * Pointer and gesture state of one editor view.
  *
  * `MouseInput.Wheel` banks fractional axis values between events and the scroller owns
  * the fling, so both are per-view state, not configuration.
@@ -316,7 +316,7 @@ internal class EditorSelectionInteractionState {
 internal class EditorPointerState(
     private val context: Context,
 ) {
-    /** Mouse button that started the current press, or [MouseInput.Button.NONE] (T-0030). */
+    /** Mouse button that started the current press, or [MouseInput.Button.NONE]. */
     internal var mouseButton: MouseInput.Button = MouseInput.Button.NONE
 
     /** Banks the fractional axis values of a high-resolution wheel or trackpad. */
@@ -327,9 +327,9 @@ internal class EditorPointerState(
      *
      * `ViewConfiguration` supplies the same timeout and slop that `GestureDetector`
      * uses, so the feel matches the platform without disabling `onScroll` for a drag
-     * that starts right after a tap (T-0015).
+     * that starts right after a tap.
      *
-     * Created on first use (T-0087 Q-T87-1), like [scroller], so constructing the
+     * Created on first use, like [scroller], so constructing the
      * holder from a JVM test no longer reads `ViewConfiguration`; production still
      * creates it before the first tap, so behaviour is unchanged.
      */
@@ -344,8 +344,8 @@ internal class EditorPointerState(
     /**
      * Owns the inertial scroll after a fling.
      *
-     * Created on first use (T-0087 Q-T87-1): `revealCaret` and `refreshViewport` never
-     * read it, so JVM tests can construct the holder with `MockContext`; the editor
+     * Created on first use: `revealCaret` and `refreshViewport` never read it,
+     * so JVM tests can construct the holder with `MockContext`; the editor
      * allocates it on the first fling or drag, still on the main thread.
      */
     internal val scroller: OverScroller by lazy(LazyThreadSafetyMode.NONE) { OverScroller(context) }
@@ -358,11 +358,11 @@ internal class EditorPointerState(
 }
 
 /**
- * IME and hardware-key state of one editor view (T-0074).
+ * IME and hardware-key state of one editor view.
  *
  * [inputHandler] is replaced when the view rebinds to another tab's session, and the
- * flags below mirror what the bottom bar shows for the physical keyboard (T-0029,
- * T-0033) plus the input suppression of a covering page (T-0049).
+ * flags below mirror what the bottom bar shows for the physical keyboard plus
+ * the input suppression of a covering page.
  */
 internal class EditorInputState(
     session: EditorSessionApi,
@@ -378,9 +378,9 @@ internal class EditorInputState(
     /** `true` while the IME was open as the window lost focus. */
     internal var keyboardOpenAtWindowFocusLoss: Boolean = false
 
-    /** `true` while another page (the T-0049 settings overlay) covers the editor. */
+    /** `true` while another page covers the editor. */
     internal var inputSuppressed: Boolean = false
 
-    /** How often the view asked the IME to open; test hook only (T-0030 U5). */
+    /** How often the view asked the IME to open; test hook only. */
     internal var keyboardShowCount: Int = 0
 }

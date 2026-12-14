@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Debounced draft autosave (T-0022, G4).
+ * Debounced draft autosave.
  *
  * The controller turns the editor's version callbacks into draft writes without
  * affecting editing: a pause of [DRAFT_DEBOUNCE_MS] after the last edit triggers a
@@ -86,7 +86,7 @@ class DraftAutosaveController(
      * Reports a new document version of [tabId].
      *
      * @param version version from the editor callback (or `encode`).
-     * @param tabId identity of the tab, also the draft primary key (T-0039).
+     * @param tabId identity of the tab, also the draft primary key.
      * @param documentKey SAF URI of the tab, `null` when it has no persisted document.
      * @param format BOM and line ending to encode with.
      * @param path readable location stored for the recovery UI, `null` when none.
@@ -271,10 +271,10 @@ class DraftAutosaveController(
         }
 
     companion object {
-        /** Q-T22-1: write this long after the last edit. */
+        /** write this long after the last edit. */
         const val DRAFT_DEBOUNCE_MS = 1_500L
 
-        /** Q-T22-1: continuous typing still saves at least this often. */
+        /** continuous typing still saves at least this often. */
         const val DRAFT_MAX_INTERVAL_MS = 15_000L
 
         /** A failed write is retried once on the next debounce; then the next edit. */

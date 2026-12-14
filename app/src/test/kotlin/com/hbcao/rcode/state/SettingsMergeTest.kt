@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * T-0049 V1: the layer merge is a pure function.
+ * the layer merge is a pure function.
  *
- * The cases pin the ADR-0008 order (default → global → session), the T-0048
- * normalization (font size, tab width, font family) and the rule that projecting onto
+ * The cases pin the order (default → global → session), the normalization
+ * (font size, tab width, font family) and the rule that projecting onto
  * [EditorViewSettings] must keep the runtime-only visual-index fields intact.
  */
 class SettingsMergeTest {

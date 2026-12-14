@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * Two real Rust sessions behind one `EditorView` (T-0037 V1/V5/V8).
+ * Two real Rust sessions behind one `EditorView`.
  *
  * This test needs a device; it is compiled in every build but only runs on
  * `connectedDebugAndroidTest` (no device is available in this environment, Q32).
@@ -158,7 +158,7 @@ class DocumentSessionsInstrumentedTest {
         const val VIEW_HEIGHT = 1920
         const val NANOS_PER_MILLI = 1_000_000L
 
-        /** ADR-0005 §4 target; the test allows a generous bound for slow devices. */
+        /** the test allows a generous bound for slow devices. */
         const val CANCEL_BUDGET_MILLIS = 1_000L
         const val CANCEL_TIMEOUT_MILLIS = 10_000L
     }

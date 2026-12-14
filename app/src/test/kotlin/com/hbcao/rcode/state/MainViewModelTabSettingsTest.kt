@@ -22,10 +22,10 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * T-0064: the global `tab_width` / `soft_tabs` baseline and the per-tab install.
+ * The global `tab_width` / `soft_tabs` baseline and the per-tab install.
  *
  * The repository is a fake flow: it stands in for DataStore and counts every setter,
- * so the tests can prove the editor only **reads** the global layer (ADR-0008).
+ * so the tests can prove the editor only **reads** the global layer.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTabSettingsTest {
@@ -39,7 +39,7 @@ class MainViewModelTabSettingsTest {
         val state = MutableStateFlow(initial)
         override val settings: Flow<PersistedSettings> get() = state
 
-        /** Every setter increments this; T-0064 must leave it at zero. */
+        /** Every setter increments this; must leave it at zero. */
         var writeCalls: Int = 0
             private set
 

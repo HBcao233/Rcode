@@ -16,7 +16,7 @@
 //! range `min(anchor, focus)..max(anchor, focus)` is exposed; an empty range means
 //! "no selection". Endpoints are clamped to the document and snapped down to a
 //! character boundary, and moving the selection never changes the version or the
-//! undo history (T-0016).
+//! undo history.
 //!
 //! Caret-relative edits ([`EditorSession::insert_text`],
 //! [`EditorSession::delete_backward`], [`EditorSession::delete_forward`]) replace a
@@ -38,7 +38,7 @@
 //! Kotlin never loops per line or per character. `first_line` is clamped to the
 //! document and `max_lines` to `1..=10000`; line text excludes the terminator;
 //! `version` identifies the snapshot the lines and caret belong to. Prefetching
-//! (T-0014) widens the requested range instead of making additional calls.
+//! widens the requested range instead of making additional calls.
 
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -59,7 +59,7 @@ const MAX_VIEWPORT_LINES: u32 = 10_000;
 /// A long parse may take seconds while the user keeps typing; beyond this many
 /// edits the queue is dropped and the generation is bumped, so the next refresh
 /// simply highlights the newest text in full instead of replaying thousands of
-/// edits. The cap only bounds memory, not correctness (T-0020 Q-T20-5).
+/// edits. The cap only bounds memory, not correctness.
 const MAX_PENDING_SYNTAX_EDITS: usize = 4_096;
 
 /// Errors returned by editing-session operations.
@@ -231,7 +231,7 @@ pub struct EditorSelection {
 ///
 /// Used by hardware-keyboard `HOME` / `END` (and their `Ctrl`/`Shift` forms):
 /// the query returns an offset, it never moves the caret or changes the
-/// selection, version or undo history (T-0029, Q-T29-1).
+/// selection, version or undo history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum LineEdge {
     /// Byte offset of the first character of the line (its start byte).
@@ -249,15 +249,15 @@ pub struct EditorLine {
     pub start_byte: u32,
     /// Line content, excluding `\n` (and a preceding `\r` for CRLF files).
     pub text: String,
-    /// Display columns of the whole line (ADR-0003 §1); `0` when soft wrap is off.
+    /// Display columns of the whole line; `0` when soft wrap is off.
     pub display_columns: u32,
     /// Visual rows this line occupies after soft wrap; at least 1, and 1 when wrap is off.
     pub visual_rows: u32,
-    /// Resume points for a very long line (ADR-0003 §3); empty for normal lines.
+    /// Resume points for a very long line; empty for normal lines.
     pub wrap_checkpoints: Vec<WrapCheckpoint>,
 }
 
-/// Where wrapping of a very long line may resume (ADR-0003 §3).
+/// Where wrapping of a very long line may resume.
 ///
 /// A renderer starts at the latest checkpoint whose `segment` is at most the target
 /// segment and wraps from `utf16_offset`, instead of scanning the line from its start.
@@ -269,7 +269,7 @@ pub struct WrapCheckpoint {
     pub utf16_offset: u32,
 }
 
-/// Result of [`EditorSession::set_wrap_columns`] (ADR-0003 §5).
+/// Result of [`EditorSession::set_wrap_columns`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct WrapUpdateResult {
     /// `columns_per_row` the document index is currently built with; `0` means off.
@@ -282,7 +282,7 @@ pub struct WrapUpdateResult {
     pub complete: bool,
 }
 
-/// Result of [`EditorSession::set_tab_width`] (ADR-0007 §5).
+/// Result of [`EditorSession::set_tab_width`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct TabUpdateResult {
     /// Tab width the document index is currently built with (always 1..=8); only
@@ -296,7 +296,7 @@ pub struct TabUpdateResult {
     pub complete: bool,
 }
 
-/// Logical line and segment of one visual row (ADR-0003 §6).
+/// Logical line and segment of one visual row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct VisualRowLocation {
     /// Version of the text the answer was computed from.
@@ -325,11 +325,11 @@ pub struct EditorViewport {
     /// [`Self::lines`], [`Self::cursor`] and [`Self::version`].
     pub selection: EditorSelection,
     /// Total visual rows in the document after soft wrap; at least 1, and equal to the
-    /// logical line count when soft wrap is off (ADR-0003 §6).
+    /// logical line count when soft wrap is off.
     pub visual_row_count: u32,
     /// Global visual row of the first segment of [`Self::first_line`].
     pub first_visual_row: u32,
-    /// Highlight spans of the returned window only (T-0020 Q-T20-6).
+    /// Highlight spans of the returned window only.
     ///
     /// Offsets are UTF-8 bytes from the document start, clipped to the byte range
     /// covered by [`Self::lines`] (first line start through the line after the
@@ -380,7 +380,7 @@ impl From<codec::LineEnding> for LineEnding {
 /// How a file is written back: whether to write a BOM and which line ending to use.
 ///
 /// FFI mirror of [`rcode_fs::codec::DocumentFormat`], filled in by `codec::decode`
-/// when opening a file (T-0012) and passed to [`EditorSession::encode`] when saving.
+/// when opening a file and passed to [`EditorSession::encode`] when saving.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct DocumentFormat {
     /// `true` when the file started with a UTF-8 BOM that must be written back.
@@ -463,7 +463,7 @@ pub struct HistoryTrim {
 #[derive(uniffi::Object)]
 pub struct EditorSession {
     inner: Mutex<Doc>,
-    /// Parse/highlight state, serialised by its own lock (T-0020 Q-T20-5).
+    /// Parse/highlight state, serialised by its own lock.
     ///
     /// Lock order is always `syntax` then `inner`; the editing paths take only
     /// `inner`, and `viewport` takes only `inner`. A long parse therefore never
@@ -473,7 +473,7 @@ pub struct EditorSession {
     ///
     /// [`Self::cancel_highlight`] increments it without blocking; a running pass
     /// captured the value it started with and stops as soon as it changes, which
-    /// limits cancellation to passes that had already started (ADR-0005 §4).
+    /// limits cancellation to passes that had already started.
     highlight_epoch: AtomicU64,
 }
 
@@ -488,7 +488,7 @@ struct SyntaxState {
     /// Compiled grammars and queries; built on the first refresh, `None` until then.
     engine: Option<Arc<SyntaxEngine>>,
     /// `true` after [`SyntaxEngine::new`] failed: highlighting stays off for the
-    /// whole session, editing is unaffected (Q-T20-9).
+    /// whole session, editing is unaffected.
     engine_failed: bool,
     /// Incremental tree of the document, if one was built.
     session: Option<SyntaxSession>,
@@ -502,11 +502,10 @@ struct SyntaxState {
 impl SyntaxState {
     /// The shared engine, building it on first use.
     ///
-    /// The engine is process-wide (ADR-0005 §4): compiling every grammar query
+    /// The engine is process-wide: compiling every grammar query
     /// once instead of per open document keeps memory flat in the tab count. A
     /// construction failure is cached by [`rcode_syntax::shared_engine`] too, so
-    /// every session degrades to no highlighting after the first attempt
-    /// (ADR-0004 §7).
+    /// every session degrades to no highlighting after the first attempt.
     ///
     /// # Errors
     ///
@@ -525,9 +524,8 @@ impl SyntaxState {
 ///
 /// After an edit the cache is **kept** (same document generation) and adjusted by
 /// [`HighlightCache::apply_edit`], so the renderer can keep its colours until the
-/// next pass finishes instead of flashing to plain text on every keystroke
-/// (T-0020 flicker fix). [`Self::version`] still says which version the offsets
-/// came from.
+/// next pass finishes instead of flashing to plain text on every keystroke.
+/// [`Self::version`] still says which version the offsets came from.
 struct HighlightCache {
     /// `Doc::syntax_generation` the spans were computed for; a new document or
     /// language resets it, so old colours can never leak into a new file.
@@ -595,7 +593,7 @@ fn to_u32(value: usize) -> u32 {
 /// to `buffer`.
 ///
 /// `rcode_buffer::Edit` only has byte offsets, so the three positions are derived
-/// here (Q-T20-5): `start_position` from the **new** text (the prefix before the
+/// here: `start_position` from the **new** text (the prefix before the
 /// edit is unchanged), `old_end_position` by advancing `start_position` over the
 /// removed text, and `new_end_position` from the new text.
 fn syntax_edit(buffer: &TextBuffer, edit: &rcode_buffer::Edit) -> SyntaxTextEdit {
@@ -710,7 +708,7 @@ struct Doc {
     selection_anchor: usize,
     /// Format to save the document with, set by `codec::decode` on open.
     format: DocumentFormat,
-    /// Document-wide visual row index after soft wrap (ADR-0003 §3).
+    /// Document-wide visual row index after soft wrap.
     ///
     /// View state: it never changes the version, the selection, the undo history or
     /// `dirty`. Updated after every text edit, rebuilt on `open` and when the wrap
@@ -726,7 +724,7 @@ struct Doc {
     /// Bumped by `open`, `set_language_hint` and a dropped edit queue; the worker
     /// discards its tree when the value it started from no longer matches.
     syntax_generation: u64,
-    /// Edits applied since the last successful refresh, in order (T-0020 Q-T20-5).
+    /// Edits applied since the last successful refresh, in order.
     /// They describe the document as it is now, so the worker can replay them onto
     /// the incremental tree without holding this lock during the parse.
     pending_syntax_edits: Vec<SyntaxTextEdit>,
@@ -735,7 +733,7 @@ struct Doc {
 }
 
 /// `true` when a visual-index rebuild that started from `(version, generation)` may
-/// still be installed (ADR-0007 §5).
+/// still be installed.
 ///
 /// Both [`EditorSession::set_wrap_columns`] and [`EditorSession::set_tab_width`]
 /// rebuild without the lock, so by the time they reacquire it either a text edit
@@ -774,7 +772,7 @@ impl Doc {
         self.visual.apply_edit(&self.buffer, edit);
         if edit.changed {
             // Keep the visible colours aligned with the text instead of dropping
-            // every span on each keystroke (T-0020 flicker fix).
+            // every span on each keystroke.
             if let Some(cache) = &mut self.highlight {
                 cache.apply_edit(edit);
             }
@@ -886,12 +884,12 @@ impl EditorSession {
         doc.cursor = 0;
         doc.collapse_selection();
         doc.format = decoded.format.into();
-        // T-0020 Q-T20-2: the language of the previous file must not leak into the
+        // The language of the previous file must not leak into the
         // new one. The caller sets the new hint after this call; until then the
         // document is plain text. Old spans and queued edits die with the text.
         doc.reset_syntax(None);
         // Same background step as opening: the visual row index must match the new
-        // text before the first viewport is served (ADR-0003 §4).
+        // text before the first viewport is served.
         {
             let Doc { buffer, visual, .. } = &mut *doc;
             visual.rebuild(buffer);
@@ -973,7 +971,7 @@ impl EditorSession {
     /// character boundary; the focus becomes the caret and the direction
     /// (`anchor > focus` or the reverse) is kept internally, while the returned
     /// value is always normalized. Calling this does not change the version, the
-    /// text or the undo history, so a drag may call it on every touch move (T-0031).
+    /// text or the undo history, so a drag may call it on every touch move.
     /// Callers must use the returned value instead of fixing offsets themselves.
     pub fn set_selection(&self, anchor_byte: u32, focus_byte: u32) -> EditorSelection {
         let mut doc = self.lock();
@@ -1038,7 +1036,7 @@ impl EditorSession {
     /// Returns the new document version.
     pub fn insert_text(&self, text: String) -> u64 {
         let mut doc = self.lock();
-        // An empty insertion is a no-op even with a selection (Q-T16-4): it must
+        // An empty insertion is a no-op even with a selection: it must
         // not delete the selection, move the caret or add an undo step.
         if text.is_empty() {
             return doc.buffer.version();
@@ -1258,7 +1256,7 @@ impl EditorSession {
 
     /// Clears the undo and redo history (both stacks and the open group).
     ///
-    /// Call this after loading or replacing a document's text (T-0011/T-0012):
+    /// Call this after loading or replacing a document's text:
     /// opening a file must not be an undoable step.
     pub fn clear_history(&self) {
         self.lock().history.clear();
@@ -1271,8 +1269,8 @@ impl EditorSession {
     /// String headers are not counted. Read-only: it never changes the text, the
     /// version, the caret, the selection, the format or the history itself.
     ///
-    /// The app sums this value over all open documents for its global undo budget
-    /// (ADR-0005 §5); it is cheap and may be called off the UI thread.
+    /// The app sums this value over all open documents for its global undo budget;
+    /// it is cheap and may be called off the UI thread.
     pub fn history_bytes(&self) -> u64 {
         self.lock().history.byte_len() as u64
     }
@@ -1280,7 +1278,7 @@ impl EditorSession {
     /// Drops the oldest closed undo/redo groups until the history holds at most
     /// `max_bytes` text bytes.
     ///
-    /// This is the Rust half of the app's global 128 MiB undo budget (ADR-0005 §5):
+    /// This is the Rust half of the app's global 128 MiB undo budget:
     /// groups are removed oldest first and the newest group and the open IME group
     /// are always kept, so the result may still exceed `max_bytes`. Only the
     /// history changes: the text, version, caret, selection, `dirty` and format are
@@ -1382,7 +1380,7 @@ impl EditorSession {
     /// boundary, so a caller does not have to pre-snap it. [`LineEdge::End`]
     /// excludes the `\n` terminator (the caret cannot sit past it on the same
     /// line). Does not move the caret and does not change the selection, the
-    /// version or the undo history (T-0029, Q-T29-1).
+    /// version or the undo history.
     pub fn line_edge_offset(&self, byte_offset: u32, edge: LineEdge) -> u32 {
         let doc = self.lock();
         let offset = doc.buffer.floor_char_boundary(byte_offset as usize);
@@ -1402,12 +1400,12 @@ impl EditorSession {
     ///
     /// The value after decoding: the BOM is stripped and `\r\n` is normalized to
     /// `\n`. `Ctrl+End` and `Ctrl+A` use it as the document edge without ever
-    /// copying the text to Kotlin (T-0029, Q-T29-1).
+    /// copying the text to Kotlin.
     pub fn byte_length(&self) -> u32 {
         to_u32(self.lock().buffer.len_bytes())
     }
 
-    /// Sets the highlighting language from a file name (T-0020 Q-T20-2).
+    /// Sets the highlighting language from a file name.
     ///
     /// Only the extension is inspected ([`rcode_syntax::Language::from_path`]); an
     /// unknown extension, no extension or `None` selects plain text, which is not
@@ -1432,7 +1430,7 @@ impl EditorSession {
         language
     }
 
-    /// Parses and highlights the document on the calling thread (T-0020).
+    /// Parses and highlights the document on the calling thread.
     ///
     /// **Only call this from a background thread** (`Dispatchers.Default` in the
     /// app, one coroutine per session): a full markdown pass of 10 MB takes tens of
@@ -1446,7 +1444,7 @@ impl EditorSession {
     /// `complete == false` means exactly that a newer version exists: retry after
     /// the next edit.
     ///
-    /// Failures degrade instead of failing the document (ADR-0004 §7): a missing
+    /// Failures degrade instead of failing the document: a missing
     /// grammar, a query error or an invalid queued edit is logged, the cache is
     /// cleared and `complete` is `false`; editing, opening and saving are
     /// unaffected. This function never panics.
@@ -1460,7 +1458,7 @@ impl EditorSession {
     pub fn refresh_highlight(&self) -> Result<HighlightRefresh, EditorError> {
         // The epoch is read before the syntax lock is taken: a cancellation that
         // arrives from now on applies to this pass, one that happened earlier only
-        // affected the pass it was aimed at (ADR-0005 §4).
+        // affected the pass it was aimed.
         let epoch = self.highlight_epoch.load(Ordering::Acquire);
         let cancelled = || self.highlight_epoch.load(Ordering::Relaxed) != epoch;
         let mut syntax = self.syntax_lock();
@@ -1600,8 +1598,8 @@ impl EditorSession {
     ///
     /// The call only bumps an epoch counter; the running pass checks it in
     /// tree-sitter's parse and query progress callbacks and returns
-    /// `complete == false` without installing anything into the highlight cache
-    /// (ADR-0005 §4). A pass that starts after this call is **not** cancelled, so
+    /// `complete == false` without installing anything into the highlight cache.
+    /// A pass that starts after this call is **not** cancelled, so
     /// a tab switch can cancel the old background parse and immediately schedule
     /// the new one. Safe to call from any thread, including the UI thread.
     pub fn cancel_highlight(&self) {
@@ -1672,7 +1670,7 @@ impl EditorSession {
             })
             .collect::<Vec<_>>();
 
-        // T-0020 Q-T20-6: the spans of exactly the returned window. Taking them from
+        // The spans of exactly the returned window. Taking them from
         // the same lock as `lines` and `version` makes text and highlighting
         // impossible to pair wrongly in the renderer.
         let version = doc.buffer.version();
@@ -1680,7 +1678,7 @@ impl EditorSession {
             // Same document generation: the cache may be one version behind after an
             // edit, but `apply_edit` kept its offsets aligned (widening or trimming
             // the spans the edit touched). Serving it keeps the colours stable while
-            // the background pass runs (T-0020 flicker fix).
+            // the background pass runs.
             Some(cache) if cache.generation == doc.syntax_generation => {
                 let window_start = lines.first().map_or(0, |line| line.start_byte);
                 let window_end = match lines.last() {
@@ -1718,7 +1716,7 @@ impl EditorSession {
         }
     }
 
-    /// Sets the tab display width of the document index (ADR-0007 §5).
+    /// Sets the tab display width of the document index.
     ///
     /// `tab_width` is clamped to 1..=8; it only changes how many columns an existing
     /// `\t` occupies (a space always counts one column) and never rewrites the text.
@@ -1803,7 +1801,7 @@ impl EditorSession {
         }
     }
 
-    /// Sets the soft-wrap width of the document index (ADR-0003 §5–§6).
+    /// Sets the soft-wrap width of the document index.
     ///
     /// `columns_per_row == 0` turns soft wrap off: every line reports one visual row,
     /// zero display columns, and the text is not scanned. Any other value is clamped
@@ -1818,7 +1816,7 @@ impl EditorSession {
     /// only when neither the text version nor another visual-setting install changed,
     /// so typing never blocks. If either changed during all three attempts,
     /// `complete == false` is returned and the caller should retry with the same value
-    /// when the user is idle (Q-T34-6).
+    /// when the user is idle.
     ///
     /// **Never call this on the main thread.**
     pub fn set_wrap_columns(&self, columns_per_row: u32) -> WrapUpdateResult {
@@ -1871,7 +1869,7 @@ impl EditorSession {
         }
     }
 
-    /// Visual row of the first segment of logical line `line` (ADR-0003 §6).
+    /// Visual row of the first segment of logical line `line`.
     ///
     /// Clamped to the document. Does not change the version or any other state.
     pub fn visual_row_of_line(&self, line: u32) -> u32 {
@@ -1879,7 +1877,7 @@ impl EditorSession {
         to_u32(fit_usize(doc.visual.visual_row_of_line(line as usize)))
     }
 
-    /// Logical line and segment displayed at visual row `row` (ADR-0003 §6).
+    /// Logical line and segment displayed at visual row `row`.
     ///
     /// `row` is clamped to `0..visual_row_count`. The returned `version` identifies the
     /// text the answer belongs to; a caller that sees it change must use the newest
@@ -1894,7 +1892,7 @@ impl EditorSession {
         }
     }
 
-    /// Number of visual rows in the document (ADR-0003 §6).
+    /// Number of visual rows in the document.
     pub fn visual_row_count(&self) -> u32 {
         let doc = self.lock();
         to_u32(fit_usize(doc.visual.rows()))
@@ -2396,7 +2394,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual 10 MB observation (T-0064)"]
+    #[ignore = "manual 10 MB observation"]
     fn observe_ten_megabyte_tab_width_rebuild() {
         let text = "hello\tworld\t中文🙂\n".repeat(450_000);
         let session = session_with(&text);
@@ -2405,7 +2403,7 @@ mod tests {
         let result = session.set_tab_width(8);
         let elapsed = started.elapsed();
         println!(
-            "T-0064 10MB tab-width rebuild: {} ms ({} bytes)",
+            "10MB tab-width rebuild: {} ms ({} bytes)",
             elapsed.as_millis(),
             text.len()
         );
@@ -2504,7 +2502,7 @@ mod tests {
 
     #[test]
     fn empty_edits_do_not_change_the_version() {
-        // Deliberate change from M1.0 (T-0007): no-op edits no longer bump the
+        // Deliberate change from M1.0: no-op edits no longer bump the
         // version, so Kotlin does not redraw for nothing.
         let session = session_with("abc");
         let version = session.version();
@@ -2715,9 +2713,9 @@ mod tests {
         assert_eq!(session.cursor().byte_offset, text.len() as u32);
     }
 
-    /// A6: every T-0009 fixture round-trips through
-    /// `open -> encode(format())`. Mixed line endings are excluded by
-    /// Q-T9-2, so all twelve fixtures here have uniform endings.
+    /// A6: every fixture round-trips through
+    /// `open -> encode(format())`. Mixed line endings are excluded,
+    /// so all twelve fixtures here have uniform endings.
     #[test]
     fn a6_fixtures_round_trip_through_the_session() {
         const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
@@ -3122,7 +3120,7 @@ mod tests {
         assert!(!session.can_undo());
     }
 
-    /// S4 / Q-T16-5: explicit-range edits use the passed range and collapse afterwards.
+    /// Explicit-range edits use the passed range and collapse afterwards.
     #[test]
     fn explicit_range_edits_ignore_the_current_selection() {
         let session = session_with("abcdef");
@@ -3295,7 +3293,7 @@ mod tests {
         assert_eq!(session.text(), "keep me");
     }
 
-    // ------------------------------------------------- syntax / highlight (T-0020)
+    // ------------------------------------------------- syntax / highlight
 
     /// Takes the queued edits so a test can assert one edit at a time.
     fn take_syntax_edits(session: &EditorSession) -> Vec<SyntaxTextEdit> {
@@ -3614,7 +3612,7 @@ mod tests {
 
         // Typing inside the function name widens that token's span; every span stays
         // aligned and is served one version behind, so the screen does not flash to
-        // plain text while the background pass runs (T-0020 flicker fix).
+        // plain text while the background pass runs.
         let at = session.text().find("main").unwrap_or(3) as u32 + 1;
         session.move_cursor(at);
         session.insert_text("x".to_string());

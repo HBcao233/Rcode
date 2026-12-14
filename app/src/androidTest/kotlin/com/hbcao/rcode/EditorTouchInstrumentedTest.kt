@@ -25,7 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0015 on a device: tap-to-caret, drag-without-caret-move, scroll clamping and the
+ * Tap-to-caret, drag-without-caret-move, scroll clamping and the
  * "no FFI while scrolling inside the loaded window" rule.
  *
  * The test drives the view through its internal hooks instead of synthesized
@@ -135,7 +135,7 @@ class EditorTouchInstrumentedTest {
                 val view = openSessionView(session, "x".repeat(3_000).encodeToByteArray())
                 assertTrue("a long line must be scrollable", view.maxScrollXPixels() > 0f)
 
-                // Repeated drag frames grow the layout window in buckets (Q-T15-1).
+                // Repeated drag frames grow the layout window in buckets.
                 repeat(20) { view.scrollContentForTest(400f, 0f) }
                 assertTrue("expected a horizontal scroll", view.scrollXPixels > 1_000f)
 
@@ -374,7 +374,7 @@ class EditorTouchInstrumentedTest {
             lineNumber = Color.GRAY,
         )
 
-    /** Counts the calls that would run on the UI thread, like T-0014's test helper. */
+    /** Counts the calls that would run on the UI thread. */
     private class CountingSession(
         private val delegate: EditorSessionApi,
     ) : EditorSessionApi by delegate {

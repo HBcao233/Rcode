@@ -14,8 +14,7 @@ import org.junit.runner.RunWith
 
 /**
  * Real-device check of the settings DataStore: the provider returns one instance per
- * process and values survive creating a second repository on the same store (T-0048,
- * V3/V5).
+ * process and values survive creating a second repository on the same store.
  *
  * Only compiled when no device is attached (Q32); the JVM tests cover cross-instance
  * persistence, so the device run is an extra end-to-end check, not the only evidence.

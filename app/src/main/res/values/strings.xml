@@ -162,7 +162,6 @@
     <string name="settings_indent_guides_summary">Show indentation guides.</string>
     <string name="settings_rainbow_brackets">Rainbow brackets</string>
     <string name="settings_rainbow_brackets_summary">Colour brackets by nesting depth.</string>
-    <string name="settings_temporary_overrides">This tab has temporary overrides from the Edit menu; this page changes global settings.</string>
     <string name="settings_theme_title">Theme</string>
     <string name="settings_theme_system">Follow system</string>
     <string name="settings_theme_system_summary">Match the system light and dark setting.</string>

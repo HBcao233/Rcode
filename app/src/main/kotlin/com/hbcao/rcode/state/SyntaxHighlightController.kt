@@ -11,8 +11,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
- * Schedules syntax highlighting for the **active** editing session (T-0020,
- * ADR-0005 §4).
+ * Schedules syntax highlighting for the **active** editing session.
  *
  * The Rust session is `Send + !Sync`, so exactly one worker coroutine calls
  * [EditorSessionApi.refreshHighlight], on a single-threaded dispatcher the caller
@@ -37,7 +36,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * The worker publishes through [onHighlighted] when a pass completed for the version
  * it started from. Results of a stale generation (document, language or tab changed)
  * are dropped. Failures are logged and retried a bounded number of times and never
- * reach the UI: editing, opening and saving are unaffected (ADR-0004 §7).
+ * reach the UI: editing, opening and saving are unaffected.
  */
 internal class SyntaxHighlightController(
     session: EditorSessionApi,
@@ -104,8 +103,8 @@ internal class SyntaxHighlightController(
      * [fileName] and refreshes immediately.
      *
      * The previous session (if different) is cancelled now and released on the
-     * worker after its cancelled pass exits; small documents keep their span cache
-     * (ADR-0005 §4). [closePrevious] is `true` when the old session is being discarded
+     * worker after its cancelled pass exits; small documents keep their span cache.
+     * [closePrevious] is `true` when the old session is being discarded
      * (the pristine tab was reused for a file); it is `false` for a tab switch, where
      * the old tab stays open.
      */
@@ -152,7 +151,7 @@ internal class SyntaxHighlightController(
 
     /**
      * Releases [closed] after its tab is gone; its cache and incremental tree are
-     * always dropped and no further pass runs for it (ADR-0005 §4).
+     * always dropped and no further pass runs for it.
      */
     fun onDocumentClosed(closed: EditorSessionApi) {
         generation += 1
@@ -325,7 +324,7 @@ internal class SyntaxHighlightController(
     }
 
     private companion object {
-        /** Editing debounce: a pause of this long starts a pass (Q-T20-4). */
+        /** Editing debounce: a pause of this long starts a pass. */
         const val DEFAULT_DEBOUNCE_MILLIS = 120L
 
         /** Continuous typing still refreshes at least this often. */

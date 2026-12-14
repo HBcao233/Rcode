@@ -23,7 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0014 on a device: first-frame measurement (A1 first data point) and drawing through
+ * First-frame measurement (A1 first data point) and drawing through
  * 200 adjacent viewports, with a session that counts every FFI call on the UI thread.
  *
  * The measured values are written to logcat (`rcode-editor-t14`) and to the task file's
@@ -67,7 +67,6 @@ class EditorRenderingInstrumentedTest {
         assertNotNull("the first line must be drawn", visibleText)
         assertTrue("open should take measurable time", openNanos > 0L)
         assertTrue("layout should take measurable time", layoutNanos > 0L)
-        // Sanity bound only: A1's formal < 500 ms judgement belongs to T-0025.
         assertTrue(
             "first frame took too long: ${(openNanos + layoutNanos + drawNanos) / NANOS_PER_MILLI}ms",
             openNanos + layoutNanos + drawNanos < FIRST_FRAME_BUDGET_NANOS,
@@ -276,7 +275,7 @@ class EditorRenderingInstrumentedTest {
         const val VIEW_WIDTH = 1_080
         const val VIEW_HEIGHT = 1_920
 
-        /** Generous sanity bound; T-0025 owns the formal A1 threshold. */
+        /** Generous sanity bound. */
         const val FIRST_FRAME_BUDGET_NANOS = 5_000L * NANOS_PER_MILLI
 
         /**

@@ -3,7 +3,7 @@
 - **ID**：T-0087
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 之后的 chore）
 - **类型**：chore（提交前缀 `chore(editor):` / `docs(test):`）
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4p1-flash-1017
 - **分支**：`chore/t87-editor-test-debt`
 - **涉及模块**：`editor/`、`app/src/main/kotlin/com/hbcao/rcode/`、

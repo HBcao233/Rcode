@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * T-0021 U4 / U3: defaults, clamping and the one-point step of the session settings.
+ * Clamping and the one-point step of the session settings.
  *
  * The settings never touch the document, so everything here is pure state arithmetic.
  */

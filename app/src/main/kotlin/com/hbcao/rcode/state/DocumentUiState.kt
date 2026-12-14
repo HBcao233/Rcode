@@ -15,7 +15,7 @@ import com.hbcao.rcode.editor.UnsupportedEncodingKind
  * @property canWrite `false` when only a read grant was obtained (read-only file).
  * @property documentId identity of the bound `EditorSession`, assigned when a new
  *   session is installed, so the editor view resets its viewport and line layout cache.
- *   Saving, save-as and reloading the same file keep it (T-0037, ADR-0005 §1).
+ *   Saving, save-as and reloading the same file keep it.
  */
 data class DocumentUiState(
     val fileName: String,
@@ -75,7 +75,7 @@ sealed interface OpenFailure {
 }
 
 /**
- * A tab whose document could not be read when it was restored (Q-T39-3).
+ * A tab whose document could not be read when it was restored.
  *
  * The tab is kept with empty content instead of being closed, so the tab set and the
  * unsaved state of the other tabs survive. The UI offers [RelinkRequest] so the user can
@@ -93,7 +93,7 @@ data class UnavailableDocument(
 )
 
 /**
- * A pending "pick the file again" for an [UnavailableDocument] (T-0069).
+ * A pending "pick the file again" for an [UnavailableDocument].
  *
  * The UI opens the SAF picker once per [id], so a rotation does not re-open it while a
  * repeated request (new id) does — the same rule as [SaveRequest.SaveAs].

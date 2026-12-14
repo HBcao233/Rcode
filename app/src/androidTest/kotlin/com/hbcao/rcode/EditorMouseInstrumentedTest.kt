@@ -29,7 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0030 on a device: a mouse (USB / Bluetooth / DeX / Chromebook) is turned into caret
+ * A mouse (USB / Bluetooth / DeX / Chromebook) is turned into caret
  * moves, drag selections, a context menu and wheel scrolling, against the real
  * `EditorView` and `UniffiEditorSession`.
  *
@@ -105,7 +105,7 @@ class EditorMouseInstrumentedTest {
             assertEquals(10, selection.endByte)
             assertEquals(10, session.cursor().byteOffset)
             assertTrue("the selection must be painted", view.selectionRowCountForTest() >= 1)
-            assertFalse("a mouse drag must not open the menu (Q-T30-4)", view.isSelectionMenuShowingForTest())
+            assertFalse("a mouse drag must not open the menu", view.isSelectionMenuShowingForTest())
             assertEquals("bar b", session.selectedText(64))
         }
     }
@@ -168,7 +168,7 @@ class EditorMouseInstrumentedTest {
         withEditor(TEXT) { view, session, columns ->
             view.longPressForTest(x = columns[5] + 1f, y = halfLine(view))
 
-            // The button-state variant (ACTION_DOWN + BUTTON_SECONDARY, Q-T30-1).
+            // The button-state variant (ACTION_DOWN + BUTTON_SECONDARY).
             rightClick(view, columns[0] + 1f, halfLine(view), viaButtonState = true)
 
             assertTrue("right click outside the selection collapses it", session.selection().isEmpty)
@@ -410,7 +410,7 @@ class EditorMouseInstrumentedTest {
     }
 
     /**
-     * Screen x of every character boundary, measured by moving the caret (T-0015).
+     * Screen x of every character boundary, measured by moving the caret.
      * Leaves the caret at offset 0.
      */
     private fun columns(
@@ -467,7 +467,7 @@ class EditorMouseInstrumentedTest {
      * Right click at a point. [viaButtonState] picks the `ACTION_DOWN` + `BUTTON_SECONDARY`
      * variant, otherwise `ACTION_BUTTON_PRESS` / `ACTION_BUTTON_RELEASE` is used with the
      * button in the (non-public) upper bits of the action, which is how the platform
-     * reports it (Q-T30-1).
+     * reports it.
      */
     private fun rightClick(
         view: View,

@@ -16,7 +16,7 @@ internal data class SelectionRowRect(
 )
 
 /**
- * Turns a selection and the loaded line layouts into highlight rectangles (T-0031).
+ * Turns a selection and the loaded line layouts into highlight rectangles.
  *
  * Pure geometry: no `Canvas`, no `RectF`, so the interesting cases (multi-line,
  * empty lines, tabs, surrogate pairs, truncated long lines, endpoints outside the

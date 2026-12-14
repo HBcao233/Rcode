@@ -6,10 +6,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 
 /**
- * Preference keys of the settings file (T-0048, Q-T48-1/Q-T48-6/Q-T48-7).
+ * Preference keys of the settings file.
  *
  * The names are stored on disk: never rename a key without a settings-format version
- * bump and a migration. Workspace state (T-0041) uses its own DataStore file and must
+ * bump and a migration. Workspace state uses its own DataStore file and must
  * not add keys here.
  */
 object PreferenceKeys {
@@ -25,21 +25,21 @@ object PreferenceKeys {
     /** Line-number gutter visibility (default on). */
     val LINE_NUMBERS: Preferences.Key<Boolean> = booleanPreferencesKey("line_numbers")
 
-    /** Soft wrap (Q7: default off). */
+    /** Soft wrap (default off). */
     val SOFT_WRAP: Preferences.Key<Boolean> = booleanPreferencesKey("soft_wrap")
 
-    /** Font family id; M2 only accepts `monospace` (Q27). */
+    /** Font family id; M2 only accepts `monospace`. */
     val FONT_FAMILY: Preferences.Key<String> = stringPreferencesKey("font_family")
 
-    /** Tab display width in columns (1..8, default 4; applied by T-0064). */
+    /** Tab display width in columns (1..8, default 4). */
     val TAB_WIDTH: Preferences.Key<Int> = intPreferencesKey("tab_width")
 
-    /** `true` when Tab inserts spaces instead of `\t` (T-0064). */
+    /** `true` when Tab inserts spaces instead of `\t`. */
     val SOFT_TABS: Preferences.Key<Boolean> = booleanPreferencesKey("soft_tabs")
 
-    /** Theme selection: `system` / `light` / `dark` (Q28, Q-T48-7). */
+    /** Theme selection: `system` / `light` / `dark`. */
     val THEME_MODE: Preferences.Key<String> = stringPreferencesKey("theme_mode")
 
-    /** Stored settings format version, reserved for migrations (Q-T48-6). */
+    /** Stored settings format version, reserved for migrations. */
     val SETTINGS_VERSION: Preferences.Key<Int> = intPreferencesKey("settings_version")
 }

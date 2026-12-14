@@ -22,7 +22,7 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 
 /**
- * JVM tests for [FileDraftStore] (T-0022, T-0039): round trip, the A9 failure protocol,
+ * JVM tests for [FileDraftStore]: round trip, the A9 failure protocol,
  * corruption handling, version skipping, multiple tabs, concurrency and expiry.
  */
 class FileDraftStoreTest {
@@ -402,7 +402,7 @@ class FileDraftStoreTest {
             val readMillis = (System.nanoTime() - readStarted) / 1_000_000
 
             assertArrayEquals(payload, read?.payload)
-            // V9 data point for T-0025; the real device measurement includes the Rust
+            // the real device measurement includes the Rust
             // encode and is recorded in the task hand-off.
             println("10 MB draft: write=${writeMillis}ms read=${readMillis}ms")
         }

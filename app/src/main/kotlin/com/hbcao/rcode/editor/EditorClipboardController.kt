@@ -8,7 +8,7 @@ import android.widget.Toast
 import com.hbcao.rcode.R
 
 /**
- * Clipboard and floating Copy/Cut/Paste menu of one editor view (T-0081, `backlog.md` §4.8).
+ * Clipboard and floating Copy/Cut/Paste menu of one editor view.
  *
  * This is the single entry of the clipboard and of the [SelectionMenu]: the copy, cut and
  * paste actions of the menu, the button/IME/hardware shortcuts, the right-click context
@@ -17,7 +17,8 @@ import com.hbcao.rcode.R
  * [hideSelectionMenuForScroll] / [showPendingSelectionMenu] hide it while the content
  * moves and reopen it once it stopped.
  *
- * **Units**
+ * # Units
+ *
  * - `pointX` / `pointY` of [showContextMenuAt] are **screen** coordinates: raw device
  *   pixels with neither the scroll offsets nor the padding subtracted.
  * - The `anchor*` / `x` / `y` of the [SelectionMenuGeometry] placements are **view**
@@ -26,7 +27,8 @@ import com.hbcao.rcode.R
  * - Byte offsets are UTF-8; the length of the string [copySelection] hands to the
  *   clipboard is UTF-16 code units.
  *
- * **Threading**
+ * # Threading
+ *
  * Main thread only, like every collaborator of [EditorViewHost]. `ClipboardManager` is a
  * synchronous Binder call and [Toast] / [PopupWindow]-backed [SelectionMenu] are main
  * thread only as well. The FFI is reached only through [EditorViewHost.session]
@@ -34,24 +36,16 @@ import com.hbcao.rcode.R
  * [EditorSelectionController.notifySelectionChanged] / [EditorScrollController.refreshViewport],
  * all synchronously. No background thread is created or read here.
  *
- * **State ownership**
- * [EditorPaintState], [EditorLayoutState] and [EditorSelectionInteractionState] are
- * created by the view and injected here, as are the three controllers and the
- * [SelectionMenu]. The controller writes `selectionMenuPending` and, at the start of
- * [copySelection], `selection`; it only reads `selectionRows`, `layout.scrollX` /
- * `scrollY`, `layout.visibleRows` and `paint.handleGap` / `paint.handleHalfSize`. It never
- * creates or replaces a holder, never caches [EditorViewHost.session], and never creates or
- * dismisses the injected [SelectionMenu] beyond `show` / `dismiss`.
+ * # Boundaries
  *
- * **Boundaries**
  * This file must not import the Android view class, must not mention Android pointer
  * events and must not refer to the editor view class. Platform capabilities arrive only
  * through
  * [EditorViewHost] ([viewContext], [widthPx] / [heightPx], [paddingTopPx] /
  * [paddingBottomPx], [density], [attachedToWindow]) and through the injected
- * [SelectionMenu], which owns the `View` anchor (T-0081 Q-T81-1). The only side effects
- * outside this class are the popup show/hide, the clipboard read/write, [Toast], [Log.w]
- * and the two collaborator calls.
+ * [SelectionMenu], which owns the `View` anchor. The only side effects outside this
+ * class are the popup show/hide, the clipboard read/write, [Toast], [Log.w] and
+ * the two collaborator calls.
  */
 internal class EditorClipboardController(
     private val host: EditorViewHost,
@@ -69,7 +63,7 @@ internal class EditorClipboardController(
     }
 
     /**
-     * Hides the menu while the finger or a fling moves the content (T-0031).
+     * Hides the menu while the finger or a fling moves the content.
      *
      * Showing it again on every dragged frame made it chase the text, so a scroll only
      * records that the menu is pending; [showPendingSelectionMenu] reopens it when the
@@ -90,7 +84,7 @@ internal class EditorClipboardController(
     /**
      * Shows Copy/Cut/Paste above the selection, or below when there is no room.
      *
-     * The menu only exists for a non-empty selection (Q-T31-4); Paste is disabled
+     * The menu only exists for a non-empty selection; Paste is disabled
      * when the clipboard holds no plain text.
      */
     fun showSelectionMenu() {
@@ -138,7 +132,7 @@ internal class EditorClipboardController(
     }
 
     /**
-     * Shows the Copy/Cut/Paste menu at a pointer (right click, T-0030 Q-T30-5).
+     * Shows the Copy/Cut/Paste menu at a pointer (right click).
      *
      * The caller has already resolved the selection and reports whether Copy/Cut may be
      * used; Paste depends on the clipboard. Both flags and the pointer placement stay
@@ -173,7 +167,7 @@ internal class EditorClipboardController(
     /**
      * Plain text on the clipboard, or `null` for an empty/URI/Intent clip.
      *
-     * URI and Intent clips are ignored on purpose (T-0031): pasting a file path or a
+     * URI and Intent clips are ignored on purpose: pasting a file path or a
      * share target into a document is not a text edit.
      */
     private fun clipboardPlainText(): String? {
@@ -190,7 +184,7 @@ internal class EditorClipboardController(
         return item.text?.toString()
     }
 
-    /** Copy (or cut) the selection; Rust supplies the bounded text (Q-T31-6). */
+    /** Copy (or cut) the selection; Rust supplies the bounded text. */
     fun copySelection(deleteAfterCopy: Boolean) {
         val state = host.session.selection()
         selection.selection = state

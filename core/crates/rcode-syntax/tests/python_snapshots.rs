@@ -3,7 +3,7 @@
 //! The fixture covers the module docstring, `import`/`from`, the `@dataclass`
 //! decorator, `class`/`def`, type annotations, `self`, f-strings, strings with
 //! escapes, CJK and emoji, numbers, calls, comments, operators and punctuation.
-//! Snapshots are reviewed by a human before `cargo insta accept` (ADR-0004 §8).
+//! Snapshots are reviewed by a human before `cargo insta accept`.
 
 mod support;
 

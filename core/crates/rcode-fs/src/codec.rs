@@ -27,9 +27,6 @@
 //! per line break, exactly one form is recorded, and saving writes every line
 //! with the dominant form (the one that occurs most often; ties go to the form
 //! of the first line break; a file without line breaks reports [`LineEnding::Lf`]).
-//! This is the strategy confirmed by Q-T9-2 in `T-0009-codec.md`: mixed files
-//! are rare, and normalising them on save is preferred over storing one form
-//! per line. The behaviour is fixed by tests, not left undefined.
 //!
 //! The normalization itself is reversible: it only removes the `\r` of a
 //! `\r\n` pair, so every remaining `\r` is content and is written back as is.
@@ -86,7 +83,7 @@ impl DocumentFormat {
     /// Format for a document without a file behind it (untitled, new file).
     ///
     /// No BOM and `\n` line endings, matching `.editorconfig`'s
-    /// `end_of_line = lf` (Q-T9-5).
+    /// `end_of_line = lf`.
     pub fn new_file() -> Self {
         Self {
             bom: false,

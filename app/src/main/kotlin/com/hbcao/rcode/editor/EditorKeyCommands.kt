@@ -7,7 +7,7 @@ import com.hbcao.rcode.state.ActionBarItemId
  * One hardware key event, reduced to the values [EditorKeyCommands] needs.
  *
  * Built by `EditorView` from a `KeyEvent`; kept as plain data so the mapping rules
- * are unit-testable on the JVM without an Android runtime (T-0029).
+ * are unit-testable on the JVM without an Android runtime.
  */
 data class EditorKeyStroke(
     val keyCode: Int,
@@ -17,7 +17,7 @@ data class EditorKeyStroke(
     val meta: Boolean = false,
     /** `KeyEvent.getUnicodeChar(metaState)`; `0` when the key produces no character. */
     val unicodeChar: Int = 0,
-    /** `0` for the initial press, `> 0` for keyboard auto-repeat (Q-T29-4). */
+    /** `0` for the initial press, `> 0` for keyboard auto-repeat. */
     val repeatCount: Int = 0,
 )
 
@@ -26,11 +26,10 @@ data class EditorKeyStroke(
  * [EditorKeyCommands.commandFor] when the platform must handle the key.
  *
  * Movement and insertion commands are [repeatable]; shortcuts are not, so holding
- * `Ctrl+S` cannot queue several saves (the same rule the T-0028/T-0013 save
- * shortcut already used).
+ * `Ctrl+S` cannot queue several saves.
  */
 sealed interface EditorKeyCommand {
-    /** `true` when holding the key may run the command again (Q-T29-4). */
+    /** `true` when holding the key may run the command again. */
     val repeatable: Boolean get() = true
 
     /** Inserts [text] at the caret (replacing a selection) through the IME handler. */
@@ -40,7 +39,7 @@ sealed interface EditorKeyCommand {
 
     /**
      * Tab key: inserts [TabPolicy.text] using the current soft-tab / tab-width
-     * settings (ADR-0007). A dedicated command keeps the bottom-bar highlight from
+     * settings. A dedicated command keeps the bottom-bar highlight from
      * comparing inserted text (`\t` vs. 4 or 8 spaces).
      */
     data object Tab : EditorKeyCommand
@@ -55,12 +54,12 @@ sealed interface EditorKeyCommand {
         override val repeatable: Boolean get() = false
     }
 
-    /** Copies the selection; a no-op without one (Q-T29-8). */
+    /** Copies the selection; a no-op without one. */
     data object Copy : EditorKeyCommand {
         override val repeatable: Boolean get() = false
     }
 
-    /** Cuts the selection; a no-op without one (Q-T29-8). */
+    /** Cuts the selection; a no-op without one. */
     data object Cut : EditorKeyCommand {
         override val repeatable: Boolean get() = false
     }
@@ -70,12 +69,12 @@ sealed interface EditorKeyCommand {
         override val repeatable: Boolean get() = false
     }
 
-    /** Selects the whole document without copying its text (T-0029, K5). */
+    /** Selects the whole document without copying its text. */
     data object SelectAll : EditorKeyCommand {
         override val repeatable: Boolean get() = false
     }
 
-    /** Saves the document (Q-T13-1). */
+    /** Saves the document. */
     data object Save : EditorKeyCommand {
         override val repeatable: Boolean get() = false
     }
@@ -95,7 +94,7 @@ sealed interface EditorKeyCommand {
         val extend: Boolean,
     ) : EditorKeyCommand
 
-    /** Jumps to the start or end of the caret's line (T-0029, Q-T29-3). */
+    /** Jumps to the start or end of the caret's line. */
     data class GoToLineEdge(
         val edge: LineEdge,
         val extend: Boolean,
@@ -109,7 +108,7 @@ sealed interface EditorKeyCommand {
 }
 
 /**
- * Hardware-key mapping for the editor (T-0029).
+ * Hardware-key mapping for the editor.
  *
  * Rules, in priority order:
  *
@@ -118,7 +117,7 @@ sealed interface EditorKeyCommand {
  *    `U+001A`.
  * 2. `HOME`/`END` (`KEYCODE_MOVE_HOME` / `KEYCODE_MOVE_END`; the system
  *    `KEYCODE_HOME` button is never touched) and `Shift+arrow` extension.
- * 3. `TAB` inserts the configured Tab text (ADR-0007): `tabWidth` spaces with soft
+ * 3. `TAB` inserts the configured Tab text: `tabWidth` spaces with soft
  *    tabs on, one `\t` with them off, matching the bottom bar.
  * 4. Any remaining key with a printable `unicodeChar` inserts that character.
  *    `Ctrl` (without `Alt`), `Meta` and control characters are rejected; `AltGr`
@@ -181,7 +180,7 @@ internal object EditorKeyCommands {
     }
 
     /**
-     * Bottom-bar button a [command] should light up while its key is held (T-0033),
+     * Bottom-bar button a [command] should light up while its key is held,
      * or `null` when the command has no bar counterpart (shortcuts, HOME/END, other
      * printable characters).
      */
@@ -208,7 +207,7 @@ internal object EditorKeyCommands {
         }
 
     /**
-     * Bar button for a plain arrow key (T-0033). Unshifted arrows do not produce an
+     * Bar button for a plain arrow key. Unshifted arrows do not produce an
      * [EditorKeyCommand]; [EditorView] dispatches them through `performEditorKey`, so
      * the highlight mapping needs this key-code fallback.
      */
@@ -237,7 +236,7 @@ internal object EditorKeyCommands {
             else -> null
         }
 
-    // Bracket characters the bottom bar can show (T-0033). They match the labels in
+    // Bracket characters the bottom bar can show. They match the labels in
     // `strings.xml` (`action_bar_*_label`); a layout that produces a different
     // character does not light a bar button.
     private const val BRACE_OPEN = "{"

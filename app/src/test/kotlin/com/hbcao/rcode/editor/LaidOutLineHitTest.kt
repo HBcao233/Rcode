@@ -5,8 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for `LaidOutLine.textIndexForX`, the geometric half of tap-to-caret
- * (T-0015, C1/C2).
+ * JVM tests for `LaidOutLine.textIndexForX`, the geometric half of tap-to-caret.
  *
  * Advances are faked (ASCII 1 px, CJK/emoji 2 px) so the midpoint rule, tab expansion
  * and surrogate pairs can be asserted exactly.

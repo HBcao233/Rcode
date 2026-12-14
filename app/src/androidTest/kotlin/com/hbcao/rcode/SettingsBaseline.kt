@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
 
 /**
- * Shared baseline for the instrumented settings tests (T-0068).
+ * Shared baseline for the instrumented settings tests.
  *
  * The settings file is process-wide (`SettingsDataStore`), so it survives between test
  * cases and between test classes: a class that asserts on a default, or steps away from
@@ -49,7 +49,7 @@ object SettingsBaseline {
             repository.setSoftWrap(PersistedSettings.DEFAULT_SOFT_WRAP)
             repository.setTabWidth(PersistedSettings.DEFAULT_TAB_WIDTH)
             repository.setSoftTabs(PersistedSettings.DEFAULT_SOFT_TABS)
-            // T-0050: the theme lives in the same global layer and changes every surface,
+            // The theme lives in the same global layer and changes every surface,
             // so a test that asserts on a palette must not inherit the previous one.
             repository.setThemeMode(PersistedSettings().themeMode)
             withTimeout(TIMEOUT_MILLIS) { repository.settings.first { hasDefaultValues(it) } }
@@ -87,7 +87,7 @@ object SettingsBaseline {
 
     /**
      * Selected state of the selectable node with [tag], or `null` while it is not
-     * composed or carries no selection semantics (T-0050 theme radio rows).
+     * composed or carries no selection semantics.
      */
     fun isSelected(
         nodes: SemanticsNodeInteractionsProvider,

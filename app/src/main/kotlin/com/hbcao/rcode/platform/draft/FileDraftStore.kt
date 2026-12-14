@@ -19,7 +19,7 @@ import java.io.OutputStream
 import java.util.zip.CRC32
 
 /**
- * [DraftStore] backed by one file per tab in a private directory (T-0022, T-0039).
+ * [DraftStore] backed by one file per tab in a private directory.
  *
  * # Layout
  *
@@ -46,7 +46,7 @@ import java.util.zip.CRC32
  * ```
  *
  * Version 1 used a `sha256(key)` file name and a non-null key; the app has never been
- * released, so v1 records are skipped instead of being migrated (T-0039).
+ * released, so v1 records are skipped instead of being migrated.
  *
  * Reads validate the magic, the format version, every length (document key ≤ 8 KiB,
  * path ≤ 32 KiB, name ≤ 4 KiB, payload ≤ 32 MiB) and the checksum; anything that does
@@ -60,7 +60,7 @@ import java.util.zip.CRC32
  * returned as [DraftWriteResult.Failure]. This guarantees **failure atomicity**: a
  * failed write, or a process killed while writing, leaves the previous draft intact.
  * It does not promise directory-entry durability after power loss; disk-level crash
- * recovery is an M2 evaluation (Q-T10-1).
+ * recovery is an M2 evaluation.
  *
  * # Threading
  *

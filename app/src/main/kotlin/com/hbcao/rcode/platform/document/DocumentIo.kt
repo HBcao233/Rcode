@@ -12,7 +12,7 @@ value class DocumentKey(
 )
 
 /**
- * A document read from a SAF URI, ready to hand to `EditorSession.open` (T-0012).
+ * A document read from a SAF URI, ready to hand to `EditorSession.open`.
  *
  * Deliberately not part of any UI state: [bytes] is only held while the open is in
  * flight, and the view model drops the instance after the Rust session loaded it
@@ -21,7 +21,7 @@ value class DocumentKey(
  * @property displayName provider display name, or the URI's last path segment.
  * @property path best-effort readable location (see [documentPath]); shown in the header.
  * @property canWrite `true` when a persisted **write** grant was obtained, so the
- * save flow (T-0013) can overwrite the document in place.
+ * save flow can overwrite the document in place.
  * @property savable handle for the save transaction, backed by the same URI.
  */
 class ReadDocument(
@@ -34,8 +34,7 @@ class ReadDocument(
 )
 
 /**
- * A document just created by SAF (`ACTION_CREATE_DOCUMENT`), ready to be saved into
- * (T-0013, Q-T13-4).
+ * A document just created by SAF (`ACTION_CREATE_DOCUMENT`), ready to be saved into.
  *
  * Unlike [ReadDocument] this carries no bytes: the created document is empty, and the
  * current text is written by the save transaction instead of being read back.
@@ -86,7 +85,7 @@ sealed class DocumentReadException(
 }
 
 /**
- * Reads whole documents by URI and manages the persisted URI grants (T-0012).
+ * Reads whole documents by URI and manages the persisted URI grants.
  *
  * Implementations perform I/O; callers must invoke both methods off the main
  * thread. Cancellation propagates as `CancellationException` and is not reported as
@@ -117,7 +116,7 @@ interface DocumentIo {
     suspend fun release(key: DocumentKey)
 
     /**
-     * `true` when the app still holds a persisted read grant for [key] (T-0069).
+     * `true` when the app still holds a persisted read grant for [key].
      *
      * A restored tab consults this **before** [open]: a grant that did not survive an
      * app update or a reinstall must be reported as a permission problem, not as an

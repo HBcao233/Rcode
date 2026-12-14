@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Scheduler tests for [SyntaxHighlightController] (T-0020 V4/V5).
+ * Scheduler tests for [SyntaxHighlightController].
  *
  * The fake session counts refreshes and can return an expired (`complete = false`)
  * pass; the worker and the debounce run on the test scheduler.

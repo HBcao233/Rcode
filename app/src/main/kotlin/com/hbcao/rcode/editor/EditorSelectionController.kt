@@ -3,7 +3,7 @@ package com.hbcao.rcode.editor
 import kotlin.math.roundToInt
 
 /**
- * Selection input and geometry of one editor view (T-0080, `backlog.md` §4.8).
+ * Selection input and geometry of one editor view.
  *
  * This is the single write path of the selection: a tap ([moveCaretTo]), a long press or
  * double tap ([handleLongPress], [handleDoubleTap]) and the teardrop handles
@@ -14,10 +14,11 @@ import kotlin.math.roundToInt
  * [rebuildSelectionVisuals] turns the selection plus the loaded rows into highlight
  * rectangles and handle centers for [EditorRenderer].
  *
- * Gesture detection, the touch state machine and the mouse press path stay on the view
- * until T-0082; the floating menu and the clipboard stay there until T-0081.
+ * Gesture detection, the touch state machine and the mouse press path stay on the view;
+ * the floating menu and the clipboard stay there.
  *
- * **Units**
+ * # Units
+ *
  * - The `x` / `y` parameters of [moveCaretTo], [handleLongPress], [handleDoubleTap],
  *   [handleAt] and [trackSelectionDrag] are **screen** coordinates: raw device pixels with
  *   neither the scroll offsets nor the padding subtracted.
@@ -29,31 +30,21 @@ import kotlin.math.roundToInt
  * - `lineIndex`, `row`, `startRow` and `endRow` are global visual rows (segment rows with
  *   soft wrap on, logical lines with it off).
  *
- * **Threading**
+ * # Threading
+ *
  * Main thread only, like every collaborator of [EditorViewHost]. The FFI is reached only
  * through [EditorViewHost.session] and [EditorLayoutController] (`loadViewport` and, with
  * soft wrap on, `lineAtVisualRow`), always synchronously. A drag frame that stays inside
  * the loaded window performs exactly one selection FFI call and no `viewport` call.
  *
- * **State ownership**
- * [EditorPaintState], [EditorLayoutState], [EditorSelectionInteractionState],
- * [EditorPointerState] and [EditorLayoutController] are created by the view and injected
- * here; the controller never creates or replaces a holder and never caches
- * [EditorViewHost.session]. It writes `selection`, `selectionRows`, `handleCenters`,
- * `selectionDrag`, `dragFixedByte`, `dragTouchX` / `dragTouchY`, `dragOriginLine`,
- * `dragGrabContentY`, `dragAutoScrollX` / `dragAutoScrollY` and `edgeScrollScheduled`.
- * `shiftSelecting` / `shiftAnchorByte` belong to `setShiftSelecting` (T-0084) and are only
- * read here. The double-tap detector is reset (never read) when a handle drag starts, so a
- * grab cannot complete a pending tap sequence; the rest of [EditorPointerState] belongs to
- * T-0082.
- *
- * **Boundaries**
+ * # Boundaries
+*
  * This file must not import `android.view.View` and must not refer to the editor view
  * class; it reaches the platform only through [EditorViewHost] ([performClick],
  * [requestFocus], [showKeyboard], [invalidate], [postOnAnimation], [removeCallbacks],
  * [updateImeSelection]) and the injected controllers. The only side effects outside this
  * class are the two menu callbacks, which become real methods of
- * `EditorClipboardController` in T-0081.
+ * `EditorClipboardController`.
  */
 internal class EditorSelectionController(
     private val host: EditorViewHost,
@@ -72,7 +63,7 @@ internal class EditorSelectionController(
      * from the x coordinate, then [EditorSessionApi.moveCursor] (Rust snaps and clamps).
      *
      * While the bottom-bar Shift toggle is on, the tap extends a selection from the
-     * anchor recorded when Shift was switched on instead (T-0028, Q-T28-3).
+     * anchor recorded when Shift was switched on instead.
      */
     fun moveCaretTo(
         x: Float,
@@ -81,7 +72,7 @@ internal class EditorSelectionController(
         placeCaretOrExtend(hitTester.byteOffsetAt(x, y) ?: return)
     }
 
-    /** Moves the caret, or extends the Shift anchor to [byteOffset]; Rust clamps both (T-0028). */
+    /** Moves the caret, or extends the Shift anchor to [byteOffset]. */
     fun placeCaretOrExtend(byteOffset: Int) {
         if (selection.shiftSelecting) {
             host.session.setSelection(selection.shiftAnchorByte, byteOffset)
@@ -94,7 +85,7 @@ internal class EditorSelectionController(
         if (selection.shiftSelecting) showSelectionMenu()
     }
 
-    /** Tells the IME about the caret and the selected range (T-0031, I1). */
+    /** Tells the IME about the caret and the selected range. */
     fun notifySelectionChanged() {
         selection.selection = host.session.selection()
         val (start, end) = selectionUtf16()
@@ -104,7 +95,7 @@ internal class EditorSelectionController(
     /**
      * Selection endpoints in UTF-16 code units for `updateSelection`.
      *
-     * The caret is always one endpoint (T-0016), so the other one is derived from the
+     * The caret is always one endpoint, so the other one is derived from the
      * selected text length; a selection past the 1 MiB copy cap only reports the
      * caret, because its length cannot be measured without copying it.
      */
@@ -127,8 +118,8 @@ internal class EditorSelectionController(
      * selection, or the caret when there is none. Deriving it from the session
      * keeps `Shift+arrow` repeatable without extra view state.
      *
-     * Used by the Shift+arrow path (T-0083) and by the Shift+left-click drag anchor
-     * (T-0082 Q-T82-4); both only read the session.
+     * Used by the Shift+arrow path and by the Shift+left-click drag anchor;
+     * both only read the session.
      */
     fun anchorForExtension(): Int {
         val current = host.session.selection()
@@ -141,7 +132,7 @@ internal class EditorSelectionController(
      * Long press: focus, end composing, select the word and start the extend drag.
      *
      * A long press on whitespace or below the last line only moves the caret
-     * (Q-T31-4): the selection stays empty and no menu opens (W4).
+     * the selection stays empty and no menu opens (W4).
      */
     fun handleLongPress(
         touchX: Float,
@@ -156,7 +147,7 @@ internal class EditorSelectionController(
             scroll.refreshViewport(followCaret = false)
         }
         if (host.widthPx <= 0 || host.heightPx <= 0) return
-        // Q-T21-2: the gutter is decoration; a long press there changes nothing.
+        // the gutter is decoration; a long press there changes nothing.
         if (touchX < geometry.textOriginX()) {
             selection.selectionDrag = DRAG_NONE
             return
@@ -190,7 +181,7 @@ internal class EditorSelectionController(
     }
 
     /**
-     * Double tap: select the word under the tap and show the menu (Q-T31-7).
+     * Double tap: select the word under the tap and show the menu.
      *
      * The first tap already moved the caret; this one only replaces it with the word
      * selection. On whitespace or below the last line the selection stays empty and
@@ -222,7 +213,7 @@ internal class EditorSelectionController(
         x: Float,
         y: Float,
     ): Boolean {
-        // Q-T21-2: a long press or double tap in the gutter selects nothing.
+        // a long press or double tap in the gutter selects nothing.
         if (x < geometry.textOriginX()) return false
         val contentY = y + layout.scrollY - host.paddingTopPx
         if (contentY > geometry.rowCount() * paint.lineHeight) return false
@@ -320,7 +311,7 @@ internal class EditorSelectionController(
         syncFromSession()
         refreshSelectionVisual(followCaret = false)
         notifySelectionChanged()
-        // Q-T30-4: the mouse opens the menu only on a right click, a drag ends silently.
+        // the mouse opens the menu only on a right click, a drag ends silently.
         if (showMenu && !selection.selection.isEmpty) showSelectionMenu()
     }
 
@@ -403,8 +394,8 @@ internal class EditorSelectionController(
     }
 
     /**
-     * Layout callback (T-0076 seam, moved from the view in T-0080): the caret geometry
-     * just changed, so the cached selection snapshot and the highlight rows follow.
+     * Layout callback: the caret geometry just changed,
+     * so the cached selection snapshot and the highlight rows follow.
      */
     fun onCaretGeometryChanged(snapshot: EditorViewportSnapshot) {
         selection.selection = snapshot.selection
@@ -449,7 +440,7 @@ internal class EditorSelectionController(
     }
 
     /**
-     * Selection rectangles for the wrapped rows (T-0034).
+     * Selection rectangles for the wrapped rows.
      *
      * Each row is treated as a "line" whose content is the segment text, so the shared
      * [EditorSelectionGeometry] produces one rectangle per segment with no gap at a
@@ -509,8 +500,8 @@ internal class EditorSelectionController(
 
     /**
      * Layout for a line crossed by the selection: endpoint lines are measured once with
-     * the wide window so a selection past a truncated prefix maps to the real column
-     * (Q-T15-4); middle lines keep their cached (possibly truncated) layout.
+     * the wide window so a selection past a truncated prefix maps to the real column;
+     * middle lines keep their cached (possibly truncated) layout.
      */
     private fun selectionLayout(
         slice: EditorLineSlice,
@@ -546,8 +537,8 @@ internal class EditorSelectionController(
     ): SelectionHandleCenter? {
         val entry = geometry.rowAt(row) ?: return null
         val text = entry.layout.text
-        // Wrap off: an endpoint past the truncated prefix needs a wider measurement
-        // (Q-T15-4); wrapped segments always fit, so they use their row layout.
+        // Wrap off: an endpoint past the truncated prefix needs a wider measurement;
+        // wrapped segments always fit, so they use their row layout.
         val layout =
             if (!layout.softWrapEnabled && entry.layout.truncated) {
                 layout.laidOutSlices

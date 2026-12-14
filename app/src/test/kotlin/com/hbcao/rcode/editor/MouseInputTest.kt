@@ -6,15 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for the mouse rules of T-0030: which button an event carries and how a wheel
+ * JVM tests for the mouse rules: which button an event carries and how a wheel
  * axis value becomes a pixel scroll delta.
  *
  * `MouseInput` deliberately avoids `android.view` types, so the classification and the
- * step size rules (Q-T30-1, Q-T30-6, Q-T30-7) are checked without a device; the Android
+ * step size rules are checked without a device; the Android
  * side only extracts the raw ints and axis values from a `MotionEvent`.
  */
 class MouseInputTest {
-    // region button classification (Q-T30-1)
+    // region button classification
 
     @Test
     fun primaryButtonStateIsTheLeftButton() {
@@ -80,7 +80,7 @@ class MouseInputTest {
 
     // endregion
 
-    // region wheel scrolling (Q-T30-6, Q-T30-7)
+    // region wheel scrolling
 
     @Test
     fun turningTheWheelDownScrollsDown() {
@@ -170,8 +170,8 @@ class MouseInputTest {
 
     @Test
     fun theStepSizeUsesTheCurrentLineHeight() {
-        // Q-T30-6: the step is computed from the live font metrics, never cached, so a
-        // font-size change (T-0021) applies to the next notch.
+        // The step is computed from the live font metrics, never cached, so a
+        // font-size change applies to the next notch.
         val wheel = MouseInput.Wheel()
 
         assertEquals(60f, wheel.consume(-1f, 0f, shift = false, lineHeightPx = 20f, horizontalNotchPx = 96f).dy, 0f)

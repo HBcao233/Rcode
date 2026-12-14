@@ -1,7 +1,7 @@
 package com.hbcao.rcode.editor
 
 /**
- * The slice of the editor view that a tab switch needs (T-0038, ADR-0005 §3).
+ * The slice of the editor view that a tab switch needs.
  *
  * `MainViewModel` owns the tab state, so it also drives the five-step hand-over:
  * commit (or drop) the IME composition of the old tab, read its pixel scroll
@@ -34,8 +34,7 @@ interface EditorViewport {
     fun scrollOffsets(): Pair<Float, Float>
 
     /**
-     * Installs the visual-index state of the session that is about to be bound
-     * (T-0064, ADR-0007 §6).
+     * Installs the visual-index state of the session that is about to be bound.
      *
      * Called before [rebindSession], so the first frame of a tab uses the width its
      * Rust index is actually built with instead of the previous tab's values. Fakes and
@@ -47,14 +46,13 @@ interface EditorViewport {
     ) = Unit
 
     /**
-     * Suspends keyboard and hardware-key input while another page covers the editor
-     * (T-0049).
+     * Suspends keyboard and hardware-key input while another page covers the editor.
      *
      * The settings overlay keeps the editor in the composition, so without this the
      * hidden `EditorView` would still hold Android focus and hardware shortcuts
      * (`Ctrl+S`, `Ctrl+Z`, `Tab`, arrows) would edit the document behind the page.
      * Releasing the flag returns focus but does **not** reopen the IME: the page is
-     * entered from a menu that hid it (Q-T15-3). Fakes may keep the no-op default.
+     * entered from a menu that hid it. Fakes may keep the no-op default.
      */
     fun setInputSuppressed(suppressed: Boolean) = Unit
 

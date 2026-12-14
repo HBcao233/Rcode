@@ -35,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0049 on a device: `MoreMenu -> Settings`, the editor settings page and the
+ * `MoreMenu -> Settings`, the editor settings page and the
  * Back/rotation lifecycle.
  *
  * Every node is addressed by `testTag`, so the assertions do not depend on the device
@@ -150,7 +150,7 @@ class SettingsPageInstrumentedTest {
 
         composeRule.onNodeWithTag(SETTINGS_TEMPORARY_OVERRIDES_TAG).assertExists()
         // The page is bound to the global layer, so it still shows 14 sp, not the
-        // session override 15 sp (ADR-0008 §2).
+        // session override 15 sp.
         composeRule.onNodeWithTag(SETTINGS_FONT_VALUE_TAG).assertTextEquals(sizeText(14))
     }
 

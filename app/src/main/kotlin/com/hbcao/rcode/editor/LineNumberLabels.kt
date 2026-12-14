@@ -1,7 +1,7 @@
 package com.hbcao.rcode.editor
 
 /**
- * Pre-generated line-number strings for the rows on screen (T-0021, U10).
+ * Pre-generated line-number strings for the rows on screen.
  *
  * `EditorView.onDraw` must not allocate per frame, so the labels are built off the
  * draw path and only rebuilt when something they depend on changes: the first visible

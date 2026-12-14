@@ -57,7 +57,7 @@ fun MoreMenuButton(
     closeEnabled: Boolean,
     onCloseFile: () -> Unit,
     onExit: () -> Unit,
-    /** T-0049: opens the settings page; the default keeps older call sites/tests. */
+    /** Opens the settings page; the default keeps older call sites/tests. */
     onSettings: () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -66,7 +66,7 @@ fun MoreMenuButton(
     val focusManager = LocalFocusManager.current
     val view = LocalView.current
 
-    // Q-T15-3 (follow-up): the dropdown is measured against the `adjustResize` window.
+    // The dropdown is measured against the `adjustResize` window.
     // If it is created while the IME is still up it keeps the reduced height and clips
     // its last items even after the keyboard has hidden. Hide the IME first and open the
     // menu only once the keyboard is actually gone (with a timeout, so a stuck IME can
@@ -219,7 +219,7 @@ fun MoreMenuButton(
 }
 
 /**
- * Q-T15-3: whether the soft keyboard currently covers the bottom of the display.
+ * Whether the soft keyboard currently covers the bottom of the display.
  *
  * The threshold itself lives in [ImeVisibility], which the editor also uses to decide
  * whether a keyboard may come back when the window regains focus.
@@ -230,7 +230,7 @@ private fun isImeVisible(view: View): Boolean {
     return ImeVisibility.isVisible(view.resources.displayMetrics.heightPixels, frame.bottom)
 }
 
-/** testTags for the T-0062 menu (Compose UI tests; independent of the device language). */
+/** testTags for the more menu. */
 const val MORE_MENU_BUTTON_TAG: String = "more_menu_button"
 const val MORE_MENU_NEW_FILE_TAG: String = "more_menu_new_file"
 const val MORE_MENU_SAVE_TAG: String = "more_menu_save"

@@ -89,8 +89,6 @@ internal fun SettingsScaffold(
                     }
                 },
                 actions = {
-                    // Q-T49-7: search is reserved for a later task; the disabled
-                    // button shows the planned placement without a dead interaction.
                     IconButton(onClick = {}, enabled = false) {
                         Icon(
                             imageVector = Search,
@@ -203,7 +201,7 @@ internal fun SettingsNavigationRow(
     )
 }
 
-/** A reserved row: visible, but disabled so it cannot pretend to work (Q-T49-7). */
+/** A reserved row: visible, but disabled so it cannot pretend to work. */
 @Composable
 internal fun SettingsPlaceholderRow(
     title: String,
@@ -218,7 +216,7 @@ internal fun SettingsPlaceholderRow(
     )
 }
 
-/** A read-only row (font family in M2, Q-T49-2). */
+/** A read-only row. */
 @Composable
 internal fun SettingsValueRow(
     title: String,
@@ -352,7 +350,7 @@ internal fun SettingsRadioRow(
 /** Opacity of a disabled placeholder row. */
 private const val DISABLED_ALPHA = 0.38f
 
-/** testTags for the T-0049 settings page (Compose UI tests; language independent). */
+/** testTags for the settings page. */
 const val SETTINGS_ROOT_TAG: String = "settings_root"
 const val SETTINGS_BACK_TAG: String = "settings_back"
 const val SETTINGS_HOME_EDITOR_TAG: String = "settings_home_editor"

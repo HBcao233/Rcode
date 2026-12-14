@@ -1,7 +1,7 @@
 package com.hbcao.rcode.editor
 
 /**
- * Pure thumb geometry for the draggable scrollbars (T-0015).
+ * Pure thumb geometry for the draggable scrollbars.
  *
  * A scrollbar is drawn and hit-tested only while the content overflows; the thumb length
  * is proportional to the visible part and its travel maps linearly to the scroll offset.

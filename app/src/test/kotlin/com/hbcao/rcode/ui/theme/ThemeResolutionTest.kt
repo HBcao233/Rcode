@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * T-0050 V3: `ThemeMode` resolution (Q28/Q-T48-7).
+ * `ThemeMode` resolution.
  *
  * `SYSTEM` follows the `uiMode` configuration, `LIGHT`/`DARK` force a palette, and an
  * unknown stored value falls back to `SYSTEM` before it ever reaches this function.

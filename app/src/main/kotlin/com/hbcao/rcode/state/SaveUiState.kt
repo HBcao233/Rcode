@@ -2,7 +2,7 @@ package com.hbcao.rcode.state
 
 import com.hbcao.rcode.platform.document.SaveStage
 
-/** Why a save needs a new location before it can write anything (Q-T13-2/3). */
+/** Why a save needs a new location before it can write anything. */
 enum class SaveAsReason {
     /** The document has no persisted URI yet (default name or a user-given name). */
     Unbacked,
@@ -15,7 +15,7 @@ enum class SaveAsReason {
 }
 
 /**
- * Transient state of the save flow (T-0013); `null` means no save is pending.
+ * Transient state of the save flow; `null` means no save is pending.
  *
  * Like [OpenRequest] it is separate from [DocumentUiState], so a cancelled save
  * leaves the document untouched.

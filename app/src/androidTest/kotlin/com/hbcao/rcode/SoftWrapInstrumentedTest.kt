@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0034 on a device: the visual row geometry of a wrapped document.
+ * The visual row geometry of a wrapped document.
  *
  * Every case drives the real [EditorView] and [UniffiEditorSession]; the Rust index is
  * built with the width the view computed, exactly as in the app. Run with
@@ -58,7 +58,7 @@ class SoftWrapInstrumentedTest {
 
     @Test
     fun nonDefaultTabWidthKeepsRowsAndHitTestingInSync() {
-        // Same mixed input as the Rust/Kotlin parity tests (T-0064).
+        // Same mixed input as the Rust/Kotlin parity tests.
         wrapped("中\t🙂x", columns = 6, tabWidth = 6) { session, view ->
             assertEquals(3, session.visualRowCount())
             assertEquals(3, view.visualRowCountForTest())

@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * T-0070: the fallback chain, the verification against `persistedUriPermissions`, and the
+ * The fallback chain, the verification against `persistedUriPermissions`, and the
  * exact flags a release hands to the platform, all without a device.
  */
 class PersistedGrantPolicyTest {
@@ -35,7 +35,7 @@ class PersistedGrantPolicyTest {
 
     @Test
     fun aWriteOnlyProviderPersistsNothing() {
-        // Saving in place needs read as well (T-0010 reads the backup), so a write-only
+        // Saving in place needs read as well (reads the backup), so a write-only
         // grant is never requested: persisting it would only take a slot in urigrants.xml.
         val api = FakeGrantApi(granted = setOf(GRANT_WRITE))
 
@@ -59,7 +59,7 @@ class PersistedGrantPolicyTest {
     @Test
     fun aTakeThatIsNotListedIsNotTrusted() {
         // The platform accepted the call but kept no persistent grant: asking again cannot
-        // help, and treating it as read/write is exactly the bug of T-0070.
+        // help, and treating it as read/write is exactly the bug.
         val api = FakeGrantApi(granted = setOf(GRANT_READ or GRANT_WRITE), storeGrants = false)
 
         val grant = PersistedGrantPolicy.take(api, URI)
@@ -70,7 +70,7 @@ class PersistedGrantPolicyTest {
 
     @Test
     fun anUnverifiableResolverTrustsTheTake() {
-        // Best effort, like the T-0069 grant check: a ROM that refuses the query must not
+        // Best effort, like the grant check: a ROM that refuses the query must not
         // turn a writable document into a read-only one.
         val api = FakeGrantApi(granted = setOf(GRANT_READ or GRANT_WRITE), listed = false)
 

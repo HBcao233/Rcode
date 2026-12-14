@@ -26,7 +26,7 @@ private val TEXT: String = (1..40).joinToString("\n") { line -> "line $line" }
 private fun displayMetrics(): DisplayMetrics = DisplayMetrics().apply { density = DENSITY }
 
 /**
- * JVM tests for the layout controller (T-0076, T-0085 Q-T85-6).
+ * JVM tests for the layout controller.
  *
  * The fake host supplies the geometry and a [FakeEditorSession] supplies the viewport,
  * so the whole "fetch → lay out → gutter/labels → caret" transition runs without an

@@ -7,7 +7,7 @@ import android.view.MotionEvent
 
 /**
  * Pointer input of one editor view: touch, mouse, wheel, focus and the soft-keyboard
- * visibility check (T-0082, `backlog.md` §4.8).
+ * visibility check.
  *
  * This is the single entry of the pointer chain. [onTouchEvent] dispatches a mouse
  * event before it looks at touches, gives a visible selection handle priority over the
@@ -17,7 +17,7 @@ import android.view.MotionEvent
  * focus, window-focus, attach, detach and input-suppression paths live here too,
  * because each of them decides whether the IME opens or closes.
  *
- * **Units**
+ * # Units
  * - `x` / `y` of the `MotionEvent`s are **view-local pixels**, exactly as the platform
  *   delivers them: neither the scroll offsets nor the padding are subtracted, and no
  *   screen-coordinate conversion happens here.
@@ -27,28 +27,15 @@ import android.view.MotionEvent
  * - Byte offsets are UTF-8 (`EditorSessionApi`); `keyboardOpenAtWindowFocusLoss` and
  *   `inputSuppressed` are plain boolean flags with no unit.
  *
- * **Threading**
+ * # Threading
  * Main thread only, like every collaborator of [EditorViewHost]. `GestureDetector`,
  * `OverScroller` and `InputMethodManager` state are main-thread only. FFI is reached
  * only through [EditorViewHost.session] and the injected controllers, always
  * synchronously; this class creates no thread and no event may come back from another
  * one.
  *
- * **State ownership**
- * [EditorPointerState], [EditorSelectionInteractionState], [EditorInputState] and
- * [EditorPaintState] are created by the view and injected here. This controller writes
- * `pointer.mouseButton`, banks wheel fractions through
- * [EditorPointerState.mouseWheel] and calls [EditorPointerState.doubleTapDetector], writes
- * `sel.selectionDrag` / `dragFixedByte` / `dragTouchX` / `dragTouchY` /
- * `dragAutoScrollX` / `dragAutoScrollY` as the drag origin, and writes
- * `input.inputSuppressed` / `input.keyboardOpenAtWindowFocusLoss`. The scroller's
- * animation is started, advanced and clamped by [EditorScrollController]; this class
- * only stops it with `forceFinished(true)` when the pointer says so, and touches
- * `pointer.scrollBarDragAxis` only through the scroll controller. `input.keyboardShowCount`,
- * the reported hardware state and the rest of `sel` stay with the view (T-0083). It never
- * creates or replaces a holder and never caches [EditorViewHost.session].
+ * # Boundaries
  *
- * **Boundaries**
  * This file must not import `android.view.View`, must not refer to the editor view class
  * and must not hold a `SelectionMenu` / `PopupWindow`. Platform capabilities arrive only
  * through [EditorViewHost] ([EditorViewHost.viewContext], [EditorViewHost.widthPx] /
@@ -64,9 +51,9 @@ import android.view.MotionEvent
  * controllers. The observable side effects are unchanged: focus, the IME, the floating
  * menu, scrolling, the selection and the document caret.
  *
- * [finishComposition] and [resetHardwareState] (Q-T82-5, Q-T83-5) are the view's
- * IME-composition and hardware-modifier resets, wired to the key-input controller since
- * T-0083. Only those two call sites use them.
+ * [finishComposition] and [resetHardwareState] are the view's
+ * IME-composition and hardware-modifier resets, wired to the key-input controller since.
+ * Only those two call sites use them.
  */
 internal class EditorPointerController(
     private val host: EditorViewHost,
@@ -78,9 +65,9 @@ internal class EditorPointerController(
     private val scroll: EditorScrollController,
     private val selection: EditorSelectionController,
     private val clipboard: EditorClipboardController,
-    /** Ends an IME composition before a pointer-driven caret move (T-0083). */
+    /** Ends an IME composition before a pointer-driven caret move. */
     private val finishComposition: () -> Unit,
-    /** Drops the bottom bar's hardware modifier/action mirror (T-0083). */
+    /** Drops the bottom bar's hardware modifier/action mirror. */
     private val resetHardwareState: () -> Unit,
 ) {
     private val gestureDetector =
@@ -97,7 +84,7 @@ internal class EditorPointerController(
                     host.showKeyboard()
                     clipboard.dismissSelectionMenu()
                     // Double taps are recognised from completed taps instead of an
-                    // OnDoubleTapListener, which would swallow scrolling (T-0015).
+                    // OnDoubleTapListener, which would swallow scrolling.
                     if (pointer.doubleTapDetector.onTap(e.eventTime, e.x, e.y)) {
                         selection.handleDoubleTap(e.x, e.y)
                     } else {
@@ -153,14 +140,14 @@ internal class EditorPointerController(
 
     /**
      * Routes a touch or mouse [event]; `null` means "not handled, the view must call
-     * `super`" (Q-T82-1).
+     * `super`".
      *
      * Every fallback sits at the end of its branch and does the same work the original
      * method did before its `super` call (the mouse release still forgets the pressed
      * button first), so the `?:` in the view is equivalent to the previous code.
      */
     fun onTouchEvent(event: MotionEvent): Boolean? {
-        // A mouse is dispatched before the touch chain (T-0030): its buttons and drags must
+        // A mouse is dispatched before the touch chain: its buttons and drags must
         // not reach the gesture detector, where a right click would be taken as a tap that
         // moves the caret and opens the IME.
         if (MouseInput.isMouse(event.source, event.getToolType(0))) return handleMouseEvent(event)
@@ -191,7 +178,7 @@ internal class EditorPointerController(
                     host.inputHandler.finishComposingText()
                     scroll.refreshViewport(followCaret = false)
                 }
-                // A handle wins over tap/drag/fling (T-0031): the finger must not scroll
+                // A handle wins over tap/drag/fling: the finger must not scroll
                 // or move the caret while a teardrop is being dragged.
                 val handle = selection.handleAt(event.x, event.y)
                 if (handle != null) {
@@ -216,7 +203,7 @@ internal class EditorPointerController(
         }
         gestureDetector.onTouchEvent(event)
         // The drag ends here; a fling started by this same event reopens the menu from
-        // `computeScroll` once the content settles (T-0031).
+        // `computeScroll` once the content settles.
         if ((event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) &&
             pointer.scroller.isFinished
         ) {
@@ -226,8 +213,8 @@ internal class EditorPointerController(
     }
 
     /**
-     * Mouse wheel scrolling (T-0030, Q-T30-6 / Q-T30-7); `null` means "not a wheel event,
-     * the view must call `super`" (Q-T82-1).
+     * Mouse wheel scrolling; `null` means "not a wheel event,
+     * the view must call `super`".
      *
      * `ACTION_SCROLL` is only delivered here, never to [onTouchEvent], and carries the
      * movement as axis values. The wheel moves the viewport directly and never starts a
@@ -262,11 +249,11 @@ internal class EditorPointerController(
     }
 
     /**
-     * Dispatches a mouse event that arrived through [onTouchEvent] (T-0030).
+     * Dispatches a mouse event that arrived through [onTouchEvent].
      *
      * The platform delivers `ACTION_DOWN` / `ACTION_UP` with `getButtonState()`, and on
      * some devices `ACTION_BUTTON_PRESS` / `ACTION_BUTTON_RELEASE` with
-     * `getActionButton()` (Q-T30-1). The press is remembered so its release still ends
+     * `getActionButton()`. The press is remembered so its release still ends
      * the drag even though a release no longer reports a pressed button. Buttons the
      * editor does not use (middle, side, hover-only moves) go to `super` instead of the
      * touch gesture chain — here a `null` return.
@@ -304,7 +291,7 @@ internal class EditorPointerController(
                 val pressed = pointer.mouseButton
                 pointer.mouseButton = MouseInput.Button.NONE
                 when {
-                    // Q-T30-4: a mouse drag ends silently; only the right button opens
+                    // a mouse drag ends silently; only the right button opens
                     // the menu.
                     sel.selectionDrag == DRAG_MOUSE -> {
                         selection.finishSelectionDrag(showMenu = false)
@@ -320,14 +307,14 @@ internal class EditorPointerController(
         }
     }
 
-    /** `true` when a physical Shift is held for this pointer event (Q-T30-3 / Q-T30-7). */
+    /** `true` when a physical Shift is held for this pointer event. */
     private fun isShiftHeld(event: MotionEvent): Boolean = event.metaState and KeyEvent.META_SHIFT_ON != 0
 
     /**
      * Left button pressed: focus, place the caret and start the drag selection.
      *
-     * Q-T30-2 keeps the current behaviour for the IME: a left click still focuses the
-     * editor and opens the soft keyboard, like a tap. Q-T30-3 anchors the drag at the
+     * Keeps the current behaviour for the IME: a left click still focuses the
+     * editor and opens the soft keyboard, like a tap. Anchors the drag at the
      * pressed character (not at the old caret); `Shift` instead extends from the current
      * selection end, and a drag after `Shift` keeps that anchor.
      */
@@ -364,7 +351,7 @@ internal class EditorPointerController(
     }
 
     /**
-     * Right button: show the context menu at the pointer (T-0030, Q-T30-5).
+     * Right button: show the context menu at the pointer.
      *
      * A point inside the current selection keeps it (so Copy acts on the visible block);
      * any other point first collapses the selection here. The menu is shown either way —
@@ -413,16 +400,16 @@ internal class EditorPointerController(
             clipboard.dismissSelectionMenu()
             resetHardwareState()
         }
-        // The caret handle only exists while focused (Q-T31-1).
+        // The caret handle only exists while focused.
         selection.rebuildSelectionVisuals()
         host.invalidate()
     }
 
     /**
-     * Drops or returns keyboard input for a covering page (T-0049, ADR-0008 §2).
+     * Drops or returns keyboard input for a covering page.
      *
      * Releasing the flag restores focus without opening the IME: the settings page is
-     * entered from the More menu, which hid the keyboard on purpose (Q-T15-3); the next
+     * entered from the More menu, which hid the keyboard on purpose; the next
      * tap on the text brings it back.
      */
     fun setInputSuppressed(suppressed: Boolean) {

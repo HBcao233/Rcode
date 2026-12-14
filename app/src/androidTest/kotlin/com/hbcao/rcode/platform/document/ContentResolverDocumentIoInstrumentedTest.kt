@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * T-0012 on a device: reading a document through [ContentResolverDocumentIo] and
+ * Reading a document through [ContentResolverDocumentIo] and
  * handing its bytes to the Rust session.
  *
  * `file://` URIs stand in for SAF here (as in `AtomicDocumentSaverInstrumentedTest`);
@@ -104,7 +104,7 @@ class ContentResolverDocumentIoInstrumentedTest {
                 try {
                     // `ACTION_CREATE_DOCUMENT` needs the picker; `file://` has no
                     // persisted grant, so the fallback must report read-only without
-                    // crashing (Q-T13-4).
+                    // crashing.
                     val document = io.adopt(key)
 
                     assertEquals(key, document.key)

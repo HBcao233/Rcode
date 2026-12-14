@@ -1,4 +1,4 @@
-//! Document-level visual row index (ADR-0003 §3–§5).
+//! Document-level visual row index.
 //!
 //! One logical line occupies one or more visual rows after soft wrap. Rendering,
 //! scrolling, the scrollbar and "can I reach the last row" need the **total** number of
@@ -7,24 +7,24 @@
 //! [`BLOCK_LINES`], and updates only the lines an edit touched.
 //!
 //! Units: rows and lines are counts; `display_columns` is the display width of the line
-//! in monospace cells (ADR-0003 §1, tab width ADR-0007). With `columns_per_row == 0`
+//! in monospace cells. With `columns_per_row == 0`
 //! soft wrap is off: every line reports one row with zero columns and the text is not
 //! scanned at all.
 //!
-//! Complexity per edit is `O(B + n/B + edited text)` (ADR-0003 §9): the affected line
+//! Complexity per edit is `O(B + n/B + edited text)`: the affected line
 //! range is re-measured, blocks are split/merged by reference, and the per-block row
 //! prefix sums are recomputed. A full rebuild is `O(document)` and runs off the UI
 //! thread when the wrap width or the document changes.
 //!
 //! The index is view state: it never changes the text, the version, the undo history or
-//! `dirty` (ADR-0003 §3).
+//! `dirty`.
 
 use std::collections::BTreeMap;
 
 use crate::wrap::{DEFAULT_TAB_WIDTH, WrapCheckpoint, clamp_tab_width, wrap_line_metrics};
 use crate::{Edit, TextBuffer};
 
-/// Target number of lines per block (ADR-0003 §3).
+/// Target number of lines per block.
 pub const BLOCK_LINES: usize = 512;
 
 /// A block this small is merged with its successor (bounds the block count).
@@ -33,7 +33,7 @@ pub const MIN_BLOCK_LINES: usize = 256;
 /// A block this large is split in two (bounds the per-block scan).
 pub const MAX_BLOCK_LINES: usize = 1024;
 
-/// A line with more visual rows than this gets checkpoints (ADR-0003 §3).
+/// A line with more visual rows than this gets checkpoints.
 pub const CHECKPOINT_ROWS: u32 = 64;
 
 /// Per-line index entry: display width and visual row count.
@@ -98,7 +98,7 @@ impl Block {
 pub struct VisualIndex {
     /// Wrapped columns per row; `0` disables wrapping.
     columns_per_row: u32,
-    /// Display columns a `\t` expands to (ADR-0007), clamped to 1..=8.
+    /// Display columns a `\t` expands to, clamped to 1..=8.
     tab_width: u32,
     /// Number of logical lines (at least 1).
     lines: usize,
@@ -113,7 +113,7 @@ pub struct VisualIndex {
 impl VisualIndex {
     /// Creates an index for an empty document (one empty line) at `columns_per_row`.
     ///
-    /// The tab width defaults to [`DEFAULT_TAB_WIDTH`] (ADR-0007); use
+    /// The tab width defaults to [`DEFAULT_TAB_WIDTH`]; use
     /// [`Self::new_with_tab_width`] to build with a configured width.
     pub fn new(columns_per_row: u32) -> Self {
         Self::new_with_tab_width(columns_per_row, DEFAULT_TAB_WIDTH)
@@ -139,7 +139,7 @@ impl VisualIndex {
         self.columns_per_row
     }
 
-    /// Display columns a `\t` currently expands to (ADR-0007).
+    /// Display columns a `\t` currently expands to.
     pub fn tab_width(&self) -> u32 {
         self.tab_width
     }
@@ -175,7 +175,7 @@ impl VisualIndex {
     /// Changes the wrap width and rebuilds the index from `buffer`.
     ///
     /// Returns `true` when the width changed. The caller owns the "not on the UI
-    /// thread" rule (ADR-0003 §5): this is an `O(document)` pass.
+    /// thread" rule: this is an `O(document)` pass.
     pub fn set_columns_per_row(&mut self, columns_per_row: u32, buffer: &TextBuffer) -> bool {
         if self.columns_per_row == columns_per_row {
             return false;
@@ -185,13 +185,13 @@ impl VisualIndex {
         true
     }
 
-    /// Rebuilds every line from `buffer` (`O(document)`, ADR-0003 §5).
+    /// Rebuilds every line from `buffer` (`O(document)`).
     pub fn rebuild(&mut self, buffer: &TextBuffer) {
         let line_count = buffer.line_count();
         let mut metrics = Vec::with_capacity(line_count);
         self.long_lines.clear();
         if self.columns_per_row == 0 {
-            // Soft wrap off: no Unicode scanning at all (ADR-0003 §4).
+            // Soft wrap off: no Unicode scanning at all.
             metrics.resize(line_count, LineMetrics::unwrapped());
         } else {
             let text = buffer.to_string();
@@ -231,7 +231,7 @@ impl VisualIndex {
         self.recompute_totals();
     }
 
-    /// Updates the index after `edit` was applied to `buffer` (ADR-0003 §4).
+    /// Updates the index after `edit` was applied to `buffer`.
     ///
     /// Only the logical lines the edit touched (plus the lines a newline merge or
     /// split created) are re-measured; the rest keeps its metrics.
@@ -346,7 +346,7 @@ impl VisualIndex {
         self.recompute_totals();
     }
 
-    /// Splits oversized blocks and merges undersized ones (ADR-0003 §3).
+    /// Splits oversized blocks and merges undersized ones.
     fn normalize_blocks(&mut self) {
         let mut index = 0;
         while index < self.blocks.len() {
@@ -427,7 +427,7 @@ impl VisualIndex {
         }
     }
 
-    /// Line and segment at `row`; clamped to the document (ADR-0003 §6).
+    /// Line and segment at `row`; clamped to the document.
     pub fn line_at_visual_row(&self, row: u64) -> VisualRowLocation {
         let row = row.min(self.rows.saturating_sub(1));
         let index = self

@@ -23,7 +23,7 @@ pub enum SyntaxError {
 
     /// A highlight or injection query did not compile against its grammar.
     ///
-    /// Query text is pinned with the grammar version (ADR-0004 §2), so this is
+    /// Query text is pinned with the grammar version, so this is
     /// a programming or dependency-upgrade error, not a user input error.
     #[error("failed to compile the {language} highlight query: {source}")]
     Query {
@@ -74,7 +74,7 @@ pub enum SyntaxError {
 
     /// The text is too large for the `u32` span offsets.
     ///
-    /// Opening is capped at 64 MiB (Q-T12-3), so this can only be hit by a
+    /// Opening is capped at 64 MiB, so this can only be hit by a
     /// caller that bypassed the cap; it is reported instead of truncating.
     #[error("text is {len} bytes; highlight offsets are u32")]
     TextTooLarge {

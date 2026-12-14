@@ -1,4 +1,4 @@
-//! Incremental-session tests that need the private tree (T-0019 V2).
+//! Incremental-session tests that need the private tree.
 //!
 //! The public-API property test lives in `tests/prop_session.rs`; this module
 //! additionally compares the incremental tree with a fresh full parse, which

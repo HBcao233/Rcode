@@ -11,14 +11,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0050: the synchronous theme hint that removes the light-to-dark cold-start flash.
+ * The synchronous theme hint that removes the light-to-dark cold-start flash.
  *
  * The hint is a hint, not a source of truth: a missing or corrupt value must degrade to
  * `SYSTEM` instead of crashing the launch.
  *
- * Since `70dae50` the hint is a `SharedPreferences` key instead of a file, so it needs a
- * `Context` and cannot be tested on the JVM; T-0086 moved these cases here from
- * `ThemeLaunchHintTest`. The test-package context keeps the prefs out of the app's own
+ * Since the hint is a `SharedPreferences` key instead of a file, so it needs a
+ * `Context` and cannot be tested on the JVM.
+ * The test-package context keeps the prefs out of the app's own
  * `theme_prefs`, so a case cannot leak a mode into the instrumented UI tests.
  */
 @RunWith(AndroidJUnit4::class)

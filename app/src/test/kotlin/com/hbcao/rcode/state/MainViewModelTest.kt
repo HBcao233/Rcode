@@ -106,7 +106,7 @@ class MainViewModelTest {
 
     // endregion
 
-    // region open flow (T-0012)
+    // region open flow
 
     @Test
     fun `open loads the bytes and publishes the provider display name`() =
@@ -240,7 +240,7 @@ class MainViewModelTest {
                 assertEquals(opened, viewModel.documentState.value)
                 assertEquals("alpha", viewModel.editorSession.text())
                 assertEquals(
-                    "T-0070: a failed read must not leave the grant it took behind",
+                    "A failed read must not leave the grant it took behind",
                     List(index + 1) { failing },
                     io.released,
                 )
@@ -331,7 +331,7 @@ class MainViewModelTest {
             viewModel.openDocument(second)
             advanceUntilIdle()
 
-            // ADR-0005 §2: no discard prompt, the file gets its own tab and the edited
+            // No discard prompt, the file gets its own tab and the edited
             // tab stays open behind it.
             assertNull(viewModel.openRequest.value)
             assertEquals(
@@ -447,7 +447,7 @@ class MainViewModelTest {
 
     // endregion
 
-    // region bottom action bar (T-0028)
+    // region bottom action bar
 
     @Test
     fun `ctrl and shift toggles are published as independent states`() =
@@ -500,7 +500,7 @@ class MainViewModelTest {
             assertEquals(HardwareModifiersState(ctrl = true, shift = true), viewModel.hardwareModifiers.value)
             assertEquals(ActionBarState(), viewModel.actionBarState.value)
 
-            // Releasing the physical keys must not clear a touch-activated Ctrl (Q-T29-5).
+            // Releasing the physical keys must not clear a touch-activated Ctrl.
             viewModel.toggleCtrl()
             viewModel.onHardwareModifiersChanged(ctrl = false, shift = false)
             assertEquals(HardwareModifiersState(), viewModel.hardwareModifiers.value)
@@ -585,7 +585,7 @@ class MainViewModelTest {
             viewModel.openDocument(key)
             advanceUntilIdle()
 
-            // ADR-0005 §2: the dirty untitled tab stays open and the file gets a new
+            // The dirty untitled tab stays open and the file gets a new
             // tab; the new tab starts with no undo history.
             assertNull(viewModel.openRequest.value)
             assertEquals(2, viewModel.tabs.value.size)
@@ -595,7 +595,7 @@ class MainViewModelTest {
 
     // endregion
 
-    // region editor view settings (T-0021)
+    // region editor view settings
 
     @Test
     fun `editor view settings start at the documented defaults`() =
@@ -675,7 +675,7 @@ internal class FakeDocumentIo : DocumentIo {
     private val paths = mutableMapOf<DocumentKey, String>()
     private val writable = mutableMapOf<DocumentKey, Boolean>()
 
-    /** [SavableDocument] per key, so tests can assert the handle handed to T-0013. */
+    /** [SavableDocument] per key, so tests can assert the handle handed. */
     val savables = mutableMapOf<DocumentKey, SavableDocument>()
     val released = mutableListOf<DocumentKey>()
     val adopted = mutableListOf<DocumentKey>()
@@ -683,7 +683,7 @@ internal class FakeDocumentIo : DocumentIo {
         private set
     var failure: Exception? = null
 
-    /** URIs whose persisted read grant was dropped (T-0069). */
+    /** URIs whose persisted read grant was dropped. */
     val withoutGrant = mutableSetOf<DocumentKey>()
 
     /** When set, [open] suspends until it completes (re-entrancy and cancellation tests). */

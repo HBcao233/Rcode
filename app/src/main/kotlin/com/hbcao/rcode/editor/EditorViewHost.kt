@@ -5,15 +5,14 @@ import android.graphics.Rect
 import com.hbcao.rcode.state.ActionBarItemId
 
 /**
- * Narrow seam between the editor's controllers and the Android canvas that hosts them
- * (T-0075).
+ * Narrow seam between the editor's controllers and the Android canvas that hosts them.
  *
  * Every behaviour that is still on [EditorView] today talks to the platform through
  * `View` primitives (`width`, `padding*`, `post*`, `invalidate`, `requestFocus`, the
  * soft keyboard, the window visible frame) and reports back through the six callbacks
- * that `EditorView` receives from `MainScreen`. Controllers extracted from T-0076
- * onward depend on this interface instead, so they can run against a fake in JVM tests
- * and never need to know that an `EditorView` exists.
+ * that `EditorView` receives from `MainScreen`. Controllers depend on this interface
+ * instead, so they can run against a fake in JVM tests and never need to know that
+ * an `EditorView` exists.
  *
  * **`View` should not leak past this seam (convention, not enforced by the compiler).**
  * Controllers take an [EditorViewHost], never a `View` or `EditorView`; a controller
@@ -23,26 +22,26 @@ import com.hbcao.rcode.state.ActionBarItemId
  * not a way back to the view hierarchy.
  *
  * Known exceptions that predate this seam and stay as they are: `SelectionMenu` takes
- * its `anchor: View` directly, and that anchor is still the `EditorView` (T-0081
- * Q-T81-1): the view constructs the menu with `anchor = this` and injects it into
+ * its `anchor: View` directly, and that anchor is still the `EditorView`:
+ * the view constructs the menu with `anchor = this` and injects it into
  * `EditorClipboardController`, which only calls `show` / `dismiss` / `isShowing` and
  * so never needs a `View` itself. `EditorViewConstants.kt`'s `View.dp` extension and the
  * `EditorView` test hook `selectionMenuRootViewForTest()` mention `View` for the same
  * reason.
  *
- * ### Units
+ * # Units
  *
  * - Every member ending in `Px` ([widthPx], [heightPx], [paddingLeftPx] …) is a raw
  *   device-pixel value, exactly like the corresponding `View` getter (no dp rounding).
  * - [density] is the display density multiplier (`px = dp * density`) and [spToPx] is
  *   the scale-independent one (`px = sp * scaledDensity`, via
  *   `TypedValue.applyDimension`); they are the only two conversions this interface
- *   exposes (T-0084).
+ *   exposes.
  * - The pixel offsets, byte offsets and text sizes that are not part of this interface
  *   keep the units of the code that owns them ([EditorLayoutState] and the Rust
  *   session); nothing here changes them.
  *
- * ### Threading
+ * # Threading
  *
  * All members — reads, callbacks and scheduled [Runnable]s — are **main thread
  * only**. They forward to `View` and to the bound [EditorSessionApi], neither of which
@@ -50,10 +49,10 @@ import com.hbcao.rcode.state.ActionBarItemId
  * needs to do background work (document decoding, highlight rebuilding) must hand the
  * result back to the main thread before touching this host.
  *
- * ### Lifetime
+ * # Lifetime
  *
  * [session] and [inputHandler] belong to the document/tab that is currently bound: a
- * tab switch replaces both (T-0037/T-0084). They are **read-only** here. The only write
+ * tab switch replaces both. They are **read-only** here. The only write
  * path is `EditorDocumentBinder.rebindSession`, which swaps them as a pair and commits
  * any composition on the old session first. A controller must read them on each use and
  * must not cache them across a hand-over.
@@ -84,7 +83,7 @@ interface EditorViewHost {
      * Height of the whole display in pixels (`DisplayMetrics.heightPixels`).
      *
      * Besides [heightPx] the host needs it to compare against the window visible frame
-     * and tell whether the soft keyboard covers the bottom of the window (T-0082).
+     * and tell whether the soft keyboard covers the bottom of the window.
      */
     val displayHeightPx: Int
 
@@ -102,7 +101,7 @@ interface EditorViewHost {
      *
      * Same value as `View.isFocused`: the name cannot be `isFocused` here, because a
      * Kotlin property with that name would collide with the final `View.isFocused()`
-     * JVM method (T-0075).
+     * JVM method.
      */
     val focused: Boolean
 
@@ -122,7 +121,7 @@ interface EditorViewHost {
      *
      * Returns the platform's answer (`View.requestFocus`); true when focus was granted.
      * The interface cannot declare this as `Unit`: a Kotlin `Unit` member clashes with
-     * the inherited `boolean View.requestFocus()` (T-0075).
+     * the inherited `boolean View.requestFocus()`.
      */
     fun requestFocus(): Boolean
 
@@ -173,7 +172,7 @@ interface EditorViewHost {
 
     /**
      * Reports the caret and the selected range to the IME
-     * (`InputMethodManager.updateSelection`) in UTF-16 code units (T-0080).
+     * (`InputMethodManager.updateSelection`) in UTF-16 code units.
      *
      * The manager needs the `View`, so the call stays inside the host; a controller only
      * decides *when* the IME must be told.
@@ -188,7 +187,7 @@ interface EditorViewHost {
      * (`InputMethodManager.restartInput`).
      *
      * Used by `EditorDocumentBinder.onDocumentOpened` after the session and the document
-     * changed (T-0084): the composing range, the surrounding text and the selection all
+     * changed: the composing range, the surrounding text and the selection all
      * became stale, so the IME must read them from the new session.
      */
     fun restartInput()
@@ -197,7 +196,7 @@ interface EditorViewHost {
      * Sets the host's own background colour (a raw ARGB `Int`, as
      * `View.setBackgroundColor` takes it).
      *
-     * Only the theme switch uses it (`EditorAppearance.setColors`, T-0084); it never
+     * Only the theme switch uses it (`EditorAppearance.setColors`); it never
      * touches the paints or the document.
      */
     fun setHostBackgroundColor(color: Int)
@@ -206,7 +205,7 @@ interface EditorViewHost {
      * Converts a scale-independent pixel size to raw device pixels
      * (`TypedValue.applyDimension(COMPLEX_UNIT_SP, …)`), the same value `View.sp` returns.
      *
-     * Body and gutter font sizes are sp values; the paints need pixels (T-0084).
+     * Body and gutter font sizes are sp values; the paints need pixels.
      */
     fun spToPx(value: Float): Float
 
@@ -228,18 +227,18 @@ interface EditorViewHost {
     /** New document version after every edit, open or undo/redo (bumps the layout cache). */
     val onVersionChanged: (Long) -> Unit
 
-    /** Ctrl+S from a hardware keyboard (T-0013). */
+    /** Ctrl+S from a hardware keyboard. */
     val onSaveRequested: () -> Unit
 
-    /** IME or hardware-key input happened; the bottom bar releases Ctrl (Q-T28-7). */
+    /** IME or hardware-key input happened; the bottom bar releases Ctrl. */
     val onEditorInteraction: () -> Unit
 
-    /** Physical Ctrl/Shift went down or up; the bottom bar mirrors it visually (Q-T29-5). */
+    /** Physical Ctrl/Shift went down or up; the bottom bar mirrors it visually. */
     val onHardwareModifiersChanged: (ctrl: Boolean, shift: Boolean) -> Unit
 
-    /** A non-modifier hardware key the bottom bar also has as a button went down/up (T-0033). */
+    /** A non-modifier hardware key the bottom bar also has as a button went down/up. */
     val onHardwareActionChanged: (ActionBarItemId?) -> Unit
 
-    /** Asks for a new soft-wrap width in display columns (T-0034, ADR-0003 §5); `0` is off. */
+    /** Asks for a new soft-wrap width in display columns; `0` is off. */
     val onWrapColumnsRequested: (Int) -> Unit
 }

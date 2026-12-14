@@ -15,12 +15,12 @@ import java.io.IOException
 import java.io.OutputStream
 
 /**
- * One tab of a persisted session (T-0039): enough to recreate the tab without reading
+ * One tab of a persisted session: enough to recreate the tab without reading
  * any document content.
  *
  * @property tabId stable tab identity, also the draft primary key.
  * @property documentKey SAF URI of the file-backed tab, `null` when the tab has no
- *   persisted document (`displayName` alone is never a key, ADR-0005 §8).
+ *   persisted document (`displayName` alone is never a key).
  * @property displayName file name shown in the tab strip; a user-given name survives a
  *   restart even before the tab is saved.
  * @property path readable location for the header subtitle, `null` when there is none.
@@ -43,7 +43,7 @@ data class SessionTab(
 )
 
 /**
- * The tab set of a previous process (T-0039, ADR-0005 §6): display order, active tab and
+ * The tab set of a previous process: display order, active tab and
  * the `tabId` watermark.
  *
  * @property activeTabId tab that was active; must be one of [tabs].
@@ -57,10 +57,10 @@ data class SessionSnapshot(
 )
 
 /**
- * Persists the open tab set across process death (T-0039).
+ * Persists the open tab set across process death.
  *
- * This is **not** the folder workspace of T-0041: it stores only tab identity, names,
- * URIs, dirty markers and view offsets; document text stays in the drafts (T-0022) or
+ * This is **not** the folder workspace: it stores only tab identity, names,
+ * URIs, dirty markers and view offsets; document text stays in the drafts or
  * on disk. Implementations perform file I/O and never throw for a corrupt snapshot:
  * [read] returns `null` and deletes the file so startup falls back to the M1 recovery.
  */

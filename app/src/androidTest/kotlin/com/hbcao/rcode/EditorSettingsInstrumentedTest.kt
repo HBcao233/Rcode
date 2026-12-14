@@ -18,10 +18,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0021 on a device: font-size changes and the line-number gutter against a real
+ * Font-size changes and the line-number gutter against a real
  * Rust session.
  *
- * The tests drive the view through its internal hooks, like the T-0015/T-0031 suites,
+ * The tests drive the view through its internal hooks, like the suites,
  * so they stay deterministic. The physical gestures (IME composing underlines, handle
  * dragging at a new size, 10 MB scrolling) are manual cases in the task file.
  */
@@ -83,7 +83,7 @@ class EditorSettingsInstrumentedTest {
         }
     }
 
-    /** Q-T21-4: the first visible line stays the anchor and the caret stays visible. */
+    /** The first visible line stays the anchor and the caret stays visible. */
     @Test
     fun fontChangeKeepsTheAnchorAndTheCaret() {
         instrumentation.runOnMainSync {
@@ -96,7 +96,7 @@ class EditorSettingsInstrumentedTest {
             view.setTextSizeSp(28f)
 
             assertEquals(caretByte, session.cursor().byteOffset)
-            assertEquals("Q-T21-4: the top line is the anchor", 0, view.firstVisibleLine)
+            assertEquals("The top line is the anchor", 0, view.firstVisibleLine)
             val caretX = view.caretScreenXPixels()
             assertNotNull("the caret line must stay loaded", caretX)
             assertTrue(caretX!! >= view.textOriginXPixels())
@@ -117,7 +117,7 @@ class EditorSettingsInstrumentedTest {
             assertEquals(view.gutterWidthPixels(), view.textOriginXPixels(), 0f)
             assertEquals("the first row is labelled 1", "1", view.lineNumberLabelForTest(0))
 
-            // A tap in the gutter is pure decoration (Q-T21-2).
+            // A tap in the gutter is pure decoration.
             session.moveCursor(5)
             view.refreshViewport()
             val caretBefore = session.cursor().byteOffset
@@ -150,7 +150,7 @@ class EditorSettingsInstrumentedTest {
     }
 
     /**
-     * T-0035 / V1: what the gutter paints must not change while the content scrolls.
+     * What the gutter paints must not change while the content scrolls.
      *
      * The layout assertions above passed even when the numbers were painted inside the
      * scroll translation and slid off-screen, so this test compares the rendered pixels
@@ -171,12 +171,12 @@ class EditorSettingsInstrumentedTest {
 
             assertEquals("expected a horizontal scroll", 300f, view.scrollXPixels, 1f)
             val scrolled = gutterPixels(render(view), gutter)
-            assertArrayEquals("T-0035: the gutter must not move with scrollX", atRest, scrolled)
+            assertArrayEquals("The gutter must not move with scrollX", atRest, scrolled)
         }
     }
 
     /**
-     * T-0035 / V2: scrolling must not push text, the selection or the caret into the
+     * Scrolling must not push text, the selection or the caret into the
      * gutter. The content colors are far from grayscale, so a single leaked pixel is
      * detectable; the background (white) and the numbers (gray) are gray by definition.
      */

@@ -1,11 +1,11 @@
 package com.hbcao.rcode.state
 
 /**
- * Identity of one bottom action-bar button (T-0028, T-0033).
+ * Identity of one bottom action-bar button.
  *
  * The enum replaces the string literals that used to identify the 16 buttons, so a
  * hardware key can light "the same button" without duplicating a `row1_*` / `row2_*`
- * list in the editor (T-0033). [tag] is the stable `testTag` the instrumented tests
+ * list in the editor. [tag] is the stable `testTag` the instrumented tests
  * locate buttons by and must not be renamed.
  */
 enum class ActionBarItemId(

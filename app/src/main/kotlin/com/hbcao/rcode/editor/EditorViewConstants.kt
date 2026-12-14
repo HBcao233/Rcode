@@ -6,36 +6,36 @@ import android.graphics.RectF
 import android.util.TypedValue
 import android.view.View
 
-// Editor view constants and pure geometry helpers (T-0074). They are top-level
+// Editor view constants and pure geometry helpers. They are top-level
 // declarations in the `editor` package so every collaborator can use them without an
 // import and without going through `EditorView`.
 
 /** Same minimum interval as `GestureDetector` (hidden `ViewConfiguration` value). */
 internal const val DOUBLE_TAP_MIN_TIME_MS = 40L
 
-/** Q-T21-3: line numbers are one point smaller than the body text. */
+/** line numbers are one point smaller than the body text. */
 internal const val GUTTER_SIZE_STEP_SP = 1
 
 /** Measured once per font size to size the gutter; monospace digits all match. */
 internal const val GUTTER_DIGIT_SAMPLE = "0"
 
-/** ADR-0003 §2: a monospace digit gives the advance of one display column. */
+/** a monospace digit gives the advance of one display column. */
 internal const val WRAP_COLUMN_SAMPLE = "0"
 
 internal const val MAX_CONTEXT_UNITS = 65_536
 internal const val LOG_TAG = "rcode-editor"
 internal const val NANOS_PER_MILLI = 1_000_000L
 
-/** Visible + one prefetch screen above and below (Q-T14-2). */
+/** Visible + one prefetch screen above and below. */
 internal const val SCREENS_LAID_OUT = 3
 
-/** Mirrors the Rust `viewport` clamp (T-0011) so one call never asks for more. */
+/** Mirrors the Rust `viewport` clamp so one call never asks for more. */
 internal const val MAX_VIEWPORT_LINES = 10_000
 
-/** Q-T15-1: horizontal window grows in these steps while dragging. */
+/** horizontal window grows in these steps while dragging. */
 internal const val SCROLL_WINDOW_BUCKET_PX = 512f
 
-/** Q-T15-1: a very long line is never measured past this window. */
+/** a very long line is never measured past this window. */
 internal const val MAX_LINE_LAYOUT_WINDOW_PX = 100_000f
 
 /** Scrollbar geometry (issue 3): thin bar, wide invisible touch target. */
@@ -48,17 +48,17 @@ internal const val SCROLLBAR_NONE = 0
 internal const val SCROLLBAR_VERTICAL = 1
 internal const val SCROLLBAR_HORIZONTAL = 2
 
-/** Selection drag modes (T-0031). */
+/** Selection drag modes. */
 internal const val DRAG_NONE = 0
 internal const val DRAG_CARET_HANDLE = 1
 internal const val DRAG_HANDLE_START = 2
 internal const val DRAG_HANDLE_END = 3
 internal const val DRAG_LONG_PRESS = 4
 
-/** Mouse drag-select (T-0030): press point is the anchor, edges auto-scroll. */
+/** Mouse drag-select: press point is the anchor, edges auto-scroll. */
 internal const val DRAG_MOUSE = 5
 
-/** Q-T31-2: drawn teardrop size, touch target and gap under the line. */
+/** drawn teardrop size, touch target and gap under the line. */
 internal const val HANDLE_SIZE_DP = 20f
 internal const val HANDLE_TOUCH_DP = 32f
 internal const val HANDLE_GAP_DP = 12f
@@ -76,8 +76,8 @@ internal const val MAX_SELECTION_UTF16_WINDOW = 1 shl 20
 internal fun View.dp(value: Float): Float = dp(value, resources.displayMetrics.density)
 
 /**
- * Pure form of [View.dp] for controllers that only have an [EditorViewHost] (T-0076,
- * Q-T76-3). `px = dp * density`, the same expression as the `View` extension.
+ * Pure form of [View.dp] for controllers that only have an [EditorViewHost].
+ * `px = dp * density`, the same expression as the `View` extension.
  */
 internal fun dp(
     value: Float,
@@ -90,10 +90,10 @@ internal fun View.sp(value: Float): Float = TypedValue.applyDimension(TypedValue
 /**
  * Builds one [HANDLE_SIZE_DP] dp teardrop pointing up: a rounded square with three
  * 50% corners and one square corner, rotated 45°; [mirrored] flips it horizontally
- * for the right-hand selection handle (Q-T31-2).
+ * for the right-hand selection handle.
  *
  * Pure function: [halfSize] is passed instead of read from the view, so the result
- * never depends on field initialization order (T-0074).
+ * never depends on field initialization order.
  */
 internal fun createHandlePath(
     halfSize: Float,

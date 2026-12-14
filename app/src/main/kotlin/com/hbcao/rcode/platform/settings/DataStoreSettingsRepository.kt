@@ -12,8 +12,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 /**
- * [SettingsRepository] backed by the DataStore instance from [SettingsDataStore]
- * (T-0048).
+ * [SettingsRepository] backed by the DataStore instance from [SettingsDataStore].
  *
  * Reads map every key independently through [Preferences.asMap], so a missing key, a
  * value of the wrong type or an unknown enum string becomes that key's default instead

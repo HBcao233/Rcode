@@ -40,14 +40,14 @@ private const val MENU_ROW_PADDING_DP = 4
 private const val MENU_VALUE_PADDING_DP = 8
 
 /**
- * T-0021: the `Edit` top-bar button and its session-only view settings menu.
+ * The `Edit` top-bar button and its session-only view settings menu.
  *
- * The menu holds the line-number checkbox (Q-T21-2) and the font-size stepper
- * (Q-T21-1: `A−`, the current size in its own size, `A+`, step 1, disabled at the
+ * The menu holds the line-number checkbox and the font-size stepper
+ * (`A−`, the current size in its own size, `A+`, step 1, disabled at the
  * bounds). It stays open while the stepper is used so the size can be adjusted
  * repeatedly; a touch outside, Back or a menu item that closes it dismisses it.
  *
- * The values live in the view model (Q-T21-5), so rotation keeps them; nothing is
+ * The values live in the view model, so rotation keeps them; nothing is
  * written to disk.
  */
 @Composable
@@ -93,7 +93,7 @@ fun EditorMenuButton(
             modifier = Modifier.testTag(LINE_NUMBERS_ITEM_TAG),
         )
 
-        // T-0034 / Q-T34-6: while the Rust index rebuilds off the UI thread the box is
+        // While the Rust index rebuilds off the UI thread the box is
         // disabled, so the user cannot queue a second width.
         DropdownMenuItem(
             text = { Text(stringResource(R.string.settings_soft_wrap)) },

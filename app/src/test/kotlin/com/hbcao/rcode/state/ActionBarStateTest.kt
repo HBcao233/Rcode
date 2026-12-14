@@ -7,11 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure modifier-key state machine behind the bottom action bar (T-0028).
+ * Pure modifier-key state machine behind the bottom action bar.
  *
- * Covers the questions in the task file: independent toggles (Q-T28-1), release on
- * another bottom-bar button (Q-T28-2), and Ctrl-only release on editor input
- * (Q-T28-7). No Android class is involved, so this runs as a JVM unit test.
+ * Covers the questions in the task file: independent toggles, release on
+ * another bottom-bar button, and Ctrl-only release on editor input.
+ * No Android class is involved, so this runs as a JVM unit test.
  */
 class ActionBarStateTest {
     @Test
@@ -40,7 +40,7 @@ class ActionBarStateTest {
 
         assertTrue(both.ctrlActive)
         assertTrue(both.shiftActive)
-        // Toggling one off leaves the other alone (Q-T28-1).
+        // Toggling one off leaves the other alone.
         assertTrue(both.toggledCtrl().shiftActive)
         assertTrue(both.toggledShift().ctrlActive)
     }

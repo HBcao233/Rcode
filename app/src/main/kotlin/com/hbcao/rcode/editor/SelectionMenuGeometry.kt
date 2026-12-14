@@ -1,7 +1,7 @@
 package com.hbcao.rcode.editor
 
 /**
- * Where the floating Copy/Cut/Paste menu goes, in view coordinates (T-0031, Q-T31-4).
+ * Where the floating Copy/Cut/Paste menu goes, in view coordinates.
  *
  * Pure math so the "flip below when there is no room above" rule and the horizontal
  * clamping are JVM-testable. `EditorView` measures the popup content and passes the
@@ -67,7 +67,7 @@ internal object SelectionMenuGeometry {
     }
 
     /**
-     * Placement for a menu anchored at a pointer (right click, T-0030 Q-T30-5).
+     * Placement for a menu anchored at a pointer (right click).
      *
      * The menu opens just above the pointer, centred on it, like a desktop context menu;
      * when the top of the view is too close it flips below the pointer, and when neither

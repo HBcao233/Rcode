@@ -1,6 +1,6 @@
 package com.hbcao.rcode.editor
 
-/** Which drag handle a touch landed on (T-0031). */
+/** Which drag handle a touch landed on. */
 internal enum class SelectionHandleKind {
     /** The teardrop below the caret; dragging it moves the caret. */
     CARET,
@@ -32,7 +32,7 @@ internal data class SelectionHandleCenter(
 )
 
 /**
- * Pure placement and hit testing for the selection handles (T-0031, Q-T31-2).
+ * Pure placement and hit testing for the selection handles.
  *
  * Keeping this out of `EditorView` lets the JVM tests cover the mirroring, the
  * touch radius and the viewport clamping without an Android `View`. All inputs and
@@ -43,7 +43,7 @@ internal object SelectionHandleGeometry {
     /**
      * Caret handle, hanging below the caret line.
      *
-     * Q-T31-2: the drawn center is the line bottom plus a small gap.
+     * The drawn center is the line bottom plus a small gap.
      */
     fun caretCenter(
         caretX: Float,
@@ -132,8 +132,8 @@ internal object SelectionHandleGeometry {
     /**
      * Horizontal shift of the drawn shape from its endpoint.
      *
-     * The mirrored START/END teardrops sit just outside the selected text (Q-T31-2);
-     * the caret teardrop stays centered under the caret (Q-T31-1).
+     * The mirrored START/END teardrops sit just outside the selected text;
+     * the caret teardrop stays centered under the caret.
      */
     fun centerOffset(
         kind: SelectionHandleKind,

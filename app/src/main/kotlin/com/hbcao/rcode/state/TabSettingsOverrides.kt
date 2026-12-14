@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Session overrides keyed by `tabId` (ADR-0008 §1, T-0049/T-0066).
+ * Session overrides keyed by `tabId`.
  *
  * The container is the only owner of per-tab session settings. It keeps a
  * [StateFlow] so the view model can re-merge the active tab whenever a value changes.
@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.update
  *
  * Closing a tab calls [clear] so a reused id (ids are never reused, but a restored tab
  * can be discarded) cannot inherit stale values; clearing a key lets that key fall back
- * to the global layer (T-0066 exposes the UI).
+ * to the global layer.
  */
 class TabSettingsOverrides {
     private val _overrides = MutableStateFlow<Map<Long, SettingsOverrides>>(emptyMap())

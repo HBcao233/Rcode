@@ -16,14 +16,14 @@ import java.io.File
 typealias SettingsLogger = (String, Throwable?) -> Unit
 
 /**
- * Process-wide provider for the settings [DataStore] (T-0048, Q-T48-1).
+ * Process-wide provider for the settings [DataStore].
  *
  * # Single instance
  *
  * A DataStore file may only be opened once per process: creating a second instance for
  * the same file throws `IllegalStateException`. [get] therefore caches the instance in
  * this object (double-checked locking) so [com.hbcao.rcode.MainActivity] and the later
- * settings UI (T-0049) share it. The workspace store (T-0041) must use its own file and
+ * settings UI share it. The workspace store must use its own file and
  * must not reuse this instance.
  *
  * # Corruption

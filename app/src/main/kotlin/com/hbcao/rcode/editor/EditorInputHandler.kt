@@ -3,7 +3,7 @@ package com.hbcao.rcode.editor
 /**
  * Translates Android IME operations into edits on an [EditorSessionApi].
  *
- * Since T-0031 a non-empty selection is the replace target: commit/composing text
+ * Since a non-empty selection is the replace target: commit/composing text
  * replaces it (one undo step), Backspace/Delete remove it (Rust `delete_backward` /
  * `delete_forward` already delete a selection), and the arrow helpers collapse it to
  * the start or end before moving. The composing span still exists only on the
@@ -74,7 +74,7 @@ class EditorInputHandler(
     /**
      * Forgets the composing span without closing the session's composition group.
      *
-     * Only used when the whole document is discarded (closing a dirty tab, T-0038):
+     * Only used when the whole document is discarded (closing a dirty tab):
      * the text dies with the session, so there is nothing to commit and the open
      * group never survives long enough to be undone.
      */
@@ -82,14 +82,14 @@ class EditorInputHandler(
         clearComposing()
     }
 
-    /** Deletes the character before the caret, or the whole selection (T-0016). */
+    /** Deletes the character before the caret, or the whole selection. */
     fun deleteBackward(): Long {
         val version = session.deleteBackward()
         clampComposingToCaret()
         return version
     }
 
-    /** Deletes the character after the caret, or the whole selection (T-0016). */
+    /** Deletes the character after the caret, or the whole selection. */
     fun deleteForward(): Long {
         val version = session.deleteForward()
         clampComposingToCaret()
@@ -98,7 +98,7 @@ class EditorInputHandler(
 
     /**
      * Left/right arrow: collapses a selection to its start (negative) or end
-     * (positive) end first, so the key never extends it (T-0031, I3).
+     * (positive) end first, so the key never extends it.
      */
     fun moveHorizontal(direction: Int) {
         val selection = session.selection()
@@ -111,7 +111,7 @@ class EditorInputHandler(
 
     /**
      * Up/down arrow: collapses a selection to its start (negative) or end
-     * (positive) end, then moves by one line (T-0031, I3).
+     * (positive) end, then moves by one line.
      */
     fun moveVertical(direction: Int) {
         val selection = session.selection()

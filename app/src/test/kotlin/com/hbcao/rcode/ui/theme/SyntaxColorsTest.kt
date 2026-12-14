@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
-/** T-0020 V10: every category has a colour; the mapping is exhaustive by type. */
+/** Every category has a colour; the mapping is exhaustive by type. */
 class SyntaxColorsTest {
     @Test
     fun everyHighlightKindHasAnOpaqueColour() {

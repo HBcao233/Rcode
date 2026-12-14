@@ -3,7 +3,7 @@ package com.hbcao.rcode.state.session
 import com.hbcao.rcode.editor.EditorSessionApi
 
 /**
- * Creates the Rust editing session of one new tab (ADR-0005 §1).
+ * Creates the Rust editing session of one new tab.
  *
  * Production passes `EditorSessionFactory { UniffiEditorSession() }`; JVM tests pass a
  * factory that returns a [com.hbcao.rcode.editor.FakeEditorSession]. The factory is

@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * JVM tests for the draggable scrollbar thumb math (T-0015 issue 3).
+ * JVM tests for the draggable scrollbar thumb math.
  *
  * The mapping between the thumb position and the scroll offset must round-trip, otherwise
  * dragging the bar jumps; the thumb also has to stay finger-sized on very long documents.

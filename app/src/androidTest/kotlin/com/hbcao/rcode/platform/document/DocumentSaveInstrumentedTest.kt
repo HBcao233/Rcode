@@ -25,11 +25,11 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * A6/A7 on a device through the production pieces (T-0013): `DocumentIo.open` →
+ * A6/A7 on a device through the production pieces: `DocumentIo.open` →
  * `EditorSession.open` → `encode(format)` → `AtomicDocumentSaver.save`, with the real
  * Rust codec and the real ContentResolver-backed file streams.
  *
- * `file://` URIs stand in for SAF as in the T-0010/T-0012 instrumented tests; the
+ * `file://` URIs stand in for SAF as in the instrumented tests; the
  * picker's persisted grants and `ACTION_CREATE_DOCUMENT` need a manual run.
  */
 @RunWith(AndroidJUnit4::class)

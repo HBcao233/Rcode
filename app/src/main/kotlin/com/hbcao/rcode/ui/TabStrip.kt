@@ -40,7 +40,7 @@ import com.hbcao.rcode.icons.File
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.ui.theme.actionBarColors
 
-/** Fixed height of the tab strip; the editor never sits behind it (Q-T38-1). */
+/** Fixed height of the tab strip; the editor never sits behind it. */
 val TAB_STRIP_HEIGHT: Dp = 32.dp
 
 /** testTag of the whole strip, for Compose UI tests. */
@@ -68,16 +68,16 @@ fun manageTabTag(tabId: Long): String = "manage_tab_$tabId"
 fun manageCloseTag(tabId: Long): String = "manage_close_$tabId"
 
 /**
- * Horizontal tab bar below the `TopAppBar` (T-0038, ADR-0005 §2).
+ * Horizontal tab bar below the `TopAppBar`.
  *
  * Every tab is always visible by scrolling: names are elided, never hidden behind an
- * overflow menu (ADR-0005 §6). The active tab is tinted and gets an indicator line; a
+ * overflow menu. The active tab is tinted and gets an indicator line; a
  * 6 dp dot marks unsaved edits; the close button is always shown with a 44 dp touch
  * target. The trailing "+" creates and activates a new untitled tab.
  *
  * @param tabs ordered snapshots; only metadata, no document text.
  * @param activeTabId tab to highlight; the strip scrolls it into view.
- * @param enabled `false` while a close dialog or a save owns the tabs (Q-T38-6).
+ * @param enabled `false` while a close dialog or a save owns the tabs.
  */
 @Composable
 fun TabStrip(
@@ -224,10 +224,10 @@ private fun TabItem(
     }
 }
 
-/** Q-T38-3: close button touch target; also the row height. */
+/** Close button touch target; also the row height. */
 private val TAB_CLOSE_SIZE = 16.dp
 
-/** Q-T38-3: dirty dot diameter. */
+/** Dirty dot diameter. */
 private val TAB_DIRTY_DOT_SIZE = 6.dp
 private val TAB_DIRTY_DOT_GAP_DP = 4.dp
 

@@ -3,7 +3,7 @@ package com.hbcao.rcode.platform.document
 import android.content.Intent
 
 /**
- * Read/write grant flags requested from the SAF picker (T-0070).
+ * Read/write grant flags requested from the SAF picker.
  *
  * Declared as constants so [PersistedGrantPolicy] can be exercised on the JVM: `Intent`
  * constants are inlined at compile time and the policy never touches the platform.
@@ -12,8 +12,7 @@ internal const val GRANT_READ: Int = Intent.FLAG_GRANT_READ_URI_PERMISSION
 internal const val GRANT_WRITE: Int = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
 /**
- * How much of a picked document the app still holds after persisting the picker's grant
- * (T-0070).
+ * How much of a picked document the app still holds after persisting the picker's grant.
  *
  * Only [READ_WRITE] and [READ_ONLY] were verified in
  * `ContentResolver.persistedUriPermissions`, so only they survive a reboot; [NONE] means
@@ -30,7 +29,7 @@ internal enum class PersistedGrant {
     NONE,
     ;
 
-    /** `true` only for [READ_WRITE]: saving in place needs both flags (T-0010 reads the backup). */
+    /** `true` only for [READ_WRITE]: saving in place needs both flags. */
     val canWrite: Boolean get() = this == READ_WRITE
 }
 
@@ -42,7 +41,7 @@ internal data class HeldGrant(
 )
 
 /**
- * The two grant calls [PersistedGrantPolicy] needs (T-0070).
+ * The two grant calls [PersistedGrantPolicy] needs.
  *
  * Kept as an interface so the decision logic is plain Kotlin: the platform layer passes
  * a `ContentResolver`-backed implementation, the unit tests pass a recording fake.
@@ -66,7 +65,7 @@ internal interface UriGrantApi {
 }
 
 /**
- * Persists the picker's grant and reports what actually survived (T-0070).
+ * Persists the picker's grant and reports what actually survived.
  *
  * `ContentResolver.takePersistableUriPermission` is the only way to make a picked URI
  * usable after the process dies, and it fails atomically: asking for read+write when the
@@ -97,7 +96,7 @@ internal object PersistedGrantPolicy {
      * but does not appear in [UriGrantApi.held] stops the chain and reports
      * [PersistedGrant.NONE]: the platform accepted the call but kept no persistent grant,
      * so asking again cannot help. When [UriGrantApi.held] is unavailable the take is
-     * trusted, mirroring the best-effort grant check of T-0069.
+     * trusted, mirroring the best-effort grant check of.
      */
     fun take(
         api: UriGrantApi,

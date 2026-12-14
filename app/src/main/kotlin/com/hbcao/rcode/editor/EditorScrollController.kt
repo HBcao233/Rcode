@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 
 /**
  * Pixel scroll offsets, inertial scrolling, scrollbars and the viewport refresh of one
- * editor view (T-0079, `backlog.md` §4.8).
+ * editor view.
  *
  * This is the single exit of the three scroll inputs: a finger drag and its fling
  * (`GestureDetector` plus `computeScroll`), the wheel (`onGenericMotionEvent`) and the
@@ -13,7 +13,8 @@ import kotlin.math.roundToInt
  * the window it just crossed and repaints. [refreshViewport] reloads the loaded rows and
  * (optionally) scrolls the caret into view after edits, size changes and tab switches.
  *
- * **Units**
+ * # Units
+ *
  * - [EditorLayoutState.scrollX] / [EditorLayoutState.scrollY] are *content* pixel
  *   offsets: `scrollY = 0` puts the first row against `paddingTopPx`, `scrollX = 0` puts
  *   column 0 at `geometry.textOriginX()`. They are never screen coordinates.
@@ -24,7 +25,8 @@ import kotlin.math.roundToInt
  * - Rows are visual rows (one logical line per row with soft wrap off, several with it
  *   on); byte offsets never appear here.
  *
- * **Threading**
+ * # Threading
+ *
  * Main thread only, like every collaborator of [EditorViewHost]. The FFI happens only
  * through [EditorLayoutController] ([EditorLayoutController.loadViewport] and, with
  * soft wrap on, `lineAtVisualRow`), always synchronously on the main thread. A scroll
@@ -32,20 +34,13 @@ import kotlin.math.roundToInt
  * `relayoutIfWindowChanged` only re-measures cached slices and `refreshLineLabels` only
  * reads the cache.
  *
- * **State ownership**
- * [EditorPaintState], [EditorLayoutState] and [EditorPointerState] are created by the
- * view and injected here; the controller never creates or replaces a holder and never
- * caches [EditorViewHost.session]. It writes three pointer fields — `scroller`,
- * `scrollBarDragAxis` and `scrollBarGrabOffset` — and no other pointer state (the rest
- * belongs to T-0082). [EditorLayoutState.scrollX] / [EditorLayoutState.scrollY] are the
- * offsets this controller owns; the layout is only asked to follow them.
+ * # Boundaries
  *
- * **Boundaries**
  * This file must not import `android.view.View` and must not refer to the view class.
- * [MotionEvent] appears only in the [handleScrollBarTouch] signature (Q-T79-2), where
+ * [MotionEvent] appears only in the [handleScrollBarTouch] signature, where
  * only `actionMasked`, `x` and `y` are read. [hideSelectionMenuForScroll] and
  * [showPendingSelectionMenu] are the view's menu side effects; they become real methods
- * of `EditorClipboardController` in T-0081.
+ * of `EditorClipboardController`.
  */
 internal class EditorScrollController(
     private val host: EditorViewHost,
@@ -81,10 +76,10 @@ internal class EditorScrollController(
         host.invalidate()
     }
 
-    /** Largest horizontal offset; always `0` while lines are wrapped (Q-T34-4). */
+    /** Largest horizontal offset; always `0` while lines are wrapped. */
     fun maxScrollX(): Float =
         if (layout.softWrapEnabled) {
-            // Q-T34-4: wrapped lines never scroll horizontally.
+            // wrapped lines never scroll horizontally.
             0f
         } else {
             EditorScrollGeometry.maxScrollX(
@@ -111,7 +106,7 @@ internal class EditorScrollController(
 
     /** Clamps both offsets after the document, the view size or the font changed. */
     fun clampScrollOffsets() {
-        // Q-T34-4: no horizontal scrolling while lines are wrapped.
+        // no horizontal scrolling while lines are wrapped.
         if (layout.softWrapEnabled) layout.scrollX = 0f
         layout.scrollX = layout.scrollX.coerceIn(0f, maxScrollX())
         layout.scrollY = layout.scrollY.coerceIn(0f, maxScrollY())
@@ -122,8 +117,7 @@ internal class EditorScrollController(
     }
 
     /**
-     * Scrolls [row]'s caret into view after an edit, a caret move or a size change
-     * (T-0085).
+     * Scrolls [row]'s caret into view after an edit, a caret move or a size change.
      *
      * One call for the four steps the selection controller used to repeat inline — the
      * same sequence [refreshViewport] runs when it follows the caret: reveal the row
@@ -149,7 +143,7 @@ internal class EditorScrollController(
      *
      * The vertical part is handled by [EditorScrollGeometry.scrollYToRevealRow]. With
      * soft wrap on every line fits the text area, so there is nothing to reveal
-     * horizontally (Q-T34-4).
+     * horizontally.
      */
     private fun revealCaretHorizontally() {
         if (layout.softWrapEnabled) return
@@ -264,7 +258,7 @@ internal class EditorScrollController(
      * Applies one scrollbar [event]: a MOVE follows the finger, UP/CANCEL ends the drag.
      *
      * Only `actionMasked`, `x` and `y` are read, so the pointer controller can pass the
-     * same event it owns (Q-T79-2).
+     * same event it owns.
      */
     fun handleScrollBarTouch(event: MotionEvent) {
         when (event.actionMasked) {
@@ -281,8 +275,7 @@ internal class EditorScrollController(
     }
 
     /**
-     * Starts the inertial scroll for a fling that began in `GestureDetector.onFling`
-     * (T-0082 Q-T82-6).
+     * Starts the inertial scroll for a fling that began in `GestureDetector.onFling`.
      *
      * The content follows the finger, so the platform velocities are negated. The
      * start comes from the clamped offsets and the end from [maxScrollX] / [maxScrollY],
@@ -310,7 +303,7 @@ internal class EditorScrollController(
      *
      * A frame that does not move the clamped offsets performs no relayout and no
      * repaint ([scrollContentTo] returns early), and [flingFinished] tells the caller
-     * when to reopen the selection menu instead of scheduling another frame (Q-T79-1).
+     * when to reopen the selection menu instead of scheduling another frame.
      */
     fun advanceFling(): Boolean {
         if (!pointer.scroller.computeScrollOffset()) return false
@@ -323,7 +316,7 @@ internal class EditorScrollController(
         get() = pointer.scroller.isFinished
 
     /**
-     * Applies a new view height: row count, layout cache, gutter and viewport (Q-T79-3).
+     * Applies a new view height: row count, layout cache, gutter and viewport.
      *
      * [heightPx] is the height `onSizeChanged` received, not `host.heightPx`: it is the
      * authoritative new value at that point in the layout pass.
@@ -335,7 +328,7 @@ internal class EditorScrollController(
         val rows = geometry.visibleRowsFor(heightPx)
         geometry.applyViewSize(rows, widthChanged)
         // A height change (IME opening) does not touch the cache, but the gutter and
-        // the layout window still follow the view width and padding (T-0021).
+        // the layout window still follow the view width and padding.
         geometry.updateGutterWidth()
         refreshViewport()
     }
@@ -360,7 +353,7 @@ internal class EditorScrollController(
         if (followCaret) {
             // S4 / V7: after an edit, a caret move or a size change the caret row is
             // scrolled into view with the smallest possible movement. Same four steps as
-            // an explicit reveal, so the two can never drift apart (T-0087 Q-T87-4).
+            // an explicit reveal, so the two can never drift apart.
             revealCaret(geometry.caretRow() ?: geometry.firstVisibleRow())
         }
         // Load whatever the (possibly clamped, possibly revealed) viewport needs. This
@@ -376,9 +369,9 @@ internal class EditorScrollController(
     /**
      * Applies ([x], [y]) to the current document, clamped to its content (step 4).
      *
-     * Soft wrap keeps [EditorLayoutState.scrollX] at zero, like every other scroll path
-     * (Q-T34-4). No fling or scroller is started, and the caret is not revealed, so a
-     * restored viewport is exactly what the user last saw.
+     * Soft wrap keeps [EditorLayoutState.scrollX] at zero, like every other scroll path.
+     * No fling or scroller is started, and the caret is not revealed, so a restored viewport
+     * is exactly what the user last saw.
      *
      * @param x saved horizontal offset in content pixels.
      * @param y saved vertical offset in content pixels.

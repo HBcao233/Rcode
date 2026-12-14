@@ -4,7 +4,7 @@
 //! `struct`/`impl for`/`fn`/`let`/`match`, lifetimes (`'a`, `'_`), macros
 //! (`format!`, `write!`, `println!`), char and string literals with escapes,
 //! CJK and emoji, numbers, types, calls and punctuation. Snapshots are reviewed
-//! by a human before `cargo insta accept` (ADR-0004 §8).
+//! by a human before `cargo insta accept`.
 
 mod support;
 

@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-0029: hardware-key mapping rules (K1, K2, K3, K8, Q-T29-2 … Q-T29-4). */
+/** Hardware-key mapping rules. */
 class EditorKeyCommandsTest {
     private fun stroke(
         keyCode: Int,

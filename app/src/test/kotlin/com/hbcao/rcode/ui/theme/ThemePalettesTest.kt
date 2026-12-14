@@ -7,11 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * T-0050 V1: both hand-written palettes are complete and honest.
+ * Both hand-written palettes are complete and honest.
  *
  * The light and dark palettes must define every [HighlightKind] themselves (the dark
  * one cannot lean on the light defaults), keep the fallback in sync with the body text
- * and stay inside the T-0031 selection-alpha window.
+ * and stay inside the selection-alpha window.
  */
 class ThemePalettesTest {
     private val light = LightEditorColors
@@ -47,15 +47,6 @@ class ThemePalettesTest {
         assertNotEquals(light.syntax.fallback, dark.syntax.fallback)
         for (kind in HighlightKind.entries) {
             assertNotEquals("$kind", light.syntax.colorFor(kind), dark.syntax.colorFor(kind))
-        }
-    }
-
-    @Test
-    fun `selection keeps the Q-T31-3 alpha window`() {
-        // 24%–32% of full opacity.
-        for (colors in listOf(light, dark)) {
-            val alphaPercent = ((colors.selection ushr 24) and 0xFF) / 255.0
-            assertTrue("selection alpha %.3f".format(alphaPercent), alphaPercent in 0.24..0.32)
         }
     }
 

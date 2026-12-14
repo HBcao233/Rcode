@@ -3,10 +3,10 @@ package com.hbcao.rcode.editor
 import com.hbcao.rcode.state.EditorViewSettings
 
 /**
- * One painted range of a visual row (T-0020).
+ * One painted range of a visual row.
  *
  * Indices address `LaidOutLine.displayText` (UTF-16, tabs already expanded to the
- * configured width; ADR-0007). `kind == null` means "default text colour": runs cover
+ * configured width). `kind == null` means "default text colour": runs cover
  * the whole row, so the renderer never needs to measure or search for gaps.
  */
 internal data class HighlightRun(
@@ -16,7 +16,7 @@ internal data class HighlightRun(
 )
 
 /**
- * Turns the window's document spans into per-row colour runs (T-0020 Q-T20-7).
+ * Turns the window's document spans into per-row colour runs.
  *
  * Pure Kotlin so it is unit-testable on the JVM: it only maps
  * document UTF-8 bytes (Rust spans) to display indices of one [LaidOutLine].
@@ -27,7 +27,7 @@ internal data class HighlightRun(
  *   straddling a line break (or a soft-wrap segment) is split at the boundary;
  * - boundaries are snapped to grapheme clusters: a span that starts or ends inside
  *   a combining sequence (base + accents) is widened so no cluster is split;
- * - tab expansion uses the row's tab width (ADR-0007), so a span over a tab paints
+ * - tab expansion uses the row's tab width, so a span over a tab paints
  *   the whole expanded tab;
  * - a truncated long line only receives runs for the measured prefix;
  * - adjacent runs of the same kind are merged, and the result always covers

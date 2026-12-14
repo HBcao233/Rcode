@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * T-0032: the tint window starts at the last release (Q-T32-4), and it must survive
+ * The tint window starts at the last release, and it must survive
  * a tap whose press and release arrive in the same millisecond (the reason
  * `collectIsPressedAsState()` lost short taps).
  */

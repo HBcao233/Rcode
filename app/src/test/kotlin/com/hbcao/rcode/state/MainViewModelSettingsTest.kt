@@ -28,11 +28,11 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * T-0049: the settings page's global layer and the active tab's session merge.
+ * The settings page's global layer and the active tab's session merge.
  *
  * The fake repository counts every setter per key, so the tests can prove that the
  * page writes exactly one global key per action, and that the `Edit`-menu path never
- * writes storage or the draft store (ADR-0008 §2).
+ * writes storage or the draft store.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelSettingsTest {
@@ -46,7 +46,7 @@ class MainViewModelSettingsTest {
         val state = MutableStateFlow(initial)
         override val settings: Flow<PersistedSettings> get() = state
 
-        /** Setter call counts by key name; T-0049 must write one key per action. */
+        /** Setter call counts by key name; must write one key per action. */
         val writes: MutableMap<String, Int> = mutableMapOf()
 
         /** Values of the font-size writes, in order (step-collapsing regressions). */
@@ -55,7 +55,7 @@ class MainViewModelSettingsTest {
         /** Values of the tab-width writes, in order. */
         val writtenTabWidths: MutableList<Int> = mutableListOf()
 
-        /** Values of the theme writes, in order (T-0050). */
+        /** Values of the theme writes, in order. */
         val writtenThemeModes: MutableList<ThemeMode> = mutableListOf()
 
         /** Makes every setter throw, to pin the pending-step reset on failure. */
@@ -340,7 +340,7 @@ class MainViewModelSettingsTest {
             viewModel.setGlobalThemeMode(ThemeMode.LIGHT)
             advanceUntilIdle()
 
-            // T-0050: one key only, never a session override (the theme has none).
+            // One key only, never a session override (the theme has none).
             assertEquals(listOf(ThemeMode.DARK, ThemeMode.LIGHT), repository.writtenThemeModes)
             assertEquals(2, repository.totalWrites)
             assertTrue(viewModel.activeTabSettingsOverrides.value.isEmpty)

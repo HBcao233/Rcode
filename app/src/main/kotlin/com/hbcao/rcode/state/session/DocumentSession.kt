@@ -10,10 +10,10 @@ import com.hbcao.rcode.state.EditorViewSettings
 import kotlinx.coroutines.sync.Mutex
 
 /**
- * Pure view state of one tab (ADR-0005 §3); Rust owns text, caret and selection.
+ * Pure view state of one tab; Rust owns text, caret and selection.
  *
  * @property caretByte UTF-8 byte offset of the caret, persisted with the session
- *   snapshot (T-0039); restored only after the payload was opened.
+ *   snapshot; restored only after the payload was opened.
  * @property scrollX horizontal scroll in pixels as last seen by the active tab.
  * @property scrollY vertical scroll in pixels as last seen by the active tab.
  */
@@ -24,7 +24,7 @@ data class TabViewState(
 )
 
 /**
- * Immutable snapshot of one tab for the UI (T-0038 renders the tab strip).
+ * Immutable snapshot of one tab for the UI.
  *
  * @property tabId stable tab identity; never changes during the tab's life.
  * @property documentId identity of the bound `EditorSession`; changes only when a new
@@ -34,7 +34,7 @@ data class TabViewState(
  * @property documentKey backing SAF URI, or `null` when the tab has no persisted
  *   document (a user-given name such as `a.txt` is [displayName], never a key).
  * @property byteLength decoded UTF-8 size in bytes; summed for the 200 MiB soft hint
- *   and shown per tab in the "manage tabs" list (ADR-0005 §6).
+ *   and shown per tab in the "manage tabs" list.
  */
 data class TabUiState(
     val tabId: Long,
@@ -46,8 +46,7 @@ data class TabUiState(
 )
 
 /**
- * One tab: the Rust session plus everything Kotlin owns about its document
- * (ADR-0005 §1).
+ * One tab: the Rust session plus everything Kotlin owns about its document.
  *
  * The session is authoritative for text, version, undo/redo, caret, selection and
  * format. Kotlin keeps only the file handle, the draft identity (the `tabId`), the
@@ -56,7 +55,7 @@ data class TabUiState(
  * trim) of this tab so they never overlap.
  */
 class DocumentSession(
-    /** Stable tab identity; persisted by T-0039. */
+    /** Stable tab identity. */
     val tabId: Long,
     /** Identity of [session] for `EditorView`; changes only with a new session. */
     var documentId: Long,
@@ -76,10 +75,10 @@ class DocumentSession(
     var canWrite: Boolean = false,
     /** Handle for an in-place save; `null` for untitled or read-only documents. */
     var document: SavableDocument? = null,
-    /** Scroll position restored when the tab becomes active (ADR-0005 §3). */
+    /** Scroll position restored when the tab becomes active. */
     var viewState: TabViewState = TabViewState(),
     /**
-     * Tab width the Rust visual index of this tab is currently built with (T-0064).
+     * Tab width the Rust visual index of this tab is currently built with.
      * A new session starts at the Rust default; a background tab keeps the width of its
      * last activation until the activation path installs the current setting.
      *
@@ -95,7 +94,7 @@ class DocumentSession(
      */
     var installedWrapColumns: Int = 0,
 ) {
-    /** Serialises `open`/save-as/close/history trimming of this tab (ADR-0005 §7). */
+    /** Serialises `open`/save-as/close/history trimming of this tab. */
     val mutex = Mutex()
 
     /** Last time the user edited this tab; the history budget trims the oldest first. */
@@ -108,7 +107,7 @@ class DocumentSession(
 
     /**
      * `true` for a tab restored from the session snapshot whose content was not loaded
-     * yet (T-0039, Q18 lazy loading). The first activation reads its draft or file.
+     * yet. The first activation reads its draft or file.
      */
     var unloaded: Boolean = false
 
@@ -128,7 +127,7 @@ class DocumentSession(
 
     /**
      * `true` for a tab that can be reused when a file is opened: default name, no URI,
-     * empty buffer and no unsaved edits (ADR-0005 §2, §8).
+     * empty buffer and no unsaved edits.
      *
      * A tab the user named (for example `a.txt`) stays out even without a URI, because
      * its name is visible state; `documentKey == null` alone cannot tell them apart.
@@ -141,7 +140,7 @@ class DocumentSession(
                 !dirty &&
                 session.byteLength() == 0
 
-    /** History trimming must skip a tab that is composing or saving (ADR-0005 §5). */
+    /** History trimming must skip a tab that is composing or saving. */
     val isBusy: Boolean get() = isComposing || isSaving
 
     /** Projection shown by the editor header for the active tab. */
@@ -171,7 +170,7 @@ class DocumentSession(
     }
 
     companion object {
-        /** Display name of a tab that has no user-given name (ADR-0005 §8). */
+        /** Display name of a tab that has no user-given name. */
         const val UNTITLED_DISPLAY_NAME = "untitled.txt"
     }
 }

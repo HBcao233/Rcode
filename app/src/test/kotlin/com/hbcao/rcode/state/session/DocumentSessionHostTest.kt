@@ -14,8 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Tab identity, lifecycle and URI reference counting of [DocumentSessionHost]
- * (T-0037 V2/V3, ADR-0005 §1–§2).
+ * Tab identity, lifecycle and URI reference counting of [DocumentSessionHost].
  */
 class DocumentSessionHostTest {
     private class Factory : EditorSessionFactory {

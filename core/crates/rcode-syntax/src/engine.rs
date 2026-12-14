@@ -10,7 +10,7 @@
 //! cannot reuse the tree through them. The capture walk below reproduces its
 //! single-layer semantics (last capture of a node wins, highlights nest and the
 //! innermost category paints the source bytes); the property tests and the
-//! snapshots compare the two implementations (ADR-0004 §8, T-0019 V3/V6).
+//! snapshots compare the two implementations.
 
 use core::ops::Range;
 
@@ -23,7 +23,7 @@ use tree_sitter::{
 
 use crate::{CancelCheck, Category, Language, Span, SyntaxError, capture::category_for};
 
-/// Vendored highlight queries (ADR-0004 §2). The query text is pinned with the
+/// Vendored highlight queries. The query text is pinned with the
 /// grammar version, so it is a compile-time constant, not a runtime asset.
 const JSON_HIGHLIGHTS: &str = include_str!("../queries/json/highlights.scm");
 const KOTLIN_HIGHLIGHTS: &str = include_str!("../queries/kotlin/highlights.scm");
@@ -50,7 +50,7 @@ pub(crate) struct Compiled {
     pub(crate) grammar: Grammar,
     pub(crate) query: Query,
     /// `mapping[capture index]` is the category that capture paints, or `None`
-    /// for captures that are deliberately not painted (ADR-0004 §8).
+    /// for captures that are deliberately not painted.
     pub(crate) mapping: Vec<Option<Category>>,
     /// Original query text; only the `tree-sitter-highlight` oracle needs it.
     #[cfg(test)]
@@ -61,7 +61,7 @@ pub(crate) struct Compiled {
 ///
 /// Building an engine compiles the queries (the expensive part); highlighting
 /// reuses them and only allocates per-call parsers and cursors. The engine is
-/// immutable and `Send + Sync`: T-0020 calls it from `Dispatchers.Default`.
+/// immutable and `Send + Sync`: calls it from `Dispatchers.Default`.
 pub struct SyntaxEngine {
     pub(crate) json: Compiled,
     pub(crate) kotlin: Compiled,
@@ -139,7 +139,7 @@ impl SyntaxEngine {
     /// [`SyntaxError::TextTooLarge`] if `text` does not fit into the `u32`
     /// offsets, or [`SyntaxError::ParseFailed`] if tree-sitter fails internally.
     /// Callers should degrade to "no highlighting for this pass" instead of
-    /// blocking editing (ADR-0004 §7).
+    /// blocking editing.
     pub fn highlight(&self, language: Language, text: &str) -> Result<Vec<Span>, SyntaxError> {
         self.highlight_cancellable(language, text, None)
     }
@@ -193,7 +193,7 @@ impl SyntaxEngine {
     ///
     /// Inline content is parsed per `inline` / `pipe_table_cell` node, not over
     /// the whole document, so fenced code blocks keep their raw content
-    /// (`@none`, Q-T17-3) instead of being re-read as Markdown.
+    /// (`@none`) instead of being re-read as Markdown.
     fn highlight_markdown(
         &self,
         text: &str,

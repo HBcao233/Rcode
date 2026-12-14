@@ -24,7 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-0031 on a device: long-press selection, handle drags, typing over a selection and
+ * Long-press selection, handle drags, typing over a selection and
  * the Copy/Cut/Paste actions against the real Rust session and the real clipboard.
  *
  * Long presses and handle drags go through deterministic internal hooks instead of
@@ -91,7 +91,7 @@ class EditorSelectionInstrumentedTest {
         }
     }
 
-    // region bottom-bar Shift toggle (T-0028)
+    // region bottom-bar Shift toggle
 
     @Test
     fun shiftTapSelectsFromTheAnchorToTheTap() {
@@ -334,7 +334,7 @@ class EditorSelectionInstrumentedTest {
 
     /**
      * A scroll gesture hides the menu while the content moves and reopens it only once
-     * the content stops (T-0031).
+     * the content stops.
      */
     @Test
     fun menuHidesWhileDraggingAndReopensWhenTheScrollStops() {
@@ -460,7 +460,7 @@ class EditorSelectionInstrumentedTest {
     }
 
     /**
-     * T-0035 / V3: with the line-number gutter on, a START handle whose endpoint is
+     * With the line-number gutter on, a START handle whose endpoint is
      * scrolled past the left edge is pinned against the text area instead of half
      * inside the gutter, and it is grabbable at its painted position.
      */
@@ -616,7 +616,7 @@ class EditorSelectionInstrumentedTest {
     }
 
     /**
-     * Screen x of every character boundary, measured by moving the caret (T-0015).
+     * Screen x of every character boundary, measured by moving the caret.
      * Leaves the caret at offset 0.
      */
     private fun columns(

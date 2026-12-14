@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM tests for [SoftWrap] (T-0034, ADR-0003 §1–§2, §10).
+ * JVM tests for [SoftWrap].
  *
  * `android.icu` is not available on the JVM, so the tests inject [FakeMeasurer], a
  * deliberately simple classifier: ASCII = 1 column, CJK = 2, combining marks = 0,

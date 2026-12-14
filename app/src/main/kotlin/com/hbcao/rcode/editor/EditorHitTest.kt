@@ -1,7 +1,7 @@
 package com.hbcao.rcode.editor
 
 /**
- * Tap-to-caret mapping for one laid-out line (T-0015).
+ * Tap-to-caret mapping for one laid-out line.
  *
  * The view converts the touch point to content coordinates, then to x relative to the
  * line start; this object turns that into the UTF-8 byte offset Rust expects, so the

@@ -4,13 +4,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
- * Colors the custom editor canvas needs, resolved from the active theme palette
- * (T-0050).
+ * Colors the custom editor canvas needs, resolved from the active theme palette.
  *
- * [selection] must already include its alpha (T-0031 Q-T31-3: the theme `primary`
+ * [selection] must already include its alpha (the theme `primary`
  * at 24%–32%); the view draws it with a plain FILL paint. The handles reuse
  * [caret], the theme `primary` in every palette. [lineNumber] is the de-emphasised
- * `onSurfaceVariant` used by the line-number gutter (T-0021 Q-T21-3). [scrollbar] is
+ * `onSurfaceVariant` used by the line-number gutter. [scrollbar] is
  * the body text at 50% alpha so the thumb reaches 3:1 on both canvases.
  *
  * @property background editor canvas colour; matches the scheme's `surfaceContainer`.
@@ -32,12 +31,12 @@ data class EditorColors(
     val lineNumber: Int,
     /** 50% body text; a default only used by tests that do not care about the thumb. */
     val scrollbar: Int = (text and 0x00FFFFFF) or (0x80 shl 24),
-    /** Syntax highlighting palette (T-0020); the default is the M1 light palette. */
+    /** Syntax highlighting palette; the default is the M1 light palette. */
     val syntax: SyntaxColors = SyntaxColors(),
 )
 
 /**
- * Colors of the editor canvas (T-0050).
+ * Colors of the editor canvas.
  *
  * The default is the light palette so a preview or a test that composes the editor
  * without [RcodeTheme] still gets the M1 look. Production always provides this through
@@ -46,7 +45,7 @@ data class EditorColors(
 val LocalEditorColors = staticCompositionLocalOf { LightEditorColors }
 
 /**
- * Light editor palette (Q-T50-3).
+ * Light editor palette.
  *
  * Body text and the 18 syntax categories are re-derived so every one clears 4.5:1 on
  * `#F3EDF7`; the M1 values for `comment` (4.0:1) and `punctuation` (4.4:1) did not.
@@ -118,10 +117,10 @@ val DarkEditorColors: EditorColors =
             ),
     )
 
-/** Selection alpha: 28% of the primary, inside the Q-T31-3 24%–32% window. */
+/** Selection alpha: 28% of the primary. */
 private const val SELECTION_ALPHA_ARGB: Int = 0x47
 
-/** 50% black/white scrollbar thumb: 3.19:1 on the light and 4.20:1 on the dark canvas. */
+/** 50% black/white scrollbar thumb. */
 private const val SCROLLBAR_ALPHA_ARGB: Int = 0x80
 
 /** Replaces the alpha byte of an opaque ARGB colour. */
