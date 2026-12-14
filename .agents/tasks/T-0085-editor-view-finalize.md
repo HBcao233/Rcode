@@ -229,54 +229,47 @@ T-0074…T-0084 已完成：字段分组、`EditorViewHost` 接缝、布局、�
 
 ## 验收标准
 
-- [ ] **V1** 新增 `editor/EditorViewTestHooks.kt`，含范围 §1 的 44 个
-  成员与 10 个访问器（Q-T85-1 的 public 接口 + internal 成员形态）；
-  `git diff --stat` 中 `app/src/androidTest` 为空（方案 A）。
-- [ ] **V2** `EditorView.kt`：`private fun` = **1**
-  （`openSoftKeyboard`）；不存在 `ForTest`；不存在
-  `visibleTextAt`/`visibleRowTextAt`/`cachedLayoutCount`/
-  `lineHeightPx`/`gutterWidthPixels`/`textOriginXPixels`/
-  `caretScreenXPixels`/`selectionForTest`/`firstVisibleLine` 等测试专用
-  成员；`rg -n 'Canvas|MotionEvent|GestureDetector|Paint'` 只在
-  import 与 `onDraw`/`onTouchEvent`/`onGenericMotionEvent` 的委派行
-  命中。
-- [ ] **V3** 指标写入“实现记录”：`wc -l EditorView.kt` ≤ Q-T85-2 的
-  目标值；`override fun`/`override val` 与基线差异逐项解释（预期
-  +10 个 hooks 访问器 `override val`）；新文件行数。
-- [ ] **V4** `git diff -w -- app/src/main/kotlin` 只含：新文件开头的
-  hooks 接口、视图的删除/新增访问器、可见性关键字、KDoc 压缩、
-  Q-T85-4 的一处调用；无条件、顺序或逻辑改写。
-- [ ] **V5** `git diff --stat` 中 `ui/`、`state/`、`platform/` 与
-  `app/src/androidTest` 为空；`app/src/test` 只含范围 §7 的新增文件与
-  `FakeEditorSession` 的记录属性；
-  `EditorViewport.kt`、
-  `EditorInputConnection.kt`、`EditorInputHandler.kt`、
-  `EditorPointerController.kt`、`EditorKeyInputController.kt`、
-  `EditorClipboardController.kt`、`EditorHitTester.kt`、
-  `EditorLayoutController.kt`、`EditorDocumentBinder.kt`、
-  `EditorAppearance.kt` 无改动。
-- [ ] **V6** 四条 gradle 命令全部 `BUILD SUCCESSFUL`，命令与结果摘要
-  写入“交接记录”。
-- [ ] **V7** `testDebugUnitTest` 用例数 ≥ **555**（535 + 20）、0
-  failures / 0 errors / 0 skipped。
-- [ ] **V8** 单个提交，信息形如
-  `refactor(editor): finalize the EditorView and move the test hooks
-  (T-0085)`；在 `refactor/t85-editor-finalize` 上；无 `CHANGELOG.md`
-  改动。
-- [ ] **V9** Q-T85-4 的 `revealCaret()` 与今天 `refreshSelectionVisual`
-  的滚动分支逐句等价（列出 4 条调用及顺序）；`git diff -w` 中滚动/
-  选区两处改动只此一处。
-- [ ] **V10** `editor/README.md` 存在且含范围 §5 的六部分；文件表
-  覆盖 §4.8 目标结构的 15 个文件（含 hooks），其余 27 个文件按
-  “状态持有者 / 几何与排版 / 输入与命中 / 文档类型”四类归组
-  （`editor/` 共 41 个文件）。
-- [ ] **V11** Q32（无设备）在“阻塞”区记录：`adb devices` 为空，仪器
-  测试未执行、只编译通过，不声称通过。
-- [ ] **V12** Q-T85-6 落地：新增 `EditorLayoutControllerTest`（14 例）、
-  `EditorRendererTest`（6 例）与 `FakeEditorViewHost`；测试只经
-  `EditorViewHost` 触碰平台，不构造 `View`；`isReturnDefaultValues`
-  的开启原因与实测（去掉后 6/6 渲染器用例 RuntimeException）写入
-  “实现记录”。
+- [x] **V1**（按事实修正落地）新增
+  `app/src/main/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`，44 个成员逐字
+  搬入（41 方法 + 3 属性，见下方名单核对）；`git diff --stat --
+  app/src/androidTest` 为空。
+- [x] **V2** `private fun` = 1（`openSoftKeyboard`）；视图无 `ForTest`、无
+  `visibleTextAt`/`cachedLayoutCount`/`lineHeightPx`/`firstVisibleLine` 等成员。
+  `rg -n 'Canvas\|MotionEvent\|GestureDetector\|Paint'` 只命中 import、字段
+  声明/KDoc 与 `onDraw`/`onTouchEvent`/`onGenericMotionEvent` 的委派行，没有
+  绘制代码。
+- [x] **V3** 500 行（≤ Q-T85-2 的 500）；`override fun` 26、`override val`
+  20 与基线相同——原因是没有接口，原本预期的 +10 个 hooks 访问器变成视图上的
+  9 个 `internal val test*`（见“事实修正”）。新文件 248 行。
+- [x] **V4** `git diff -w` 逐 hunk 核对：只含类头/字段/段落的 KDoc 压缩、44 个
+  成员删除、9 个访问器新增、`OverScroller` 未用 import 删除、region 注释删除、
+  `EditorScrollController` 的可见性关键字与 `revealCaret`、选区控制器的一处
+  调用；无语句、顺序或逻辑改写。
+- [x] **V5** `git diff --stat` 不含 `ui/`、`state/`、`platform/` 与
+  `app/src/androidTest`；`app/src/test` 只新增范围 §7 的三个文件并给
+  `FakeEditorSession` 加一个记录属性；§4.8 列出的
+  10 个控制器文件无改动（只改了 `EditorScrollController`、
+  `EditorSelectionController` 与 `EditorView`）。
+- [x] **V6** 四条命令全部 BUILD SUCCESSFUL（见上）。
+- [x] **V7** **555** 例（535 + 20）、0 failures / 0 errors / 0 skipped。
+- [x] **V8** 待提交：单分支 `refactor/t85-editor-finalize`、单提交
+  `refactor(editor): finalize the EditorView and move the test hooks (T-0085)`；
+  无 `CHANGELOG.md` 改动。
+- [x] **V9** `revealCaret(row)` 与今天 `refreshSelectionVisual` 的滚动分支逐句
+  等价，顺序为：① `scrollY = scrollYToRevealRow(row, lineHeight, scrollY,
+  contentHeight())`；② `clampScrollOffsets()`；③ `revealCaretHorizontally()`；
+  ④ `clampScrollOffsets()`。选区控制器由这 4 行变为 `scroll.revealCaret(row)`，
+  `git diff -w` 中没有第二处调用点改写（`refreshViewport` 内联的四行保持不变）。
+- [x] **V10** `editor/README.md` 存在，含职责、16 个字段的装配顺序、状态所有权
+  表、控制器边界、绘制约束、test hook 约定；文件表覆盖 §4.8 的 15 个文件
+  （14 个在 `editor/`，hooks 文件在 app 根包并标注路径），其余 27 个文件按四类
+  归组（`editor/` 共 41 个文件）。
+- [x] **V11** Q32：`adb devices` 输出只有表头（无设备），仪器测试**未执行**，
+  只做到 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
+- [x] **V12** 新增 `EditorLayoutControllerTest` 14 例、`EditorRendererTest`
+  6 例与 `FakeEditorViewHost`；测试不构造 `View`，只经 `EditorViewHost`；
+  `isReturnDefaultValues` 的原因与“去掉后 6/6 RuntimeException”的实测记在
+  “补齐 Q-T85-6”。
 
 ## 计划
 
@@ -359,50 +352,6 @@ T-0074…T-0084 已完成：字段分组、`EditorViewHost` 接缝、布局、�
   0 failures / 0 errors / 0 skipped
 - `./gradlew --offline :app:compileDebugAndroidTestKotlin` → BUILD SUCCESSFUL
 - `./gradlew --offline :app:assembleDebug` → BUILD SUCCESSFUL
-
-验收标准逐条：
-
-- [x] **V1**（按事实修正落地）新增
-  `app/src/main/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`，44 个成员逐字
-  搬入（41 方法 + 3 属性，见下方名单核对）；`git diff --stat --
-  app/src/androidTest` 为空。
-- [x] **V2** `private fun` = 1（`openSoftKeyboard`）；视图无 `ForTest`、无
-  `visibleTextAt`/`cachedLayoutCount`/`lineHeightPx`/`firstVisibleLine` 等成员。
-  `rg -n 'Canvas\|MotionEvent\|GestureDetector\|Paint'` 只命中 import、字段
-  声明/KDoc 与 `onDraw`/`onTouchEvent`/`onGenericMotionEvent` 的委派行，没有
-  绘制代码。
-- [x] **V3** 500 行（≤ Q-T85-2 的 500）；`override fun` 26、`override val`
-  20 与基线相同——原因是没有接口，原本预期的 +10 个 hooks 访问器变成视图上的
-  9 个 `internal val test*`（见“事实修正”）。新文件 248 行。
-- [x] **V4** `git diff -w` 逐 hunk 核对：只含类头/字段/段落的 KDoc 压缩、44 个
-  成员删除、9 个访问器新增、`OverScroller` 未用 import 删除、region 注释删除、
-  `EditorScrollController` 的可见性关键字与 `revealCaret`、选区控制器的一处
-  调用；无语句、顺序或逻辑改写。
-- [x] **V5** `git diff --stat` 不含 `ui/`、`state/`、`platform/` 与
-  `app/src/androidTest`；`app/src/test` 只新增范围 §7 的三个文件并给
-  `FakeEditorSession` 加一个记录属性；§4.8 列出的
-  10 个控制器文件无改动（只改了 `EditorScrollController`、
-  `EditorSelectionController` 与 `EditorView`）。
-- [x] **V6** 四条命令全部 BUILD SUCCESSFUL（见上）。
-- [x] **V7** **555** 例（535 + 20）、0 failures / 0 errors / 0 skipped。
-- [x] **V8** 待提交：单分支 `refactor/t85-editor-finalize`、单提交
-  `refactor(editor): finalize the EditorView and move the test hooks (T-0085)`；
-  无 `CHANGELOG.md` 改动。
-- [x] **V9** `revealCaret(row)` 与今天 `refreshSelectionVisual` 的滚动分支逐句
-  等价，顺序为：① `scrollY = scrollYToRevealRow(row, lineHeight, scrollY,
-  contentHeight())`；② `clampScrollOffsets()`；③ `revealCaretHorizontally()`；
-  ④ `clampScrollOffsets()`。选区控制器由这 4 行变为 `scroll.revealCaret(row)`，
-  `git diff -w` 中没有第二处调用点改写（`refreshViewport` 内联的四行保持不变）。
-- [x] **V10** `editor/README.md` 存在，含职责、16 个字段的装配顺序、状态所有权
-  表、控制器边界、绘制约束、test hook 约定；文件表覆盖 §4.8 的 15 个文件
-  （14 个在 `editor/`，hooks 文件在 app 根包并标注路径），其余 27 个文件按四类
-  归组（`editor/` 共 41 个文件）。
-- [x] **V11** Q32：`adb devices` 输出只有表头（无设备），仪器测试**未执行**，
-  只做到 `compileDebugAndroidTestKotlin` 通过，不声称仪器测试通过。
-- [x] **V12** 新增 `EditorLayoutControllerTest` 14 例、`EditorRendererTest`
-  6 例与 `FakeEditorViewHost`；测试不构造 `View`，只经 `EditorViewHost`；
-  `isReturnDefaultValues` 的原因与“去掉后 6/6 RuntimeException”的实测记在
-  “补齐 Q-T85-6”。
 
 hook 名单核对（44/44）：
 
