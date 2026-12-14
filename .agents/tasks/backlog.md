@@ -370,13 +370,12 @@ M1 欠账（并行，先跑基线）
   - 分支：`chore/t86-launch-hint-tests`
 
 - [ ] **T-0087 编辑器测试债与测试配置清理（chore）**（T-0085 审查遗留）
-  - 任务单：`T-0087-editor-test-debt.md` - Pending
+  - 任务单：`T-0087-editor-test-debt.md` - Ready
   - 分支：`chore/t87-editor-test-debt`
   - 范围：`revealCaret()`/`refreshViewport(followCaret)` 的 JVM 测试与
     去重；44 个 test hook 移出 main 源集（或至少加
     `@VisibleForTesting`）；`isReturnDefaultValues` 的规则写进
-    `conventions.md` §4。待裁决见任务单 Q-T87-1~4（测试接缝、hook
-    归位、文档落点、去重方式）。
+    `conventions.md` §4。
 
 - [ ] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪贴”按钮不起作用**（**推迟**：依赖 T-0085 完成后再排期，届时在 `EditorKeyInputController`/`EditorInputConnection` 上定位 `performContextMenuAction` 路径）
 

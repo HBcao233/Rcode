@@ -3,7 +3,7 @@
 - **ID**：T-0087
 - **里程碑**：M2（`roadmap.md` §M2；`backlog.md` §4.8 之后的 chore）
 - **类型**：chore（提交前缀 `chore(editor):` / `docs(test):`）
-- **状态**：Pending
+- **状态**：Ready
 - **负责人**：未领取
 - **分支**：`chore/t87-editor-test-debt`（任务单在该分支起草，实现续用）
 - **涉及模块**：`editor/`、`app/src/main/kotlin/com/hbcao/rcode/`、
@@ -131,7 +131,7 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
 
 ## 待确认/已确认
 
-- [ ] **Q-T87-1 滚动控制器的 JVM 测试怎么绕开 `Context`**：
+- [x] **Q-T87-1 滚动控制器的 JVM 测试怎么绕开 `Context`**：
   - 背景：`EditorScrollController` 构造需要 `EditorPointerState`；
     后者构造期就调用 `ViewConfiguration.get(context)` 与
     `OverScroller(context)`。`revealCaret()` 本身完全不碰 pointer
@@ -147,13 +147,9 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
     `OverScroller`）。按 `conventions.md` §6 逐项回答（许可证、
     12 个月维护、体积、替代方案、FFI/线程影响），需要联网安装依赖
     与人类批准；单测启动变慢，但覆盖面最大。
-  - 备选 C：不写 JVM 用例，把 `revealCaret` 的覆盖交给仪器测试。
-    零生产改动，但 Q32 无设备意味着长期不可验证，不推荐。
-  - 备选 D：给 `EditorScrollController` 只注入它用到的三个 pointer
-    字段（新holder）。干净，但改动面大于 B，且 T-0074 的分组刚定稿，
-    不推荐。
+  - 决定：**选择 B**
 
-- [ ] **Q-T87-2 test hook 归位到哪里**：
+- [x] **Q-T87-2 test hook 归位到哪里**：
   - 背景：44 个扩展在 main 源集，包 `com.hbcao.rcode`；androidTest
     里 23 个测试同包、1 个在 `com.hbcao.rcode.platform.draft`。
   - 推荐 A（移动）：整文件移到 `app/src/androidTest/kotlin/
@@ -164,22 +160,20 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
   - 备选 B（保留）：只加 `@VisibleForTesting` 与 KDoc，不改源集。
     零风险，但 debug 包与“产品源集含测试代码”的问题保留到以后。
   - 无论哪个方案，访问器都必须标注；差异只记在交接记录。
+  - 决定：**选择 A**
 
-- [ ] **Q-T87-3 `isReturnDefaultValues` 的规则写在哪里**：
-  - 推荐：正文写进 `conventions.md` §4（与“Bug 修复必须先写测试”同一
+- [x] **Q-T87-3 `isReturnDefaultValues` 的规则写在哪里**：
+  - 正文写进 `conventions.md` §4（与“Bug 修复必须先写测试”同一
     节），`skills/testing-qa/SKILL.md` 只加一行指向。理由：§7 的 DoD
     引用 §4 的检查项，规则跟门禁放一起；skill 是操作手册，避免两份
     全文漂移。
-  - 备选：只写进 skill。缺点：任务单/PR 评审不会读到。
 
-- [ ] **Q-T87-4 `refreshViewport(followCaret = true)` 与
+- [x] **Q-T87-4 `refreshViewport(followCaret = true)` 与
   `revealCaret()` 的关系**：
-  - 推荐：直接调 `revealCaret(geometry.caretRow() ?:
+  - 直接调 `revealCaret(geometry.caretRow() ?:
     geometry.firstVisibleRow())`，删掉重复 4 行。等价性：两处的
     `scrollYToRevealRow` 入参（row、lineHeight、scrollY、
     contentHeight）与之后的 3 步完全一致。
-  - 备选：保留 4 行，在两处加“必须同步”注释。改动更小，但重复仍在，
-    且 Q-T87-1 的等价用例会长期卡住重构。
 
 ## 验收标准
 
@@ -231,10 +225,6 @@ T-0085 把 `EditorView.kt` 收到 500 行并移出 44 个 test hook，审查留�
 
 - **Q32 无设备**：`connectedDebugAndroidTest` 无法执行；只要求
   `compileDebugAndroidTestKotlin` 通过。
-- **Q-T87-1 未裁决**：Robolectric 属于新依赖，需 §6 检查与联网审批；
-  未批准前不得改动依赖。
-- **Q-T87-2 选 A 时的文件移动**：删除/移动 main 源集文件需人类明确
-  同意（`AGENTS.md` 权限红线）。
 
 ## 交接记录
 
