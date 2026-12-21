@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -29,16 +30,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -49,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -86,7 +91,6 @@ import com.hbcao.rcode.icons.Save
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.document.toDocumentKey
-import com.hbcao.rcode.platform.workspace.WorkspaceFailure
 import com.hbcao.rcode.platform.workspace.WorkspaceKey
 import com.hbcao.rcode.state.CloseRequest
 import com.hbcao.rcode.state.CloseTabAction
@@ -101,7 +105,6 @@ import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.state.UnavailableDocument
-import com.hbcao.rcode.state.WorkspaceUiState
 import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.ui.theme.LocalEditorColors
@@ -161,11 +164,14 @@ fun MainScreen(
     val memoryPressure by viewModel.memoryPressure.collectAsStateWithLifecycle()
     val workspaceUiState by viewModel.workspaceUiState.collectAsStateWithLifecycle()
     val workspaceFailure by viewModel.workspaceFailure.collectAsStateWithLifecycle()
+    val fileTreeState by viewModel.fileTreeState.collectAsStateWithLifecycle()
     // The palette of the active theme; `EditorView.setColors` applies it.
     val editorColors = LocalEditorColors.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val fileTreeListState = rememberLazyListState()
     val isSaving = saveRequest is SaveRequest.Saving
     // A pending close dialog or a save freezes activation, closing and "+".
     val tabStripEnabled = closeRequest == null && saveRequest == null
@@ -237,11 +243,13 @@ fun MainScreen(
         viewModel.dismissOpenError()
     }
 
-    val workspaceMessage = workspaceFailure?.let { workspaceFailureText(it) }
-    LaunchedEffect(workspaceFailure) {
-        val message = workspaceMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        viewModel.dismissWorkspaceFailure()
+    // Workspace prompts live in the drawer only; a stale selection failure is dropped
+    // when the drawer closes so it is not shown again on the next open.
+    LaunchedEffect(drawerState.isOpen) {
+        if (!drawerState.isOpen) viewModel.dismissWorkspaceFailure()
+    }
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
     }
 
     // The recovery result is one-shot as well; a rotation must not re-show it.
@@ -325,190 +333,216 @@ fun MainScreen(
         Unit
     }
 
-    Scaffold(
-        // Material's default snackbar uses `inverseSurface`, which is light in
-        // the dark theme. Follow the active scheme instead, so the dark theme shows a
-        // dark snackbar (and keep the action/dismiss tint readable on it).
-        snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    actionContentColor = MaterialTheme.colorScheme.primary,
-                    dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        topBar = {
-            Column {
-                TopAppBar(
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    title = {
-                        Column {
-                            DocumentTitle(
-                                documentState,
-                                onLongClick = copyFilename,
-                            )
-                            DocumentSubtitle(
-                                openRequest = openRequest,
-                                saveRequest = saveRequest,
-                                draftRecovery = draftRecovery,
-                                documentState = documentState,
-                                onLongClick = copyPath,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { /* do something */ }) {
-                            Icon(
-                                imageVector = Menu,
-                                contentDescription = "Sidebar",
-                            )
-                        }
-                    },
-                    actions = {
-                        EditorMenuButton(
-                            settings = editorViewSettings,
-                            onDecreaseTextSize = viewModel::decreaseTextSize,
-                            onIncreaseTextSize = viewModel::increaseTextSize,
-                            onLineNumbersChange = viewModel::setLineNumbersVisible,
-                            onSoftWrapChange = viewModel::setSoftWrap,
-                        )
-                        MoreMenuButton(
-                            saveEnabled = !isSaving,
-                            onNewTab = {
-                                newFileName = ""
-                                showNewFileDialog = true
-                            },
-                            onSave = viewModel::saveDocument,
-                            onSaveAs = viewModel::saveAsNewDocument,
-                            openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
-                            onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
-                            onOpenFolder = pickWorkspace,
-                            // The same freeze as the strip; closing the active
-                            // tab goes through the state machine unchanged.
-                            closeEnabled = tabStripEnabled,
-                            onCloseFile = { viewModel.requestCloseTab(activeTabId) },
-                            onExit = onExit,
-                            onSettings = onOpenSettings,
-                        )
-                    },
-                    expandedHeight = 48.dp,
-                    windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
-                )
-
-                // Tthe strip is always visible below the app bar and
-                // above the editor; it is part of the top bar, so `innerPadding` keeps
-                // the editor content out from under it.
-                TabStrip(
-                    tabs = tabs,
-                    activeTabId = activeTabId,
-                    enabled = tabStripEnabled,
-                    onSelect = viewModel::requestActivateTab,
-                    onClose = viewModel::requestCloseTab,
-                )
-                // A restored tab whose file is unreachable keeps a persistent
-                // banner. It lives in the top bar (pure Compose, like the tab strip) so
-                // the `AndroidView` of the editor can never be drawn over it.
-                unavailableDocument?.let { unavailable ->
-                    UnavailableDocumentBanner(
-                        unavailable = unavailable,
-                        context = context,
-                        // One request at a time: a second tap while the picker runs is dropped.
-                        onRelink = { if (relinkRequest == null) viewModel.requestRelink(unavailable.tabId) },
-                        onCloseTab = { viewModel.requestCloseTab(unavailable.tabId) },
-                    )
-                }
-                WorkspaceBanner(
-                    state = workspaceUiState,
-                    onReselect = pickWorkspace,
-                )
-            }
-        },
-        bottomBar = {
-            BottomActionBar(
-                row1Items =
-                    row1Items(
-                        state = actionBarState,
-                        hardwareModifiers = hardwareModifiers,
-                        hardwareAction = hardwareAction,
-                        history = editHistoryState,
-                        dirty = dirty,
-                        saveEnabled = !isSaving,
-                        onToggleCtrl = viewModel::toggleCtrl,
-                        onToggleShift = viewModel::toggleShift,
-                        onOtherButton = viewModel::onActionBarButtonPressed,
-                        onTab = insertTab,
-                        onUndo = undo,
-                        onRedo = redo,
-                        onSave = viewModel::saveDocument,
-                    ),
-                row2Items =
-                    row2Items(
-                        hardwareAction = hardwareAction,
-                        onOtherButton = viewModel::onActionBarButtonPressed,
-                        onMoveHorizontal = moveHorizontal,
-                        onMoveVertical = moveVertical,
-                        onInsertText = insertText,
-                    ),
-                modifier =
-                    Modifier
-                        .navigationBarsPadding() // 避让导航栏
-                        .imePadding(),
-                // 输入法避让
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = false,
+        drawerContent = {
+            WorkspaceDrawer(
+                workspaceState = workspaceUiState,
+                workspaceFailure = workspaceFailure,
+                treeState = fileTreeState,
+                listState = fileTreeListState,
+                onOpenFolder = pickWorkspace,
+                onReselect = pickWorkspace,
+                onRefresh = viewModel::refreshFileTree,
+                onCancelRefresh = viewModel::cancelFileTreeRefresh,
+                onHideIgnoredChange = viewModel::setHideIgnoredFiles,
+                onToggleDirectory = viewModel::toggleFileTreeDirectory,
+                onOpenFile = { row ->
+                    row.documentId?.let(viewModel::openTreeDocument)
+                    scope.launch { drawerState.close() }
+                },
+                onRetry = viewModel::retryFileTreeDirectory,
             )
         },
-    ) { innerPadding ->
-        AndroidView(
-            factory = { viewContext ->
-                EditorView(
-                    viewContext,
-                    viewModel.editorSession,
-                    editorColors,
-                    onVersionChanged = viewModel::onDocumentVersionChanged,
-                    onSaveRequested = viewModel::saveDocument,
-                    onEditorInteraction = viewModel::onEditorInteraction,
-                    onHardwareModifiersChanged = viewModel::onHardwareModifiersChanged,
-                    onHardwareActionChanged = viewModel::onHardwareActionChanged,
-                    // The view owns the font metrics; the view model rebuilds the
-                    // Rust row index off the UI thread.
-                    onWrapColumnsRequested = viewModel::requestWrapColumns,
-                ).also { view ->
-                    editorHolder.view = view
-                    // Bind to the active tab and restore its viewport; a switch
-                    // later goes through `requestActivateTab`.
-                    viewModel.attachEditorViewport(view)
+    ) {
+        Scaffold(
+            // Material's default snackbar uses `inverseSurface`, which is light in
+            // the dark theme. Follow the active scheme instead, so the dark theme shows a
+            // dark snackbar (and keep the action/dismiss tint readable on it).
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        actionContentColor = MaterialTheme.colorScheme.primary,
+                        dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             },
-            update = { view ->
-                // Switching light/dark repaints in place; the view keeps its
-                // document, selection, viewport and IME state.
-                view.setColors(editorColors)
-                // The session/document binding happens in `attachEditorViewport`
-                // and on a tab switch, never per recomposition (that would reset the
-                // restored viewport).
-                if (editorHolder.view !== view) {
-                    editorHolder.view = view
-                    viewModel.attachEditorViewport(view)
+            topBar = {
+                Column {
+                    TopAppBar(
+                        colors =
+                            TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                                actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        title = {
+                            Column {
+                                DocumentTitle(
+                                    documentState,
+                                    onLongClick = copyFilename,
+                                )
+                                DocumentSubtitle(
+                                    openRequest = openRequest,
+                                    saveRequest = saveRequest,
+                                    draftRecovery = draftRecovery,
+                                    documentState = documentState,
+                                    onLongClick = copyPath,
+                                )
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = {
+                                    viewModel.onFileTreeDrawerOpened()
+                                    scope.launch { drawerState.open() }
+                                },
+                                modifier = Modifier.testTag(WORKSPACE_DRAWER_OPEN_TAG),
+                            ) {
+                                Icon(
+                                    imageVector = Menu,
+                                    contentDescription = stringResource(R.string.workspace_drawer_open),
+                                )
+                            }
+                        },
+                        actions = {
+                            EditorMenuButton(
+                                settings = editorViewSettings,
+                                onDecreaseTextSize = viewModel::decreaseTextSize,
+                                onIncreaseTextSize = viewModel::increaseTextSize,
+                                onLineNumbersChange = viewModel::setLineNumbersVisible,
+                                onSoftWrapChange = viewModel::setSoftWrap,
+                            )
+                            MoreMenuButton(
+                                saveEnabled = !isSaving,
+                                onNewTab = {
+                                    newFileName = ""
+                                    showNewFileDialog = true
+                                },
+                                onSave = viewModel::saveDocument,
+                                onSaveAs = viewModel::saveAsNewDocument,
+                                openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
+                                onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
+                                onOpenFolder = pickWorkspace,
+                                // The same freeze as the strip; closing the active
+                                // tab goes through the state machine unchanged.
+                                closeEnabled = tabStripEnabled,
+                                onCloseFile = { viewModel.requestCloseTab(activeTabId) },
+                                onExit = onExit,
+                                onSettings = onOpenSettings,
+                            )
+                        },
+                        expandedHeight = 48.dp,
+                        windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top),
+                    )
+
+                    // Tthe strip is always visible below the app bar and
+                    // above the editor; it is part of the top bar, so `innerPadding` keeps
+                    // the editor content out from under it.
+                    TabStrip(
+                        tabs = tabs,
+                        activeTabId = activeTabId,
+                        enabled = tabStripEnabled,
+                        onSelect = viewModel::requestActivateTab,
+                        onClose = viewModel::requestCloseTab,
+                    )
+                    // A restored tab whose file is unreachable keeps a persistent
+                    // banner. It lives in the top bar (pure Compose, like the tab strip) so
+                    // the `AndroidView` of the editor can never be drawn over it.
+                    unavailableDocument?.let { unavailable ->
+                        UnavailableDocumentBanner(
+                            unavailable = unavailable,
+                            context = context,
+                            // One request at a time: a second tap while the picker runs is dropped.
+                            onRelink = { if (relinkRequest == null) viewModel.requestRelink(unavailable.tabId) },
+                            onCloseTab = { viewModel.requestCloseTab(unavailable.tabId) },
+                        )
+                    }
                 }
-                // Rebuild the row runs without re-laying out the text; a no-op
-                // until the worker reports a completed pass for the loaded version.
-                view.applyHighlightedVersion(highlightVersion)
-                // Idempotent: the view records the anchor only when Shift turns on.
-                view.setShiftSelecting(actionBarState.shiftActive)
-                // Font size and line numbers, applied only when they changed.
-                view.applySettings(editorViewSettings)
             },
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-        )
+            bottomBar = {
+                BottomActionBar(
+                    row1Items =
+                        row1Items(
+                            state = actionBarState,
+                            hardwareModifiers = hardwareModifiers,
+                            hardwareAction = hardwareAction,
+                            history = editHistoryState,
+                            dirty = dirty,
+                            saveEnabled = !isSaving,
+                            onToggleCtrl = viewModel::toggleCtrl,
+                            onToggleShift = viewModel::toggleShift,
+                            onOtherButton = viewModel::onActionBarButtonPressed,
+                            onTab = insertTab,
+                            onUndo = undo,
+                            onRedo = redo,
+                            onSave = viewModel::saveDocument,
+                        ),
+                    row2Items =
+                        row2Items(
+                            hardwareAction = hardwareAction,
+                            onOtherButton = viewModel::onActionBarButtonPressed,
+                            onMoveHorizontal = moveHorizontal,
+                            onMoveVertical = moveVertical,
+                            onInsertText = insertText,
+                        ),
+                    modifier =
+                        Modifier
+                            .navigationBarsPadding() // 避让导航栏
+                            .imePadding(),
+                    // 输入法避让
+                )
+            },
+        ) { innerPadding ->
+            AndroidView(
+                factory = { viewContext ->
+                    EditorView(
+                        viewContext,
+                        viewModel.editorSession,
+                        editorColors,
+                        onVersionChanged = viewModel::onDocumentVersionChanged,
+                        onSaveRequested = viewModel::saveDocument,
+                        onEditorInteraction = viewModel::onEditorInteraction,
+                        onHardwareModifiersChanged = viewModel::onHardwareModifiersChanged,
+                        onHardwareActionChanged = viewModel::onHardwareActionChanged,
+                        // The view owns the font metrics; the view model rebuilds the
+                        // Rust row index off the UI thread.
+                        onWrapColumnsRequested = viewModel::requestWrapColumns,
+                    ).also { view ->
+                        editorHolder.view = view
+                        // Bind to the active tab and restore its viewport; a switch
+                        // later goes through `requestActivateTab`.
+                        viewModel.attachEditorViewport(view)
+                    }
+                },
+                update = { view ->
+                    // Switching light/dark repaints in place; the view keeps its
+                    // document, selection, viewport and IME state.
+                    view.setColors(editorColors)
+                    // The session/document binding happens in `attachEditorViewport`
+                    // and on a tab switch, never per recomposition (that would reset the
+                    // restored viewport).
+                    if (editorHolder.view !== view) {
+                        editorHolder.view = view
+                        viewModel.attachEditorViewport(view)
+                    }
+                    // Rebuild the row runs without re-laying out the text; a no-op
+                    // until the worker reports a completed pass for the loaded version.
+                    view.applyHighlightedVersion(highlightVersion)
+                    // Idempotent: the view records the anchor only when Shift turns on.
+                    view.setShiftSelecting(actionBarState.shiftActive)
+                    // Font size and line numbers, applied only when they changed.
+                    view.applySettings(editorViewSettings)
+                },
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+            )
+        }
     }
 
     OpenRequestDialogs(openRequest = openRequest, viewModel = viewModel, context = context)
@@ -966,90 +1000,6 @@ private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
 /** Gap between the name field and its error text. */
 private val NEW_FILE_ERROR_GAP_DP = 4.dp
 
-/**
- * Persistent status row of the current workspace folder.
- *
- * Before the file-tree UI lands this is the only place the workspace name, its
- * read-only state, an unavailable grant/root and the reselect action are visible. It
- * is pure Compose inside the top bar so it can never be drawn under the editor view.
- */
-@Composable
-private fun WorkspaceBanner(
-    state: WorkspaceUiState,
-    onReselect: () -> Unit,
-) {
-    val workspace =
-        when (state) {
-            WorkspaceUiState.None -> return
-            is WorkspaceUiState.Active -> state.workspace
-            is WorkspaceUiState.Unavailable -> state.workspace
-        }
-    val unavailable = state as? WorkspaceUiState.Unavailable
-    val background =
-        if (unavailable != null) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        }
-    Surface(
-        color = background,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .testTag(WORKSPACE_BANNER_TAG),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = workspace.displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val detail =
-                    when {
-                        unavailable != null -> workspaceFailureText(unavailable.failure)
-                        !workspace.canWrite -> stringResource(R.string.workspace_read_only)
-                        else -> null
-                    }
-                if (detail != null) {
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color =
-                            if (unavailable != null) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            TextButton(
-                onClick = onReselect,
-                modifier = Modifier.testTag(WORKSPACE_RESELECT_TAG),
-            ) {
-                Text(stringResource(R.string.workspace_reselect))
-            }
-        }
-    }
-}
-
-@Composable
-private fun workspaceFailureText(failure: WorkspaceFailure): String =
-    when (failure) {
-        WorkspaceFailure.PermissionDenied -> stringResource(R.string.workspace_unavailable_permission)
-        WorkspaceFailure.RootNotFound -> stringResource(R.string.workspace_unavailable_not_found)
-        WorkspaceFailure.UnsupportedProvider -> stringResource(R.string.workspace_unavailable_unsupported)
-        WorkspaceFailure.Io -> stringResource(R.string.workspace_unavailable_io)
-        WorkspaceFailure.Internal -> stringResource(R.string.workspace_unavailable_internal)
-    }
-
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
 internal const val DIRTY_DOT_TAG = "dirty_dot"
 internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
@@ -1077,9 +1027,8 @@ internal const val TABS_MEMORY_MANAGE_TAG = "tabs_memory_manage"
 /** The banner's "pick the file again" action (Compose UI tests). */
 internal const val UNAVAILABLE_RELINK_TAG = "unavailable_relink"
 
-/** Workspace status row and its reselect action (Compose UI tests). */
-internal const val WORKSPACE_BANNER_TAG: String = "workspace_banner"
-internal const val WORKSPACE_RESELECT_TAG: String = "workspace_reselect"
+/** Drawer entry point in the top app bar (Compose UI tests). */
+internal const val WORKSPACE_DRAWER_OPEN_TAG: String = "workspace_drawer_open"
 
 /**
  * Save / Discard / Cancel dialog for a dirty tab.

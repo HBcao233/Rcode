@@ -11,13 +11,17 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Receives a message and an optional cause; matches the other platform stores. */
@@ -49,6 +53,12 @@ internal object WorkspacePreferenceKeys {
     val ADDED_AT_MILLIS: Preferences.Key<Long> = longPreferencesKey("workspace_added_at_millis")
 
     val WORKSPACE_VERSION: Preferences.Key<Int> = intPreferencesKey("workspace_version")
+
+    /**
+     * Stored expanded directory paths of the current workspace; empty when absent,
+     * wrong-typed or corrupt. Belongs to the tree URI stored in [TREE_URI].
+     */
+    val EXPANDED_PATHS: Preferences.Key<Set<String>> = stringSetPreferencesKey("workspace_expanded_paths")
 }
 
 /**
@@ -109,6 +119,16 @@ interface WorkspaceStore {
 
     /** Removes the stored workspace. */
     suspend fun clear()
+
+    /**
+     * Returns the persisted expanded directory paths of the current workspace.
+     *
+     * Implementations that do not persist expansion return an empty set.
+     */
+    suspend fun readExpandedPaths(): Set<String> = emptySet()
+
+    /** Replaces the persisted expanded directory paths of the current workspace. */
+    suspend fun saveExpandedPaths(paths: Set<String>) = Unit
 }
 
 /**
@@ -122,6 +142,7 @@ interface WorkspaceStore {
 internal class DataStoreWorkspaceStore(
     private val dataStore: DataStore<Preferences>,
     private val logger: WorkspaceLogger = { _, _ -> },
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) : WorkspaceStore {
     override val state: Flow<WorkspaceState?> =
         dataStore.data
@@ -133,6 +154,10 @@ internal class DataStoreWorkspaceStore(
 
     override suspend fun save(state: WorkspaceState) {
         dataStore.edit { preferences ->
+            val previousTree = preferences[WorkspacePreferenceKeys.TREE_URI]
+            if (previousTree != state.key.treeUri) {
+                preferences.remove(WorkspacePreferenceKeys.EXPANDED_PATHS)
+            }
             preferences[WorkspacePreferenceKeys.TREE_URI] = state.key.treeUri
             preferences[WorkspacePreferenceKeys.DISPLAY_NAME] = state.displayName
             preferences[WorkspacePreferenceKeys.CAN_WRITE] = state.canWrite
@@ -148,6 +173,35 @@ internal class DataStoreWorkspaceStore(
             preferences.remove(WorkspacePreferenceKeys.CAN_WRITE)
             preferences.remove(WorkspacePreferenceKeys.ADDED_AT_MILLIS)
             preferences.remove(WorkspacePreferenceKeys.WORKSPACE_VERSION)
+            preferences.remove(WorkspacePreferenceKeys.EXPANDED_PATHS)
+        }
+    }
+
+    override suspend fun readExpandedPaths(): Set<String> =
+        withContext(ioDispatcher) {
+            try {
+                dataStore.data
+                    .catch { cause ->
+                        logger("workspace: reading expanded paths failed", cause)
+                        emit(emptyPreferences())
+                    }.first()
+                    .toExpandedPaths()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                logger("workspace: reading expanded paths failed", error)
+                emptySet()
+            }
+        }
+
+    override suspend fun saveExpandedPaths(paths: Set<String>) {
+        dataStore.edit { preferences ->
+            if (preferences[WorkspacePreferenceKeys.TREE_URI] == null) return@edit
+            if (paths.isEmpty()) {
+                preferences.remove(WorkspacePreferenceKeys.EXPANDED_PATHS)
+            } else {
+                preferences[WorkspacePreferenceKeys.EXPANDED_PATHS] = paths
+            }
         }
     }
 }
@@ -176,4 +230,18 @@ internal fun Preferences.toWorkspaceState(): WorkspaceState? {
         canWrite = canWrite,
         addedAtMillis = addedAtMillis,
     )
+}
+
+/**
+ * Maps a workspace preferences snapshot to its expanded directory paths.
+ *
+ * Missing keys, a missing/incomplete workspace record, a wrong-typed set or any
+ * non-string member fall back to an empty set without affecting the workspace record.
+ */
+internal fun Preferences.toExpandedPaths(): Set<String> {
+    if (toWorkspaceState() == null) return emptySet()
+    val raw = asMap()[WorkspacePreferenceKeys.EXPANDED_PATHS] ?: return emptySet()
+    if (raw !is Set<*>) return emptySet()
+    val strings = raw.map { it as? String ?: return emptySet() }
+    return strings.toSet()
 }

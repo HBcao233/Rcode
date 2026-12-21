@@ -59,7 +59,7 @@ internal class WorkspaceEnumerationSession(
     private val maxTotalEntries: Int = MAX_TOTAL_TREE_ENTRIES,
     private val maxDepth: Int = MAX_TREE_DEPTH,
     private val logger: WorkspaceLogger = { _, _ -> },
-) : AutoCloseable {
+) : WorkspaceTreeSource {
     private val mutex = Mutex()
     private val classifier: WorkspaceClassifierApi = classifierFactory()
     private val ignoreLoader = WorkspaceIgnoreLoader(lister, reader, logger)
@@ -70,7 +70,7 @@ internal class WorkspaceEnumerationSession(
     private val classifierClosed = AtomicBoolean(false)
 
     /** Lists the workspace root with one provider query. */
-    suspend fun listRoot(): DirectoryListResult = listDirectory("", rootDocumentId)
+    override suspend fun listRoot(): DirectoryListResult = listDirectory("", rootDocumentId)
 
     /**
      * Lists the child directory [child] of an already listed [parent].
@@ -79,7 +79,7 @@ internal class WorkspaceEnumerationSession(
      * query). All ignore rules of the ancestors are replayed around the
      * classification so nested ignore files keep their precedence.
      */
-    suspend fun listChild(
+    override suspend fun listChild(
         parent: WorkspaceDirectory,
         child: ClassifiedTreeEntry,
     ): DirectoryListResult {

@@ -38,6 +38,7 @@ import com.hbcao.rcode.platform.workspace.WorkspaceRootProbe
 import com.hbcao.rcode.platform.workspace.WorkspaceState
 import com.hbcao.rcode.platform.workspace.WorkspaceStore
 import com.hbcao.rcode.platform.workspace.grantSourceFor
+import com.hbcao.rcode.platform.workspace.treeDocumentKey
 import com.hbcao.rcode.state.session.DocumentSession
 import com.hbcao.rcode.state.session.DocumentSessionHost
 import com.hbcao.rcode.state.session.EditorSessionFactory
@@ -46,6 +47,9 @@ import com.hbcao.rcode.state.session.MemoryPressureController
 import com.hbcao.rcode.state.session.SessionSnapshotWriter
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.state.session.TabViewState
+import com.hbcao.rcode.state.workspace.FileTreeController
+import com.hbcao.rcode.state.workspace.FileTreeState
+import com.hbcao.rcode.state.workspace.WorkspaceTreeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -119,6 +123,10 @@ class MainViewModel(
     private val treePermissions: TreePermissions? = null,
     /** One-shot root listing check; `null` disables workspace selection. */
     private val workspaceRootProbe: WorkspaceRootProbe? = null,
+    /** Creates lazy directory-listing sessions for the active workspace tree. */
+    private val workspaceTreeSessionFactory: ((WorkspaceKey) -> WorkspaceTreeSource)? = null,
+    /** Builds a tree document URI for a directory entry's provider document id. */
+    private val workspaceDocumentKeyBuilder: (WorkspaceKey, String) -> DocumentKey = ::treeDocumentKey,
     /**
      * Synchronous mirror of `theme_mode` for the first frame. `null` in most
      * JVM tests; the activity injects a file-backed hint so a dark setting does not
@@ -407,6 +415,20 @@ class MainViewModel(
     /** Serialises workspace recovery, selection and tree-grant release. */
     private val workspaceMutex = Mutex()
 
+    /** Lazy file-tree state of the active workspace; memory only except expanded paths. */
+    private val fileTreeController =
+        FileTreeController(
+            scope = viewModelScope,
+            sessionFactory = workspaceTreeSessionFactory,
+            store = workspaceStore,
+            ioDispatcher = ioDispatcher,
+            documentUriFor = { key, documentId -> workspaceDocumentKeyBuilder(key, documentId).uri },
+            logger = logger,
+        )
+
+    /** File-tree drawer state (rows, loading/errors, ignore toggle, active highlight). */
+    val fileTreeState: StateFlow<FileTreeState> = fileTreeController.state
+
     /** Distinguishes repeated close requests for the UI's one-shot dialog. */
     private var closeToken = 0L
 
@@ -464,6 +486,12 @@ class MainViewModel(
         }
         if (workspaceStore != null) {
             viewModelScope.launch { restoreWorkspace() }
+        }
+        viewModelScope.launch {
+            combine(tabs, activeTabId) { tabList, activeId ->
+                tabList.firstOrNull { it.tabId == activeId }?.documentKey?.uri
+            }.distinctUntilChanged()
+                .collect { uri -> fileTreeController.setActiveDocumentUri(uri) }
         }
     }
 
@@ -655,6 +683,45 @@ class MainViewModel(
         _workspaceFailure.value = null
     }
 
+    /** Lists the workspace root the first time the file-tree drawer opens. */
+    fun onFileTreeDrawerOpened() {
+        fileTreeController.onDrawerOpened()
+    }
+
+    /** Expands or collapses the tree directory at [relativePath]. */
+    fun toggleFileTreeDirectory(relativePath: String) {
+        fileTreeController.toggleDirectory(relativePath)
+    }
+
+    /** Retries a failed tree directory listing; `""` retries the root. */
+    fun retryFileTreeDirectory(relativePath: String) {
+        fileTreeController.retry(relativePath)
+    }
+
+    /** Session-only switch that hides ignored entries from the tree. */
+    fun setHideIgnoredFiles(hide: Boolean) {
+        fileTreeController.setHideIgnored(hide)
+    }
+
+    /** Drops cached listings and reloads the root and expanded directories. */
+    fun refreshFileTree() {
+        fileTreeController.refresh()
+    }
+
+    /** Cancels an in-flight file-tree refresh. */
+    fun cancelFileTreeRefresh() {
+        fileTreeController.cancelRefresh()
+    }
+
+    /**
+     * Opens the tree document [documentId] of the active workspace through the normal
+     * open flow, reusing its tree grant and the existing tab rules.
+     */
+    fun openTreeDocument(documentId: String) {
+        val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return
+        openDocument(workspaceDocumentKeyBuilder(active.workspace.key, documentId))
+    }
+
     /**
      * Selects [key] as the single current workspace.
      *
@@ -747,7 +814,7 @@ class MainViewModel(
                 }
                 val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
                 val release = workspaceGrantRefs.switchTo(key, addedAt, documents)
-                _workspaceUiState.value = WorkspaceUiState.Active(state)
+                publishWorkspaceState(WorkspaceUiState.Active(state))
                 committed = true
                 grantPending = false
                 releaseTreeGrantsLocked(permissions, release)
@@ -776,7 +843,7 @@ class MainViewModel(
                     null
                 }
             if (stored == null) {
-                _workspaceUiState.value = WorkspaceUiState.None
+                publishWorkspaceState(WorkspaceUiState.None)
                 syncWorkspaceReferencesLocked(permissions)
                 return@withLock
             }
@@ -797,13 +864,13 @@ class MainViewModel(
                 }
             when (outcome) {
                 WorkspaceRestoreOutcome.None -> {
-                    _workspaceUiState.value = WorkspaceUiState.None
+                    publishWorkspaceState(WorkspaceUiState.None)
                 }
 
                 is WorkspaceRestoreOutcome.Active -> {
                     if (outcome.state != stored) saveWorkspaceQuietly(store, outcome.state)
                     workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
-                    _workspaceUiState.value = WorkspaceUiState.Active(outcome.state)
+                    publishWorkspaceState(WorkspaceUiState.Active(outcome.state))
                     logger(
                         "workspace: restored ${outcome.state.key.treeUri} canWrite=${outcome.state.canWrite}",
                         null,
@@ -814,7 +881,7 @@ class MainViewModel(
                     if (grant != TreeGrant.UNAVAILABLE) {
                         workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
                     }
-                    _workspaceUiState.value = WorkspaceUiState.Unavailable(outcome.state, outcome.failure)
+                    publishWorkspaceState(WorkspaceUiState.Unavailable(outcome.state, outcome.failure))
                     logger("workspace: stored workspace is unavailable (${outcome.failure})", null)
                 }
             }
@@ -847,6 +914,11 @@ class MainViewModel(
         } catch (e: Exception) {
             logger("workspace: releasing failed selection grant ${key.treeUri} failed", e)
         }
+    }
+
+    private fun publishWorkspaceState(state: WorkspaceUiState) {
+        _workspaceUiState.value = state
+        fileTreeController.onWorkspaceState(state)
     }
 
     private fun publishWorkspaceFailure(failure: WorkspaceFailure) {
@@ -2804,6 +2876,7 @@ class MainViewModel(
     // endregion
 
     override fun onCleared() {
+        fileTreeController.close()
         // Stop any running parse before closing sessions; closing while a refresh is
         // in flight would race the worker.
         documentHost.allSessions().forEach { it.session.cancelHighlight() }

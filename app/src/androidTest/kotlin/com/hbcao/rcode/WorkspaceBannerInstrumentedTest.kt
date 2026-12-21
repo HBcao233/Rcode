@@ -23,7 +23,10 @@ import com.hbcao.rcode.platform.workspace.WorkspaceState
 import com.hbcao.rcode.platform.workspace.WorkspaceStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.ui.MainScreen
-import com.hbcao.rcode.ui.WORKSPACE_BANNER_TAG
+import com.hbcao.rcode.ui.WORKSPACE_DRAWER_FAILURE_TAG
+import com.hbcao.rcode.ui.WORKSPACE_DRAWER_OPEN_TAG
+import com.hbcao.rcode.ui.WORKSPACE_DRAWER_TAG
+import com.hbcao.rcode.ui.WORKSPACE_DRAWER_TITLE_TAG
 import com.hbcao.rcode.ui.WORKSPACE_RESELECT_TAG
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -36,8 +39,8 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * The workspace status banner: a stored workspace whose grant is missing is visible and
- * offers the reselect action without touching the open tabs.
+ * The workspace drawer: a stored workspace whose grant is missing is visible inside the
+ * drawer and offers the reselect action without touching the open tabs.
  */
 @RunWith(AndroidJUnit4::class)
 class WorkspaceBannerInstrumentedTest {
@@ -76,7 +79,7 @@ class WorkspaceBannerInstrumentedTest {
     }
 
     @Test
-    fun anUnavailableWorkspaceShowsTheBannerAndReselectAction() {
+    fun anUnavailableWorkspaceShowsInsideTheDrawerWithReselectAction() {
         var reselectRequests = 0
         composeRule.setContent {
             MaterialTheme {
@@ -86,10 +89,16 @@ class WorkspaceBannerInstrumentedTest {
             }
         }
         composeRule.waitUntil(TIMEOUT_MILLIS) {
-            composeRule.onAllNodesWithTag(WORKSPACE_BANNER_TAG).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag(WORKSPACE_DRAWER_OPEN_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(WORKSPACE_DRAWER_OPEN_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(WORKSPACE_DRAWER_TITLE_TAG).fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag(WORKSPACE_BANNER_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_DRAWER_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_DRAWER_TITLE_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_DRAWER_FAILURE_TAG).assertExists()
         composeRule.onNodeWithText("Project").assertExists()
         composeRule
             .onNodeWithTag(WORKSPACE_RESELECT_TAG)
@@ -98,7 +107,7 @@ class WorkspaceBannerInstrumentedTest {
             .performClick()
         composeRule.runOnIdle {
             assertEquals(1, reselectRequests)
-            // The banner lives beside the editor; the tab set is untouched.
+            // The drawer lives beside the editor; the tab set is untouched.
             assert(viewModel.tabs.value.isNotEmpty())
         }
     }

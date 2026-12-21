@@ -4,6 +4,23 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added: workspace file-tree drawer
+- The top-left **Sidebar** button opens a drawer with the current workspace folder tree.
+  Folders are loaded lazily when expanded, entries keep the classifier's directory-first
+  order, long names are ellipsized, and rows are indented by depth. Loading, per-folder
+  error/retry, truncation and depth-limit rows stay inside the affected subtree.
+- Ignored entries are shown dimmed by default; **Hide ignored** hides them for the current
+  session only (it resets on restart or folder switch). Tapping a file opens it through
+  the normal open flow (reusing an existing or blank tab, otherwise adding a tab) and
+  closes the drawer; the active tab's file is highlighted by exact document URI.
+- The drawer header shows the folder name, a **Read-only folder** badge, **Refresh** (with
+  **Cancel** while loading) and the hide-ignored switch. With no folder it offers
+  **Open folder**; a folder whose grant/root disappeared shows the reason and
+  **Choose folder again** inside the drawer. The old persistent workspace status row was
+  removed so workspace prompts no longer take space above the editor.
+- Expanded folder paths are remembered across restarts in the workspace preferences and
+  cleared when switching folders; cached listings stay in memory with a 50,000-entry cap.
+
 ### Added: open a folder workspace
 - **More options → Open folder** picks a SAF directory tree and stores it as the single
   current workspace (independent `rcode_workspace` preferences, separate from settings

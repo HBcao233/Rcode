@@ -1,9 +1,11 @@
 package com.hbcao.rcode
 
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -27,6 +29,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hbcao.rcode.bridge.UniffiCoreBridge
 import com.hbcao.rcode.bridge.UniffiEditorSession
+import com.hbcao.rcode.bridge.UniffiWorkspaceClassifier
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.AtomicDocumentSaver
 import com.hbcao.rcode.platform.document.ContentResolverDocumentIo
@@ -36,6 +39,8 @@ import com.hbcao.rcode.platform.session.FileSessionSnapshotStore
 import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
 import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.platform.settings.ThemeLaunchHint
+import com.hbcao.rcode.platform.workspace.ContentResolverDirectoryLister
+import com.hbcao.rcode.platform.workspace.ContentResolverWorkspaceDocumentReader
 import com.hbcao.rcode.platform.workspace.ContentResolverWorkspaceRootProbe
 import com.hbcao.rcode.platform.workspace.DataStoreWorkspaceStore
 import com.hbcao.rcode.platform.workspace.TreePermissions
@@ -43,11 +48,13 @@ import com.hbcao.rcode.platform.workspace.WorkspaceDataStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.ThemeMode
 import com.hbcao.rcode.state.session.EditorSessionFactory
+import com.hbcao.rcode.state.workspace.WorkspaceEnumerationSession
 import com.hbcao.rcode.ui.MainScreen
 import com.hbcao.rcode.ui.settings.SettingsRoute
 import com.hbcao.rcode.ui.theme.RcodeTheme
 import com.hbcao.rcode.ui.theme.resolveColorScheme
 import com.hbcao.rcode.ui.theme.resolveDarkTheme
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -188,6 +195,18 @@ class MainActivity : ComponentActivity() {
             workspaceStore = DataStoreWorkspaceStore(WorkspaceDataStore.get(applicationContext, ::log), ::log),
             treePermissions = TreePermissions(ResolverGrantApi(contentResolver), ::log),
             workspaceRootProbe = ContentResolverWorkspaceRootProbe(contentResolver, ::log),
+            workspaceTreeSessionFactory = { key ->
+                WorkspaceEnumerationSession(
+                    tree = key,
+                    rootDocumentId =
+                        DocumentsContract.getTreeDocumentId(Uri.parse(key.treeUri)),
+                    lister = ContentResolverDirectoryLister(contentResolver, Dispatchers.IO, ::log),
+                    reader = ContentResolverWorkspaceDocumentReader(contentResolver, Dispatchers.IO, ::log),
+                    classifierFactory = { UniffiWorkspaceClassifier() },
+                    ioDispatcher = Dispatchers.IO,
+                    logger = ::log,
+                )
+            },
             themeLaunchHint = themeLaunchHint,
             initialThemeMode = initialThemeMode,
             logger = ::log,

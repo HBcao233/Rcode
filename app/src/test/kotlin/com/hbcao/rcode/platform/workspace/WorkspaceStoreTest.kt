@@ -183,6 +183,67 @@ class WorkspaceStoreTest {
         }
 
     @Test
+    fun expandedPathsSurviveReopeningAndAreClearedWhenTreeChanges() =
+        runBlocking {
+            val firstScope = newScope()
+            try {
+                val store = store(firstScope)
+                store.save(state)
+                store.saveExpandedPaths(setOf("src", "src/main"))
+                assertEquals(setOf("src", "src/main"), store.readExpandedPaths())
+            } finally {
+                close(firstScope)
+            }
+
+            val secondScope = newScope()
+            try {
+                val store = store(secondScope)
+                assertEquals(setOf("src", "src/main"), store.readExpandedPaths())
+                val other =
+                    state.copy(
+                        key = WorkspaceKey("content://p/tree/primary%3AOther"),
+                        displayName = "Other",
+                    )
+                store.save(other)
+                assertEquals(emptySet<String>(), store.readExpandedPaths())
+                store.saveExpandedPaths(setOf("lib"))
+                assertEquals(setOf("lib"), store.readExpandedPaths())
+
+                store.clear()
+                assertNull(store.awaitState { it == null })
+                assertEquals(emptySet<String>(), store.readExpandedPaths())
+            } finally {
+                close(secondScope)
+            }
+        }
+
+    @Test
+    fun missingOrWrongTypedExpandedPathsFallBackToEmptyWithoutBreakingWorkspace() =
+        runBlocking {
+            val scope = newScope()
+            try {
+                val dataStore = WorkspaceDataStore.create(workspaceFile(), scope, logger)
+                val store = DataStoreWorkspaceStore(dataStore, logger)
+                store.save(state)
+                assertEquals(emptySet<String>(), store.readExpandedPaths())
+
+                dataStore.edit { preferences ->
+                    preferences[stringPreferencesKey("workspace_expanded_paths")] = "not-a-set"
+                }
+
+                assertEquals(state, store.awaitState())
+                assertEquals(emptySet<String>(), store.readExpandedPaths())
+                assertEquals("Project", store.awaitState()?.displayName)
+
+                store.saveExpandedPaths(setOf("docs"))
+                assertEquals(setOf("docs"), store.readExpandedPaths())
+                assertEquals(state, store.awaitState())
+            } finally {
+                close(scope)
+            }
+        }
+
+    @Test
     fun workspaceKeysAreIsolatedFromTheSettingsStore() =
         runBlocking {
             val settingsFile = File(temporaryFolder.root, "rcode_settings.preferences_pb")

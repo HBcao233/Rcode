@@ -26,6 +26,7 @@
 | `WorkspaceGrantRefs.kt` | 跟踪当前与保留的树授权以及打开文档的前缀引用；无引用立即释放、按树 URI 最长前缀匹配、上限 4 条时只清理最旧未引用者，全部仍被引用时保留并记日志。 |
 | `WorkspaceRecoveryPolicy.kt` | 纯函数启动恢复决策：授权缺失或根不可用进入“不可用（需重新授权）”，不摧毁已存储工作区；可验证的只读授权降级 `canWrite`。 |
 | `WorkspaceTree.kt` | 目录列举域类型与上限：`TreeEntry`/`TreeEntryKind`/`IgnoreSource`/`ClassifiedTreeEntry`/`DirectoryListing`/`WorkspaceDirectory`/`DirectoryListResult`/`TreeError`；单目录 20 000、总量 200 000、深度 32、忽略文件 512 KiB、名称 4 KiB 常量。 |
+| `TreeDocumentUri.kt` | `treeDocumentKey(WorkspaceKey, documentId)`：用 `DocumentsContract.buildDocumentUriUsingTree` 生成树内文档 URI，保留树前缀以便 `GrantSource.Tree` 推导；不使用显示路径。 |
 | `WorkspaceClassifierApi.kt` | Rust 分类器的窄边界（`pushScope`/`popScope`/`classify`）；生产实现是 `bridge/UniffiWorkspaceClassifier`，测试用假实现。 |
 | `DirectoryLister.kt` | `DirectoryLister`/`WorkspaceDocumentReader` 接口、`ContentResolverDirectoryLister` 薄适配层、`ContentResolverWorkspaceDocumentReader`；投影映射、缺失列处理、目录判定、20 000 截断、`TreeError` 映射，全部在注入的 IO 调度器上执行。 |
 | `WorkspaceIgnoreLoader.kt` | 从已列举条目读取每目录 `.gitignore`/`.ignore`，在工作区根经 `.git`→`.git/info` 定位并读取 `.git/info/exclude`；读不到或超限按不存在处理。 |
@@ -39,6 +40,7 @@
 | `workspace_can_write` | Boolean | 经校验的写权限 |
 | `workspace_added_at_millis` | Long | 加入时间，`>= 0` |
 | `workspace_version` | Int | 当前为 `1`；未知版本回退“无工作区” |
+| `workspace_expanded_paths` | Set<String> | 可选：当前树 URI 下展开的目录相对路径集合；缺失或类型错误回退空集合，不改变 `workspace_version=1`；切换树 URI 或 `clear()` 时移除 |
 
 工作区状态不写入 `rcode_settings.preferences_pb` 或 `SessionSnapshot`，也不改变
 `tabId`、`DocumentKey`、草稿或标签恢复语义。
@@ -46,8 +48,10 @@
 ## 降级与提示
 
 - 启动时树授权完全缺失、根目录不存在或 provider 不支持目录列举：工作区保持已存储
-  名称并进入 `Unavailable`，界面显示常驻提示与“重新选择文件夹”，不清空标签或草稿；
+  名称并进入 `Unavailable`，文件树抽屉内显示原因与“重新选择文件夹”，不清空标签或草稿；
   可验证的只读授权降级为可用的只读工作区（`canWrite=false`）。
+- 展开路径集合与工作区记录同文件但不参与 `workspace_version` 校验；`save(WorkspaceState)`
+  在树 URI 变化时删除该键，`saveExpandedPaths(emptySet())` 也删除该键，旧集合不会泄漏到新树。
 - 切换工作区先完成新树的授权与根校验并成功持久化，再原子替换内存状态；失败不破坏
   旧工作区，并释放新树刚取到的临时授权。
 - 树内文档失去写权限时 `DocumentIo` 返回 `canWrite = false`，保存沿用只读/另存为降级。

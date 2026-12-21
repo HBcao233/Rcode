@@ -149,6 +149,17 @@ Kotlin 不得缓存完整文本副本作为权威数据。
   错误子树隔离与截断标记，不缓存/持久化条目列举结果；`.git` 作为条目返回但会话不进入。
   Rust `rcode-workspace` 不接触文件系统，只做忽略匹配与确定性排序，每目录 3 次同步 FFI
   调用（以该目录条目数为界）。
+- **文件树状态与 UI（T-0043）**：`state/workspace/FileTreeController` 持有当前工作区的
+  `WorkspaceTreeSource`（生产为 `WorkspaceEnumerationSession`），首次打开抽屉才列根目录，
+  展开时按需列子目录，失败按目录隔离并支持重试，截断/深度以行内提示展示；条目缓存
+  只在内存且上限 50 000 条（优先裁剪未展开/最旧目录）。展开路径集合持久化到工作区
+  DataStore 的可选键 `workspace_expanded_paths`，缺失/类型错误回退空集合，切换工作区清空，
+  不写设置文件或会话快照；“隐藏被忽略项”开关仅会话内有效。工作区切换、不可用、刷新与
+  `ViewModel.onCleared` 取消在途列举、丢弃过期结果并关闭旧会话。`MainScreen` 用
+  `ModalNavigationDrawer`（`gesturesEnabled=false`）承载 `WorkspaceDrawer`，不移动或重建
+  编辑器；树内文件 URI 由 `DocumentsContract.buildDocumentUriUsingTree` 生成并沿用
+  `GrantSource.Tree` 与 `openDocument`；当前文件按文档 URI 精确匹配高亮已加载可见行，
+  不自动展开或滚动。常驻 `WorkspaceBanner` 已移除，工作区提示只在抽屉内显示。
 - 不使用数据库，除非 M2 之后出现明确需求。
 - **保存事务**（T-0010）：Kotlin `platform/document/AtomicDocumentSaver` 先在 `cacheDir/save/` 写入新字节，再备份原文件，然后用 `"wt"` 截断覆盖并回读校验；任何可捕获的失败都用备份回滚。事务主体在 `NonCancellable` 中执行，同一 saver 实例用 `Mutex` 串行化。
 - **保证边界（Q-T10-1、Q-T10-2）**：只保证**失败原子性**——可捕获的 I/O/校验失败后，原文件字节与保存前一致（A7）。不保证进程在“截断原文件之后、回滚完成之前”被系统杀死时的磁盘一致性；此时保存未报告成功，未保存内容由草稿（T-0022/T-0023，G4）兜底。磁盘级崩溃恢复（journal、启动检查）留到 M2 评估。
