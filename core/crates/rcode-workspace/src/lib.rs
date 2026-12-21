@@ -23,7 +23,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 use ignore::Match;
@@ -100,20 +99,24 @@ pub struct ClassifiedEntry {
 }
 
 /// Errors returned by [`WorkspaceClassifier`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WorkspaceError {
     /// A relative directory path was not a normalized workspace-relative path
     /// or did not extend the current scope by exactly one component.
+    #[error("invalid workspace-relative path: {path:?}")]
     InvalidPath {
         /// The rejected path.
         path: String,
     },
     /// [`WorkspaceClassifier::pop_scope`] was called with an empty stack.
+    #[error("the scope stack is empty")]
     ScopeEmpty,
     /// [`WorkspaceClassifier::classify`] was called before pushing the root
     /// scope.
+    #[error("no scope has been pushed")]
     NoScope,
     /// Pushing another scope would exceed [`MAX_SCOPE_DEPTH`].
+    #[error("scope depth {depth} exceeds the limit {max}")]
     ScopeTooDeep {
         /// Requested stack depth.
         depth: u32,
@@ -121,23 +124,6 @@ pub enum WorkspaceError {
         max: u32,
     },
 }
-
-impl fmt::Display for WorkspaceError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidPath { path } => {
-                write!(formatter, "invalid workspace-relative path: {path:?}")
-            }
-            Self::ScopeEmpty => formatter.write_str("the scope stack is empty"),
-            Self::NoScope => formatter.write_str("no scope has been pushed"),
-            Self::ScopeTooDeep { depth, max } => {
-                write!(formatter, "scope depth {depth} exceeds the limit {max}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for WorkspaceError {}
 
 /// One directory level of the ignore scope stack.
 #[derive(Debug)]

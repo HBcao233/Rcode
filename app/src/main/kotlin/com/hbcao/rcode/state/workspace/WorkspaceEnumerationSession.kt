@@ -39,6 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Guard limits: per-directory truncation is enforced by the lister, total entries
  * (default [MAX_TOTAL_TREE_ENTRIES]) and depth (default [MAX_TREE_DEPTH]) here.
+ * Re-listing a directory replaces its contribution to the total entry budget, so
+ * refreshing a directory neither accumulates stale counts nor fails spuriously.
  * A provider failure is returned as [DirectoryListResult.Failure] for that subtree
  * and never aborts the rest of the tree. `.git` directories are returned by the
  * classifier as ordinary entries but this session refuses to descend into them.
@@ -62,8 +64,10 @@ internal class WorkspaceEnumerationSession(
     private val classifier: WorkspaceClassifierApi = classifierFactory()
     private val ignoreLoader = WorkspaceIgnoreLoader(lister, reader, logger)
     private val ignoreSourcesByDirectory = mutableMapOf<String, List<IgnoreSource>>()
+    private val countedEntriesByDirectory = mutableMapOf<String, Int>()
     private var totalEntries = 0
     private val closed = AtomicBoolean(false)
+    private val classifierClosed = AtomicBoolean(false)
 
     /** Lists the workspace root with one provider query. */
     suspend fun listRoot(): DirectoryListResult = listDirectory("", rootDocumentId)
@@ -115,7 +119,20 @@ internal class WorkspaceEnumerationSession(
     ): DirectoryListResult = listDirectoryInternal(relativeDirectory, documentId)
 
     override fun close() {
-        if (closed.compareAndSet(false, true)) {
+        if (!closed.compareAndSet(false, true)) return
+        // If a listing is in flight, its finally block closes the classifier once
+        // it observes the closed flag, so native teardown never races with use.
+        if (mutex.tryLock()) {
+            try {
+                closeClassifierOnce()
+            } finally {
+                mutex.unlock()
+            }
+        }
+    }
+
+    private fun closeClassifierOnce() {
+        if (classifierClosed.compareAndSet(false, true)) {
             try {
                 classifier.close()
             } catch (error: Exception) {
@@ -148,81 +165,96 @@ internal class WorkspaceEnumerationSession(
             )
         }
         return mutex.withLock {
-            if (closed.get()) {
-                logger("workspace: session is closed", null)
-                return@withLock DirectoryListResult.Failure(TreeError.Io())
-            }
-            if (depthOf(relativeDirectory) > maxDepth) {
-                logger("workspace: depth limit $maxDepth at $relativeDirectory", null)
-                return@withLock DirectoryListResult.Success(
-                    WorkspaceDirectory(
-                        relativePath = relativeDirectory,
-                        documentId = documentId,
-                        entries = emptyList(),
-                        truncated = false,
-                        depthLimited = true,
-                    ),
-                )
-            }
-            if (totalEntries >= maxTotalEntries) {
-                logger("workspace: total entry limit $maxTotalEntries reached", null)
-                return@withLock DirectoryListResult.Success(
-                    WorkspaceDirectory(
-                        relativePath = relativeDirectory,
-                        documentId = documentId,
-                        entries = emptyList(),
-                        truncated = true,
-                    ),
-                )
-            }
-            val missingAncestor = missingAncestorDirectory(relativeDirectory)
-            if (missingAncestor != null) {
-                logger("workspace: parent directory $missingAncestor was not listed", null)
-                return@withLock DirectoryListResult.Failure(TreeError.NotFound())
-            }
-            withContext(ioDispatcher) {
-                currentCoroutineContext().ensureActive()
-                val listing =
-                    try {
-                        lister.list(tree, documentId)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: TreeError) {
-                        return@withContext DirectoryListResult.Failure(error)
-                    } catch (error: Exception) {
-                        logger("workspace: listing $relativeDirectory failed", error)
-                        return@withContext DirectoryListResult.Failure(TreeError.Io(error))
-                    }
-                val loadedSources = loadIgnoreSources(relativeDirectory, listing.entries)
-                ignoreSourcesByDirectory[relativeDirectory] = loadedSources
-                val perDirectoryTruncated = listing.entries.size > maxEntriesPerDirectory
-                val afterPerDirectory =
-                    if (perDirectoryTruncated) {
-                        listing.entries.take(maxEntriesPerDirectory)
-                    } else {
-                        listing.entries
-                    }
-                val remaining = (maxTotalEntries - totalEntries).coerceAtLeast(0)
-                val truncatedByTotal = afterPerDirectory.size > remaining
-                val entriesToClassify =
-                    if (truncatedByTotal) {
-                        afterPerDirectory.take(remaining)
-                    } else {
-                        afterPerDirectory
-                    }
-                val classified = classifyEntries(relativeDirectory, entriesToClassify)
-                if (classified == null) {
-                    return@withContext DirectoryListResult.Failure(TreeError.Io())
+            try {
+                if (closed.get()) {
+                    logger("workspace: session is closed", null)
+                    return@withLock DirectoryListResult.Failure(TreeError.Io())
                 }
-                totalEntries += entriesToClassify.size
-                DirectoryListResult.Success(
-                    WorkspaceDirectory(
-                        relativePath = relativeDirectory,
-                        documentId = documentId,
-                        entries = classified,
-                        truncated = listing.truncated || perDirectoryTruncated || truncatedByTotal,
-                    ),
-                )
+                if (depthOf(relativeDirectory) > maxDepth) {
+                    logger("workspace: depth limit $maxDepth at $relativeDirectory", null)
+                    return@withLock DirectoryListResult.Success(
+                        WorkspaceDirectory(
+                            relativePath = relativeDirectory,
+                            documentId = documentId,
+                            entries = emptyList(),
+                            truncated = false,
+                            depthLimited = true,
+                        ),
+                    )
+                }
+                val previouslyCounted = countedEntriesByDirectory[relativeDirectory] ?: 0
+                val entriesOutsideDirectory = totalEntries - previouslyCounted
+                if (entriesOutsideDirectory >= maxTotalEntries) {
+                    logger("workspace: total entry limit $maxTotalEntries reached", null)
+                    return@withLock DirectoryListResult.Success(
+                        WorkspaceDirectory(
+                            relativePath = relativeDirectory,
+                            documentId = documentId,
+                            entries = emptyList(),
+                            truncated = true,
+                        ),
+                    )
+                }
+                val missingAncestor = missingAncestorDirectory(relativeDirectory)
+                if (missingAncestor != null) {
+                    logger("workspace: parent directory $missingAncestor was not listed", null)
+                    return@withLock DirectoryListResult.Failure(TreeError.NotFound())
+                }
+                withContext(ioDispatcher) {
+                    currentCoroutineContext().ensureActive()
+                    val listing =
+                        try {
+                            lister.list(tree, documentId)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: TreeError) {
+                            return@withContext DirectoryListResult.Failure(error)
+                        } catch (error: Exception) {
+                            logger("workspace: listing $relativeDirectory failed", error)
+                            return@withContext DirectoryListResult.Failure(TreeError.Io(error))
+                        }
+                    if (closed.get()) {
+                        logger("workspace: session is closed", null)
+                        return@withContext DirectoryListResult.Failure(TreeError.Io())
+                    }
+                    val loadedSources = loadIgnoreSources(relativeDirectory, listing.entries)
+                    ignoreSourcesByDirectory[relativeDirectory] = loadedSources
+                    if (closed.get()) {
+                        logger("workspace: session is closed", null)
+                        return@withContext DirectoryListResult.Failure(TreeError.Io())
+                    }
+                    val perDirectoryTruncated = listing.entries.size > maxEntriesPerDirectory
+                    val afterPerDirectory =
+                        if (perDirectoryTruncated) {
+                            listing.entries.take(maxEntriesPerDirectory)
+                        } else {
+                            listing.entries
+                        }
+                    val remaining = (maxTotalEntries - entriesOutsideDirectory).coerceAtLeast(0)
+                    val truncatedByTotal = afterPerDirectory.size > remaining
+                    val entriesToClassify =
+                        if (truncatedByTotal) {
+                            afterPerDirectory.take(remaining)
+                        } else {
+                            afterPerDirectory
+                        }
+                    val classified = classifyEntries(relativeDirectory, entriesToClassify)
+                    if (classified == null) {
+                        return@withContext DirectoryListResult.Failure(TreeError.Io())
+                    }
+                    totalEntries = entriesOutsideDirectory + entriesToClassify.size
+                    countedEntriesByDirectory[relativeDirectory] = entriesToClassify.size
+                    DirectoryListResult.Success(
+                        WorkspaceDirectory(
+                            relativePath = relativeDirectory,
+                            documentId = documentId,
+                            entries = classified,
+                            truncated = listing.truncated || perDirectoryTruncated || truncatedByTotal,
+                        ),
+                    )
+                }
+            } finally {
+                if (closed.get()) closeClassifierOnce()
             }
         }
     }
@@ -313,7 +345,7 @@ internal fun isValidRelativeDirectory(relativeDirectory: String): Boolean {
         component.isNotEmpty() &&
             component != "." &&
             component != ".." &&
-            component.length <= MAX_TREE_NAME_BYTES &&
+            component.toByteArray(Charsets.UTF_8).size <= MAX_TREE_NAME_BYTES &&
             !component.contains('\u0000')
     }
 }

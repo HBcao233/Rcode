@@ -209,8 +209,7 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
 ## 阻塞
 
 - 无任务依赖阻塞（T-0041 已完成；ADR-0006 已 Accepted）。
-- Q-T42-6、Q-T42-7 待人类确认，任务状态 Pending。
-- 真机 SAF 手测与首屏耗时受 Q32 设备阻塞。
+- 真机 SAF 目录列举、首屏耗时与仪器测试执行受 Q32 设备阻塞。
 
 ## 交接记录
 
@@ -263,7 +262,8 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
     1 fixture + 1 oracle。
   - `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug
     --offline` → BUILD SUCCESSFUL；JVM 642 个用例，0 失败。
-  - `./gradlew :app:compileDebugAndroidTestKotlin --offline` → BUILD SUCCESSFUL（仅编译，无设备执行）。
+  - `./gradlew :app:compileDebugAndroidTestKotlin --offline`
+    → BUILD SUCCESSFUL（仅编译，无设备执行）。
   - 基准（aarch64 Termux 主机，rustc 1.99.1，release，
     `cd core && cargo bench -p rcode-workspace --offline`）：
     `classify_100k_entries` median 218.65 ms
@@ -278,4 +278,25 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
      与 SAF 冲突，故仅用 `gitignore` 模块。
   5. FFI 仅新增一个同步对象，每次调用以单目录条目数为界，无回调/新线程。
 - 下一步建议：由审查 agent 对照 §7 DoD 审查 diff；连接设备后补真机
+  SAF 目录列举与首屏耗时手测。
+
+### 审查修复（2026-12-21 18:43）
+
+- 日期：2026-12-21 18:43
+- 分支：`feat/m2-t42-workspace-enumeration`
+- 最后提交：`c6f7e1e`
+- 已完成：
+  - `WorkspaceEnumerationSession.close()` 与在途列举串行化，避免关闭
+    UniFFI 分类器时仍在调用；在 IO 返回后复查关闭状态。
+  - 总条目预算按目录替换计数，重复列举/刷新不再累计耗尽 200 000。
+  - 相对目录名称长度按 UTF-8 字节校验，与 Rust/常量语义一致。
+  - `rcode-workspace` 的 `WorkspaceError` 改用 `thiserror`；新增
+    `state/workspace/README.md`；修正任务单过期阻塞项与超长行。
+- 测试结果：本轮按人类要求未运行 `cargo`/`./gradlew`；合并前需重跑
+  `cargo fmt --all -- --check`、
+  `cargo clippy --workspace --all-targets -- -D warnings`、
+  `cargo test --workspace`、
+  `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug`、
+  `./gradlew :app:compileDebugAndroidTestKotlin`。
+- 下一步建议：重跑上述检查后由审查 agent 复核；连接设备后补真机
   SAF 目录列举与首屏耗时手测。

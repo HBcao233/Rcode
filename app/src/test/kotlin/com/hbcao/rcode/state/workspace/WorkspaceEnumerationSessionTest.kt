@@ -8,6 +8,7 @@ import com.hbcao.rcode.platform.workspace.IgnoreSource
 import com.hbcao.rcode.platform.workspace.MAX_DIRECTORY_ENTRIES
 import com.hbcao.rcode.platform.workspace.MAX_TOTAL_TREE_ENTRIES
 import com.hbcao.rcode.platform.workspace.MAX_TREE_DEPTH
+import com.hbcao.rcode.platform.workspace.MAX_TREE_NAME_BYTES
 import com.hbcao.rcode.platform.workspace.TreeEntry
 import com.hbcao.rcode.platform.workspace.TreeEntryKind
 import com.hbcao.rcode.platform.workspace.TreeError
@@ -423,6 +424,39 @@ class WorkspaceEnumerationSessionTest {
         val git = runBlocking { session.listDirectory(".git", "git-doc") }
         assertTrue((git as DirectoryListResult.Success).directory.entries.isEmpty())
         assertTrue(lister.calls.isEmpty())
+    }
+
+    @Test
+    fun `relisting a directory replaces its total budget contribution`() {
+        val lister =
+            FakeLister().apply {
+                listings[ROOT_DOC] =
+                    DirectoryListing(
+                        listOf(
+                            entry("a.txt", "a", TreeEntryKind.FILE),
+                            entry("b.txt", "b", TreeEntryKind.FILE),
+                        ),
+                        false,
+                    )
+            }
+        val session = session(lister = lister, maxTotalEntries = 2)
+
+        val first = (runBlocking { session.listRoot() } as DirectoryListResult.Success).directory
+        val second = (runBlocking { session.listRoot() } as DirectoryListResult.Success).directory
+
+        assertEquals(listOf("a.txt", "b.txt"), first.entries.map { it.entry.name })
+        assertEquals(listOf("a.txt", "b.txt"), second.entries.map { it.entry.name })
+        assertFalse(first.truncated)
+        assertFalse(second.truncated)
+    }
+
+    @Test
+    fun `relative directory name limit is measured in utf8 bytes`() {
+        val atLimit = "\u6c49".repeat(MAX_TREE_NAME_BYTES / 3)
+        val overLimit = "\u6c49".repeat(MAX_TREE_NAME_BYTES / 3 + 1)
+
+        assertTrue(isValidRelativeDirectory(atLimit))
+        assertFalse(isValidRelativeDirectory(overLimit))
     }
 
     @Test
