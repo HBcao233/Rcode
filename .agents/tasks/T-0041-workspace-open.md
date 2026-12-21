@@ -3,7 +3,7 @@
 - **ID**：T-0041
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4.1-flash-1214（2026-12-21 14:22 领取）
 - **分支**：`feat/m2-t41-workspace-open`
 - **依赖**：T-0040（ADR-0006 Accepted）、T-0048（DataStore 设置存储已完成）、
