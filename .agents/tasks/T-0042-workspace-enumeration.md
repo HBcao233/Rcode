@@ -3,7 +3,7 @@
 - **ID**：T-0042
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：Pending
+- **状态**：Ready
 - **负责人**：（待领取）
 - **分支**：`feat/m2-t42-workspace-enumeration`
 - **依赖**：T-0041（Reviewed）、ADR-0006（Accepted）、Q21、Q22、Q23
@@ -150,16 +150,13 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
   - 仅新增 `ignore`（Q23 已批准；按 `conventions.md` §6 在 PR 说明）；
     不新增 Android 依赖、权限或其它 Rust crate；测试临时目录不引入
     新 dev 依赖（若确需 `tempfile` 需另行审批）。
-- [ ] **Q-T42-6 `.git/info/exclude` 的读取范围**：
-  - [ ] 推荐：仅当工作区根存在 `.git` 时读取根下
+- [x] **Q-T42-6 `.git/info/exclude` 的读取范围**：
+  - 仅当工作区根存在 `.git` 时读取根下
     `.git/info/exclude`，不处理嵌套仓库边界（与 ADR-0006 §4 一致）。
-  - [ ] 备选：进入任意含 `.git` 的子目录都读取其 `.git/info/exclude`
-    （需明确嵌套仓库边界语义）。
-- [ ] **Q-T42-7 首屏目录树 < 300 ms 的测量口径**（Q32 无设备）：
-  - [ ] 推荐：Rust Criterion 记录 10 万条分类与多目录场景；Kotlin JVM
+- [x] **Q-T42-7 首屏目录树 < 300 ms 的测量口径**（Q32 无设备）：
+  - Rust Criterion 记录 10 万条分类与多目录场景；Kotlin JVM
     用假 lister 记录根层映射/截断；真机 SAF binder 实测记阻塞，不声称
     达成 300 ms。
-  - [ ] 备选：设备可用后再验收，任务先转 Block。
 
 ## 验收标准
 
@@ -206,6 +203,6 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
 - 分支：`feat/m2-t42-workspace-enumeration`
 - 已完成：核对 ADR-0006、T-0041、backlog Q21/Q22/Q23 与现状代码；
   起草本任务单并更新 backlog 链接
-- 未完成：Q-T42-6、Q-T42-7 待确认；实现未开始
+- 未完成：实现未开始
 - 测试结果：-
-- 下一步建议：等待人类确认 Q-T42-6、Q-T42-7 后由实现 agent 领取
+- 下一步建议：由实现 agent 领取
