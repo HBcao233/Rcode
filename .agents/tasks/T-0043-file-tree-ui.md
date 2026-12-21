@@ -3,7 +3,7 @@
 - **ID**：T-0043
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4.1-flash-1214
 - **分支**：`feat/m2-t43-file-tree-ui`
 - **依赖**：T-0042（Reviewed）、Q20、Q22、ADR-0006（Accepted）、Q32
@@ -180,30 +180,30 @@ SAF 工作区选择、持久授权、状态持久化与引用计数；T-0042 已
 
 ## 验收标准
 
-- [ ] **V1 抽屉与工作区入口**：`Menu` 按钮或遮罩/返回/点击文件关闭抽屉，
+- [x] **V1 抽屉与工作区入口**：`Menu` 按钮或遮罩/返回/点击文件关闭抽屉，
   边缘手势禁用；头部显示工作区名称、只读徽标、刷新与“隐藏被忽略项”
   开关；无工作区和不可用状态在抽屉内有提示与重选/打开文件夹入口；
   T-0041 常驻横幅已移除，不遮挡编辑器。
-- [ ] **V2 懒加载文件树**：根目录与子目录按需列举，目录展开/折叠、文件
+- [x] **V2 懒加载文件树**：根目录与子目录按需列举，目录展开/折叠、文件
   图标与层级缩进、超长名省略、排序沿用分类器；忽略项默认灰显，开关
   默认关闭且仅会话内有效；截断/深度/错误行与重试可用。
-- [ ] **V3 线程与取消约束**：所有 SAF 列举只在 IO 调度器；UI 线程无枚举
+- [x] **V3 线程与取消约束**：所有 SAF 列举只在 IO 调度器；UI 线程无枚举
   调用；展开/滚动不等待 binder（先显示加载行）；工作区切换/关闭/刷新
   取消旧任务且过期结果不覆盖新状态；条目缓存有上限。
-- [ ] **V4 打开与标签联动**：点击文件生成树文档 URI 并走 `openDocument`；
+- [x] **V4 打开与标签联动**：点击文件生成树文档 URI 并走 `openDocument`；
   已打开文件激活原标签、空白标签复用/新标签符合 Q-T43-2；点击文件后
   抽屉关闭；当前标签仅高亮已加载可见行，不自动展开/滚动且保持滚动
   位置；打开失败不破坏当前标签。
-- [ ] **V5 刷新、持久化与降级**：展开路径集合跨进程恢复、切换工作区
+- [x] **V5 刷新、持久化与降级**：展开路径集合跨进程恢复、切换工作区
   清空、缺失/损坏回退空集合；刷新重载根目录与当前展开目录并保留
   展开状态；只读工作区不提供写入入口；不可用/授权丢失只在抽屉内显示
   原因与重选入口且不清空标签；单个目录失败不终止其他目录。
-- [ ] **V6 测试**：新增 JVM 用例全部通过；Compose UI 测试编译通过，
+- [x] **V6 测试**：新增 JVM 用例全部通过；Compose UI 测试编译通过，
   有设备时执行（无设备按 Q32 记阻塞）；移除横幅后的既有工作区入口
   断言已更新且不回归；
   `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug`
   与 `./gradlew :app:compileDebugAndroidTestKotlin` 贴出实际命令与结果。
-- [ ] **V7 文档与范围**：`ui/README.md`、`state/workspace/README.md`、
+- [x] **V7 文档与范围**：`ui/README.md`、`state/workspace/README.md`、
   `platform/workspace/README.md`、`CHANGELOG.md`、`backlog.md`
   （必要时 `architecture.md`）已更新；未新增依赖/权限，未改 Rust/FFI，
   未实现 T-0063 文件操作。
@@ -244,3 +244,46 @@ SAF 工作区选择、持久授权、状态持久化与引用计数；T-0042 已
 - 未完成：实现未开始
 - 测试结果：-
 - 下一步建议：由实现 agent 领取
+
+### 实现轮次（2026-12-21 20:05）
+
+- 日期：2026-12-21 20:05
+- 分支：`feat/m2-t43-file-tree-ui`
+- 最后提交：`c4c18e1`
+- 已完成：
+  - `state/workspace` 新增 `WorkspaceTreeSource`、`FileTreeState`、
+    `FileTreeController`：首次打开抽屉列根目录、展开懒加载子目录、
+    失败按目录隔离与重试、截断/深度提示、忽略过滤仅会话内、50 000
+    条内存缓存裁剪、刷新重建会话并恢复展开目录、取消在途任务、
+    工作区切换/不可用/`close()` 关闭旧会话，展开路径集合持久化到
+    `rcode_workspace.preferences_pb` 的 `workspace_expanded_paths`（切换
+    清空、缺失/类型错误回退空集合并保持 `workspace_version=1`）。
+  - `MainViewModel` 注入树会话工厂与树文档 URI 构造器，新增抽屉/树
+    操作与 `openTreeDocument`（走 `openDocument`、树授权来源）；当前
+    标签 URI 通过 `tabs`/`activeTabId` 同步到控制器做精确高亮。
+  - `ui/WorkspaceDrawer.kt` + `MainScreen` 改为
+    `ModalNavigationDrawer(gesturesEnabled = false)`：头部名称/只读徽标/
+    刷新取消/隐藏忽略开关、无工作区与不可用入口、目录/文件行、加载/
+    错误重试/截断/深度行、无障碍语义与 testTag；移除常驻
+    `WorkspaceBanner` 与其重选入口，工作区提示仅在抽屉内显示。
+  - `MainActivity` 接线 `ContentResolverDirectoryLister`、
+    `ContentResolverWorkspaceDocumentReader`、`UniffiWorkspaceClassifier`
+    与 `WorkspaceEnumerationSession`；中英文字符串补齐。
+  - 测试：JVM 新增 `FileTreeControllerTest`、
+    `MainViewModelFileTreeTest`、`WorkspaceStoreTest` 展开集合用例；
+    Compose 新增 `WorkspaceDrawerInstrumentedTest` 并更新
+    `WorkspaceBannerInstrumentedTest` 为抽屉断言。
+  - 文档：`ui/README.md`、`state/workspace/README.md`、
+    `platform/workspace/README.md`、`architecture.md` §3.6、
+    `CHANGELOG.md`、`backlog.md`。
+- 未完成（Q32 阻塞，不声称通过）：
+  - 真机手测（10 万文件展开/滚动/耗时、重启恢复展开、切换清空、
+    不可用提示、软键盘/横竖屏/切换标签）。
+  - `./gradlew :app:connectedDebugAndroidTest` 仪器执行。
+- 测试结果：
+  - 命令：`./gradlew :app:testDebugUnitTest :app:ktlintCheck
+    :app:assembleDebug :app:compileDebugAndroidTestKotlin`
+  - 结果：`BUILD SUCCESSFUL`（63 tasks；JVM 663 个用例通过；
+    ktlint、debug APK 打包与 androidTest Kotlin 编译通过）。
+  - 未运行：`connectedDebugAndroidTest` 与真机手测（无设备，Q32）。
+- 下一步建议：审查 diff；有设备后按 Q32 执行手测与仪器测试。
