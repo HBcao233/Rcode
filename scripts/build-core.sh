@@ -11,7 +11,18 @@
 #   PROFILE           release (default) | debug
 set -euo pipefail
 
-export CARGO_NDK_ON_ANDROID=1
+is_android() {
+    if command -v getprop >/dev/null 2>&1 && [ -n "$(getprop ro.build.version.sdk)" ]; then
+        return 0
+    fi
+
+    if [ -f "/system/build.prop" ]; then
+        return 0
+    fi
+
+    return 1
+}
+
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CORE="$ROOT/core"
@@ -19,8 +30,9 @@ APP="$ROOT/app/src/main"
 GEN="$ROOT/app/build/generated/uniffi/kotlin"
 PROFILE="${PROFILE:-release}"
 LIB_NAME="librcode_ffi.so"
+
 # Ensure cargo-installed tools are found (e.g. cargo-ndk).
-export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 
 if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
     ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -34,7 +46,9 @@ if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
 fi
 : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME is not set and no NDK found under ANDROID_HOME}"
 
-command -v cargo-ndk >/dev/null || { echo "cargo-ndk not found; install with: cargo install cargo-ndk --locked" >&2; exit 1; }
+if ! is_android; then
+    command -v cargo-ndk >/dev/null || { echo "cargo-ndk not found; please install with: cargo install cargo-ndk --locked" >&2; exit 1; }
+fi
 
 PROFILE_FLAG=()
 PROFILE_DIR="debug"
@@ -43,20 +57,29 @@ if [[ "$PROFILE" == "release" ]]; then
     PROFILE_DIR="release"
 fi
 
-echo "==> cargo ndk (arm64-v8a, $PROFILE)"
-(cd "$CORE" && cargo ndk -t arm64-v8a -o "$APP/jniLibs" build -p rcode-ffi "${PROFILE_FLAG[@]}")
+HOST_LIB="$CORE/target/$PROFILE_DIR/$LIB_NAME"
 
-echo "==> UniFFI bindgen (Kotlin)"
-(cd "$CORE" && cargo build -p rcode-ffi --features bindgen --bin uniffi-bindgen)
+echo "=> Build so (arm64-v8a, $PROFILE)"
+if is_android; then
+    (cd "$CORE" && cargo build -p rcode-ffi "${PROFILE_FLAG[@]}")
+    mkdir -p "$APP/jniLibs/arm64-v8a/"
+    cp "$HOST_LIB" "$APP/jniLibs/arm64-v8a/"
+else
+    (cd "$CORE" && cargo ndk build -p rcode-ffi -t arm64-v8a -o "$APP/jniLibs" "${PROFILE_FLAG[@]}")
+fi
+
+echo "=> Build UniFFI bindgen"
+(cd "$CORE" && cargo build --release -p rcode-ffi --features bindgen --bin uniffi-bindgen > /dev/null)
+
 # Generate from the host-built library so metadata matches the Android build.
-HOST_LIB="$CORE/target/debug/$LIB_NAME"
-(cd "$CORE" && cargo build -p rcode-ffi)
+# (cd "$CORE" && cargo build -p rcode-ffi)
+
 rm -rf "$GEN"
 mkdir -p "$GEN"
-(cd "$CORE" && "$CORE/target/debug/uniffi-bindgen" generate \
-    --library "$HOST_LIB" \
+(cd "$CORE" && "$CORE/target/release/uniffi-bindgen" generate \
+    --library "$APP/jniLibs/arm64-v8a/$LIB_NAME" \
     --language kotlin \
     --out-dir "$GEN" \
     --no-format)
 
-echo "==> done: $GEN"
+echo "==> Done: $GEN"
