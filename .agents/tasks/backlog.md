@@ -97,9 +97,10 @@ M1 欠账（并行，先跑基线）
   - 决定方向：只用 SAF 目录树、不新增权限；Kotlin 持有 DFS + SAF I/O，Rust `rcode-workspace` 只做 `.gitignore` 匹配与排序；搜索为“Kotlin 分批读 + Rust 分批搜”；M2-A1 按 ADR §7 口径实测后判定。
   - 验收：ADR 给出 M2 的确定方案与 M2-A1 的可达性判断；明确 `.gitignore` 匹配在哪一侧（`ignore` crate 只用于匹配相对路径亦可）；人类批准为 Accepted。
 
-- [ ] **T-0041 工作区打开与持久化**（依赖 T-0040、Q19）
-  - 范围：`ACTION_OPEN_DOCUMENT_TREE` 选择目录、`takePersistableUriPermission`、工作区状态（URI、显示名）持久化到 `DataStore`（T-0048）；与“打开单个文件”并存；切换工作区时按引用计数释放旧树授权（ADR-0006 §2，不立即释放仍被标签引用的树）；无持久权限时降级为“只读/不可用”提示。
-  - 验收：重启后工作区自动恢复；权限失效有可见提示且不崩溃；释放权限不误伤仍打开的标签。
+- [ ] **T-0041 工作区打开与持久化**（依赖 T-0040、T-0048、Q19）
+  - 任务单：`T-0041-workspace-open.md` - Ready
+  - 分支：`feat/m2-t41-workspace-open`
+  - 范围：SAF 目录树选择与 TreePermissions、独立 DataStore 工作区状态、树授权引用计数与切换释放、DocumentIo 树授权来源；文件树 UI 归 T-0043。
 
 - [ ] **T-0042 文件树枚举（Rust/Kotlin 分工 + .gitignore）**（依赖 T-0041、Q21、Q22）
   - 范围：`core/crates/rcode-workspace`（新 crate）或 `rcode-search` 的子模块：给定目录枚举（惰性、可取消、排序：目录优先 + 名称）、`.gitignore`/`.ignore`/全局 gitignore 匹配、文件数上限与截断标记。SAF 路径下由 Kotlin 提供“读目录”回调，Rust 只做匹配与排序；真实路径下用 `ignore::WalkBuilder`。
