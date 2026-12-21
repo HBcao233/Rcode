@@ -25,6 +25,10 @@
 | `WorkspaceStore.kt` | 独立 DataStore 文件 `filesDir/datastore/rcode_workspace.preferences_pb` 与扁平键；`WorkspaceStore` 接口 + `DataStoreWorkspaceStore`；损坏、缺键、类型错误、未知版本都回退“无工作区”。 |
 | `WorkspaceGrantRefs.kt` | 跟踪当前与保留的树授权以及打开文档的前缀引用；无引用立即释放、按树 URI 最长前缀匹配、上限 4 条时只清理最旧未引用者，全部仍被引用时保留并记日志。 |
 | `WorkspaceRecoveryPolicy.kt` | 纯函数启动恢复决策：授权缺失或根不可用进入“不可用（需重新授权）”，不摧毁已存储工作区；可验证的只读授权降级 `canWrite`。 |
+| `WorkspaceTree.kt` | 目录列举域类型与上限：`TreeEntry`/`TreeEntryKind`/`IgnoreSource`/`ClassifiedTreeEntry`/`DirectoryListing`/`WorkspaceDirectory`/`DirectoryListResult`/`TreeError`；单目录 20 000、总量 200 000、深度 32、忽略文件 512 KiB、名称 4 KiB 常量。 |
+| `WorkspaceClassifierApi.kt` | Rust 分类器的窄边界（`pushScope`/`popScope`/`classify`）；生产实现是 `bridge/UniffiWorkspaceClassifier`，测试用假实现。 |
+| `DirectoryLister.kt` | `DirectoryLister`/`WorkspaceDocumentReader` 接口、`ContentResolverDirectoryLister` 薄适配层、`ContentResolverWorkspaceDocumentReader`；投影映射、缺失列处理、目录判定、20 000 截断、`TreeError` 映射，全部在注入的 IO 调度器上执行。 |
+| `WorkspaceIgnoreLoader.kt` | 从已列举条目读取每目录 `.gitignore`/`.ignore`，在工作区根经 `.git`→`.git/info` 定位并读取 `.git/info/exclude`；读不到或超限按不存在处理。 |
 
 ## 持久化键
 
@@ -47,3 +51,23 @@
 - 切换工作区先完成新树的授权与根校验并成功持久化，再原子替换内存状态；失败不破坏
   旧工作区，并释放新树刚取到的临时授权。
 - 树内文档失去写权限时 `DocumentIo` 返回 `canWrite = false`，保存沿用只读/另存为降级。
+
+## 目录列举与忽略源
+
+- 列举一个目录只用一次 `DocumentsContract.buildChildDocumentsUriUsingTree` +
+  `ContentResolver.query`，投影 `DOCUMENT_ID`、`DISPLAY_NAME`、`MIME_TYPE`、`SIZE`、
+  `LAST_MODIFIED`；缺失列按 `null` 处理，缺 `DISPLAY_NAME` 回退到 `document_id` 最后一段，
+  缺 `MIME_TYPE` 按文件处理，`MIME_TYPE_DIR` 判定为目录。游标读完立即关闭。
+- 单目录最多 20 000 条（超出保留前 20 000 条并置 `truncated`）；总量 200 000 与深度 32
+  由 `state/workspace/WorkspaceEnumerationSession` 守卫。错误映射到 `TreeError`
+  （`NotFound`/`PermissionDenied`/`UnsupportedProvider`/`Io`），单个目录失败只影响该子树。
+- 所有 `ContentResolver` 调用只在注入的 IO 调度器上执行，协程取消粒度为目录；
+  `WorkspaceEnumerationSession` 也在注入的 IO 调度器上完成列举、忽略读取与分类。
+- 忽略源每目录读取 `.gitignore`、`.ignore`，根目录额外读取 `.git/info/exclude`；原始字节
+  交给 Rust 分类器匹配，不在 Kotlin 解析规则。忽略文件缺失、不可读或超过 512 KiB 按
+  “不存在”处理，不影响浏览。
+- `state/workspace/WorkspaceEnumerationSession` 是按需、可复用的惰性数据源：每次列举
+  一个目录（或通过 `listChild` 展开父目录的子目录），重放根到当前目录的分类器作用域栈
+  并在结束后全部 pop，返回分类排序后的条目与截断/深度标记；不缓存或持久化条目列举结果。
+  `.git` 作为普通条目返回，但会话不进入 `.git`。根 `document_id` 由调用方用
+  `DocumentsContract.getTreeDocumentId` 取得（与 `WorkspaceRootProbe` 一致）。

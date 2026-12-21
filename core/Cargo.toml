@@ -5,6 +5,7 @@ members = [
     "crates/rcode-ffi",
     "crates/rcode-fs",
     "crates/rcode-syntax",
+    "crates/rcode-workspace",
 ]
 
 [workspace.package]
@@ -50,3 +51,6 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-kotlin-ng = "1.1.0"
 # Snapshot tests for highlight output (conventions.md §4).
 insta = "1.47"
+# Workspace directory classification. Only the gitignore matcher is used;
+# WalkBuilder is not used on SAF paths.
+ignore = "0.4"

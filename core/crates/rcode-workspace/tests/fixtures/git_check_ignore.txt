@@ -1,0 +1,37 @@
+# Exported from `git check-ignore --no-index -q` on a temporary repository.
+# Format:
+#   source|<relative_dir>|<name>|<line_count>
+#   followed by exactly <line_count> raw pattern lines
+#   case|<path>|<file|dir>|<ignored|kept>
+source||.gitignore|7
+*.log
+!keep.log
+build/
+**/generated/
+/root-only.txt
+docs/*.md
+!docs/keep.md
+source||.git/info/exclude|2
+*secret.txt
+!keep-secret.txt
+source|src|.gitignore|3
+!keep.log
+*.gen
+!nested/keep.gen
+case|app.log|file|ignored
+case|keep.log|file|kept
+case|build|dir|ignored
+case|build/out.txt|file|ignored
+case|src/app.log|file|ignored
+case|src/keep.log|file|kept
+case|src/x.gen|file|ignored
+case|src/nested/keep.gen|file|kept
+case|src/nested/deep.gen|file|ignored
+case|docs/readme.md|file|ignored
+case|docs/keep.md|file|kept
+case|docs/generated/out.txt|file|ignored
+case|root-only.txt|file|ignored
+case|sub/root-only.txt|file|kept
+case|secret.txt|file|ignored
+case|keep-secret.txt|file|kept
+case|main.rs|file|kept

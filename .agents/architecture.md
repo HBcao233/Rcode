@@ -33,6 +33,7 @@
 | 语法高亮计算 | Rust | 计算密集 |
 | 高亮结果绘制 | Kotlin | Canvas 绘制 |
 | 文件读写 | Kotlin（SAF）读取 URI，Rust 处理内容 | SAF 只能由 Android 访问 |
+| 文件遍历（工作区） | Kotlin（SAF 目录树逐目录查询、忽略文件字节读取、DFS/取消/上限）；Rust `rcode-workspace`（忽略匹配、排序） | SAF 只能由 Android 访问；不引入 Rust→Kotlin 回调，不用 `WalkBuilder`（ADR-0006 §3） |
 | 搜索 | Rust | 计算密集，需要流式返回 |
 
 ## 3. 关键设计决策
@@ -135,6 +136,19 @@ Kotlin 不得缓存完整文本副本作为权威数据。
   `WorkspaceGrantRefs` 按文档 URI 的树前缀引用计数保留，最后一个引用关闭时按平台
   列出的精确 flags 释放，同时保留的树授权最多 4 条（超出时只清理最旧未引用者，全部
   仍被引用则保留并记日志）。
+- **工作区目录枚举（T-0042，ADR-0006）**：Kotlin `platform/workspace` 用
+  `DocumentsContract.buildChildDocumentsUriUsingTree` + `ContentResolver.query` 按目录列举
+  （投影 `DOCUMENT_ID`/`DISPLAY_NAME`/`MIME_TYPE`/`SIZE`/`LAST_MODIFIED`，缺失列按
+  `null`、缺 MIME 按文件处理；目录判定用 `MIME_TYPE_DIR`；单目录 20 000 条截断并置
+  `truncated`；`TreeError` 映射 `NotFound`/`PermissionDenied`/`UnsupportedProvider`/`Io`），
+  所有查询只在注入的 IO 调度器上执行，协程取消粒度为目录。忽略文件（每目录
+  `.gitignore`/`.ignore` 与工作区根 `.git/info/exclude`，后者经 `.git`/`.git/info` 定位）
+  以原始字节读取，读不到或超 512 KiB 按不存在处理。`state/workspace/WorkspaceEnumerationSession`
+  负责按需列举、把根到当前目录的忽略源重放到 `rcode-ffi` 导出的
+  `WorkspaceClassifier` 作用域栈（push→classify→pop）、总条目 200 000 与深度 32 守卫、
+  错误子树隔离与截断标记，不缓存/持久化条目列举结果；`.git` 作为条目返回但会话不进入。
+  Rust `rcode-workspace` 不接触文件系统，只做忽略匹配与确定性排序，每目录 3 次同步 FFI
+  调用（以该目录条目数为界）。
 - 不使用数据库，除非 M2 之后出现明确需求。
 - **保存事务**（T-0010）：Kotlin `platform/document/AtomicDocumentSaver` 先在 `cacheDir/save/` 写入新字节，再备份原文件，然后用 `"wt"` 截断覆盖并回读校验；任何可捕获的失败都用备份回滚。事务主体在 `NonCancellable` 中执行，同一 saver 实例用 `Mutex` 串行化。
 - **保证边界（Q-T10-1、Q-T10-2）**：只保证**失败原子性**——可捕获的 I/O/校验失败后，原文件字节与保存前一致（A7）。不保证进程在“截断原文件之后、回滚完成之前”被系统杀死时的磁盘一致性；此时保存未报告成功，未保存内容由草稿（T-0022/T-0023，G4）兜底。磁盘级崩溃恢复（journal、启动检查）留到 M2 评估。
@@ -158,6 +172,7 @@ Rcode/
 │   │   ├── rcode-buffer/
 │   │   ├── rcode-fs/        # 文件内容处理：编解码、BOM、换行（不接触 UniFFI）
 │   │   ├── rcode-syntax/
+│   │   ├── rcode-workspace/ # SAF 工作区忽略匹配、排序（不接触文件系统/UniFFI）
 │   │   ├── rcode-search/
 │   │   └── rcode-ffi/       # UniFFI 导出层（唯一对 Kotlin 暴露的 crate）
 │   └── tests/
@@ -176,11 +191,11 @@ Rcode/
 |---|---|---|
 | 文本缓冲 | `ropey` | 成熟的 rope 实现 |
 | 语法高亮 | `tree-sitter`（0.27.2）与五种 grammar；`tree-sitter-highlight`（0.27.2）仅 dev-dependency（测试 oracle） | 见 ADR-0004；query vendor 在 `core/crates/rcode-syntax/queries/`，版本 pin 在 `core/Cargo.lock` |
-| 文件遍历 | `ignore` | ripgrep 同源，支持 .gitignore |
-| 搜索 | `grep-regex`、`grep-searcher` | 与 ripgrep 相同 |
+| 文件遍历 | `ignore` | ripgrep 同源；只使用 `gitignore` 匹配模块与逐目录作用域栈，SAF 路径不使用 `WalkBuilder`，不支持 Android 上不可得的全局 gitignore（ADR-0006） |
+| 搜索 | `grep-regex`、`grep-searcher` | 与 ripgrep 相同；遍历由 Kotlin 分批读、Rust 分批搜（ADR-0006 §5） |
 | FFI | `uniffi` | 生成 Kotlin 绑定 |
 | 构建 | `cargo-ndk` | 交叉编译 Android |
-| 异步 | `tokio`（仅 M3 起）、`rayon`（并行搜索） | 按需引入 |
+| 异步 | `tokio`（仅 M3 起）、`rayon`（并行搜索） | 按需引入；M2 不引入 `rayon`（ADR-0006 §5） |
 | 错误 | `thiserror` | 库层错误 |
 | 日志 | `tracing` | Rust 侧统一日志，转发到 logcat |
 | 编辑器视图 | 自研 Canvas | 不默认引入 Sora Editor，见 ADR 0001 说明 |

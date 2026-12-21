@@ -5,12 +5,16 @@
 
 mod editor;
 mod syntax;
+mod workspace;
 
 pub use editor::{
     DocumentFormat, EditorCursor, EditorError, EditorLine, EditorSelection, EditorSession,
     EditorViewport, EncodedDocument, LineEnding, OpenedDocument, UnsupportedEncodingKind,
 };
 pub use syntax::{HighlightKind, HighlightRefresh, HighlightSpan, SyntaxLanguage};
+pub use workspace::{
+    ClassifiedEntry, IgnoreSource, TreeEntry, TreeEntryKind, WorkspaceClassifier, WorkspaceError,
+};
 
 use std::sync::Once;
 
