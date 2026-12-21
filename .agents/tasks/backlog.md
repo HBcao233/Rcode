@@ -98,8 +98,9 @@ M1 欠账（并行，先跑基线）
   - 验收：ADR 给出 M2 的确定方案与 M2-A1 的可达性判断；明确 `.gitignore` 匹配在哪一侧（`ignore` crate 只用于匹配相对路径亦可）；人类批准为 Accepted。
 
 - [ ] **T-0041 工作区打开与持久化**（依赖 T-0040、T-0048、Q19）
-  - 任务单：`T-0041-workspace-open.md` - Ready
+  - 任务单：`T-0041-workspace-open.md` - Review
   - 分支：`feat/m2-t41-workspace-open`
+  - 负责人：deepseek-v4.1-flash-1214
   - 范围：SAF 目录树选择与 TreePermissions、独立 DataStore 工作区状态、树授权引用计数与切换释放、DocumentIo 树授权来源；文件树 UI 归 T-0043。
 
 - [ ] **T-0042 文件树枚举（Rust/Kotlin 分工 + .gitignore）**（依赖 T-0041、Q21、Q22）

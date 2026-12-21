@@ -3,8 +3,8 @@
 - **ID**：T-0041
 - **里程碑**：M2
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：待领取
+- **状态**：Review
+- **负责人**：deepseek-v4.1-flash-1214（2026-12-21 14:22 领取）
 - **分支**：`feat/m2-t41-workspace-open`
 - **依赖**：T-0040（ADR-0006 Accepted）、T-0048（DataStore 设置存储已完成）、
   T-0070（单文件持久授权策略已完成）、Q19（已确认）
@@ -143,25 +143,25 @@ I/O、Rust 负责匹配与搜索、树内文档继承前缀授权、只保留一
 
 ## 验收标准
 
-- [ ] **V1 打开文件夹与授权降级**：`MoreMenu` 能选择目录并取得
+- [x] **V1 打开文件夹与授权降级**：`MoreMenu` 能选择目录并取得
   `READ|WRITE`、仅 `READ` 或不可用三种结果；只读工作区 UI 明确显示，
   `canWrite` 与授权一致；不对树内文档取/释放单文档授权。
-- [ ] **V2 持久化与恢复**：工作区状态写入独立 DataStore 文件，不写
+- [x] **V2 持久化与恢复**：工作区状态写入独立 DataStore 文件，不写
   `rcode_settings.preferences_pb` 与 `SessionSnapshot`；缺失、损坏、类型
   错误回退“无工作区”且不崩溃；重启后自动恢复工作区状态。
-- [ ] **V3 权限失效降级**：启动或切换时树授权缺失、根不存在、provider
+- [x] **V3 权限失效降级**：启动或切换时树授权缺失、根不存在、provider
   不支持均进入不可用状态，有可见提示与重选入口，不崩溃，不清空标签或草稿。
-- [ ] **V4 切换与引用计数**：切换失败不改旧状态；成功后旧树授权无引用立即
+- [x] **V4 切换与引用计数**：切换失败不改旧状态；成功后旧树授权无引用立即
   释放、有引用保留到最后一个标签关闭释放；释放使用精确 flags；4 条上限只
   清理最旧未引用授权；关闭标签、失败打开与取消打开均不误伤树授权。
-- [ ] **V5 `DocumentIo` 授权来源**：`SingleFile` 行为与 M1/T-0070 一致；
+- [x] **V5 `DocumentIo` 授权来源**：`SingleFile` 行为与 M1/T-0070 一致；
   `Tree(treeUri)` 不取/不释放单文档授权，`canWrite` 与 `holdsReadGrant`
   取自树授权；既有打开、保存与恢复测试不回归。
 - [ ] **V6 测试**：新增 JVM 用例全部通过；仪器测试编译通过（设备执行记
   阻塞 Q32）；`./gradlew :app:testDebugUnitTest`、
   `./gradlew :app:ktlintCheck`、`./gradlew :app:assembleDebug`、
   `./gradlew :app:compileDebugAndroidTestKotlin` 通过并贴出实际命令与结果。
-- [ ] **V7 文档与范围**：`architecture.md`、`platform/workspace/README.md`、
+- [x] **V7 文档与范围**：`architecture.md`、`platform/workspace/README.md`、
   `CHANGELOG.md`、`backlog.md` 已更新；未新增权限/依赖，未改 Rust/FFI，
   未修改会话快照与草稿格式。
 
@@ -169,13 +169,29 @@ I/O、Rust 负责匹配与搜索、树内文档继承前缀授权、只保留一
 
 （实现 agent 领取后填写，3–7 步）
 
-1. ...
-2. ...
+1. 新增 `platform/workspace`：`WorkspaceKey` / `WorkspaceState`、
+   `TreePermissions`、根校验、`WorkspaceStore`（独立 DataStore）与
+   `WorkspaceGrantRefs`；配套 JVM 测试。
+2. 扩展 `DocumentIo.open/adopt` 的 `GrantSource`（`SingleFile` / `Tree`），
+   树来源不取/不释放单文档授权，`canWrite`/`holdsReadGrant` 取自树授权；
+   增加假 `UriGrantApi` 测试。
+3. `MainViewModel` 接入工作区打开、持久化恢复、授权失效/根不可用降级与
+   切换引用计数；打开/关闭标签同步树引用并释放旧授权。
+4. 最少 UI 接线：MoreMenu“打开文件夹”、中英文案、工作区状态/不可用
+   提示与重选入口（Compose 测试编译）。
+5. 更新 `architecture.md`、`platform/workspace/README.md`、
+   `CHANGELOG.md`、`backlog.md` 与任务单交接记录。
+6. 运行 `:app:testDebugUnitTest`、`:app:ktlintCheck`、
+   `:app:compileDebugAndroidTestKotlin`、`:app:assembleDebug`。
 
 ## 阻塞
 
 - 无技术阻塞（依赖 T-0040、T-0048、T-0070 已完成）。
 - 无设备（Q32）：仪器测试与真机手测只能编译或记录阻塞，不声称通过。
+- 离线 Gradle 缓存缺少 `androidx.test:runner:1.7.0`、
+  `androidx.test.ext:junit:1.3.0`、`androidx.compose.ui:ui-test-junit4:1.10.0`，
+  `:app:compileDebugAndroidTestKotlin` 在 `--offline` 下报无缓存；需要人类
+  批准联网拉取依赖后重跑（V6）。
 
 ## 交接记录
 
@@ -187,3 +203,41 @@ I/O、Rust 负责匹配与搜索、树内文档继承前缀授权、只保留一
 - 未完成：-
 - 测试结果：-
 - 下一步建议：由实现 agent 领取实现
+
+### 实现轮次（2026-12-21 14:38）
+
+- 日期：2026-12-21 14:38
+- 分支：`feat/m2-t41-workspace-open`
+- 最后提交：`d3d20ce`
+- 已完成：
+  - 新增 `platform/workspace`：`WorkspaceKey` / `WorkspaceState` /
+    `WorkspaceFailure` / `RootCheck`、`TreePermissions`、
+    `ContentResolverWorkspaceRootProbe`、`WorkspaceStore`（独立
+    `rcode_workspace.preferences_pb`）、`WorkspaceGrantRefs`、
+    `WorkspaceRecoveryPolicy` 与 README。
+  - `DocumentIo.open/adopt` 增加 `GrantSource`；`DocumentGrantPolicy`
+    集中处理单文档/树授权来源，树内文档不取/不释放单文档授权。
+  - `MainViewModel` 接入工作区选择、恢复、降级、切换失败回滚与树引用
+    计数；打开/关闭/重载标签同步引用。
+  - MoreMenu“打开文件夹”、中英文案、工作区状态/不可用提示条与重选
+    入口；`WorkspaceBannerInstrumentedTest` 与
+    `MoreMenuInstrumentedTest` 更新（仅编译层，设备执行记阻塞）。
+  - JVM 新增 `TreePermissionsTest`、`WorkspaceModelTest`、
+    `WorkspaceStoreTest`、`WorkspaceGrantRefsTest`、
+    `WorkspaceRecoveryPolicyTest`、`DocumentGrantPolicyTest`、
+    `MainViewModelWorkspaceTest`；更新 `PersistedGrantPolicyTest`。
+  - 更新 `architecture.md` §3.6、`CHANGELOG.md`、`backlog.md`。
+- 未完成：
+  - V6 的 `:app:compileDebugAndroidTestKotlin`（离线缓存缺少
+    androidTest 依赖，需人类批准联网；见“阻塞”）。
+  - 真机手测（Q32 无设备）。
+- 测试结果：
+  - `./gradlew :app:testDebugUnitTest :app:ktlintCheck
+    :app:assembleDebug --offline
+    -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2`
+    → BUILD SUCCESSFUL；JVM 606 个用例，0 失败。
+  - 基线（领取时）`./gradlew :app:testDebugUnitTest :app:ktlintCheck
+    --offline` → BUILD SUCCESSFUL。
+  - 说明：本机 aapt2 需 `-Pandroid.aapt2FromMavenOverride=.../usr/bin/aapt2`
+    （x86_64 的 Maven aapt2 无法在 arm64 Termux 运行）。
+- 下一步建议：连接设备后 `connectedDebugAndroidTest`，通过后把 V6 勾选。
