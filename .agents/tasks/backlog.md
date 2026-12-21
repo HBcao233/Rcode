@@ -104,11 +104,10 @@ M1 欠账（并行，先跑基线）
   - 范围：SAF 目录树选择与 TreePermissions、独立 DataStore 工作区状态、树授权引用计数与切换释放、DocumentIo 树授权来源；文件树 UI 归 T-0043。
 
 - [ ] **T-0042 文件树枚举（Rust/Kotlin 分工 + .gitignore）**（依赖 T-0041、Q21、Q22）
-  - 范围：`core/crates/rcode-workspace`（新 crate）或 `rcode-search` 的子模块：给定目录枚举（惰性、可取消、排序：目录优先 + 名称）、`.gitignore`/`.ignore`/全局 gitignore 匹配、文件数上限与截断标记。SAF 路径下由 Kotlin 提供“读目录”回调，Rust 只做匹配与排序；真实路径下用 `ignore::WalkBuilder`。
-  - 注：ADR-0006 草案提议 M2 不引入 Rust→Kotlin 回调（Kotlin 持有 DFS 并逐目录调用 `WorkspaceClassifier`），也不使用 `WalkBuilder`、不支持全局 gitignore；以批准的 ADR 为准。
-  - 包含：Criterion 基准（10 万文件）；`ignore` 语义与 ripgrep 一致的回归用例。
-  - 需审批依赖：`ignore`（Q23）。
-  - 验收：10 万文件目录首屏目录树 < 300 ms（惰性，只列展开层）；被忽略项不出现；与 `git check-ignore` 对照的用例通过。
+  - 任务单：`T-0042-workspace-enumeration.md` - Pending
+  - 分支：`feat/m2-t42-workspace-enumeration`
+  - 范围：新建 `rcode-workspace` 分类器与 UniFFI 接口、Kotlin SAF 目录
+    列举/忽略源读取、排序与上限；不含 UI、搜索与文件操作。
 
 - [ ] **T-0043 文件树 UI**（依赖 T-0042、Q20）
   - 范围：侧栏/抽屉（`Drawer` 或 `ModalNavigationDrawer`）、展开/折叠、目录懒加载、文件图标（复用 `icons/` File, FolderFilled, Folder）、当前文件高亮、点击打开到新标签或当前标签（按 Q 结论）、刷新与“隐藏被忽略项”开关。
