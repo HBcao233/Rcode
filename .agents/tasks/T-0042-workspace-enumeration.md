@@ -3,8 +3,8 @@
 - **ID**：T-0042
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：（待领取）
+- **状态**：Review
+- **负责人**：deepseek-v4.1-flash-1214
 - **分支**：`feat/m2-t42-workspace-enumeration`
 - **依赖**：T-0041（Reviewed）、ADR-0006（Accepted）、Q21、Q22、Q23
 - **涉及模块**：`core/crates/rcode-workspace`（新增）、`rcode-ffi`、
@@ -160,36 +160,51 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
 
 ## 验收标准
 
-- [ ] **V1 Rust 分类器**：新增 `rcode-workspace` crate 可编译，公开 API
+- [x] **V1 Rust 分类器**：新增 `rcode-workspace` crate 可编译，公开 API
   有文档注释；`WorkspaceClassifier` 支持作用域栈、忽略匹配、确定性排序
   与防御性上限；不依赖文件系统；无 `unwrap`/`expect`。
-- [ ] **V2 忽略语义**：与 `ignore::Walk` oracle 对拍通过；提交的
+- [x] **V2 忽略语义**：与 `ignore::Walk` oracle 对拍通过；提交的
   `git check-ignore` fixture 用例通过；嵌套 `.gitignore`/`.ignore`/
   `.git/info/exclude`、否定、目录规则、`**`、优先级、损坏与超大文件均
   有覆盖；`.git` 返回但不遍历。
-- [ ] **V3 FFI**：`WorkspaceClassifier` 与相关类型经 UniFFI 导出，生成
+- [x] **V3 FFI**：`WorkspaceClassifier` 与相关类型经 UniFFI 导出，生成
   绑定可编译；导出函数不 panic，错误路径有测试；未暴露内部 crate 类型。
-- [ ] **V4 Kotlin SAF 列举**：投影缺失列安全、目录判定正确、错误映射
+- [x] **V4 Kotlin SAF 列举**：投影缺失列安全、目录判定正确、错误映射
   完整、单目录 20 000 截断、总条目/深度守卫与取消行为有 JVM 测试；
   所有 SAF 调用在 IO 调度器上；无 `java.io.File` 用户目录访问。
-- [ ] **V5 数据源与界限**：提供 T-0043/T-0046 可复用的惰性目录数据源与
+- [x] **V5 数据源与界限**：提供 T-0043/T-0046 可复用的惰性目录数据源与
   忽略源读取；不持久化列举结果；未实现 UI、搜索、文件操作或 T-0041
   已完成的授权/持久化。
-- [ ] **V6 基准**：Criterion 基准与 10 万条分类结果记录在任务单；测量
+- [x] **V6 基准**：Criterion 基准与 10 万条分类结果记录在任务单；测量
   口径按 Q-T42-7 结论执行。
-- [ ] **V7 测试与静态检查**：新增 Rust/JVM 测试全部通过；
+- [x] **V7 测试与静态检查**：新增 Rust/JVM 测试全部通过；
   `cargo fmt --check`、
   `cargo clippy --workspace --all-targets -- -D warnings`、
   `./gradlew :app:testDebugUnitTest`、`:app:ktlintCheck`、
   `:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过并贴出
   实际命令与结果；无设备项按 Q32 记录阻塞。
-- [ ] **V8 文档与范围**：`architecture.md`、`platform/workspace/README.md`、
+- [x] **V8 文档与范围**：`architecture.md`、`platform/workspace/README.md`、
   `core/crates/rcode-workspace/README.md`、`backlog.md` 已更新；未新增
   权限/未批准依赖，未越界到 T-0043/T-0046。
 
 ## 计划
 
-（实现 agent 领取后填写，3–7 步）
+1. 新建 `core/crates/rcode-workspace`：`IgnoreSource`/`TreeEntry`/
+   `TreeEntryKind`/`ClassifiedEntry` 与 `WorkspaceClassifier`（作用域栈、
+   忽略匹配、排序、防御性上限）；加入 workspace 与 `ignore`（仅
+   `gitignore` 模块）；配套单测、对拍 `ignore::Walk`、fixture 与 Criterion。
+2. `rcode-ffi` 导出 `WorkspaceClassifier` 及相关类型（单向同步、有界、
+   不暴露内部类型、不 panic），补 FFI 层测试；更新生成绑定。
+3. `platform/workspace`：`ContentResolverDirectoryLister` 薄适配层与
+   `TreeError` 错误映射、投影缺失列、目录判定、20 000 截断、取消与 IO
+   调度器约束；忽略文件读取（`.gitignore`/`.ignore`/根 `.git/info/exclude`）。
+4. `platform/workspace`：可复用的惰性目录数据源/会话包装（按需列举、
+   分类器 push/classify/pop、取消、错误与截断标记）与 200 000/32 守卫。
+5. 测试：Rust 单测/对拍/fixture、FFI 测试、Kotlin JVM 假 lister 用例、
+   仪器测试编译检查。
+6. 运行格式化、clippy、cargo test/bench 与 Gradle 检查，记录实测结果。
+7. 更新 `architecture.md`、`platform/workspace/README.md`、
+   `rcode-workspace/README.md` 与 `backlog.md`。
 
 ## 阻塞
 
@@ -206,3 +221,64 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
 - 未完成：实现未开始
 - 测试结果：-
 - 下一步建议：由实现 agent 领取
+
+### 实现轮次（2026-12-21 18:23）
+
+- 日期：2026-12-21 18:23
+- 分支：`feat/m2-t42-workspace-enumeration`
+- 最后提交：`29545c5`
+- 已完成：
+  - 新增 `core/crates/rcode-workspace`：`WorkspaceClassifier` 作用域栈、
+    忽略匹配（嵌套 `.gitignore`/`.ignore`/根 `.git/info/exclude`、否定、
+    目录规则、`**`、父目录排除不可重包含、优先级）、目录优先 +
+    简单 Unicode 小写 +
+    原始字节序排序、512 KiB/4 KiB/64 深度防御上限；无 `unwrap`/`expect`，
+    不接触文件系统或 `WalkBuilder`。
+  - `rcode-ffi` 导出 `WorkspaceClassifier`/`TreeEntry`/`TreeEntryKind`/
+    `IgnoreSource`/`ClassifiedEntry`/`WorkspaceError`；单向同步、有界调用，
+    错误路径有测试；生成绑定已用 `scripts/build-core.sh` 重新生成。
+  - `platform/workspace`：`WorkspaceTree.kt` 域类型与上限；
+    `DirectoryLister.kt`（投影、缺失列、目录判定、20 000 截断、
+    `TreeError` 映射、IO 调度器、取消）；`WorkspaceIgnoreLoader.kt`（每目录
+    `.gitignore`/`.ignore` 与根 `.git/info/exclude` 原始字节读取，失败降级）；
+    `WorkspaceClassifierApi.kt`；`bridge/UniffiWorkspaceClassifier.kt` 映射。
+  - `state/workspace/WorkspaceEnumerationSession.kt`：按需列举、作用域重放
+    push/classify/pop、总条目 200 000 与深度 32 守卫、错误子树隔离、
+    截断/深度标记、`.git` 不进入、取消与关闭；不缓存/持久化列举结果。
+  - 测试：Rust 17 单测 + `ignore::Walk` 对拍 + `git check-ignore` fixture；
+    FFI 100 个用例；Kotlin JVM 新增 `DirectoryListerTest`、
+    `WorkspaceIgnoreLoaderTest`、`WorkspaceEnumerationSessionTest`。
+  - 文档：`architecture.md` §2/§3.6/§4/§5、`platform/workspace/README.md`、
+    新增 `core/crates/rcode-workspace/README.md`、`backlog.md`。
+- 未完成：
+  - 真机 SAF 目录列举与首屏耗时手测（Q32 无设备）记为阻塞，未声称
+    达成 300 ms。
+  - 仪器测试只编译（`Q32`），无设备项未执行。
+- 测试结果：
+  - `cd core && cargo fmt --all -- --check` → 通过。
+  - `cd core && cargo clippy --workspace --all-targets --offline -- -D warnings`
+    → 通过。
+  - `cd core && cargo test --workspace --offline` → 全部通过；
+    `rcode-ffi` 100 passed / 1 ignored；`rcode-workspace` 17 单测 +
+    1 fixture + 1 oracle。
+  - `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug
+    --offline -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2`
+    → BUILD SUCCESSFUL；JVM 642 个用例，0 失败。
+  - `./gradlew :app:compileDebugAndroidTestKotlin --offline
+    -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2`
+    → BUILD SUCCESSFUL（仅编译，无设备执行）。
+  - 基准（aarch64 Termux 主机，rustc 1.99.1，release，
+    `cd core && cargo bench -p rcode-workspace --offline`）：
+    `classify_100k_entries` median 218.65 ms
+    （[212.45, 225.05]）；`push_classify_pop_5x20k` median 94.348 ms
+    （[91.094, 99.236]）。真机 binder 首屏计未测（Q32）。
+- 依赖检查（`ignore = "0.4"`，锁定 0.4.25）：
+  1. 许可证 `MIT OR Unlicense`，兼容项目。
+  2. ripgrep 官方维护，近 12 个月有发布。
+  3. 仅纯 Rust 依赖；`librcode_ffi.so` 宿主构建约 10.49 MB
+     （增加约 0.42 MB），无 Android 依赖/权限增加。
+  4. 自写匹配器无法保证与 ripgrep 一致；`WalkBuilder` 需要真实路径，
+     与 SAF 冲突，故仅用 `gitignore` 模块。
+  5. FFI 仅新增一个同步对象，每次调用以单目录条目数为界，无回调/新线程。
+- 下一步建议：由审查 agent 对照 §7 DoD 审查 diff；连接设备后补真机
+  SAF 目录列举与首屏耗时手测。
