@@ -377,7 +377,8 @@ M1 欠账（并行，先跑基线）
     `@VisibleForTesting`）；`isReturnDefaultValues` 的规则写进
     `conventions.md` §4。
 
-- [ ] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪贴”按钮不起作用**（**推迟**：依赖 T-0085 完成后再排期，届时在 `EditorKeyInputController`/`EditorInputConnection` 上定位 `performContextMenuAction` 路径）
+- [x] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪贴”按钮不起作用**
+  - Add `EditorInputConnection::performContextMenuAction` - Done
 
 ## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）
 

@@ -248,6 +248,14 @@ internal class EditorClipboardController(
         selectionController.notifySelectionChanged()
     }
 
+    fun selectAllDocument() {
+        host.session.setSelection(0, host.session.byteLength())
+        host.onEditorInteraction()
+        dismissSelectionMenu()
+        scroll.refreshViewport()
+        selectionController.notifySelectionChanged()
+    }
+
     private fun toast(message: Int) {
         Toast.makeText(host.viewContext, message, Toast.LENGTH_SHORT).show()
     }

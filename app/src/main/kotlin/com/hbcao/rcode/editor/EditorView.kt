@@ -290,7 +290,7 @@ class EditorView(
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         keyInput.configureEditorInfo(outAttrs)
-        return EditorInputConnection(this)
+        return EditorInputConnection(this, clipboard)
     }
 
     // The `InputConnection` bridge and the hardware keys; every body and its KDoc live

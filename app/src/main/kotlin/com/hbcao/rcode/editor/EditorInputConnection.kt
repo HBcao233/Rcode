@@ -13,6 +13,7 @@ import android.view.inputmethod.BaseInputConnection
  */
 internal class EditorInputConnection(
     private val editor: EditorView,
+    private val clipboard: EditorClipboardController,
 ) : BaseInputConnection(editor, false) {
     override fun getEditable(): android.text.Editable? = null
 
@@ -87,5 +88,31 @@ internal class EditorInputConnection(
 
     override fun closeConnection() {
         super.closeConnection()
+    }
+
+    override fun performContextMenuAction(id: Int): Boolean {
+        when (id) {
+            android.R.id.copy -> {
+                clipboard.copySelection(deleteAfterCopy = false)
+                return true
+            }
+
+            android.R.id.cut -> {
+                clipboard.copySelection(deleteAfterCopy = true)
+                return true
+            }
+
+            android.R.id.paste -> {
+                clipboard.pasteFromClipboard()
+                return true
+            }
+
+            android.R.id.selectAll -> {
+                clipboard.selectAllDocument()
+                return true
+            }
+        }
+
+        return false
     }
 }
