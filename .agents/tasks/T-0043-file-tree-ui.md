@@ -3,8 +3,8 @@
 - **ID**：T-0043
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：未领取
+- **状态**：In Progress
+- **负责人**：deepseek-v4.1-flash-1214
 - **分支**：`feat/m2-t43-file-tree-ui`
 - **依赖**：T-0042（Reviewed）、Q20、Q22、ADR-0006（Accepted）、Q32
 - **涉及模块**：`ui`、`state/workspace`、`platform/workspace`、
