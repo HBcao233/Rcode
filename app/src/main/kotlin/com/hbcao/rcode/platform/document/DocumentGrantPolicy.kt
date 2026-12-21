@@ -22,8 +22,8 @@ internal class DocumentGrantPolicy(
     /**
      * Acquires (or checks) the grant for [key] and returns whether it can be written.
      *
-     * Single-file opens keep the M1/T-0070 best-effort behavior: no persisted grant
-     * still opens read-only. A tree document whose tree grant is unavailable throws
+     * Single-file opens keep the best-effort behavior: no persisted grant still opens
+     * read-only. A tree document whose tree grant is unavailable throws
      * [DocumentReadException.PermissionDenied] because its read access is gone too.
      */
     @Throws(DocumentReadException::class)
@@ -48,8 +48,8 @@ internal class DocumentGrantPolicy(
             TreeGrant.READ_WRITE -> true
             TreeGrant.READ_ONLY -> false
             TreeGrant.UNAVAILABLE -> throw DocumentReadException.PermissionDenied(treeKey.treeUri)
-            // A resolver that cannot list persisted grants is trusted as before.
-            null -> true
+            // A tree whose write grant cannot be verified must not look writable.
+            null -> false
         }
 
     /**

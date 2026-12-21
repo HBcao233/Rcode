@@ -14,10 +14,15 @@ import com.hbcao.rcode.platform.workspace.WorkspaceKey
 import com.hbcao.rcode.platform.workspace.WorkspaceRootProbe
 import com.hbcao.rcode.platform.workspace.WorkspaceState
 import com.hbcao.rcode.platform.workspace.WorkspaceStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -54,6 +59,33 @@ class MainViewModelWorkspaceTest {
         override suspend fun clear() {
             flow.value = null
         }
+    }
+
+    private class GatedWorkspaceStore(
+        private val initial: WorkspaceState,
+    ) : WorkspaceStore {
+        val gate = CompletableDeferred<Unit>()
+        val saved = mutableListOf<WorkspaceState>()
+
+        override val state: Flow<WorkspaceState?> =
+            flow {
+                gate.await()
+                emit(initial)
+            }
+
+        override suspend fun save(state: WorkspaceState) {
+            saved += state
+        }
+
+        override suspend fun clear() = Unit
+    }
+
+    private class CancellingSaveStore : WorkspaceStore {
+        override val state: Flow<WorkspaceState?> = flowOf(null)
+
+        override suspend fun save(state: WorkspaceState): Nothing = throw CancellationException("selection cancelled")
+
+        override suspend fun clear() = Unit
     }
 
     private class FakeRootProbe(
@@ -280,6 +312,81 @@ class MainViewModelWorkspaceTest {
             )
             assertFalse(api.persisted.any { it.uri == TREE_1.treeUri })
             assertTrue(api.persisted.any { it.uri == TREE_2.treeUri })
+        }
+
+    @Test
+    fun selectingDuringStartupRestoreWinsWithoutStaleRestoreOverwritingIt() =
+        runTest {
+            val stored = WorkspaceState(TREE_1, "One", canWrite = true, addedAtMillis = 1L)
+            val store = GatedWorkspaceStore(stored)
+            val api = FakeGrantApi(preloaded = listOf(HeldGrant(TREE_1.treeUri, read = true, write = true)))
+            val probe =
+                FakeRootProbe().apply {
+                    set(TREE_1, RootCheck(displayName = "One"))
+                    set(TREE_2, RootCheck(displayName = "Two"))
+                }
+            val viewModel = newViewModel(store, api, probe)
+
+            viewModel.openWorkspace(TREE_2)
+            store.gate.complete(Unit)
+            advanceUntilIdle()
+
+            val active = viewModel.workspaceUiState.value as WorkspaceUiState.Active
+            assertEquals(TREE_2, active.workspace.key)
+            assertEquals(listOf(TREE_2), store.saved.map { it.key })
+            assertTrue(api.persisted.any { it.uri == TREE_2.treeUri })
+            assertFalse(api.persisted.any { it.uri == TREE_1.treeUri })
+            assertTrue(api.releases.any { it.first == TREE_1.treeUri })
+        }
+
+    @Test
+    fun closingATabFromAnUntrackedOldTreeReleasesItsGrant() =
+        runTest {
+            val stored = WorkspaceState(TREE_2, "Two", canWrite = true, addedAtMillis = 2L)
+            val store = FakeWorkspaceStore(stored)
+            val api =
+                FakeGrantApi(
+                    preloaded =
+                        listOf(
+                            HeldGrant(TREE_1.treeUri, read = true, write = true),
+                            HeldGrant(TREE_2.treeUri, read = true, write = true),
+                        ),
+                )
+            val probe = FakeRootProbe().apply { set(TREE_2, RootCheck(displayName = "Two")) }
+            val treeDocument = DocumentKey("${TREE_1.treeUri}/document/1")
+            val io = FakeDocumentIo().apply { add(treeDocument, "alpha", displayName = "a.txt") }
+            val viewModel = newViewModel(store, api, probe, io)
+            advanceUntilIdle()
+            viewModel.openDocument(treeDocument)
+            advanceUntilIdle()
+
+            viewModel.closeTab(
+                viewModel.tabs.value
+                    .first()
+                    .tabId,
+            )
+            advanceUntilIdle()
+
+            assertTrue(api.releases.any { it.first == TREE_1.treeUri })
+            assertFalse(api.persisted.any { it.uri == TREE_1.treeUri })
+            assertTrue(api.persisted.any { it.uri == TREE_2.treeUri })
+        }
+
+    @Test
+    fun cancelledSelectionReleasesTheTemporaryTreeGrant() =
+        runTest {
+            val store = CancellingSaveStore()
+            val api = FakeGrantApi()
+            val probe = FakeRootProbe().apply { set(TREE_1, RootCheck(displayName = "Project")) }
+            val viewModel = newViewModel(store, api, probe)
+            advanceUntilIdle()
+
+            viewModel.openWorkspace(TREE_1)
+            advanceUntilIdle()
+
+            assertTrue(api.releases.any { it.first == TREE_1.treeUri })
+            assertFalse(api.persisted.any { it.uri == TREE_1.treeUri })
+            assertEquals(WorkspaceUiState.None, viewModel.workspaceUiState.value)
         }
 
     private companion object {

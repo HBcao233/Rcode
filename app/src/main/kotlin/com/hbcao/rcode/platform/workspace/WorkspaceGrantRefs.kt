@@ -1,5 +1,7 @@
 package com.hbcao.rcode.platform.workspace
 
+import com.hbcao.rcode.platform.document.DocumentKey
+
 /**
  * Tracks retained SAF tree grants and the open tabs that still reference them.
  *
@@ -20,7 +22,7 @@ internal class WorkspaceGrantRefs(
 ) {
     private data class Grant(
         val key: WorkspaceKey,
-        val addedAtMillis: Long,
+        var addedAtMillis: Long,
         var active: Boolean,
     )
 
@@ -54,6 +56,7 @@ internal class WorkspaceGrantRefs(
             grants[key] = Grant(key, addedAtMillis, active = true)
         } else {
             existing.active = true
+            existing.addedAtMillis = addedAtMillis
         }
         grants.values.forEach { if (it.key != key) it.active = false }
     }
@@ -65,6 +68,7 @@ internal class WorkspaceGrantRefs(
      * @return keys whose persisted tree grant must be released now, oldest first.
      */
     fun syncReferences(documentUris: Collection<String>): List<WorkspaceKey> {
+        retainReferencedTrees(documentUris)
         updateReferences(documentUris)
         val release = unreferencedInactive()
         release.forEach { grants.remove(it) }
@@ -98,8 +102,12 @@ internal class WorkspaceGrantRefs(
             grants[newKey] = Grant(newKey, addedAtMillis, active = true)
         } else {
             existing.active = true
+            if (existing.addedAtMillis == SEEDED_ADDED_AT_MILLIS) {
+                existing.addedAtMillis = addedAtMillis
+            }
         }
         grants.values.forEach { if (it.key != newKey) it.active = false }
+        retainReferencedTrees(documentUris)
         updateReferences(documentUris)
 
         val released = mutableListOf<WorkspaceKey>()
@@ -130,6 +138,15 @@ internal class WorkspaceGrantRefs(
             .sortedBy { it.addedAtMillis }
             .map { it.key }
 
+    private fun retainReferencedTrees(documentUris: Collection<String>) {
+        for (uri in documentUris) {
+            val key = treeKeyOf(DocumentKey(uri)) ?: continue
+            if (!grants.containsKey(key)) {
+                grants[key] = Grant(key, SEEDED_ADDED_AT_MILLIS, active = false)
+            }
+        }
+    }
+
     private fun updateReferences(documentUris: Collection<String>) {
         val counts = mutableMapOf<WorkspaceKey, Int>()
         for (uri in documentUris) {
@@ -141,5 +158,10 @@ internal class WorkspaceGrantRefs(
             counts[owner] = (counts[owner] ?: 0) + 1
         }
         references = counts
+    }
+
+    private companion object {
+        /** Old grants rediscovered from restored tabs sort before any recorded workspace. */
+        const val SEEDED_ADDED_AT_MILLIS: Long = 0L
     }
 }

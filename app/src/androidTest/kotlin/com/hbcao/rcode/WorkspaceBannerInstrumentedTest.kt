@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hbcao.rcode.bridge.UniffiCoreBridge
@@ -27,6 +28,7 @@ import com.hbcao.rcode.ui.WORKSPACE_RESELECT_TAG
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -75,10 +77,11 @@ class WorkspaceBannerInstrumentedTest {
 
     @Test
     fun anUnavailableWorkspaceShowsTheBannerAndReselectAction() {
+        var reselectRequests = 0
         composeRule.setContent {
             MaterialTheme {
                 Surface {
-                    MainScreen(viewModel)
+                    MainScreen(viewModel, onPickWorkspace = { reselectRequests++ })
                 }
             }
         }
@@ -87,12 +90,14 @@ class WorkspaceBannerInstrumentedTest {
         }
 
         composeRule.onNodeWithTag(WORKSPACE_BANNER_TAG).assertExists()
+        composeRule.onNodeWithText("Project").assertExists()
         composeRule
             .onNodeWithTag(WORKSPACE_RESELECT_TAG)
             .assertExists()
             .assertIsEnabled()
             .performClick()
         composeRule.runOnIdle {
+            assertEquals(1, reselectRequests)
             // The banner lives beside the editor; the tab set is untouched.
             assert(viewModel.tabs.value.isNotEmpty())
         }

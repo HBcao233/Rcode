@@ -404,6 +404,9 @@ class MainViewModel(
     /** In-flight workspace selection; ignored requests while active. */
     private var workspaceJob: Job? = null
 
+    /** Serialises workspace recovery, selection and tree-grant release. */
+    private val workspaceMutex = Mutex()
+
     /** Distinguishes repeated close requests for the UI's one-shot dialog. */
     private var closeToken = 0L
 
@@ -700,102 +703,122 @@ class MainViewModel(
         val store = workspaceStore ?: return
         val permissions = treePermissions ?: return
         val probe = workspaceRootProbe ?: return
-        val addedAt = System.currentTimeMillis()
-        val grant = withContext(ioDispatcher) { permissions.take(key) }
-        if (grant == TreeGrant.UNAVAILABLE) {
-            publishWorkspaceFailure(WorkspaceFailure.PermissionDenied)
-            return
-        }
-        val root = withContext(ioDispatcher) { probe.probe(key) }
-        if (!root.ok) {
-            releaseTemporaryTreeGrant(key, permissions)
-            publishWorkspaceFailure(root.failure ?: WorkspaceFailure.Io)
-            return
-        }
-        val state =
-            WorkspaceState(
-                key = key,
-                displayName = root.displayName.ifBlank { key.treeUri },
-                canWrite = grant.canWrite,
-                addedAtMillis = addedAt,
-            )
-        val saved =
+        workspaceMutex.withLock {
+            val addedAt = System.currentTimeMillis()
+            var grantPending = false
+            var committed = false
             try {
-                withContext(ioDispatcher) { store.save(state) }
-                true
+                grantPending = true
+                val grant = withContext(ioDispatcher) { permissions.take(key) }
+                if (grant == TreeGrant.UNAVAILABLE) {
+                    grantPending = false
+                    publishWorkspaceFailure(WorkspaceFailure.PermissionDenied)
+                    return@withLock
+                }
+                val root = withContext(ioDispatcher) { probe.probe(key) }
+                if (!root.ok) {
+                    releaseTemporaryTreeGrant(key, permissions)
+                    grantPending = false
+                    publishWorkspaceFailure(root.failure ?: WorkspaceFailure.Io)
+                    return@withLock
+                }
+                val state =
+                    WorkspaceState(
+                        key = key,
+                        displayName = root.displayName.ifBlank { key.treeUri },
+                        canWrite = grant.canWrite,
+                        addedAtMillis = addedAt,
+                    )
+                val saved =
+                    try {
+                        withContext(NonCancellable + ioDispatcher) { store.save(state) }
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger("workspace: saving ${key.treeUri} failed", e)
+                        false
+                    }
+                if (!saved) {
+                    releaseTemporaryTreeGrant(key, permissions)
+                    grantPending = false
+                    publishWorkspaceFailure(WorkspaceFailure.Internal)
+                    return@withLock
+                }
+                val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
+                val release = workspaceGrantRefs.switchTo(key, addedAt, documents)
+                _workspaceUiState.value = WorkspaceUiState.Active(state)
+                committed = true
+                grantPending = false
+                releaseTreeGrantsLocked(permissions, release)
+                logger("workspace: opened ${key.treeUri} name=${state.displayName} canWrite=${state.canWrite}", null)
             } catch (e: CancellationException) {
+                if (grantPending && !committed) releaseTemporaryTreeGrant(key, permissions)
                 throw e
             } catch (e: Exception) {
-                logger("workspace: saving ${key.treeUri} failed", e)
-                false
+                if (grantPending && !committed) releaseTemporaryTreeGrant(key, permissions)
+                throw e
             }
-        if (!saved) {
-            releaseTemporaryTreeGrant(key, permissions)
-            publishWorkspaceFailure(WorkspaceFailure.Internal)
-            return
         }
-        val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
-        val release = workspaceGrantRefs.switchTo(key, addedAt, documents)
-        _workspaceUiState.value = WorkspaceUiState.Active(state)
-        releaseTreeGrants(permissions, release)
-        logger("workspace: opened ${key.treeUri} name=${state.displayName} canWrite=${state.canWrite}", null)
     }
 
     private suspend fun restoreWorkspace() {
         val store = workspaceStore ?: return
-        val stored =
-            try {
-                withContext(ioDispatcher) { store.state.first() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger("workspace: reading stored workspace failed", e)
-                null
-            }
-        if (stored == null) {
-            _workspaceUiState.value = WorkspaceUiState.None
-            return
-        }
         val permissions = treePermissions
-        val grant =
-            if (permissions == null) {
-                TreeGrant.UNAVAILABLE
-            } else {
-                withContext(ioDispatcher) { permissions.check(stored.key) }
-            }
-        val outcome =
-            if (permissions == null || grant == TreeGrant.UNAVAILABLE) {
-                WorkspaceRecoveryPolicy.decide(stored, grant ?: TreeGrant.UNAVAILABLE, null)
-            } else {
-                val root: RootCheck =
-                    workspaceRootProbe?.let { withContext(ioDispatcher) { it.probe(stored.key) } }
-                        ?: RootCheck(displayName = stored.displayName)
-                WorkspaceRecoveryPolicy.decide(stored, grant, root)
-            }
-        when (outcome) {
-            WorkspaceRestoreOutcome.None -> {
-                _workspaceUiState.value = WorkspaceUiState.None
-            }
-
-            is WorkspaceRestoreOutcome.Active -> {
-                if (outcome.state != stored) saveWorkspaceQuietly(store, outcome.state)
-                workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
-                _workspaceUiState.value = WorkspaceUiState.Active(outcome.state)
-                syncWorkspaceReferences()
-                logger(
-                    "workspace: restored ${outcome.state.key.treeUri} canWrite=${outcome.state.canWrite}",
-                    null,
-                )
-            }
-
-            is WorkspaceRestoreOutcome.Unavailable -> {
-                if (grant != TreeGrant.UNAVAILABLE) {
-                    workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
-                    syncWorkspaceReferences()
+        workspaceMutex.withLock {
+            val stored =
+                try {
+                    withContext(ioDispatcher) { store.state.first() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger("workspace: reading stored workspace failed", e)
+                    null
                 }
-                _workspaceUiState.value = WorkspaceUiState.Unavailable(outcome.state, outcome.failure)
-                logger("workspace: stored workspace is unavailable (${outcome.failure})", null)
+            if (stored == null) {
+                _workspaceUiState.value = WorkspaceUiState.None
+                syncWorkspaceReferencesLocked(permissions)
+                return@withLock
             }
+            val grant =
+                if (permissions == null) {
+                    TreeGrant.UNAVAILABLE
+                } else {
+                    withContext(ioDispatcher) { permissions.check(stored.key) }
+                }
+            val outcome =
+                if (permissions == null || grant == TreeGrant.UNAVAILABLE) {
+                    WorkspaceRecoveryPolicy.decide(stored, grant ?: TreeGrant.UNAVAILABLE, null)
+                } else {
+                    val root: RootCheck =
+                        workspaceRootProbe?.let { withContext(ioDispatcher) { it.probe(stored.key) } }
+                            ?: RootCheck(displayName = stored.displayName)
+                    WorkspaceRecoveryPolicy.decide(stored, grant, root)
+                }
+            when (outcome) {
+                WorkspaceRestoreOutcome.None -> {
+                    _workspaceUiState.value = WorkspaceUiState.None
+                }
+
+                is WorkspaceRestoreOutcome.Active -> {
+                    if (outcome.state != stored) saveWorkspaceQuietly(store, outcome.state)
+                    workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
+                    _workspaceUiState.value = WorkspaceUiState.Active(outcome.state)
+                    logger(
+                        "workspace: restored ${outcome.state.key.treeUri} canWrite=${outcome.state.canWrite}",
+                        null,
+                    )
+                }
+
+                is WorkspaceRestoreOutcome.Unavailable -> {
+                    if (grant != TreeGrant.UNAVAILABLE) {
+                        workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
+                    }
+                    _workspaceUiState.value = WorkspaceUiState.Unavailable(outcome.state, outcome.failure)
+                    logger("workspace: stored workspace is unavailable (${outcome.failure})", null)
+                }
+            }
+            syncWorkspaceReferencesLocked(permissions)
         }
     }
 
@@ -833,21 +856,31 @@ class MainViewModel(
 
     /** Releases inactive tree grants that lost their last open tab reference. */
     private fun syncWorkspaceReferences() {
-        val permissions = treePermissions ?: return
-        val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
-        val release = workspaceGrantRefs.syncReferences(documents)
-        if (release.isEmpty()) return
-        viewModelScope.launch { releaseTreeGrants(permissions, release) }
+        if (workspaceStore == null && treePermissions == null) return
+        val permissions = treePermissions
+        viewModelScope.launch {
+            workspaceMutex.withLock { syncWorkspaceReferencesLocked(permissions) }
+        }
     }
 
-    private suspend fun releaseTreeGrants(
+    /** Reconciles references and releases expired old grants; caller holds [workspaceMutex]. */
+    private suspend fun syncWorkspaceReferencesLocked(permissions: TreePermissions?) {
+        val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
+        val release = workspaceGrantRefs.syncReferences(documents)
+        if (permissions == null || release.isEmpty()) return
+        releaseTreeGrantsLocked(permissions, release)
+    }
+
+    /** Releases [keys] that are still untracked; caller holds [workspaceMutex]. */
+    private suspend fun releaseTreeGrantsLocked(
         permissions: TreePermissions,
         keys: List<WorkspaceKey>,
     ) {
-        if (keys.isEmpty()) return
+        val release = keys.filter { !workspaceGrantRefs.isTracked(it) }
+        if (release.isEmpty()) return
         try {
             withContext(NonCancellable + ioDispatcher) {
-                keys.forEach { permissions.release(it) }
+                release.forEach { permissions.release(it) }
             }
         } catch (e: CancellationException) {
             throw e

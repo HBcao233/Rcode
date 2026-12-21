@@ -54,6 +54,16 @@ class DocumentGrantPolicyTest {
     }
 
     @Test
+    fun unverifiableTreeGrantIsReadableButNotWritable() {
+        val api = FakeGrantApi(listed = false)
+        val policy = DocumentGrantPolicy(api)
+
+        assertFalse(policy.canWriteFor(treeDoc, GrantSource.Tree(treeKey)))
+        assertTrue(policy.holdsReadGrant(treeDoc))
+        assertTrue(api.takes.isEmpty())
+    }
+
+    @Test
     fun readOnlyTreeGrantMakesTreeDocumentsReadOnly() {
         val api = FakeGrantApi(preloaded = listOf(HeldGrant(TREE, read = true, write = false)))
         val policy = DocumentGrantPolicy(api)

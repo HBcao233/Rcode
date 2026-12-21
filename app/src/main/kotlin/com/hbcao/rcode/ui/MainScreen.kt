@@ -133,6 +133,8 @@ fun MainScreen(
     onExit: () -> Unit = {},
     /** Opens the settings overlay; the editor stays composed underneath. */
     onOpenSettings: () -> Unit = {},
+    /** Overrides the folder picker for Compose tests; `null` uses the system tree picker. */
+    onPickWorkspace: (() -> Unit)? = null,
 ) {
     val documentState by viewModel.documentState.collectAsStateWithLifecycle()
     val openRequest by viewModel.openRequest.collectAsStateWithLifecycle()
@@ -191,6 +193,9 @@ fun MainScreen(
         rememberLauncherForActivityResult(OpenFolderWithTreeAccess()) { uri ->
             if (uri != null) viewModel.openWorkspace(WorkspaceKey(uri.toString()))
         }
+    val pickWorkspace: () -> Unit = {
+        if (onPickWorkspace != null) onPickWorkspace() else workspaceLauncher.launch(null)
+    }
     val failureMessage = openError?.let { openFailureText(it, context) }
     val saveMessage = saveOutcome?.let { saveOutcomeText(it) }
     val recoveryMessage = recoveryOutcome?.let { recoveryOutcomeText(it) }
@@ -387,7 +392,7 @@ fun MainScreen(
                             onSaveAs = viewModel::saveAsNewDocument,
                             openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
                             onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
-                            onOpenFolder = { workspaceLauncher.launch(null) },
+                            onOpenFolder = pickWorkspace,
                             // The same freeze as the strip; closing the active
                             // tab goes through the state machine unchanged.
                             closeEnabled = tabStripEnabled,
@@ -424,7 +429,7 @@ fun MainScreen(
                 }
                 WorkspaceBanner(
                     state = workspaceUiState,
-                    onReselect = { workspaceLauncher.launch(null) },
+                    onReselect = pickWorkspace,
                 )
             }
         },

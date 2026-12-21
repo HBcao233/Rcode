@@ -119,6 +119,34 @@ class WorkspaceGrantRefsTest {
     }
 
     @Test
+    fun restoredOldTabsAreAdoptedAndReleasedWhenTheirLastTabCloses() {
+        val refs = WorkspaceGrantRefs()
+        refs.addActive(t2, 2L)
+        val documents = listOf(doc(t1, "a"), doc(t2, "b"))
+
+        assertTrue(refs.syncReferences(documents).isEmpty())
+        assertTrue(refs.isTracked(t1))
+        assertEquals(1, refs.referenceCount(t1))
+
+        val released = refs.syncReferences(listOf(doc(t2, "b")))
+
+        assertEquals(listOf(t1), released)
+        assertFalse(refs.isTracked(t1))
+        assertTrue(refs.isTracked(t2))
+    }
+
+    @Test
+    fun switchToSeedsAnUntrackedReferencedOldTree() {
+        val refs = WorkspaceGrantRefs()
+        val released = refs.switchTo(t2, 2L, listOf(doc(t1, "a"), doc(t2, "b")))
+
+        assertTrue(released.isEmpty())
+        assertTrue(refs.isTracked(t1))
+        assertEquals(1, refs.referenceCount(t1))
+        assertEquals(1, refs.referenceCount(t2))
+    }
+
+    @Test
     fun switchingToTheActiveWorkspaceIsANoOpForGrants() {
         val refs = WorkspaceGrantRefs()
         refs.switchTo(t1, 1L, listOf(doc(t1, "1")))

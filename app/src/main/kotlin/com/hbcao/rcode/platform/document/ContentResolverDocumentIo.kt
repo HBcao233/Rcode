@@ -65,15 +65,17 @@ internal fun documentPath(
  * Production [DocumentIo] backed by [ContentResolver].
  *
  * Reads at most [sizeLimitBytes] into one `ByteArray` (on a single
- * `Vec<u8>` across the FFI, and caps it at 64 MiB), takes a persisted
- * read/write grant for the picked URI, and exposes the same URI as a
- * [SavableDocument] so can save in place.
+ * `Vec<u8>` across the FFI, and caps it at 64 MiB), resolves its write access from
+ * the grant source, and exposes the same URI as a [SavableDocument] so can save in
+ * place. A standalone document takes and releases its own persisted grant; a document
+ * inside a tree inherits the tree root's prefix grant and never takes or releases a
+ * per-document grant.
  *
  * The picker must request `FLAG_GRANT_READ_URI_PERMISSION or
  * FLAG_GRANT_WRITE_URI_PERMISSION` (see `MainScreen`); a provider that grants read
  * only still opens, with [ReadDocument.canWrite] `false`.
  *
- * the grant is taken **before** the bytes are read and verified in
+ * The single-document grant is taken **before** the bytes are read and verified in
  * `persistedUriPermissions` ([PersistedGrantPolicy]), so a provider that refuses a
  * persistent grant is reported instead of being mistaken for a read-only one. This class
  * never releases a grant on its own: the caller owns its lifetime ([release]) because only
