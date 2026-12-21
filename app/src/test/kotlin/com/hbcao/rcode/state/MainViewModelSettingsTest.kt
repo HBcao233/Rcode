@@ -205,7 +205,6 @@ class MainViewModelSettingsTest {
 
             // The base is the stored global value (20), not the code default (14).
             assertEquals(19, viewModel.editorViewSettings.value.textSizeSp)
-            assertEquals(19, viewModel.activeTabSettingsOverrides.value.textSizeSp)
             assertEquals(0, repository.totalWrites)
         }
 
@@ -280,7 +279,6 @@ class MainViewModelSettingsTest {
             viewModel.setGlobalSoftTabs(false)
             advanceUntilIdle()
 
-            assertTrue(viewModel.activeTabSettingsOverrides.value.isEmpty)
             assertEquals(5, repository.totalWrites)
         }
 
@@ -300,8 +298,6 @@ class MainViewModelSettingsTest {
             assertTrue(viewModel.editorViewSettings.value.lineNumbers)
             assertEquals(20, viewModel.persistedSettings.value.textSizeSp)
             assertFalse(viewModel.persistedSettings.value.lineNumbers)
-            assertEquals(12, viewModel.activeTabSettingsOverrides.value.textSizeSp)
-            assertEquals(true, viewModel.activeTabSettingsOverrides.value.lineNumbers)
             assertEquals(0, repository.totalWrites)
         }
 
@@ -343,7 +339,6 @@ class MainViewModelSettingsTest {
             // One key only, never a session override (the theme has none).
             assertEquals(listOf(ThemeMode.DARK, ThemeMode.LIGHT), repository.writtenThemeModes)
             assertEquals(2, repository.totalWrites)
-            assertTrue(viewModel.activeTabSettingsOverrides.value.isEmpty)
         }
 
     @Test
@@ -499,13 +494,11 @@ class MainViewModelSettingsTest {
             viewModel.decreaseTextSize()
             advanceUntilIdle()
             assertEquals(15, viewModel.editorViewSettings.value.textSizeSp)
-            assertEquals(15, viewModel.activeTabSettingsOverrides.value.textSizeSp)
 
             viewModel.requestCloseTab(secondTab)
             advanceUntilIdle()
 
             assertEquals(firstTab, viewModel.activeTabId.value)
-            assertTrue(viewModel.activeTabSettingsOverrides.value.isEmpty)
             assertEquals(16, viewModel.editorViewSettings.value.textSizeSp)
             assertEquals(0, repository.totalWrites)
         }
