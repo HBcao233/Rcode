@@ -233,11 +233,8 @@ I/O、Rust 负责匹配与搜索、树内文档继承前缀授权、只保留一
   - 真机手测（Q32 无设备）。
 - 测试结果：
   - `./gradlew :app:testDebugUnitTest :app:ktlintCheck
-    :app:assembleDebug --offline
-    -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2`
-    → BUILD SUCCESSFUL；JVM 606 个用例，0 失败。
+    :app:assembleDebug --offline` → BUILD SUCCESSFUL；
+    JVM 606 个用例，0 失败。
   - 基线（领取时）`./gradlew :app:testDebugUnitTest :app:ktlintCheck
     --offline` → BUILD SUCCESSFUL。
-  - 说明：本机 aapt2 需 `-Pandroid.aapt2FromMavenOverride=.../usr/bin/aapt2`
-    （x86_64 的 Maven aapt2 无法在 arm64 Termux 运行）。
 - 下一步建议：连接设备后 `connectedDebugAndroidTest`，通过后把 V6 勾选。

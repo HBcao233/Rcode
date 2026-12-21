@@ -262,16 +262,13 @@ T-0041 已落地 SAF 工作区选择、持久授权、状态持久化与引用�
     `rcode-ffi` 100 passed / 1 ignored；`rcode-workspace` 17 单测 +
     1 fixture + 1 oracle。
   - `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug
-    --offline -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2`
-    → BUILD SUCCESSFUL；JVM 642 个用例，0 失败。
-  - `./gradlew :app:compileDebugAndroidTestKotlin --offline
-    -Pandroid.aapt2FromMavenOverride=/data/data/com.termux/files/usr/bin/aapt2`
-    → BUILD SUCCESSFUL（仅编译，无设备执行）。
+    --offline` → BUILD SUCCESSFUL；JVM 642 个用例，0 失败。
+  - `./gradlew :app:compileDebugAndroidTestKotlin --offline` → BUILD SUCCESSFUL（仅编译，无设备执行）。
   - 基准（aarch64 Termux 主机，rustc 1.99.1，release，
     `cd core && cargo bench -p rcode-workspace --offline`）：
     `classify_100k_entries` median 218.65 ms
-    （[212.45, 225.05]）；`push_classify_pop_5x20k` median 94.348 ms
-    （[91.094, 99.236]）。真机 binder 首屏计未测（Q32）。
+    （\[212.45, 225.05]）；`push_classify_pop_5x20k` median 94.348 ms
+    （\[91.094, 99.236]）。真机 binder 首屏计未测（Q32）。
 - 依赖检查（`ignore = "0.4"`，锁定 0.4.25）：
   1. 许可证 `MIT OR Unlicense`，兼容项目。
   2. ripgrep 官方维护，近 12 个月有发布。
