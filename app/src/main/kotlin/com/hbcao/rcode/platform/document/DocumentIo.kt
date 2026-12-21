@@ -1,5 +1,7 @@
 package com.hbcao.rcode.platform.document
 
+import com.hbcao.rcode.platform.workspace.WorkspaceKey
+
 /**
  * Opaque identifier of a document the user picked; a SAF URI string in production.
  *
@@ -10,6 +12,24 @@ package com.hbcao.rcode.platform.document
 value class DocumentKey(
     val uri: String,
 )
+
+/**
+ * Where the persisted URI permission of a document comes from.
+ *
+ * [SingleFile] is the M1 model: the document URI itself carries a persisted grant that
+ * `open`/`adopt` take and `release` drops. [Tree] is a document inside a SAF directory
+ * tree: the root [treeUri] holds a prefix grant that covers every descendant, so a
+ * tree document never takes or releases a grant of its own.
+ */
+sealed interface GrantSource {
+    /** A single document picked by `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`. */
+    data object SingleFile : GrantSource
+
+    /** A document inside the SAF tree named by [treeUri]. */
+    data class Tree(
+        val treeUri: WorkspaceKey,
+    ) : GrantSource
+}
 
 /**
  * A document read from a SAF URI, ready to hand to `EditorSession.open`.
@@ -101,6 +121,21 @@ interface DocumentIo {
     suspend fun open(key: DocumentKey): ReadDocument
 
     /**
+     * Reads all bytes of [key] using an explicit permission [source].
+     *
+     * The default delegates to [open] so existing single-file implementations keep
+     * working. Production implementations override this to skip taking a per-document
+     * grant for [GrantSource.Tree] and to read `canWrite` from the tree grant instead.
+     *
+     * @throws DocumentReadException when the bytes cannot be read or the tree grant is gone.
+     */
+    @Throws(DocumentReadException::class)
+    suspend fun open(
+        key: DocumentKey,
+        source: GrantSource,
+    ): ReadDocument = open(key)
+
+    /**
      * Takes the persisted grant of a URI returned by `ACTION_CREATE_DOCUMENT` and
      * wraps it in a [WritableDocument] without reading its (empty) contents.
      *
@@ -108,6 +143,18 @@ interface DocumentIo {
      */
     @Throws(DocumentReadException::class)
     suspend fun adopt(key: DocumentKey): WritableDocument
+
+    /**
+     * Adopts [key] using an explicit permission [source] without reading its contents.
+     *
+     * @throws DocumentReadException when the provider cannot describe the document or
+     *   the tree grant is gone.
+     */
+    @Throws(DocumentReadException::class)
+    suspend fun adopt(
+        key: DocumentKey,
+        source: GrantSource,
+    ): WritableDocument = adopt(key)
 
     /**
      * Releases the persisted grant taken for [key]. A no-op when none is held, so

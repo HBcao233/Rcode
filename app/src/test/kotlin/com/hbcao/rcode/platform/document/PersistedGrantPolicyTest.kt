@@ -135,6 +135,16 @@ class PersistedGrantPolicyTest {
                 )
         }
 
+        override fun release(
+            uri: String,
+            flags: Int,
+        ) {
+            val entry = persisted.firstOrNull { it.uri == uri } ?: throw SecurityException("no grant")
+            val held = (if (entry.read) GRANT_READ else 0) or (if (entry.write) GRANT_WRITE else 0)
+            if (flags != held) throw SecurityException("wrong flags")
+            persisted.remove(entry)
+        }
+
         override fun held(): List<HeldGrant>? = if (listed) persisted.toList() else null
     }
 

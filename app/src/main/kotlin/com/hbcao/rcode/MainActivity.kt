@@ -30,11 +30,16 @@ import com.hbcao.rcode.bridge.UniffiEditorSession
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.AtomicDocumentSaver
 import com.hbcao.rcode.platform.document.ContentResolverDocumentIo
+import com.hbcao.rcode.platform.document.ResolverGrantApi
 import com.hbcao.rcode.platform.draft.FileDraftStore
 import com.hbcao.rcode.platform.session.FileSessionSnapshotStore
 import com.hbcao.rcode.platform.settings.DataStoreSettingsRepository
 import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.platform.settings.ThemeLaunchHint
+import com.hbcao.rcode.platform.workspace.ContentResolverWorkspaceRootProbe
+import com.hbcao.rcode.platform.workspace.DataStoreWorkspaceStore
+import com.hbcao.rcode.platform.workspace.TreePermissions
+import com.hbcao.rcode.platform.workspace.WorkspaceDataStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.ThemeMode
 import com.hbcao.rcode.state.session.EditorSessionFactory
@@ -179,6 +184,10 @@ class MainActivity : ComponentActivity() {
             // Read the global `tab_width` / `soft_tabs` baseline. The editor
             // never writes here
             settingsRepository = DataStoreSettingsRepository(SettingsDataStore.get(applicationContext, ::log), ::log),
+            // The current folder workspace lives in its own DataStore file.
+            workspaceStore = DataStoreWorkspaceStore(WorkspaceDataStore.get(applicationContext, ::log), ::log),
+            treePermissions = TreePermissions(ResolverGrantApi(contentResolver), ::log),
+            workspaceRootProbe = ContentResolverWorkspaceRootProbe(contentResolver, ::log),
             themeLaunchHint = themeLaunchHint,
             initialThemeMode = initialThemeMode,
             logger = ::log,

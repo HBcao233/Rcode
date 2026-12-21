@@ -58,6 +58,16 @@ internal interface UriGrantApi {
     )
 
     /**
+     * Releases [uri] with [flags]; the exact set must be one the platform lists.
+     *
+     * @throws SecurityException when the flag set is not held.
+     */
+    fun release(
+        uri: String,
+        flags: Int,
+    )
+
+    /**
      * Snapshot of the persisted grants, or `null` when the platform refuses to list them
      * (a ROM quirk must not turn a writable document into a read-only one).
      */

@@ -6,6 +6,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
+import com.hbcao.rcode.platform.workspace.treeKeyOf
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -78,26 +79,41 @@ internal fun documentPath(
  * never releases a grant on its own: the caller owns its lifetime ([release]) because only
  * it knows whether another tab still needs the same URI.
  */
-class ContentResolverDocumentIo(
+class ContentResolverDocumentIo internal constructor(
     private val resolver: ContentResolver,
-    private val sizeLimitBytes: Long = DEFAULT_SIZE_LIMIT_BYTES,
+    private val sizeLimitBytes: Long,
+    private val grants: UriGrantApi,
 ) : DocumentIo {
-    private val grants: UriGrantApi = ResolverGrantApi(resolver)
+    constructor(
+        resolver: ContentResolver,
+        sizeLimitBytes: Long = DEFAULT_SIZE_LIMIT_BYTES,
+    ) : this(resolver, sizeLimitBytes, ResolverGrantApi(resolver))
 
-    override suspend fun open(key: DocumentKey): ReadDocument {
+    private val grantPolicy =
+        DocumentGrantPolicy(grants) { message, error ->
+            if (error != null) Log.w(LOG_TAG, message, error) else Log.i(LOG_TAG, message)
+        }
+
+    override suspend fun open(key: DocumentKey): ReadDocument = open(key, sourceFor(key))
+
+    override suspend fun open(
+        key: DocumentKey,
+        source: GrantSource,
+    ): ReadDocument {
         val uri = Uri.parse(key.uri)
         // persist the picker's grant before reading, not after. The read is the
         // part that can fail (size limit, provider hiccup) and it must not be the reason
         // a grant the next process needs was never taken. A failed read leaves the grant
-        // to the caller, which knows whether a tab still holds the URI.
-        val grant = persistGrant(key)
+        // to the caller, which knows whether a tab still holds the URI. A tree document
+        // inherits its tree root's grant and never takes a per-document grant.
+        val canWrite = grantPolicy.canWriteFor(key, source)
         val bytes = readCapped(uri)
         return ReadDocument(
             key = key,
             displayName = displayName(uri),
             path = documentPath(uri),
             bytes = bytes,
-            canWrite = grant.canWrite,
+            canWrite = canWrite,
             savable = ContentResolverDocument(resolver, uri),
         )
     }
@@ -109,20 +125,26 @@ class ContentResolverDocumentIo(
      * keeps the save-as target usable after the process restarts. Providers that
      * refuse a persistent grant fall back to read-only exactly like [open] does.
      */
-    override suspend fun adopt(key: DocumentKey): WritableDocument {
+    override suspend fun adopt(key: DocumentKey): WritableDocument = adopt(key, sourceFor(key))
+
+    override suspend fun adopt(
+        key: DocumentKey,
+        source: GrantSource,
+    ): WritableDocument {
         val uri = Uri.parse(key.uri)
-        val grant = persistGrant(key)
+        val canWrite = grantPolicy.canWriteFor(key, source)
         return WritableDocument(
             key = key,
             displayName = displayName(uri),
             path = documentPath(uri),
-            canWrite = grant.canWrite,
+            canWrite = canWrite,
             savable = ContentResolverDocument(resolver, uri),
         )
     }
 
     /**
-     * Drops the persisted grant of [key]; a no-op when there is none.
+     * Drops the persisted grant of [key]; a no-op when there is none or when [key] is a
+     * document inside a tree (the tree grant belongs to the workspace, never to a child).
      *
      * The caller releases only when this was the last tab using the URI, so
      * this method never has to decide whether the grant is still needed. The flags come
@@ -130,11 +152,7 @@ class ContentResolverDocumentIo(
      * "read+write then read" chain, because releasing a flag set that is not held throws.
      */
     override suspend fun release(key: DocumentKey) {
-        val uri = Uri.parse(key.uri)
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return
-        for (flags in PersistedGrantPolicy.releaseFlags(grants.held(), key.uri)) {
-            if (releasePermission(uri, flags)) return
-        }
+        grantPolicy.release(key)
     }
 
     /**
@@ -142,15 +160,11 @@ class ContentResolverDocumentIo(
      * of grants that survived the process; a provider's answer for a revoked URI can be
      * an empty stream, which would look like an empty file.
      *
+     * Tree documents check their tree root's grant instead of a per-document grant.
      * `file://` URIs and a resolver that refuses the query report `true`: the check is a
      * best-effort shortcut before the real read, never a new failure source.
      */
-    override suspend fun holdsReadGrant(key: DocumentKey): Boolean {
-        val uri = Uri.parse(key.uri)
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return true
-        val held = grants.held() ?: return true
-        return held.any { it.uri == key.uri && it.read }
-    }
+    override suspend fun holdsReadGrant(key: DocumentKey): Boolean = grantPolicy.holdsReadGrant(key)
 
     private fun readCapped(uri: Uri): ByteArray {
         // Best effort: a provider that reports a size but streams no bytes is treated as
@@ -242,47 +256,7 @@ class ContentResolverDocumentIo(
             null
         }
 
-    /**
-     * Persists the picker's grant of [key] and records what survived.
-     *
-     * Only `content://` URIs can carry a persisted grant; a `file://` URI keeps working on
-     * the plain file permission and is never a candidate.
-     *
-     * These three outcomes are the whole diagnosis of "read-only, and why": only
-     * [PersistedGrant.READ_WRITE] and [PersistedGrant.READ_ONLY] are in
-     * `persistedUriPermissions`, so only they can be reopened from the session snapshot
-     * after the process dies or the device restarts.
-     */
-    private fun persistGrant(key: DocumentKey): PersistedGrant {
-        if (Uri.parse(key.uri).scheme != ContentResolver.SCHEME_CONTENT) return PersistedGrant.NONE
-        val grant = PersistedGrantPolicy.take(grants, key.uri)
-        logGrant(key, grant)
-        return grant
-    }
-
-    /** One log line per open, so "no persisted grant" is not mistaken for "read-only file". */
-    private fun logGrant(
-        key: DocumentKey,
-        grant: PersistedGrant,
-    ) {
-        when (grant) {
-            PersistedGrant.READ_WRITE -> Log.i(LOG_TAG, "persisted read/write grant for ${key.uri}")
-            PersistedGrant.READ_ONLY -> Log.i(LOG_TAG, "persisted read-only grant for ${key.uri}")
-            PersistedGrant.NONE -> Log.w(LOG_TAG, "no persisted grant for ${key.uri}")
-        }
-    }
-
-    private fun releasePermission(
-        uri: Uri,
-        flags: Int,
-    ): Boolean =
-        try {
-            resolver.releasePersistableUriPermission(uri, flags)
-            true
-        } catch (e: SecurityException) {
-            Log.i(LOG_TAG, "nothing to release for $uri", e)
-            false
-        }
+    private fun sourceFor(key: DocumentKey): GrantSource = treeKeyOf(key)?.let { GrantSource.Tree(it) } ?: GrantSource.SingleFile
 
     companion object {
         /** Hard read limit; larger documents are refused with [DocumentReadException.TooLarge]. */
@@ -293,7 +267,7 @@ class ContentResolverDocumentIo(
 }
 
 /** [UriGrantApi] over the real [ContentResolver]. */
-private class ResolverGrantApi(
+internal class ResolverGrantApi(
     private val resolver: ContentResolver,
 ) : UriGrantApi {
     override fun take(
@@ -301,6 +275,13 @@ private class ResolverGrantApi(
         flags: Int,
     ) {
         resolver.takePersistableUriPermission(Uri.parse(uri), flags)
+    }
+
+    override fun release(
+        uri: String,
+        flags: Int,
+    ) {
+        resolver.releasePersistableUriPermission(Uri.parse(uri), flags)
     }
 
     /**

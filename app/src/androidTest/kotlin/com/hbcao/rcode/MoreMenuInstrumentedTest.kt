@@ -31,6 +31,7 @@ import com.hbcao.rcode.ui.MORE_MENU_NEW_FILE_CONFIRM_TAG
 import com.hbcao.rcode.ui.MORE_MENU_NEW_FILE_DIALOG_TAG
 import com.hbcao.rcode.ui.MORE_MENU_NEW_FILE_INPUT_TAG
 import com.hbcao.rcode.ui.MORE_MENU_NEW_FILE_TAG
+import com.hbcao.rcode.ui.MORE_MENU_OPEN_FOLDER_TAG
 import com.hbcao.rcode.ui.MORE_MENU_OPEN_TAG
 import com.hbcao.rcode.ui.MORE_MENU_PROCESSES_TAG
 import com.hbcao.rcode.ui.MORE_MENU_RECENT_TAG
@@ -127,6 +128,7 @@ class MoreMenuInstrumentedTest {
             MORE_MENU_SAVE_TAG,
             MORE_MENU_SAVE_AS_TAG,
             MORE_MENU_OPEN_TAG,
+            MORE_MENU_OPEN_FOLDER_TAG,
             MORE_MENU_CLOSE_TAG,
             MORE_MENU_RECENT_TAG,
             MORE_MENU_FIND_FILE_TAG,

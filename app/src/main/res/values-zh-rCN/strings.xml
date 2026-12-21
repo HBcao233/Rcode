@@ -26,6 +26,13 @@
     <string name="action_bar_edit">编辑</string>
     <string name="editor_close_tab">关闭标签</string>
     <string name="editor_relink_pick">重新选择文件</string>
+    <string name="workspace_read_only">只读文件夹</string>
+    <string name="workspace_reselect">重新选择文件夹</string>
+    <string name="workspace_unavailable_permission">文件夹授权已失效，请重新选择。</string>
+    <string name="workspace_unavailable_not_found">文件夹不存在或已被移动。</string>
+    <string name="workspace_unavailable_unsupported">该提供方不支持浏览文件夹。</string>
+    <string name="workspace_unavailable_io">读取文件夹失败。</string>
+    <string name="workspace_unavailable_internal">选择文件夹时发生未知错误。</string>
     <string name="editor_core_error">核心错误：%1$s</string>
     <string name="editor_reading">正在打开…</string>
     <string name="editor_read_only_prefix">只读 \u00b7\u0020</string>
@@ -90,6 +97,7 @@
     <string name="menu_save">保存</string>
     <string name="menu_save_as">另存为</string>
     <string name="menu_open">打开文件</string>
+    <string name="menu_open_folder">打开文件夹</string>
     <string name="menu_close">关闭文件</string>
     <string name="menu_recent">最近打开</string>
     <string name="menu_find_file">查找文件</string>

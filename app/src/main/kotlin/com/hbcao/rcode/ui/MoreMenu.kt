@@ -35,6 +35,7 @@ import com.hbcao.rcode.icons.Code
 import com.hbcao.rcode.icons.ExitToApp
 import com.hbcao.rcode.icons.FileDownload
 import com.hbcao.rcode.icons.FileFilled
+import com.hbcao.rcode.icons.Folder
 import com.hbcao.rcode.icons.FolderOpen
 import com.hbcao.rcode.icons.Help
 import com.hbcao.rcode.icons.History
@@ -54,6 +55,8 @@ fun MoreMenuButton(
     onSaveAs: () -> Unit,
     openEnabled: Boolean,
     onOpenFile: () -> Unit,
+    /** Opens the SAF directory-tree picker for the single workspace folder. */
+    onOpenFolder: () -> Unit = {},
     closeEnabled: Boolean,
     onCloseFile: () -> Unit,
     onExit: () -> Unit,
@@ -146,6 +149,16 @@ fun MoreMenuButton(
             modifier = Modifier.testTag(MORE_MENU_OPEN_TAG),
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.menu_open_folder)) },
+            enabled = openEnabled,
+            onClick = {
+                showMenu = false
+                onOpenFolder()
+            },
+            trailingIcon = { Icon(Folder, contentDescription = null) },
+            modifier = Modifier.testTag(MORE_MENU_OPEN_FOLDER_TAG),
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.menu_close)) },
             enabled = closeEnabled,
             onClick = {
@@ -236,6 +249,7 @@ const val MORE_MENU_NEW_FILE_TAG: String = "more_menu_new_file"
 const val MORE_MENU_SAVE_TAG: String = "more_menu_save"
 const val MORE_MENU_SAVE_AS_TAG: String = "more_menu_save_as"
 const val MORE_MENU_OPEN_TAG: String = "more_menu_open"
+const val MORE_MENU_OPEN_FOLDER_TAG: String = "more_menu_open_folder"
 const val MORE_MENU_CLOSE_TAG: String = "more_menu_close"
 const val MORE_MENU_RECENT_TAG: String = "more_menu_recent"
 const val MORE_MENU_FIND_FILE_TAG: String = "more_menu_find_file"

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,6 +86,8 @@ import com.hbcao.rcode.icons.Save
 import com.hbcao.rcode.platform.CrashLog
 import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.document.toDocumentKey
+import com.hbcao.rcode.platform.workspace.WorkspaceFailure
+import com.hbcao.rcode.platform.workspace.WorkspaceKey
 import com.hbcao.rcode.state.CloseRequest
 import com.hbcao.rcode.state.CloseTabAction
 import com.hbcao.rcode.state.DocumentUiState
@@ -98,6 +101,7 @@ import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.state.UnavailableDocument
+import com.hbcao.rcode.state.WorkspaceUiState
 import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.ui.theme.LocalEditorColors
@@ -153,6 +157,8 @@ fun MainScreen(
     val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
     val closeRequest by viewModel.closeRequest.collectAsStateWithLifecycle()
     val memoryPressure by viewModel.memoryPressure.collectAsStateWithLifecycle()
+    val workspaceUiState by viewModel.workspaceUiState.collectAsStateWithLifecycle()
+    val workspaceFailure by viewModel.workspaceFailure.collectAsStateWithLifecycle()
     // The palette of the active theme; `EditorView.setColors` applies it.
     val editorColors = LocalEditorColors.current
     val context = LocalContext.current
@@ -180,6 +186,10 @@ fun MainScreen(
             } else {
                 viewModel.cancelRelink()
             }
+        }
+    val workspaceLauncher =
+        rememberLauncherForActivityResult(OpenFolderWithTreeAccess()) { uri ->
+            if (uri != null) viewModel.openWorkspace(WorkspaceKey(uri.toString()))
         }
     val failureMessage = openError?.let { openFailureText(it, context) }
     val saveMessage = saveOutcome?.let { saveOutcomeText(it) }
@@ -220,6 +230,13 @@ fun MainScreen(
         val message = failureMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         viewModel.dismissOpenError()
+    }
+
+    val workspaceMessage = workspaceFailure?.let { workspaceFailureText(it) }
+    LaunchedEffect(workspaceFailure) {
+        val message = workspaceMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.dismissWorkspaceFailure()
     }
 
     // The recovery result is one-shot as well; a rotation must not re-show it.
@@ -370,6 +387,7 @@ fun MainScreen(
                             onSaveAs = viewModel::saveAsNewDocument,
                             openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
                             onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
+                            onOpenFolder = { workspaceLauncher.launch(null) },
                             // The same freeze as the strip; closing the active
                             // tab goes through the state machine unchanged.
                             closeEnabled = tabStripEnabled,
@@ -404,6 +422,10 @@ fun MainScreen(
                         onCloseTab = { viewModel.requestCloseTab(unavailable.tabId) },
                     )
                 }
+                WorkspaceBanner(
+                    state = workspaceUiState,
+                    onReselect = { workspaceLauncher.launch(null) },
+                )
             }
         },
         bottomBar = {
@@ -605,6 +627,22 @@ private class OpenDocumentWithWriteAccess : ActivityResultContracts.OpenDocument
         // Without this the app can read the file but never save into it.
         val GRANT_FLAGS =
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    }
+}
+
+/** `OpenDocumentTree` that asks for persisted read/write prefix access to the tree. */
+private class OpenFolderWithTreeAccess : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(
+        context: Context,
+        input: Uri?,
+    ): Intent = super.createIntent(context, input).addFlags(TREE_GRANT_FLAGS)
+
+    private companion object {
+        val TREE_GRANT_FLAGS =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
     }
 }
 
@@ -923,6 +961,90 @@ private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
 /** Gap between the name field and its error text. */
 private val NEW_FILE_ERROR_GAP_DP = 4.dp
 
+/**
+ * Persistent status row of the current workspace folder.
+ *
+ * Before the file-tree UI lands this is the only place the workspace name, its
+ * read-only state, an unavailable grant/root and the reselect action are visible. It
+ * is pure Compose inside the top bar so it can never be drawn under the editor view.
+ */
+@Composable
+private fun WorkspaceBanner(
+    state: WorkspaceUiState,
+    onReselect: () -> Unit,
+) {
+    val workspace =
+        when (state) {
+            WorkspaceUiState.None -> return
+            is WorkspaceUiState.Active -> state.workspace
+            is WorkspaceUiState.Unavailable -> state.workspace
+        }
+    val unavailable = state as? WorkspaceUiState.Unavailable
+    val background =
+        if (unavailable != null) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    Surface(
+        color = background,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag(WORKSPACE_BANNER_TAG),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = workspace.displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val detail =
+                    when {
+                        unavailable != null -> workspaceFailureText(unavailable.failure)
+                        !workspace.canWrite -> stringResource(R.string.workspace_read_only)
+                        else -> null
+                    }
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                            if (unavailable != null) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            TextButton(
+                onClick = onReselect,
+                modifier = Modifier.testTag(WORKSPACE_RESELECT_TAG),
+            ) {
+                Text(stringResource(R.string.workspace_reselect))
+            }
+        }
+    }
+}
+
+@Composable
+private fun workspaceFailureText(failure: WorkspaceFailure): String =
+    when (failure) {
+        WorkspaceFailure.PermissionDenied -> stringResource(R.string.workspace_unavailable_permission)
+        WorkspaceFailure.RootNotFound -> stringResource(R.string.workspace_unavailable_not_found)
+        WorkspaceFailure.UnsupportedProvider -> stringResource(R.string.workspace_unavailable_unsupported)
+        WorkspaceFailure.Io -> stringResource(R.string.workspace_unavailable_io)
+        WorkspaceFailure.Internal -> stringResource(R.string.workspace_unavailable_internal)
+    }
+
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
 internal const val DIRTY_DOT_TAG = "dirty_dot"
 internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
@@ -949,6 +1071,10 @@ internal const val TABS_MEMORY_MANAGE_TAG = "tabs_memory_manage"
 
 /** The banner's "pick the file again" action (Compose UI tests). */
 internal const val UNAVAILABLE_RELINK_TAG = "unavailable_relink"
+
+/** Workspace status row and its reselect action (Compose UI tests). */
+internal const val WORKSPACE_BANNER_TAG: String = "workspace_banner"
+internal const val WORKSPACE_RESELECT_TAG: String = "workspace_reselect"
 
 /**
  * Save / Discard / Cancel dialog for a dirty tab.

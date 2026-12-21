@@ -4,6 +4,21 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added: open a folder workspace
+- **More options → Open folder** picks a SAF directory tree and stores it as the single
+  current workspace (independent `rcode_workspace` preferences, separate from settings
+  and the tab snapshot). The picker asks for persisted read/write prefix access; a
+  provider that grants read only becomes a read-only workspace, and a refused grant or
+  unlistable root shows an error instead of pretending to be writable.
+- The workspace status row shows the folder name, a read-only marker, or the reason the
+  workspace is unavailable, together with a **Choose folder again** action. A restored
+  workspace whose grant/root disappeared keeps its name, open tabs and drafts; it never
+  crashes or clears tabs.
+- Documents inside the tree inherit the tree root's grant and never take or release a
+  per-document grant. Switching folders keeps the old tree grant while tabs opened from
+  it remain open, releases it when the last such tab closes, and keeps at most four tree
+  grants (only unreferenced old ones are dropped; referenced grants are always kept).
+
 ### Fix: dark theme no longer flashes light on a cold start, and the snackbar follows it
 - Selecting **Dark** while the system is light used to show the light theme until the
   saved setting finished loading. The theme is now mirrored to a one-line startup hint

@@ -30,6 +30,13 @@
     <string name="action_cancel">Cancel</string>
     <string name="editor_close_tab">Close Tab</string>
     <string name="editor_relink_pick">Pick the file again</string>
+    <string name="workspace_read_only">Read-only folder</string>
+    <string name="workspace_reselect">Choose folder again</string>
+    <string name="workspace_unavailable_permission">Folder access was lost. Choose it again.</string>
+    <string name="workspace_unavailable_not_found">The folder no longer exists.</string>
+    <string name="workspace_unavailable_unsupported">This provider cannot list folders.</string>
+    <string name="workspace_unavailable_io">Listing the folder failed.</string>
+    <string name="workspace_unavailable_internal">Something went wrong while choosing the folder.</string>
     <string name="editor_open_failed_not_found">The file was moved or deleted.</string>
     <string name="editor_open_failed_permission">No permission to read this file. Pick it again.</string>
     <string name="editor_open_failed_too_large">The file is larger than %1$s, which this version cannot open.</string>
@@ -90,6 +97,7 @@
     <string name="menu_save">Save</string>
     <string name="menu_save_as">Save as\u2026</string>
     <string name="menu_open">Open file</string>
+    <string name="menu_open_folder">Open folder</string>
     <string name="menu_close">Close file</string>
     <string name="menu_recent">Recent files</string>
     <string name="menu_find_file">Find file</string>

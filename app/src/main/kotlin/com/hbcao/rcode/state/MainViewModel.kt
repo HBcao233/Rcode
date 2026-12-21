@@ -26,6 +26,18 @@ import com.hbcao.rcode.platform.session.SessionSnapshot
 import com.hbcao.rcode.platform.session.SessionSnapshotStore
 import com.hbcao.rcode.platform.session.SessionTab
 import com.hbcao.rcode.platform.settings.ThemeLaunchHint
+import com.hbcao.rcode.platform.workspace.RootCheck
+import com.hbcao.rcode.platform.workspace.TreeGrant
+import com.hbcao.rcode.platform.workspace.TreePermissions
+import com.hbcao.rcode.platform.workspace.WorkspaceFailure
+import com.hbcao.rcode.platform.workspace.WorkspaceGrantRefs
+import com.hbcao.rcode.platform.workspace.WorkspaceKey
+import com.hbcao.rcode.platform.workspace.WorkspaceRecoveryPolicy
+import com.hbcao.rcode.platform.workspace.WorkspaceRestoreOutcome
+import com.hbcao.rcode.platform.workspace.WorkspaceRootProbe
+import com.hbcao.rcode.platform.workspace.WorkspaceState
+import com.hbcao.rcode.platform.workspace.WorkspaceStore
+import com.hbcao.rcode.platform.workspace.grantSourceFor
 import com.hbcao.rcode.state.session.DocumentSession
 import com.hbcao.rcode.state.session.DocumentSessionHost
 import com.hbcao.rcode.state.session.EditorSessionFactory
@@ -47,6 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -97,6 +110,15 @@ class MainViewModel(
      * most JVM tests use.
      */
     private val settingsRepository: SettingsRepository? = null,
+    /**
+     * Independent DataStore for the single current workspace; `null` disables workspace
+     * persistence, as in most JVM tests.
+     */
+    private val workspaceStore: WorkspaceStore? = null,
+    /** Tree-root grant policy; `null` disables workspace selection. */
+    private val treePermissions: TreePermissions? = null,
+    /** One-shot root listing check; `null` disables workspace selection. */
+    private val workspaceRootProbe: WorkspaceRootProbe? = null,
     /**
      * Synchronous mirror of `theme_mode` for the first frame. `null` in most
      * JVM tests; the activity injects a file-backed hint so a dark setting does not
@@ -368,6 +390,20 @@ class MainViewModel(
     private val _closeRequest = MutableStateFlow<CloseRequest?>(null)
     val closeRequest: StateFlow<CloseRequest?> = _closeRequest.asStateFlow()
 
+    /** The current workspace and whether its tree grant/root is still usable. */
+    private val _workspaceUiState = MutableStateFlow<WorkspaceUiState>(WorkspaceUiState.None)
+    val workspaceUiState: StateFlow<WorkspaceUiState> = _workspaceUiState.asStateFlow()
+
+    /** One-shot failure of the last workspace selection; dismissed by the UI. */
+    private val _workspaceFailure = MutableStateFlow<WorkspaceFailure?>(null)
+    val workspaceFailure: StateFlow<WorkspaceFailure?> = _workspaceFailure.asStateFlow()
+
+    /** Retained old tree grants and the tabs still referencing them. */
+    private val workspaceGrantRefs = WorkspaceGrantRefs(logger = logger)
+
+    /** In-flight workspace selection; ignored requests while active. */
+    private var workspaceJob: Job? = null
+
     /** Distinguishes repeated close requests for the UI's one-shot dialog. */
     private var closeToken = 0L
 
@@ -422,6 +458,9 @@ class MainViewModel(
         // never waits for the draft I/O.
         if (draftStore != null || snapshotStore != null) {
             viewModelScope.launch { recoverSession() }
+        }
+        if (workspaceStore != null) {
+            viewModelScope.launch { restoreWorkspace() }
         }
     }
 
@@ -606,6 +645,219 @@ class MainViewModel(
         _openError.value = null
     }
 
+    // region workspace
+
+    /** Hides the one-shot [workspaceFailure]. */
+    fun dismissWorkspaceFailure() {
+        _workspaceFailure.value = null
+    }
+
+    /**
+     * Selects [key] as the single current workspace.
+     *
+     * The tree grant is persisted and verified first, then one root listing query
+     * confirms the provider can list the directory. Only after both succeed is the
+     * stored workspace replaced; a failed selection leaves the previous workspace and
+     * all open tabs untouched. Old tree grants stay alive while tabs reference them.
+     */
+    fun openWorkspace(key: WorkspaceKey) {
+        if (workspaceStore == null || treePermissions == null || workspaceRootProbe == null) {
+            logger("workspace: selection unavailable (no workspace dependencies)", null)
+            return
+        }
+        if (workspaceJob?.isActive == true) {
+            logger("workspace: ignored while another selection is running", null)
+            return
+        }
+        if (openJob?.isActive == true ||
+            loadJob?.isActive == true ||
+            relinkJob?.isActive == true ||
+            saveJob?.isActive == true ||
+            _saveRequest.value != null ||
+            _closeRequest.value != null ||
+            pendingCloseTabId != null
+        ) {
+            logger("workspace: ignored while another document operation is running", null)
+            return
+        }
+        _workspaceFailure.value = null
+        workspaceJob =
+            viewModelScope.launch {
+                try {
+                    runOpenWorkspace(key)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger("workspace: unexpected failure selecting ${key.treeUri}", e)
+                    publishWorkspaceFailure(WorkspaceFailure.Internal)
+                } finally {
+                    workspaceJob = null
+                }
+            }
+    }
+
+    private suspend fun runOpenWorkspace(key: WorkspaceKey) {
+        val store = workspaceStore ?: return
+        val permissions = treePermissions ?: return
+        val probe = workspaceRootProbe ?: return
+        val addedAt = System.currentTimeMillis()
+        val grant = withContext(ioDispatcher) { permissions.take(key) }
+        if (grant == TreeGrant.UNAVAILABLE) {
+            publishWorkspaceFailure(WorkspaceFailure.PermissionDenied)
+            return
+        }
+        val root = withContext(ioDispatcher) { probe.probe(key) }
+        if (!root.ok) {
+            releaseTemporaryTreeGrant(key, permissions)
+            publishWorkspaceFailure(root.failure ?: WorkspaceFailure.Io)
+            return
+        }
+        val state =
+            WorkspaceState(
+                key = key,
+                displayName = root.displayName.ifBlank { key.treeUri },
+                canWrite = grant.canWrite,
+                addedAtMillis = addedAt,
+            )
+        val saved =
+            try {
+                withContext(ioDispatcher) { store.save(state) }
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("workspace: saving ${key.treeUri} failed", e)
+                false
+            }
+        if (!saved) {
+            releaseTemporaryTreeGrant(key, permissions)
+            publishWorkspaceFailure(WorkspaceFailure.Internal)
+            return
+        }
+        val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
+        val release = workspaceGrantRefs.switchTo(key, addedAt, documents)
+        _workspaceUiState.value = WorkspaceUiState.Active(state)
+        releaseTreeGrants(permissions, release)
+        logger("workspace: opened ${key.treeUri} name=${state.displayName} canWrite=${state.canWrite}", null)
+    }
+
+    private suspend fun restoreWorkspace() {
+        val store = workspaceStore ?: return
+        val stored =
+            try {
+                withContext(ioDispatcher) { store.state.first() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("workspace: reading stored workspace failed", e)
+                null
+            }
+        if (stored == null) {
+            _workspaceUiState.value = WorkspaceUiState.None
+            return
+        }
+        val permissions = treePermissions
+        val grant =
+            if (permissions == null) {
+                TreeGrant.UNAVAILABLE
+            } else {
+                withContext(ioDispatcher) { permissions.check(stored.key) }
+            }
+        val outcome =
+            if (permissions == null || grant == TreeGrant.UNAVAILABLE) {
+                WorkspaceRecoveryPolicy.decide(stored, grant ?: TreeGrant.UNAVAILABLE, null)
+            } else {
+                val root: RootCheck =
+                    workspaceRootProbe?.let { withContext(ioDispatcher) { it.probe(stored.key) } }
+                        ?: RootCheck(displayName = stored.displayName)
+                WorkspaceRecoveryPolicy.decide(stored, grant, root)
+            }
+        when (outcome) {
+            WorkspaceRestoreOutcome.None -> {
+                _workspaceUiState.value = WorkspaceUiState.None
+            }
+
+            is WorkspaceRestoreOutcome.Active -> {
+                if (outcome.state != stored) saveWorkspaceQuietly(store, outcome.state)
+                workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
+                _workspaceUiState.value = WorkspaceUiState.Active(outcome.state)
+                syncWorkspaceReferences()
+                logger(
+                    "workspace: restored ${outcome.state.key.treeUri} canWrite=${outcome.state.canWrite}",
+                    null,
+                )
+            }
+
+            is WorkspaceRestoreOutcome.Unavailable -> {
+                if (grant != TreeGrant.UNAVAILABLE) {
+                    workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
+                    syncWorkspaceReferences()
+                }
+                _workspaceUiState.value = WorkspaceUiState.Unavailable(outcome.state, outcome.failure)
+                logger("workspace: stored workspace is unavailable (${outcome.failure})", null)
+            }
+        }
+    }
+
+    private suspend fun saveWorkspaceQuietly(
+        store: WorkspaceStore,
+        state: WorkspaceState,
+    ) {
+        try {
+            withContext(ioDispatcher) { store.save(state) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("workspace: updating stored access level failed", e)
+        }
+    }
+
+    private suspend fun releaseTemporaryTreeGrant(
+        key: WorkspaceKey,
+        permissions: TreePermissions,
+    ) {
+        if (workspaceGrantRefs.isTracked(key)) return
+        try {
+            withContext(NonCancellable + ioDispatcher) { permissions.release(key) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("workspace: releasing failed selection grant ${key.treeUri} failed", e)
+        }
+    }
+
+    private fun publishWorkspaceFailure(failure: WorkspaceFailure) {
+        _workspaceFailure.value = failure
+        logger("workspace selection failed: $failure", null)
+    }
+
+    /** Releases inactive tree grants that lost their last open tab reference. */
+    private fun syncWorkspaceReferences() {
+        val permissions = treePermissions ?: return
+        val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
+        val release = workspaceGrantRefs.syncReferences(documents)
+        if (release.isEmpty()) return
+        viewModelScope.launch { releaseTreeGrants(permissions, release) }
+    }
+
+    private suspend fun releaseTreeGrants(
+        permissions: TreePermissions,
+        keys: List<WorkspaceKey>,
+    ) {
+        if (keys.isEmpty()) return
+        try {
+            withContext(NonCancellable + ioDispatcher) {
+                keys.forEach { permissions.release(it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("workspace: releasing tree grants failed", e)
+        }
+    }
+
+    // endregion
+
     // region relink
 
     /**
@@ -752,6 +1004,7 @@ class MainViewModel(
         }
         // The unusable grant goes away last: only now is the tab on the new file.
         if (previousKey != null && previousKey != key) releaseTabDocument(previousKey)
+        syncWorkspaceReferences()
         historyBudget.checkSoon()
         memoryPressureController.check()
         scheduleSnapshot()
@@ -1194,6 +1447,7 @@ class MainViewModel(
             // The session is owned by the tab now; every failure path below is past.
             created = null
             documentHost.retainDocument(key)
+            syncWorkspaceReferences()
             attachDraftAutosave(tab)
             bindActiveTabToView()
             publishActive()
@@ -1573,6 +1827,7 @@ class MainViewModel(
             }
             if (documentKey != null) releaseTabDocument(documentKey)
         }
+        syncWorkspaceReferences()
         historyBudget.checkSoon()
         memoryPressureController.check()
         scheduleSnapshot()
@@ -1661,7 +1916,7 @@ class MainViewModel(
      */
     private suspend fun readDocument(key: DocumentKey): ReadDocument =
         try {
-            withContext(ioDispatcher) { documentIo.open(key) }
+            withContext(ioDispatcher) { documentIo.open(key, grantSourceFor(key)) }
         } catch (e: Exception) {
             releaseUnheldDocument(key)
             throw e
@@ -1802,6 +2057,7 @@ class MainViewModel(
             _recoveryOutcome.value = RecoveryOutcome.Failed(DraftRecoveryFailure.Internal)
         } finally {
             documentHost.allSessions().forEach { it.draftAutosave?.resume() }
+            syncWorkspaceReferences()
         }
     }
 
@@ -2125,7 +2381,7 @@ class MainViewModel(
     private suspend fun adoptDraftDocument(documentKey: DocumentKey?): WritableDocument? {
         if (documentKey == null) return null
         return try {
-            withContext(ioDispatcher) { documentIo.adopt(documentKey) }
+            withContext(ioDispatcher) { documentIo.adopt(documentKey, grantSourceFor(documentKey)) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2193,6 +2449,7 @@ class MainViewModel(
             format = opened.format,
         )
         if (documentKey != null) documentHost.retainDocument(documentKey)
+        syncWorkspaceReferences()
 
         bindActiveTabToView()
         publishActive()
@@ -2380,7 +2637,7 @@ class MainViewModel(
 
     private suspend fun adoptTarget(key: DocumentKey): SaveTarget? =
         try {
-            SaveTarget.of(withContext(ioDispatcher) { documentIo.adopt(key) })
+            SaveTarget.of(withContext(ioDispatcher) { documentIo.adopt(key, grantSourceFor(key)) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2458,6 +2715,7 @@ class MainViewModel(
         if (previousKey != null && previousKey != adopted.key) {
             releaseTabDocument(previousKey)
         }
+        syncWorkspaceReferences()
     }
 
     /**
