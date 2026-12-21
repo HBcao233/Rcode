@@ -3,7 +3,7 @@
 - **ID**：T-0042
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4.1-flash-1214
 - **分支**：`feat/m2-t42-workspace-enumeration`
 - **依赖**：T-0041（Reviewed）、ADR-0006（Accepted）、Q21、Q22、Q23
