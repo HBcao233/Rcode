@@ -772,7 +772,60 @@ class FileTreeControllerTest {
         }
 
     @Test
-    fun `collapsing root hides rows, clears expansion and reloads on expand`() =
+    fun `collapsing and expanding a folder restores previously expanded subfolders`() =
+        runTest {
+            val src =
+                FakeSource(
+                    DirectoryListResult.Success(
+                        directory("", entry("src", "doc-src", TreeEntryKind.DIRECTORY)),
+                    ),
+                )
+            src.childResults["src"] =
+                DirectoryListResult.Success(
+                    directory("src", entry("sub", "doc-sub", TreeEntryKind.DIRECTORY)),
+                )
+            src.childResults["src/sub"] =
+                DirectoryListResult.Success(
+                    directory("src/sub", entry("inside.txt", "doc-in", TreeEntryKind.FILE)),
+                )
+            val controller = controller(src)
+            activate(controller)
+            controller.onDrawerOpened()
+            advanceUntilIdle()
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+            controller.toggleDirectory("src/sub")
+            advanceUntilIdle()
+            assertTrue(
+                controller.state.value.rows
+                    .any { it.name == "inside.txt" },
+            )
+
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+            assertFalse(
+                controller.state.value.rows
+                    .any { it.name == "sub" },
+            )
+
+            src.childResults["src/sub"] =
+                DirectoryListResult.Success(
+                    directory("src/sub", entry("fresh.txt", "doc-fresh", TreeEntryKind.FILE)),
+                )
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+
+            assertEquals(setOf("src", "src/sub"), controller.state.value.expandedPaths)
+            val rows = controller.state.value.rows
+            assertTrue(rows.any { it.name == "sub" && it.expanded })
+            assertTrue(rows.any { it.name == "fresh.txt" })
+            assertFalse(rows.any { it.name == "inside.txt" })
+            assertEquals(2, src.calls.count { it == "src" })
+            assertEquals(2, src.calls.count { it == "src/sub" })
+        }
+
+    @Test
+    fun `collapsing root hides rows and restores expanded subfolders on expand`() =
         runTest {
             val store = FakeStore()
             val src =
@@ -828,11 +881,12 @@ class FileTreeControllerTest {
 
             assertTrue(controller.state.value.rootExpanded)
             assertEquals(
-                listOf("src", "fresh.txt"),
+                listOf("src", "b.kt", "fresh.txt"),
                 controller.state.value.rows
                     .map { it.name },
             )
-            assertEquals(listOf("root", "src", "root"), src.calls)
+            assertEquals(setOf("src"), controller.state.value.expandedPaths)
+            assertEquals(listOf("root", "src", "root", "src"), src.calls)
         }
 
     @Test

@@ -62,6 +62,7 @@ internal class FileTreeController(
     private var session: WorkspaceTreeSource? = null
     private val directories = LinkedHashMap<String, LoadedDirectory>()
     private val expandedPaths = LinkedHashSet<String>()
+    private val rememberedExpandedPaths = mutableMapOf<String, Set<String>>()
     private val loadingPaths = mutableSetOf<String>()
     private val errors = mutableMapOf<String, TreeError>()
     private val jobs = mutableMapOf<String, Job>()
@@ -129,6 +130,10 @@ internal class FileTreeController(
         }
 
         expandedPaths.add(relativePath)
+        val restored = rememberedExpandedPaths.remove(relativePath)
+        if (restored != null && restored.isNotEmpty()) {
+            expandedPaths.addAll(restored)
+        }
         errors.remove(relativePath)
         schedulePersistExpanded()
         if (relativePath in loadingPaths) {
@@ -295,11 +300,13 @@ internal class FileTreeController(
         val key = workspaceKey ?: return
         if (rootExpanded) {
             rootExpanded = false
+            rememberedExpandedPaths[ROOT_PATH] = expandedPaths.toSet()
             if (expandedPaths.isNotEmpty()) {
                 expandedPaths.clear()
                 schedulePersistExpanded()
             }
             cancelListingJobs()
+            directories.clear()
             loadingPaths.clear()
             errors.clear()
             loadTokens.clear()
@@ -311,6 +318,11 @@ internal class FileTreeController(
 
         rootExpanded = true
         rootError = null
+        val restored = rememberedExpandedPaths.remove(ROOT_PATH)
+        if (restored != null && restored.isNotEmpty()) {
+            expandedPaths.addAll(restored)
+            schedulePersistExpanded()
+        }
         if (session == null) {
             session = createSession(key)
             if (session == null) {
@@ -368,6 +380,7 @@ internal class FileTreeController(
         rootExpanded = true
         clipboard = null
         operationInProgress = false
+        rememberedExpandedPaths.clear()
     }
 
     private fun bindWorkspace(key: WorkspaceKey) {
@@ -381,6 +394,7 @@ internal class FileTreeController(
         clipboard = null
         operationInProgress = false
         expandedPaths.clear()
+        rememberedExpandedPaths.clear()
         publish()
         val wsGen = workspaceGeneration
         activationJob =
@@ -451,6 +465,7 @@ internal class FileTreeController(
         rootExpanded = true
         clipboard = null
         operationInProgress = false
+        rememberedExpandedPaths.clear()
     }
 
     private fun cancelRootLoad() {
@@ -571,6 +586,11 @@ internal class FileTreeController(
                     }
                 }
                 publish()
+                if (result is DirectoryListResult.Success &&
+                    expandedPaths.any { it.startsWith("$relativePath/") }
+                ) {
+                    startRestoreExpanded(currentSession)
+                }
             }
         jobs[relativePath] = job
     }
@@ -649,11 +669,21 @@ internal class FileTreeController(
         val prefix = "$relativePath/"
         val removed =
             expandedPaths.filter { it == relativePath || it.startsWith(prefix) }.toSet()
+        rememberedExpandedPaths[relativePath] = (removed - relativePath).toSet()
         if (removed.isNotEmpty()) {
             expandedPaths.removeAll(removed)
             schedulePersistExpanded()
         }
         for (path in removed) {
+            loadingPaths.remove(path)
+            errors.remove(path)
+            loadTokens.remove(path)
+            jobs.remove(path)?.cancel()
+        }
+        val cached =
+            directories.keys.filter { it == relativePath || it.startsWith(prefix) }.toList()
+        for (path in cached) {
+            directories.remove(path)
             loadingPaths.remove(path)
             errors.remove(path)
             loadTokens.remove(path)
@@ -735,6 +765,21 @@ internal class FileTreeController(
 
     private fun pruneSubtree(relativePath: String) {
         val prefix = "$relativePath/"
+        rememberedExpandedPaths.keys
+            .filter { it == relativePath || it.startsWith(prefix) }
+            .forEach { rememberedExpandedPaths.remove(it) }
+        for (key in rememberedExpandedPaths.keys.toList()) {
+            val remaining =
+                rememberedExpandedPaths[key]
+                    .orEmpty()
+                    .filterNot { it == relativePath || it.startsWith(prefix) }
+                    .toSet()
+            if (remaining.isEmpty()) {
+                rememberedExpandedPaths.remove(key)
+            } else {
+                rememberedExpandedPaths[key] = remaining
+            }
+        }
         val expiredPaths =
             directories.keys.filter { it == relativePath || it.startsWith(prefix) }.toList()
         for (path in expiredPaths) {
