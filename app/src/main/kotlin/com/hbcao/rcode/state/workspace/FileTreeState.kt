@@ -75,7 +75,7 @@ data class FileTreeState(
     val rootLoaded: Boolean = false,
     val rootLoading: Boolean = false,
     val rootError: TreeError? = null,
-    val rootExpanded: Boolean = false,
+    val rootExpanded: Boolean = true,
     val rows: List<FileTreeRow> = emptyList(),
     val activeDocumentUri: String? = null,
 )

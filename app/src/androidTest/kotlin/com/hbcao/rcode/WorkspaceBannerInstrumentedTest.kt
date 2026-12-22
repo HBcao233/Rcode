@@ -23,11 +23,11 @@ import com.hbcao.rcode.platform.workspace.WorkspaceState
 import com.hbcao.rcode.platform.workspace.WorkspaceStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.ui.MainScreen
-import com.hbcao.rcode.ui.WORKSPACE_DRAWER_FAILURE_TAG
 import com.hbcao.rcode.ui.WORKSPACE_DRAWER_OPEN_TAG
-import com.hbcao.rcode.ui.WORKSPACE_DRAWER_TAG
-import com.hbcao.rcode.ui.WORKSPACE_DRAWER_TITLE_TAG
-import com.hbcao.rcode.ui.WORKSPACE_RESELECT_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_FAILURE_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_TITLE_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_RESELECT_TAG
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After

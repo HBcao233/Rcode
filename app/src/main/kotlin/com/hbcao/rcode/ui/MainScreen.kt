@@ -108,6 +108,7 @@ import com.hbcao.rcode.state.SaveFailure
 import com.hbcao.rcode.state.SaveOutcome
 import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.state.UnavailableDocument
+import com.hbcao.rcode.state.WorkspaceUiState
 import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.ui.sidebar.SidebarDrawer
@@ -298,9 +299,17 @@ fun MainScreen(
     }
 
     // Workspace prompts live in the drawer only; a stale selection failure is dropped
-    // when the drawer closes so it is not shown again on the next open.
-    LaunchedEffect(drawerOpen) {
-        if (!drawerOpen) viewModel.dismissWorkspaceFailure()
+    // when the drawer closes so it is not shown again on the next open. An active
+    // workspace that appears while the drawer is already open still lists its root.
+    LaunchedEffect(drawerOpen, workspaceUiState) {
+        if (!drawerOpen) {
+            viewModel.dismissWorkspaceFailure()
+        } else {
+            val active = workspaceUiState as? WorkspaceUiState.Active
+            if (active != null && active.failure == null) {
+                viewModel.onFileTreeDrawerOpened()
+            }
+        }
     }
     BackHandler(enabled = drawerOpen) {
         drawerOpen = false

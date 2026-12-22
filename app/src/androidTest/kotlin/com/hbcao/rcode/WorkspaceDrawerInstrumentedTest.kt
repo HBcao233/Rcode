@@ -38,15 +38,16 @@ import com.hbcao.rcode.platform.workspace.WorkspaceStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.workspace.WorkspaceTreeSource
 import com.hbcao.rcode.ui.MainScreen
-import com.hbcao.rcode.ui.WORKSPACE_DRAWER_LIST_TAG
 import com.hbcao.rcode.ui.WORKSPACE_DRAWER_OPEN_TAG
-import com.hbcao.rcode.ui.WORKSPACE_DRAWER_TITLE_TAG
-import com.hbcao.rcode.ui.WORKSPACE_HIDE_IGNORED_TAG
-import com.hbcao.rcode.ui.WORKSPACE_OPEN_FOLDER_TAG
-import com.hbcao.rcode.ui.WORKSPACE_READ_ONLY_TAG
-import com.hbcao.rcode.ui.workspaceTreeErrorTag
-import com.hbcao.rcode.ui.workspaceTreeRetryTag
-import com.hbcao.rcode.ui.workspaceTreeRowTag
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_LIST_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_REFRESH_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_TITLE_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_HIDE_IGNORED_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_OPEN_FOLDER_TAG
+import com.hbcao.rcode.ui.sidebar.WORKSPACE_READ_ONLY_TAG
+import com.hbcao.rcode.ui.sidebar.workspaceTreeErrorTag
+import com.hbcao.rcode.ui.sidebar.workspaceTreeRetryTag
+import com.hbcao.rcode.ui.sidebar.workspaceTreeRowTag
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -280,7 +281,7 @@ class WorkspaceDrawerInstrumentedTest {
             DirectoryListResult.Success(
                 directory("", entry("new.txt", "doc-new", TreeEntryKind.FILE)),
             )
-        composeRule.onNodeWithTag(com.hbcao.rcode.ui.WORKSPACE_DRAWER_REFRESH_TAG).performClick()
+        composeRule.onNodeWithTag(WORKSPACE_DRAWER_REFRESH_TAG).performClick()
         composeRule.waitUntil(TIMEOUT_MILLIS) {
             composeRule
                 .onAllNodesWithTag(workspaceTreeRowTag("new.txt"))
@@ -288,6 +289,47 @@ class WorkspaceDrawerInstrumentedTest {
                 .isNotEmpty()
         }
         assertEquals(0, composeRule.onAllNodesWithTag(workspaceTreeRowTag("old.txt")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun openingWorkspaceWhileDrawerIsOpenLoadsRootRows() {
+        val emptyStore = DrawerWorkspaceStore(null)
+        val emptyViewModel =
+            MainViewModel(
+                bridge = UniffiCoreBridge(),
+                sessionFactory = instrumentedSessionFactory(session),
+                documentIo = DrawerDocumentIo,
+                documentSaver = DrawerDocumentSaver,
+                memoryPressureThresholdBytes = Long.MAX_VALUE / 4,
+                memoryPressureResetBytes = 0L,
+                workspaceStore = emptyStore,
+                treePermissions = TreePermissions(DrawerGrantApi(readOnly = false)),
+                workspaceRootProbe = DrawerRootProbe,
+                workspaceTreeSessionFactory = { source },
+                workspaceDocumentKeyBuilder = { key, id -> DocumentKey("${key.treeUri}/document/$id") },
+            )
+        composeRule.setContent {
+            MaterialTheme {
+                Surface {
+                    MainScreen(emptyViewModel, onPickWorkspace = { emptyViewModel.openWorkspace(TREE) })
+                }
+            }
+        }
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(WORKSPACE_DRAWER_OPEN_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(WORKSPACE_DRAWER_OPEN_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(WORKSPACE_OPEN_FOLDER_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(WORKSPACE_OPEN_FOLDER_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(workspaceTreeRowTag("src"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeRowTag("src")).assertExists()
     }
 
     @Test
@@ -415,7 +457,7 @@ private class DrawerSource(
 }
 
 private class DrawerWorkspaceStore(
-    state: WorkspaceState,
+    state: WorkspaceState?,
 ) : WorkspaceStore {
     private val flow = MutableStateFlow<WorkspaceState?>(state)
     private var expanded: Set<String> = emptySet()

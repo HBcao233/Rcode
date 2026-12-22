@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.hbcao.rcode.ui.sidebar.WorkspaceTab
 import kotlin.math.roundToInt
 
-private const val WORKSPACE_TAB_TAG: String = "workspace_drawer"
+internal const val WORKSPACE_DRAWER_TAG: String = "workspace_drawer"
 
 @Composable
 fun SidebarDrawer(
@@ -96,7 +96,7 @@ fun SidebarDrawer(
                     .fillMaxWidth(drawerWidthFraction)
                     // lambda 版本 offset：只在 layout 阶段读 Animatable.value，不触发重组
                     .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                    .testTag(WORKSPACE_TAB_TAG),
+                    .testTag(WORKSPACE_DRAWER_TAG),
         ) {
             drawerContent()
         }
