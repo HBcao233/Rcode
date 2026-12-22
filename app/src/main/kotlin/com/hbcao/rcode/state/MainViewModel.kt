@@ -685,7 +685,6 @@ class MainViewModel(
 
     /** Lists the workspace root the first time the file-tree drawer opens. */
     fun onFileTreeDrawerOpened() {
-        fileTreeController.refresh()
         fileTreeController.onDrawerOpened()
     }
 
