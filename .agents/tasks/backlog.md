@@ -117,8 +117,9 @@ M1 欠账（并行，先跑基线）
   - 范围：抽屉文件树、展开折叠、懒加载、忽略项灰显/开关、当前文件高亮与打开标签联动；不含文件操作（T-0063）。
 
 - [ ] **T-0063 文件树 新建/重命名/删除/剪切/粘贴**（依赖 T-0043）
-  - 任务单：`T-0063-file-tree-file-operations.md` - Ready
+  - 任务单：`T-0063-file-tree-file-operations.md` - In Progress
   - 分支：`feat/m2-t63-file-tree-file-operations`
+  - 负责人：deepseek-v4.1-flash-1214
   - 范围：文件树长按菜单的新建/重命名/删除/复制/剪切/粘贴与
     关闭文件夹，含 SAF 降级与打开标签联动。
 
