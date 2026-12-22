@@ -33,7 +33,6 @@
     <string name="workspace_read_only">Read-only folder</string>
     <string name="workspace_reselect">Choose folder again</string>
     <string name="workspace_drawer_open">Open folder tree</string>
-    <string name="workspace_drawer_no_workspace">No folder is open.</string>
     <string name="workspace_refresh">Refresh</string>
     <string name="workspace_cancel_refresh">Cancel</string>
     <string name="workspace_hide_ignored">Hide ignored</string>

@@ -495,7 +495,6 @@ fun MainScreen(
                         listState = fileTreeListState,
                         onOpenFolder = pickWorkspace,
                         onReselect = pickWorkspace,
-                        onToggleRoot = viewModel::toggleFileTreeRoot,
                         onRefresh = viewModel::refreshFileTree,
                         onCancelRefresh = viewModel::cancelFileTreeRefresh,
                         onHideIgnoredChange = viewModel::setHideIgnoredFiles,

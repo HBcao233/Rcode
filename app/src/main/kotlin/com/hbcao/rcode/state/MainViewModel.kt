@@ -716,10 +716,6 @@ class MainViewModel(
         fileTreeController.onDrawerOpened()
     }
 
-    fun toggleFileTreeRoot() {
-        fileTreeController.toggleRoot()
-    }
-
     /** Expands or collapses the tree directory at [relativePath]. */
     fun toggleFileTreeDirectory(relativePath: String) {
         fileTreeController.toggleDirectory(relativePath)

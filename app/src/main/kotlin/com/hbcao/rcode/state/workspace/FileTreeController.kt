@@ -115,7 +115,10 @@ internal class FileTreeController(
 
     /** Expands or collapses the directory at [relativePath]. */
     fun toggleDirectory(relativePath: String) {
-        if (relativePath.isEmpty() || workspaceKey == null) return
+        if (relativePath == ROOT_PATH) {
+            return toggleRoot()
+        }
+        if (workspaceKey == null) return
 
         val parentPath = parentRelativePath(relativePath)
         val parent = directories[parentPath]?.directory ?: return

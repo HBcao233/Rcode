@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -85,7 +86,6 @@ internal fun WorkspaceTab(
     listState: LazyListState,
     onOpenFolder: () -> Unit,
     onReselect: () -> Unit,
-    onToggleRoot: () -> Unit,
     onRefresh: () -> Unit,
     onCancelRefresh: () -> Unit,
     onHideIgnoredChange: (Boolean) -> Unit,
@@ -118,7 +118,6 @@ internal fun WorkspaceTab(
                 operationNotice = operationNotice,
                 listState = listState,
                 onReselect = onReselect,
-                onToggleRoot = onToggleRoot,
                 onRefresh = onRefresh,
                 onCancelRefresh = onCancelRefresh,
                 onHideIgnoredChange = onHideIgnoredChange,
@@ -148,12 +147,9 @@ private fun NoWorkspaceDrawerContent(
             Modifier
                 .fillMaxSize()
                 .padding(16.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = stringResource(R.string.workspace_drawer_no_workspace),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
         if (failure != null) {
             Text(
                 text = workspaceFailureText(failure),
@@ -201,7 +197,6 @@ private fun ActiveWorkspaceDrawerContent(
     operationNotice: FileOperationNotice?,
     listState: LazyListState,
     onReselect: () -> Unit,
-    onToggleRoot: () -> Unit,
     onRefresh: () -> Unit,
     onCancelRefresh: () -> Unit,
     onHideIgnoredChange: (Boolean) -> Unit,
@@ -243,49 +238,8 @@ private fun ActiveWorkspaceDrawerContent(
                 onCloseFolder = onCloseFolder,
             )
         }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
-        ) {
-            Text(
-                text = workspace.workspace.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .testTag(WORKSPACE_DRAWER_TITLE_TAG),
-            )
-            TextButton(
-                onClick = onRefresh,
-                modifier = Modifier.testTag(WORKSPACE_DRAWER_REFRESH_TAG),
-            ) {
-                Text(stringResource(R.string.workspace_refresh))
-            }
-            TextButton(
-                onClick = onCancelRefresh,
-                modifier = Modifier.testTag(WORKSPACE_DRAWER_CANCEL_REFRESH_TAG),
-            ) {
-                Text(stringResource(R.string.workspace_cancel_refresh))
-            }
-        }
-        if (!workspace.workspace.canWrite) {
-            Text(
-                text = stringResource(R.string.workspace_read_only_reason),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier =
-                    Modifier
-                        .padding(horizontal = 16.dp)
-                        .testTag(WORKSPACE_READ_ONLY_TAG),
-            )
-        }
         if (operationNotice != null) {
             Text(
                 text = fileOperationNoticeText(operationNotice),

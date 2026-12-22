@@ -29,7 +29,6 @@
     <string name="workspace_read_only">只读文件夹</string>
     <string name="workspace_reselect">重新选择文件夹</string>
     <string name="workspace_drawer_open">打开文件树</string>
-    <string name="workspace_drawer_no_workspace">尚未打开文件夹。</string>
     <string name="workspace_refresh">刷新</string>
     <string name="workspace_cancel_refresh">取消</string>
     <string name="workspace_hide_ignored">隐藏被忽略项</string>
