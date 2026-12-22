@@ -14,13 +14,16 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,11 +31,13 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -42,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -86,6 +92,7 @@ import com.hbcao.rcode.R
 import com.hbcao.rcode.editor.EditorView
 import com.hbcao.rcode.editor.UnsupportedEncodingKind
 import com.hbcao.rcode.icons.Close
+import com.hbcao.rcode.icons.Documents
 import com.hbcao.rcode.icons.Menu
 import com.hbcao.rcode.icons.Save
 import com.hbcao.rcode.platform.CrashLog
@@ -335,25 +342,88 @@ fun MainScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = false,
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
-            WorkspaceDrawer(
-                workspaceState = workspaceUiState,
-                workspaceFailure = workspaceFailure,
-                treeState = fileTreeState,
-                listState = fileTreeListState,
-                onOpenFolder = pickWorkspace,
-                onReselect = pickWorkspace,
-                onRefresh = viewModel::refreshFileTree,
-                onCancelRefresh = viewModel::cancelFileTreeRefresh,
-                onHideIgnoredChange = viewModel::setHideIgnoredFiles,
-                onToggleDirectory = viewModel::toggleFileTreeDirectory,
-                onOpenFile = { row ->
-                    row.documentId?.let(viewModel::openTreeDocument)
-                    scope.launch { drawerState.close() }
-                },
-                onRetry = viewModel::retryFileTreeDirectory,
-            )
+            ModalDrawerSheet(
+                modifier =
+                    Modifier
+                        .fillMaxWidth(0.75f)
+                        .fillMaxHeight()
+                        .testTag(WORKSPACE_DRAWER_TAG),
+            ) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .width(45.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(top = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .clickable(onClick = {}),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .width(5.dp)
+                                        .fillMaxHeight()
+                                        .padding(top = 5.dp, bottom = 5.dp)
+                                        .background(MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(10.dp)),
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Documents,
+                                    contentDescription = "",
+                                    modifier = Modifier.size(25.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WorkspaceDrawer(
+                            workspaceState = workspaceUiState,
+                            workspaceFailure = workspaceFailure,
+                            treeState = fileTreeState,
+                            listState = fileTreeListState,
+                            onOpenFolder = pickWorkspace,
+                            onReselect = pickWorkspace,
+                            onRefresh = viewModel::refreshFileTree,
+                            onCancelRefresh = viewModel::cancelFileTreeRefresh,
+                            onHideIgnoredChange = viewModel::setHideIgnoredFiles,
+                            onToggleDirectory = viewModel::toggleFileTreeDirectory,
+                            onOpenFile = { row ->
+                                row.documentId?.let(viewModel::openTreeDocument)
+                                scope.launch { drawerState.close() }
+                            },
+                            onRetry = viewModel::retryFileTreeDirectory,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth(2f / 3f),
+                        )
+                    }
+                }
+            }
         },
     ) {
         Scaffold(

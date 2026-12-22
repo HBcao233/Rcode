@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,41 +71,35 @@ internal fun WorkspaceDrawer(
     onToggleDirectory: (String) -> Unit,
     onOpenFile: (FileTreeRow) -> Unit,
     onRetry: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    ModalDrawerSheet(
-        modifier =
-            Modifier
-                .fillMaxHeight()
-                .testTag(WORKSPACE_DRAWER_TAG),
-    ) {
-        when (workspaceState) {
-            WorkspaceUiState.None ->
-                NoWorkspaceDrawerContent(
-                    failure = workspaceFailure,
-                    onOpenFolder = onOpenFolder,
-                )
+    when (workspaceState) {
+        WorkspaceUiState.None ->
+            NoWorkspaceDrawerContent(
+                failure = workspaceFailure,
+                onOpenFolder = onOpenFolder,
+            )
 
-            is WorkspaceUiState.Unavailable ->
-                UnavailableWorkspaceDrawerContent(
-                    state = workspaceState,
-                    failure = workspaceFailure,
-                    onReselect = onReselect,
-                )
+        is WorkspaceUiState.Unavailable ->
+            UnavailableWorkspaceDrawerContent(
+                state = workspaceState,
+                failure = workspaceFailure,
+                onReselect = onReselect,
+            )
 
-            is WorkspaceUiState.Active ->
-                ActiveWorkspaceDrawerContent(
-                    workspace = workspaceState,
-                    failure = workspaceFailure,
-                    treeState = treeState,
-                    listState = listState,
-                    onRefresh = onRefresh,
-                    onCancelRefresh = onCancelRefresh,
-                    onHideIgnoredChange = onHideIgnoredChange,
-                    onToggleDirectory = onToggleDirectory,
-                    onOpenFile = onOpenFile,
-                    onRetry = onRetry,
-                )
-        }
+        is WorkspaceUiState.Active ->
+            ActiveWorkspaceDrawerContent(
+                workspace = workspaceState,
+                failure = workspaceFailure,
+                treeState = treeState,
+                listState = listState,
+                onRefresh = onRefresh,
+                onCancelRefresh = onCancelRefresh,
+                onHideIgnoredChange = onHideIgnoredChange,
+                onToggleDirectory = onToggleDirectory,
+                onOpenFile = onOpenFile,
+                onRetry = onRetry,
+            )
     }
 }
 
@@ -118,7 +111,7 @@ private fun NoWorkspaceDrawerContent(
     Column(
         modifier =
             Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(16.dp),
     ) {
         Text(
@@ -213,7 +206,7 @@ private fun ActiveWorkspaceDrawerContent(
     onOpenFile: (FileTreeRow) -> Unit,
     onRetry: (String) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxHeight().fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -241,49 +234,10 @@ private fun ActiveWorkspaceDrawerContent(
                             .testTag(WORKSPACE_DRAWER_FAILURE_TAG),
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            ) {
-                TextButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.testTag(WORKSPACE_DRAWER_REFRESH_TAG),
-                ) {
-                    Text(stringResource(R.string.workspace_refresh))
-                }
-                val loading = treeState.rootLoading || treeState.rows.any { it.kind == FileTreeRowKind.LOADING }
-                if (loading) {
-                    TextButton(
-                        onClick = onCancelRefresh,
-                        modifier = Modifier.testTag(WORKSPACE_DRAWER_CANCEL_REFRESH_TAG),
-                    ) {
-                        Text(stringResource(R.string.workspace_cancel_refresh))
-                    }
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleableRow(
-                            value = treeState.hideIgnored,
-                            onValueChange = onHideIgnoredChange,
-                        ).testTag(WORKSPACE_HIDE_IGNORED_TAG)
-                        .padding(vertical = 4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.workspace_hide_ignored),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = treeState.hideIgnored,
-                    onCheckedChange = null,
-                )
-            }
         }
+
         HorizontalDivider()
+
         LazyColumn(
             state = listState,
             modifier =
@@ -300,6 +254,30 @@ private fun ActiveWorkspaceDrawerContent(
                     onRetry = onRetry,
                 )
             }
+        }
+
+        HorizontalDivider()
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .toggleableRow(
+                        value = treeState.hideIgnored,
+                        onValueChange = onHideIgnoredChange,
+                    ).testTag(WORKSPACE_HIDE_IGNORED_TAG)
+                    .padding(vertical = 4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.workspace_hide_ignored),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = treeState.hideIgnored,
+                onCheckedChange = null,
+            )
         }
     }
 }
