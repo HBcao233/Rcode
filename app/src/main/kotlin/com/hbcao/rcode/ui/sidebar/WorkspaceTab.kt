@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -26,12 +26,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.scrollToIndex
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -52,6 +55,7 @@ import com.hbcao.rcode.state.WorkspaceUiState
 import com.hbcao.rcode.state.workspace.FileTreeRow
 import com.hbcao.rcode.state.workspace.FileTreeRowKind
 import com.hbcao.rcode.state.workspace.FileTreeState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.toggleable as toggleableRow
 
 /**
@@ -160,82 +164,107 @@ private fun ActiveWorkspaceDrawerContent(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(1f),
         ) {
             val viewportWidth = maxWidth
             val horizontalScrollState = rememberScrollState()
+            val scope = rememberCoroutineScope()
 
-            LazyColumn(
-                state = listState,
+            Box(
                 modifier =
                     Modifier
-                        .wrapContentWidth()
-                        .horizontalScroll(horizontalScrollState)
-                        .testTag(WORKSPACE_DRAWER_LIST_TAG),
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .twoDimensionalScroll(
+                            horizontalState = horizontalScrollState,
+                            verticalState = listState,
+                            scope = scope,
+                        ),
             ) {
-                item {
-                    WorkspaceTreeRow(
-                        row =
-                            FileTreeRow(
-                                key = "root:",
-                                relativePath = "",
-                                depth = 0,
-                                kind = FileTreeRowKind.ENTRY,
-                                name = workspace.workspace.displayName,
-                                isDirectory = true,
-                                ignored = false,
-                                expanded = treeState.rootExpanded,
-                                isActive = false,
-                            ),
-                        minWidth = viewportWidth,
-                        onToggleDirectory = { onToggleRoot() },
-                        onOpenFile = onOpenFile,
-                        onRetry = onRetry,
-                    )
-                }
+                LazyColumn(
+                    state = listState,
+                    userScrollEnabled = false,
+                    modifier =
+                        Modifier
+                            .fillMaxHeight()
+                            .horizontalScroll(horizontalScrollState, enabled = false)
+                            .widthIn(min = viewportWidth)
+                            .semantics {
+                                scrollToIndex { index ->
+                                    scope.launch { listState.scrollToItem(index) }
+                                    true
+                                }
+                            }.testTag(WORKSPACE_DRAWER_LIST_TAG),
+                ) {
+                    item {
+                        WorkspaceTreeRow(
+                            row =
+                                FileTreeRow(
+                                    key = "root:",
+                                    relativePath = "",
+                                    depth = 0,
+                                    kind = FileTreeRowKind.ENTRY,
+                                    name = workspace.workspace.displayName,
+                                    isDirectory = true,
+                                    ignored = false,
+                                    expanded = treeState.rootExpanded,
+                                    isActive = false,
+                                ),
+                            minWidth = viewportWidth,
+                            onToggleDirectory = { onToggleRoot() },
+                            onOpenFile = onOpenFile,
+                            onRetry = onRetry,
+                        )
+                    }
 
-                item {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        if (workspace.failure != null) {
-                            Text(
-                                text = workspaceFailureText(workspace.failure),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier =
-                                    Modifier
-                                        .padding(top = 4.dp)
-                                        .testTag(WORKSPACE_DRAWER_FAILURE_TAG),
-                            )
-                            TextButton(
-                                onClick = onReselect,
-                                modifier =
-                                    Modifier
-                                        .padding(top = 8.dp)
-                                        .testTag(WORKSPACE_RESELECT_TAG),
-                            ) {
-                                Text(stringResource(R.string.workspace_reselect))
+                    item {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .widthIn(min = viewportWidth)
+                                    .padding(horizontal = 16.dp),
+                        ) {
+                            if (workspace.failure != null) {
+                                Text(
+                                    text = workspaceFailureText(workspace.failure),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier =
+                                        Modifier
+                                            .padding(top = 4.dp)
+                                            .testTag(WORKSPACE_DRAWER_FAILURE_TAG),
+                                )
+                                TextButton(
+                                    onClick = onReselect,
+                                    modifier =
+                                        Modifier
+                                            .padding(top = 8.dp)
+                                            .testTag(WORKSPACE_RESELECT_TAG),
+                                ) {
+                                    Text(stringResource(R.string.workspace_reselect))
+                                }
+                            }
+
+                            if (failure != null) {
+                                Text(
+                                    text = workspaceFailureText(failure),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
                             }
                         }
-
-                        if (failure != null) {
-                            Text(
-                                text = workspaceFailureText(failure),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
                     }
-                }
 
-                items(treeState.rows, key = { it.key }) { row ->
-                    WorkspaceTreeRow(
-                        row = row,
-                        minWidth = viewportWidth,
-                        onToggleDirectory = onToggleDirectory,
-                        onOpenFile = onOpenFile,
-                        onRetry = onRetry,
-                    )
+                    items(treeState.rows, key = { it.key }) { row ->
+                        WorkspaceTreeRow(
+                            row = row,
+                            minWidth = viewportWidth,
+                            onToggleDirectory = onToggleDirectory,
+                            onOpenFile = onOpenFile,
+                            onRetry = onRetry,
+                        )
+                    }
                 }
             }
         }
