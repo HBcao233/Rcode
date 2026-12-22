@@ -116,8 +116,8 @@ M1 欠账（并行，先跑基线）
   - 负责人：deepseek-v4.1-flash-1214
   - 范围：抽屉文件树、展开折叠、懒加载、忽略项灰显/开关、当前文件高亮与打开标签联动；不含文件操作（T-0063）。
 
-- [ ] **T-0063 文件树 新建/重命名/删除/剪贴/粘贴**（依赖 T-0043）
-  - 任务单：`T-0063-file-tree-file-operations.md` - Pending
+- [ ] **T-0063 文件树 新建/重命名/删除/剪切/粘贴**（依赖 T-0043）
+  - 任务单：`T-0063-file-tree-file-operations.md` - Ready
   - 分支：`feat/m2-t63-file-tree-file-operations`
   - 范围：文件树长按菜单的新建/重命名/删除/复制/剪切/粘贴与
     关闭文件夹，含 SAF 降级与打开标签联动。
@@ -383,7 +383,7 @@ M1 欠账（并行，先跑基线）
     `@VisibleForTesting`）；`isReturnDefaultValues` 的规则写进
     `conventions.md` §4。
 
-- [x] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪贴”按钮不起作用**
+- [x] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪切”按钮不起作用**
   - Add `EditorInputConnection::performContextMenuAction` - Done
 
 ## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）
