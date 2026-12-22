@@ -1,9 +1,11 @@
 package com.hbcao.rcode.ui.sidebar
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +56,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.hbcao.rcode.R
 import com.hbcao.rcode.icons.File
@@ -412,7 +422,6 @@ private class TreeRowActions(
     val copyEnabled: Boolean get() = available && !operationInProgress
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceTreeRow(
     row: FileTreeRow,
@@ -425,228 +434,13 @@ private fun WorkspaceTreeRow(
 
     when (row.kind) {
         FileTreeRowKind.ENTRY -> {
-            val typeDescription =
-                if (row.isDirectory) {
-                    stringResource(R.string.workspace_item_directory, row.name)
-                } else {
-                    stringResource(R.string.workspace_item_file, row.name)
-                }
-            val stateDescription =
-                if (row.isDirectory) {
-                    stringResource(
-                        if (row.expanded) {
-                            R.string.workspace_item_expanded
-                        } else {
-                            R.string.workspace_item_collapsed
-                        },
-                    )
-                } else {
-                    null
-                }
-            val contentColor =
-                if (row.ignored) {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            val background =
-                if (row.isActive) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    Color.Transparent
-                }
-            val icon =
-                when {
-                    row.isDirectory && row.expanded -> Folder
-                    row.isDirectory -> FolderFilled
-                    row.isActive -> FileFilled
-                    else -> File
-                }
-            val isRoot = row.relativePath.isEmpty()
-            var menuOpen by remember { mutableStateOf(false) }
-
-            Box {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier
-                            .widthIn(min = minWidth)
-                            .background(background)
-                            .combinedClickable(
-                                onClick = {
-                                    if (row.isDirectory) {
-                                        actions.onToggleDirectory(row.relativePath)
-                                    } else {
-                                        actions.onOpenFile(row)
-                                    }
-                                },
-                                onLongClick = { menuOpen = true },
-                            ).testTag(workspaceTreeRowTag(row.relativePath))
-                            .semantics {
-                                contentDescription = typeDescription
-                                if (stateDescription != null) {
-                                    this.stateDescription = stateDescription
-                                }
-                                if (!row.isDirectory) selected = row.isActive
-                            }.padding(start = indent, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                ) {
-                    if (row.isDirectory) {
-                        Icon(
-                            imageVector = if (row.expanded) KeyboardArrowDown else KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.width(18.dp))
-                    }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    Text(
-                        text = row.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                ) {
-                    if (isRoot) {
-                        TreeMenuItem(
-                            row = row,
-                            action = "create_file",
-                            label = stringResource(R.string.workspace_action_create_file),
-                            enabled = actions.writeEnabled && row.documentId != null,
-                            onClick = actions.onCreateFile,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "create_folder",
-                            label = stringResource(R.string.workspace_action_create_folder),
-                            enabled = actions.writeEnabled && row.documentId != null,
-                            onClick = actions.onCreateFolder,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "paste",
-                            label = stringResource(R.string.action_paste),
-                            enabled = actions.writeEnabled && actions.clipboardAvailable && row.documentId != null,
-                            onClick = actions.onPaste,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "close_folder",
-                            label = stringResource(R.string.workspace_action_close_folder),
-                            enabled = !actions.operationInProgress,
-                            onClick = { _, _ -> actions.onCloseFolder() },
-                            onDismiss = { menuOpen = false },
-                        )
-                    } else if (row.isDirectory) {
-                        TreeMenuItem(
-                            row = row,
-                            action = "paste",
-                            label = stringResource(R.string.action_paste),
-                            enabled = actions.writeEnabled && actions.clipboardAvailable,
-                            onClick = actions.onPaste,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "copy",
-                            label = stringResource(R.string.action_copy),
-                            enabled = actions.copyEnabled,
-                            onClick = actions.onCopy,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "cut",
-                            label = stringResource(R.string.action_cut),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onCut,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "create_file",
-                            label = stringResource(R.string.workspace_action_create_file),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onCreateFile,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "create_folder",
-                            label = stringResource(R.string.workspace_action_create_folder),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onCreateFolder,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "rename",
-                            label = stringResource(R.string.workspace_action_rename),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onRename,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "delete",
-                            label = stringResource(R.string.workspace_action_delete),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onDelete,
-                            onDismiss = { menuOpen = false },
-                        )
-                    } else {
-                        TreeMenuItem(
-                            row = row,
-                            action = "copy",
-                            label = stringResource(R.string.action_copy),
-                            enabled = actions.copyEnabled,
-                            onClick = actions.onCopy,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "cut",
-                            label = stringResource(R.string.action_cut),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onCut,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "rename",
-                            label = stringResource(R.string.workspace_action_rename),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onRename,
-                            onDismiss = { menuOpen = false },
-                        )
-                        TreeMenuItem(
-                            row = row,
-                            action = "delete",
-                            label = stringResource(R.string.workspace_action_delete),
-                            enabled = actions.writeEnabled,
-                            onClick = actions.onDelete,
-                            onDismiss = { menuOpen = false },
-                        )
-                    }
-                }
-            }
+            WorkspaceTreeEntry(
+                row,
+                minWidth,
+                actions,
+                onRetry,
+                indent,
+            )
         }
 
         FileTreeRowKind.LOADING -> {
@@ -719,6 +513,279 @@ private fun WorkspaceTreeRow(
                     text = stringResource(R.string.workspace_tree_depth_limited),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceTreeEntry(
+    row: FileTreeRow,
+    minWidth: Dp,
+    actions: TreeRowActions,
+    onRetry: (String) -> Unit,
+    indent: Dp,
+) {
+    val typeDescription =
+        if (row.isDirectory) {
+            stringResource(R.string.workspace_item_directory, row.name)
+        } else {
+            stringResource(R.string.workspace_item_file, row.name)
+        }
+    val stateDescription =
+        if (row.isDirectory) {
+            stringResource(
+                if (row.expanded) {
+                    R.string.workspace_item_expanded
+                } else {
+                    R.string.workspace_item_collapsed
+                },
+            )
+        } else {
+            null
+        }
+    val contentColor =
+        if (row.ignored) {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+    val background =
+        if (row.isActive) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        }
+    val icon =
+        when {
+            row.isDirectory && row.expanded -> Folder
+            row.isDirectory -> FolderFilled
+            row.isActive -> FileFilled
+            else -> File
+        }
+    val isRoot = row.relativePath.isEmpty()
+    var menuOpen by remember { mutableStateOf(false) }
+    var tapOffset by remember { mutableStateOf(Offset.Zero) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var menuSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val rippleIndication = ripple()
+    var pressInteraction by remember { mutableStateOf<PressInteraction.Press?>(null) }
+
+    LaunchedEffect(menuOpen) {
+        if (!menuOpen) {
+            pressInteraction?.let {
+                interactionSource.emit(PressInteraction.Release(it))
+                pressInteraction = null
+            }
+        }
+    }
+
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .widthIn(min = minWidth)
+                    .background(background)
+                    .onSizeChanged { boxSize = it }
+                    .indication(interactionSource, rippleIndication)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = { offset ->
+                                // 触发水波纹按压状态
+                                val press = PressInteraction.Press(offset)
+                                pressInteraction = press
+                                interactionSource.emit(press)
+                                tryAwaitRelease()
+                                if (!menuOpen) interactionSource.emit(PressInteraction.Release(press))
+                            },
+                            onTap = { offset ->
+                                if (row.isDirectory) {
+                                    actions.onToggleDirectory(row.relativePath)
+                                } else {
+                                    actions.onOpenFile(row)
+                                }
+                            },
+                            onLongPress = { offset ->
+                                tapOffset = offset
+                                menuOpen = true
+                            },
+                        )
+                    }.testTag(workspaceTreeRowTag(row.relativePath))
+                    .semantics {
+                        contentDescription = typeDescription
+                        if (stateDescription != null) {
+                            this.stateDescription = stateDescription
+                        }
+                        if (!row.isDirectory) selected = row.isActive
+                    }.padding(start = indent, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            if (row.isDirectory) {
+                Icon(
+                    imageVector = if (row.expanded) KeyboardArrowDown else KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            } else {
+                Spacer(modifier = Modifier.width(18.dp))
+            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Text(
+                text = row.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        val menuOffset =
+            with(density) {
+                DpOffset(
+                    x = (tapOffset.x - menuSize.width / 2f).coerceAtLeast(0f).toDp(),
+                    y = (tapOffset.y - boxSize.height).toDp(),
+                )
+            }
+
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            offset = menuOffset,
+            modifier = Modifier.onSizeChanged { menuSize = it },
+        ) {
+            if (isRoot) {
+                TreeMenuItem(
+                    row = row,
+                    action = "create_file",
+                    label = stringResource(R.string.workspace_action_create_file),
+                    enabled = actions.writeEnabled && row.documentId != null,
+                    onClick = actions.onCreateFile,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "create_folder",
+                    label = stringResource(R.string.workspace_action_create_folder),
+                    enabled = actions.writeEnabled && row.documentId != null,
+                    onClick = actions.onCreateFolder,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "paste",
+                    label = stringResource(R.string.action_paste),
+                    enabled = actions.writeEnabled && actions.clipboardAvailable && row.documentId != null,
+                    onClick = actions.onPaste,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "close_folder",
+                    label = stringResource(R.string.workspace_action_close_folder),
+                    enabled = !actions.operationInProgress,
+                    onClick = { _, _ -> actions.onCloseFolder() },
+                    onDismiss = { menuOpen = false },
+                )
+            } else if (row.isDirectory) {
+                TreeMenuItem(
+                    row = row,
+                    action = "copy",
+                    label = stringResource(R.string.action_copy),
+                    enabled = actions.copyEnabled,
+                    onClick = actions.onCopy,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "cut",
+                    label = stringResource(R.string.action_cut),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onCut,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "create_file",
+                    label = stringResource(R.string.workspace_action_create_file),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onCreateFile,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "create_folder",
+                    label = stringResource(R.string.workspace_action_create_folder),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onCreateFolder,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "rename",
+                    label = stringResource(R.string.workspace_action_rename),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onRename,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "paste",
+                    label = stringResource(R.string.action_paste),
+                    enabled = actions.writeEnabled && actions.clipboardAvailable,
+                    onClick = actions.onPaste,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "delete",
+                    label = stringResource(R.string.workspace_action_delete),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onDelete,
+                    onDismiss = { menuOpen = false },
+                )
+            } else {
+                TreeMenuItem(
+                    row = row,
+                    action = "copy",
+                    label = stringResource(R.string.action_copy),
+                    enabled = actions.copyEnabled,
+                    onClick = actions.onCopy,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "cut",
+                    label = stringResource(R.string.action_cut),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onCut,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "rename",
+                    label = stringResource(R.string.workspace_action_rename),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onRename,
+                    onDismiss = { menuOpen = false },
+                )
+                TreeMenuItem(
+                    row = row,
+                    action = "delete",
+                    label = stringResource(R.string.workspace_action_delete),
+                    enabled = actions.writeEnabled,
+                    onClick = actions.onDelete,
+                    onDismiss = { menuOpen = false },
                 )
             }
         }
