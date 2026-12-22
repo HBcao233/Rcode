@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,14 +41,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -71,8 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -146,9 +140,6 @@ val DIRTY_DOT_SIZE_DP = 6.dp
 
 private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
 private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
-
-/** Gap between the name field and its error text. */
-private val NEW_FILE_ERROR_GAP_DP = 4.dp
 
 /** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
 internal const val DIRTY_DOT_TAG = "dirty_dot"
@@ -1340,53 +1331,22 @@ private fun TreeNameDialog(
             CREATE_FOLDER_MODE -> stringResource(R.string.workspace_name_title_create_folder)
             else -> stringResource(R.string.workspace_name_title_rename)
         }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag(WORKSPACE_NAME_DIALOG_TAG),
-        title = { Text(title) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = onNameChange,
-                    label = { Text(stringResource(R.string.workspace_name_label)) },
-                    singleLine = true,
-                    isError = validation != null,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .testTag(WORKSPACE_NAME_INPUT_TAG),
-                )
-                if (validation != null) {
-                    Text(
-                        text = treeNameErrorText(validation),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier =
-                            Modifier
-                                .padding(top = NEW_FILE_ERROR_GAP_DP)
-                                .testTag(WORKSPACE_NAME_ERROR_TAG),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                enabled = validation == null,
-                modifier = Modifier.testTag(WORKSPACE_NAME_CONFIRM_TAG),
-            ) {
-                Text(stringResource(R.string.menu_new_file_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag(WORKSPACE_NAME_CANCEL_TAG),
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
+    NameInputDialog(
+        title = title,
+        label = stringResource(R.string.workspace_name_label),
+        value = name,
+        onValueChange = onNameChange,
+        errorText = if (validation != null) treeNameErrorText(validation) else null,
+        confirmEnabled = validation == null,
+        confirmText = stringResource(R.string.menu_new_file_confirm),
+        cancelText = stringResource(R.string.action_cancel),
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+        dialogTag = WORKSPACE_NAME_DIALOG_TAG,
+        inputTag = WORKSPACE_NAME_INPUT_TAG,
+        confirmTag = WORKSPACE_NAME_CONFIRM_TAG,
+        cancelTag = WORKSPACE_NAME_CANCEL_TAG,
+        errorTag = WORKSPACE_NAME_ERROR_TAG,
     )
 }
 
@@ -1453,7 +1413,6 @@ private fun DeleteTreeEntryDialog(
  * while the name is blank and while it contains a path separator, so a tab can never
  * be named `/`, `\` or `:` in a way that suggests a location it does not have.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewFileDialog(
     open: Boolean,
@@ -1465,84 +1424,22 @@ private fun NewFileDialog(
     if (!open) return
     val trimmed = name.trim()
     val invalid = trimmed.isNotEmpty() && !isBlankTabNameValid(trimmed)
-    val canConfirm = trimmed.isNotEmpty() && !invalid
-
-    val focusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-    }
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag(MORE_MENU_NEW_FILE_DIALOG_TAG),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-        ) {
-            Column(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-            ) {
-                Text(
-                    stringResource(R.string.menu_new_file_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Column {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = onNameChange,
-                        label = { Text(stringResource(R.string.menu_new_file_label)) },
-                        singleLine = true,
-                        isError = invalid,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester)
-                                .testTag(MORE_MENU_NEW_FILE_INPUT_TAG),
-                    )
-                    if (invalid) {
-                        Text(
-                            text = stringResource(R.string.menu_new_file_invalid),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = NEW_FILE_ERROR_GAP_DP),
-                        )
-                    }
-                }
-
-                Row {
-                    TextButton(
-                        onClick = onDismiss,
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                        modifier = Modifier.weight(1f).testTag(MORE_MENU_NEW_FILE_CANCEL_TAG),
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-
-                    TextButton(
-                        onClick = onConfirm,
-                        enabled = canConfirm,
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                // disabledContentColor = Color.Gray,
-                            ),
-                        modifier = Modifier.weight(1f).testTag(MORE_MENU_NEW_FILE_CONFIRM_TAG),
-                    ) {
-                        Text(stringResource(R.string.menu_new_file_confirm))
-                    }
-                }
-            }
-        }
-    }
+    NameInputDialog(
+        title = stringResource(R.string.menu_new_file_title),
+        label = stringResource(R.string.menu_new_file_label),
+        value = name,
+        onValueChange = onNameChange,
+        errorText = if (invalid) stringResource(R.string.menu_new_file_invalid) else null,
+        confirmEnabled = trimmed.isNotEmpty() && !invalid,
+        confirmText = stringResource(R.string.menu_new_file_confirm),
+        cancelText = stringResource(R.string.action_cancel),
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+        dialogTag = MORE_MENU_NEW_FILE_DIALOG_TAG,
+        inputTag = MORE_MENU_NEW_FILE_INPUT_TAG,
+        confirmTag = MORE_MENU_NEW_FILE_CONFIRM_TAG,
+        cancelTag = MORE_MENU_NEW_FILE_CANCEL_TAG,
+    )
 }
 
 /**

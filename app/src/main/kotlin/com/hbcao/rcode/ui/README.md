@@ -13,6 +13,7 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
 | `settings/SettingsRow.kt` | 设置页共用行控件（导航/占位/开关/步进/单选）与全部 `settings_*` testTag 常量。 |
 | `settings/SettingsRoute.kt` | 设置覆盖层与 `navigation-compose` 路由：`settings` / `settings/editor` / `settings/theme` 三页，编辑器始终留在 composition 下层；`Back` 在首页关闭覆盖层，在子页返回首页。 |
 | `ActionBarFeedback.kt` / `ActionBarHoldRepeat.kt` | 底栏按钮的视觉反馈与长按重复。 |
+| `NameInputDialog.kt` | 通用单字段名称输入弹窗组件（圆角 Surface、标题、自动聚焦 `OutlinedTextField`、内联错误、等宽取消/确认按钮）；标签“新建文件”与工作区新建文件/新建文件夹/重命名共用该视觉样式，testTag 与文案由调用方传入。 |
 | `theme/` | `EditorColors`（含浅/深色板与 `LocalEditorColors`）、`SyntaxColors`、`ActionBarColors`（含色板与 `LocalActionBarColors`）、`Theme`（`RcodeTheme`、`resolveDarkTheme`、`colorScheme`）；颜色只从这里取，页面里不硬编码。 |
 
 ## 约定
