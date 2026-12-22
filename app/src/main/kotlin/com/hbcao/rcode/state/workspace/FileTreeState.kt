@@ -30,7 +30,7 @@ enum class FileTreeRowKind {
  * @property key stable identity for lazy lists.
  * @property relativePath workspace-relative path using `/` separators; for loading,
  *   error and hint rows this is the directory they belong to (`""` for the root).
- * @property depth indentation level; root entries start at `0`.
+ * @property depth indentation level; root entries start at `1` under the root row.
  * @property kind row kind.
  * @property name display name of an entry row.
  * @property documentId provider document id of an entry row, used only to build its
@@ -64,6 +64,7 @@ data class FileTreeRow(
  * @property rootLoaded root listing succeeded and is cached.
  * @property rootLoading root listing is in flight.
  * @property rootError root listing failure; retry via [FileTreeRow] root action.
+ * @property rootExpanded whether the root row is expanded.
  * @property rows flattened visible rows in display order.
  * @property activeDocumentUri document URI of the active tab, or `null`.
  */
@@ -74,6 +75,7 @@ data class FileTreeState(
     val rootLoaded: Boolean = false,
     val rootLoading: Boolean = false,
     val rootError: TreeError? = null,
+    val rootExpanded: Boolean = true,
     val rows: List<FileTreeRow> = emptyList(),
     val activeDocumentUri: String? = null,
 )

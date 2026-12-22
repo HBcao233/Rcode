@@ -270,7 +270,7 @@ class MainViewModelWorkspaceTest {
             val viewModel = newViewModel(store, api, probe)
             advanceUntilIdle()
 
-            val unavailable = viewModel.workspaceUiState.value as WorkspaceUiState.Unavailable
+            val unavailable = viewModel.workspaceUiState.value as WorkspaceUiState.Active
             assertEquals(WorkspaceFailure.PermissionDenied, unavailable.failure)
             assertEquals("Project", unavailable.workspace.displayName)
             assertTrue(probe.probed.isEmpty())

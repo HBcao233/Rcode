@@ -378,9 +378,10 @@ fun MainScreen(
                             )
 
                             Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -397,8 +398,7 @@ fun MainScreen(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .padding(16.dp),
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         WorkspaceDrawer(
@@ -408,7 +408,7 @@ fun MainScreen(
                             listState = fileTreeListState,
                             onOpenFolder = pickWorkspace,
                             onReselect = pickWorkspace,
-                            onRefresh = viewModel::refreshFileTree,
+                            onToggleRoot = viewModel::toggleFileTreeRoot,
                             onCancelRefresh = viewModel::cancelFileTreeRefresh,
                             onHideIgnoredChange = viewModel::setHideIgnoredFiles,
                             onToggleDirectory = viewModel::toggleFileTreeDirectory,
@@ -417,9 +417,6 @@ fun MainScreen(
                                 scope.launch { drawerState.close() }
                             },
                             onRetry = viewModel::retryFileTreeDirectory,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth(2f / 3f),
                         )
                     }
                 }

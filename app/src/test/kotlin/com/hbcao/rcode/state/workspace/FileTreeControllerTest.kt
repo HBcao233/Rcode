@@ -158,7 +158,7 @@ class FileTreeControllerTest {
             assertEquals(listOf("root", "src"), src.calls)
             val rows = controller.state.value.rows
             assertEquals(listOf("src", "b.kt", "a.txt"), rows.map { it.name })
-            assertEquals(1, rows.first { it.name == "b.kt" }.depth)
+            assertEquals(2, rows.first { it.name == "b.kt" }.depth)
             assertTrue(rows.first { it.name == "src" }.expanded)
 
             controller.toggleDirectory("src")
@@ -682,6 +682,130 @@ class FileTreeControllerTest {
         }
 
     @Test
+    fun `root toggle collapses before loading and expands lazily`() =
+        runTest {
+            val src =
+                FakeSource(
+                    DirectoryListResult.Success(
+                        directory("", entry("a.txt", "doc-a", TreeEntryKind.FILE)),
+                    ),
+                )
+            val controller = controller(src)
+            activate(controller)
+            assertTrue(controller.state.value.rootExpanded)
+
+            controller.toggleRoot()
+            assertFalse(controller.state.value.rootExpanded)
+            assertTrue(
+                controller.state.value.rows
+                    .isEmpty(),
+            )
+            assertTrue(src.calls.isEmpty())
+
+            controller.toggleRoot()
+            assertTrue(controller.state.value.rootExpanded)
+            advanceUntilIdle()
+            assertEquals(listOf("root"), src.calls)
+            assertEquals(
+                listOf("a.txt"),
+                controller.state.value.rows
+                    .map { it.name },
+            )
+        }
+
+    @Test
+    fun `collapsing root hides rows, clears expansion and expands from cache`() =
+        runTest {
+            val store = FakeStore()
+            val src =
+                FakeSource(
+                    DirectoryListResult.Success(
+                        directory(
+                            "",
+                            entry("src", "doc-src", TreeEntryKind.DIRECTORY),
+                            entry("a.txt", "doc-a", TreeEntryKind.FILE),
+                        ),
+                    ),
+                )
+            src.childResults["src"] =
+                DirectoryListResult.Success(
+                    directory("src", entry("b.kt", "doc-b", TreeEntryKind.FILE)),
+                )
+            val controller = controller(src, store = store)
+            activate(controller)
+            controller.onDrawerOpened()
+            advanceUntilIdle()
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+            assertEquals(
+                listOf("src", "b.kt", "a.txt"),
+                controller.state.value.rows
+                    .map { it.name },
+            )
+
+            controller.toggleRoot()
+            advanceUntilIdle()
+
+            assertFalse(controller.state.value.rootExpanded)
+            assertTrue(
+                controller.state.value.rows
+                    .isEmpty(),
+            )
+            assertTrue(
+                controller.state.value.expandedPaths
+                    .isEmpty(),
+            )
+            assertEquals(emptySet<String>(), store.savedExpanded.last())
+
+            controller.toggleRoot()
+            advanceUntilIdle()
+
+            assertTrue(controller.state.value.rootExpanded)
+            assertEquals(
+                listOf("src", "a.txt"),
+                controller.state.value.rows
+                    .map { it.name },
+            )
+            assertEquals(listOf("root", "src"), src.calls)
+        }
+
+    @Test
+    fun `collapsing root during root load cancels it and expanding reloads`() =
+        runTest {
+            val src = FakeSource()
+            src.rootGate = CompletableDeferred()
+            src.rootResultRef[0] =
+                DirectoryListResult.Success(
+                    directory("", entry("a.txt", "doc-a", TreeEntryKind.FILE)),
+                )
+            val controller = controller(src)
+            activate(controller)
+            controller.onDrawerOpened()
+            advanceUntilIdle()
+            assertTrue(controller.state.value.rootLoading)
+
+            controller.toggleRoot()
+            advanceUntilIdle()
+            assertFalse(controller.state.value.rootLoading)
+            assertFalse(controller.state.value.rootExpanded)
+            assertTrue(
+                controller.state.value.rows
+                    .isEmpty(),
+            )
+
+            src.rootGate.complete(Unit)
+            controller.toggleRoot()
+            advanceUntilIdle()
+            assertTrue(controller.state.value.rootLoaded)
+            assertEquals(listOf("root", "root"), src.calls)
+            assertEquals(
+                listOf("a.txt"),
+                controller.state.value.rows
+                    .map { it.name },
+            )
+        }
+
+    @Test
     fun `unavailable workspace cancels and closes the session without listing`() =
         runTest {
             val src = FakeSource()
@@ -692,7 +816,7 @@ class FileTreeControllerTest {
             assertTrue(src.calls.isNotEmpty())
 
             controller.onWorkspaceState(
-                WorkspaceUiState.Unavailable(
+                WorkspaceUiState.Active(
                     WORKSPACE_1,
                     com.hbcao.rcode.platform.workspace.WorkspaceFailure.PermissionDenied,
                 ),

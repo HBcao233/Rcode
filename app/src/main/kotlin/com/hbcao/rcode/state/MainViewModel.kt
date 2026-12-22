@@ -685,7 +685,12 @@ class MainViewModel(
 
     /** Lists the workspace root the first time the file-tree drawer opens. */
     fun onFileTreeDrawerOpened() {
+        fileTreeController.refresh()
         fileTreeController.onDrawerOpened()
+    }
+
+    fun toggleFileTreeRoot() {
+        fileTreeController.toggleRoot()
     }
 
     /** Expands or collapses the tree directory at [relativePath]. */
@@ -701,11 +706,6 @@ class MainViewModel(
     /** Session-only switch that hides ignored entries from the tree. */
     fun setHideIgnoredFiles(hide: Boolean) {
         fileTreeController.setHideIgnored(hide)
-    }
-
-    /** Drops cached listings and reloads the root and expanded directories. */
-    fun refreshFileTree() {
-        fileTreeController.refresh()
     }
 
     /** Cancels an in-flight file-tree refresh. */
@@ -881,7 +881,7 @@ class MainViewModel(
                     if (grant != TreeGrant.UNAVAILABLE) {
                         workspaceGrantRefs.addActive(outcome.state.key, outcome.state.addedAtMillis)
                     }
-                    publishWorkspaceState(WorkspaceUiState.Unavailable(outcome.state, outcome.failure))
+                    publishWorkspaceState(WorkspaceUiState.Active(outcome.state, outcome.failure))
                     logger("workspace: stored workspace is unavailable (${outcome.failure})", null)
                 }
             }

@@ -10,8 +10,8 @@ UI 行投影，不持久化条目列举结果。
 |---|---|
 | `WorkspaceEnumerationSession.kt` | `listRoot` / `listChild` / `listDirectory` 按需列举一个目录：在注入的 IO 调度器上查询 SAF、读取 `.gitignore`/`.ignore`/根 `.git/info/exclude`，把根到当前目录的作用域重放到 `WorkspaceClassifierApi`（push→classify→pop）；守卫单目录 20 000、总量 200 000、深度 32；单个目录失败只影响该子树，保留截断/深度标记，`.git` 返回但不进入；支持取消与 `close()`。实现 `WorkspaceTreeSource`。 |
 | `WorkspaceTreeSource.kt` | 控制器依赖的窄接口（`listRoot` / `listChild` / `close`）；生产实现是 `WorkspaceEnumerationSession`，JVM 测试注入假会话。 |
-| `FileTreeState.kt` | 不可变 UI 状态：`FileTreeState` 与 `FileTreeRow`（ENTRY / LOADING / ERROR / TRUNCATED / DEPTH_LIMITED），含展开路径、根加载/错误、忽略过滤开关与当前文档 URI；`MAX_CACHED_TREE_ENTRIES = 50_000`。 |
-| `FileTreeController.kt` | 持有当前工作区的 `WorkspaceTreeSource`：首次打开抽屉才列根目录、展开时按需列子目录、折叠取消在途；内存目录缓存上限 50 000 条（优先裁剪未展开/最旧目录）；展开路径集合持久化到 `WorkspaceStore`；工作区切换/不可用/刷新/`close()` 取消在途任务、丢弃过期结果并关闭旧会话；刷新重建会话并重载根与当前展开目录；忽略过滤仅会话内有效。 |
+| `FileTreeState.kt` | 不可变 UI 状态：`FileTreeState` 与 `FileTreeRow`（ENTRY / LOADING / ERROR / TRUNCATED / DEPTH_LIMITED），含根展开、展开路径、根加载/错误、忽略过滤开关与当前文档 URI；`MAX_CACHED_TREE_ENTRIES = 50_000`。 |
+| `FileTreeController.kt` | 持有当前工作区的 `WorkspaceTreeSource`：首次打开抽屉才列根目录、根与子目录展开/折叠（折叠清空展开并取消在途）、按需列子目录；内存目录缓存上限 50 000 条（优先裁剪未展开/最旧目录）；展开路径集合持久化到 `WorkspaceStore`；工作区切换/不可用/刷新/`close()` 取消在途任务、丢弃过期结果并关闭旧会话；刷新重建会话并重载根与当前展开目录；忽略过滤仅会话内有效。 |
 
 ## 边界
 

@@ -77,6 +77,7 @@ internal class FileTreeController(
     private var rootLoaded = false
     private var rootLoading = false
     private var rootError: TreeError? = null
+    private var rootExpanded = true
 
     /** Number of entries currently retained in memory; exposed for controller tests. */
     internal val cachedEntryCount: Int get() = directories.values.sumOf { it.directory.entries.size }
@@ -84,9 +85,14 @@ internal class FileTreeController(
     /** Applies a workspace state change; switches reset memory and persisted expansion. */
     fun onWorkspaceState(state: WorkspaceUiState) {
         when (state) {
-            is WorkspaceUiState.Active -> bindWorkspace(state.workspace.key)
+            is WorkspaceUiState.Active -> {
+                if (state.failure == null) {
+                    bindWorkspace(state.workspace.key)
+                } else {
+                    deactivate(state.workspace.key)
+                }
+            }
             WorkspaceUiState.None -> deactivate(null)
-            is WorkspaceUiState.Unavailable -> deactivate(state.workspace.key)
         }
     }
 
@@ -108,6 +114,7 @@ internal class FileTreeController(
     /** Expands or collapses the directory at [relativePath]. */
     fun toggleDirectory(relativePath: String) {
         if (relativePath.isEmpty() || workspaceKey == null) return
+
         val parentPath = parentPathOf(relativePath)
         val parent = directories[parentPath]?.directory ?: return
         val entry = findDirectory(parent, relativePath) ?: return
@@ -115,6 +122,7 @@ internal class FileTreeController(
             collapse(relativePath)
             return
         }
+
         expandedPaths.add(relativePath)
         errors.remove(relativePath)
         schedulePersistExpanded()
@@ -200,6 +208,42 @@ internal class FileTreeController(
         startRootLoad()
     }
 
+    /** Expands or collapses the workspace root, cancelling loads and expansion when collapsed. */
+    fun toggleRoot() {
+        val key = workspaceKey ?: return
+        if (rootExpanded) {
+            rootExpanded = false
+            if (expandedPaths.isNotEmpty()) {
+                expandedPaths.clear()
+                schedulePersistExpanded()
+            }
+            cancelListingJobs()
+            loadingPaths.clear()
+            errors.clear()
+            loadTokens.clear()
+            cancelRootLoad()
+            rootError = null
+            publish()
+            return
+        }
+
+        rootExpanded = true
+        rootError = null
+        if (!rootLoaded && !rootLoading) {
+            if (session == null) {
+                session = createSession(key)
+                if (session == null) {
+                    rootError = TreeError.Io()
+                    publish()
+                    return
+                }
+            }
+            startRootLoad()
+            return
+        }
+        publish()
+    }
+
     /** Cancels in-flight root/child/restore listing and keeps already loaded rows. */
     fun cancelRefresh() {
         val hasLoads = rootLoading || loadingPaths.isNotEmpty() || jobs.values.any { it.isActive }
@@ -241,6 +285,7 @@ internal class FileTreeController(
         rootLoaded = false
         rootLoading = false
         rootError = null
+        rootExpanded = true
     }
 
     private fun bindWorkspace(key: WorkspaceKey) {
@@ -317,6 +362,15 @@ internal class FileTreeController(
         rootLoaded = false
         rootLoading = false
         rootError = null
+        rootExpanded = true
+    }
+
+    private fun cancelRootLoad() {
+        if (!rootLoading) return
+        rootLoading = false
+        rootLoaded = false
+        loadTokens.remove(ROOT_PATH)
+        jobs.remove(ROOT_PATH)
     }
 
     private fun createSession(key: WorkspaceKey): WorkspaceTreeSource? {
@@ -593,6 +647,7 @@ internal class FileTreeController(
                 rootLoaded = rootLoaded,
                 rootLoading = rootLoading,
                 rootError = rootError,
+                rootExpanded = rootExpanded,
                 rows = rows,
                 activeDocumentUri = activeDocumentUri,
             )
@@ -601,14 +656,16 @@ internal class FileTreeController(
 
     private fun buildRows(): List<FileTreeRow> {
         val key = workspaceKey ?: return emptyList()
+        if (!rootExpanded) return emptyList()
         val rows = mutableListOf<FileTreeRow>()
+
         val rootFailure = rootError
         if (rootFailure != null) {
             rows +=
                 FileTreeRow(
                     key = "error:$ROOT_PATH",
                     relativePath = ROOT_PATH,
-                    depth = 0,
+                    depth = 1,
                     kind = FileTreeRowKind.ERROR,
                     error = rootFailure,
                 )
@@ -620,20 +677,22 @@ internal class FileTreeController(
                     FileTreeRow(
                         key = "loading:$ROOT_PATH",
                         relativePath = ROOT_PATH,
-                        depth = 0,
+                        depth = 1,
                         kind = FileTreeRowKind.LOADING,
                     )
             }
             return rows
         }
-        appendEntries(rows, key, ROOT_PATH, 0)
+
+        appendEntries(rows, key, ROOT_PATH, 1)
+
         val root = directories[ROOT_PATH]?.directory
         if (root?.truncated == true) {
             rows +=
                 FileTreeRow(
                     key = "truncated:$ROOT_PATH",
                     relativePath = ROOT_PATH,
-                    depth = 0,
+                    depth = 1,
                     kind = FileTreeRowKind.TRUNCATED,
                 )
         }
@@ -642,10 +701,11 @@ internal class FileTreeController(
                 FileTreeRow(
                     key = "depth:$ROOT_PATH",
                     relativePath = ROOT_PATH,
-                    depth = 0,
+                    depth = 1,
                     kind = FileTreeRowKind.DEPTH_LIMITED,
                 )
         }
+
         return rows
     }
 

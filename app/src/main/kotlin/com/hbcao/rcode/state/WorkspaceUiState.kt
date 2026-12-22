@@ -16,10 +16,6 @@ sealed interface WorkspaceUiState {
 
     data class Active(
         val workspace: WorkspaceState,
-    ) : WorkspaceUiState
-
-    data class Unavailable(
-        val workspace: WorkspaceState,
-        val failure: WorkspaceFailure,
+        val failure: WorkspaceFailure? = null,
     ) : WorkspaceUiState
 }
