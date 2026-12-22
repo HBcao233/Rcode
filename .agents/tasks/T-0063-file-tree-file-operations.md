@@ -3,7 +3,7 @@
 - **ID**：T-0063
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4.1-flash-1214（2026-12-22 16:32 领取）
 - **分支**：`feat/m2-t63-file-tree-file-operations`
 - **依赖**：T-0043（Reviewed：文件树抽屉、长按菜单落点与行状态）、
@@ -262,34 +262,34 @@ M2 承诺“文件树（打开文件夹，忽略 `.gitignore` 规则）”。Q20
 
 ## 验收标准
 
-- [ ] **V1 平台层边界**：新增的文件变更接口只使用
+- [x] **V1 平台层边界**：新增的文件变更接口只使用
   `DocumentsContract`/`ContentResolver`，所有操作在 IO 调度器执行；
   无 `java.io.File`/显示路径做 I/O、无新权限/依赖、无 Rust/FFI 改动；
   异常/null/false 全部映射为类型化错误且不泄漏到 UI。
-- [ ] **V2 菜单与对话框**：文件/文件夹/根目录长按菜单符合 Q-T63-1；
+- [x] **V2 菜单与对话框**：文件/文件夹/根目录长按菜单符合 Q-T63-1；
   单击行为不变；新建/重命名对话框可旋转保存草稿、按 Q-T63-3 校验并
   内联报错；删除始终确认；只读与操作中状态禁用对应入口；文案全部
   资源化且中英文齐备、testTag 与无障碍语义完整。
-- [ ] **V3 新建/重命名/删除/移动/复制**：文件与文件夹的创建、重命名、
+- [x] **V3 新建/重命名/删除/移动/复制**：文件与文件夹的创建、重命名、
   删除、剪切（移动）、复制（粘贴）按 Q-T63-2/6 成功完成；成功后只
   刷新受影响目录并正确裁剪/保留展开路径与缓存，新建文件自动打开
   标签、新建文件夹不自动展开；失败时原条目不受破坏并显示可读错误。
-- [ ] **V4 剪贴板**：内存单条目剪贴板支持复制/剪切/粘贴；复制保留、
+- [x] **V4 剪贴板**：内存单条目剪贴板支持复制/剪切/粘贴；复制保留、
   剪切成功后清空；同目录剪切粘贴 no-op；切换/关闭工作区后清空；
   不写系统剪贴板、不持久化。
-- [ ] **V5 标签与草稿联动**：删除打开文件/文件夹不关闭标签而转为
+- [x] **V5 标签与草稿联动**：删除打开文件/文件夹不关闭标签而转为
   dirty 草稿；重命名/移动文件夹只关闭已确认位于子树内的标签（走
   ADR-0005 §2，取消或保存失败中止操作）；重命名/移动仍打开文件更新
   URI/名称/保存句柄且保留内容、dirty、撤销、选区、滚动与草稿；未
   受影响标签/草稿/快照不变。
-- [ ] **V6 关闭文件夹**：根目录“关闭文件夹”按 Q-T63-7 清空工作区与
+- [x] **V6 关闭文件夹**：根目录“关闭文件夹”按 Q-T63-7 清空工作区与
   树状态、取消任务，不关闭标签并将已打开标签转为 dirty 草稿，释放
   旧树授权；关闭后重新打开文件夹无旧展开路径/旧行/高亮残留。
-- [ ] **V7 降级与并发**：provider 不支持/抛异常/null/false 时按
+- [x] **V7 降级与并发**：provider 不支持/抛异常/null/false 时按
   Q-T63-6 降级并提示；操作串行且可取消；工作区切换/关闭期间的在途
   结果不写回新状态；复制/递归删除清理半成品；大目录操作不阻塞 UI
   线程。
-- [ ] **V8 测试与文档**：新增/更新 JVM 与 Compose UI 测试通过（仪器
+- [x] **V8 测试与文档**：新增/更新 JVM 与 Compose UI 测试通过（仪器
   编译通过，设备执行按 Q32 记阻塞不声称通过）；
   `./gradlew :app:testDebugUnitTest :app:ktlintCheck :app:assembleDebug
   :app:compileDebugAndroidTestKotlin` 贴出实际命令与结果；
@@ -317,15 +317,46 @@ M2 承诺“文件树（打开文件夹，忽略 `.gitignore` 规则）”。Q20
 - 无技术阻塞。
 - 无设备（Q32）：仪器测试只能编译、真机手测与性能记录记阻塞，不
   声称通过。
-- 待人类确认 Q-T63-1 至 Q-T63-7 后，任务单状态才能进入 Ready。
 
 ## 交接记录
 
-- 日期：2026-12-22 15:56
-- 分支与提交：任务单起草提交（`main`）
-- 已完成：任务单起草；核对 `WorkspaceTab.kt`、`FileTreeController`、
-  `WorkspaceStore`/`WorkspaceGrantRefs`、`MainViewModel` 标签关闭与
-  保存流程、`ContentResolverDocumentIo`、ADR-0006 §6/§8 与 Q20/Q32
-- 未完成：未领取；未写任何代码
-- 测试结果：未运行（仅文档改动）
-- 下一步建议：由实现 agent 领取
+- 日期：2026-12-22 16:58
+- 分支与提交：`feat/m2-t63-file-tree-file-operations` @ `6426460`
+- 已完成：
+  - 任务单按已确认 Q-T63-1 至 Q-T63-7 修订（新建文件自动开标签、
+    删除转 dirty 草稿、文件夹操作仅关闭已确认子树标签、根菜单
+    顺序、关闭文件夹转草稿并释放旧树授权），补计划与领取记录
+    （`5a790d1`）。
+  - `platform/workspace` 新增 `WorkspaceFileOperations` /
+    `ContentResolverWorkspaceFileOperations`（`DocumentsContract`
+    创建/重命名/删除/移动、流式递归复制、复制+删除降级、递归
+    删除、类型化错误、取消清理半成品）及 JVM 假 provider 测试。
+  - `state/workspace` 新增内存单条剪贴板、粘贴重名后缀与名称校验、
+    `FileTreeController` 按目录失效/重载、子树展开路径裁剪与操作
+    状态发布；`FileTreeState`/`FileTreeRow` 带根/父文档 ID。
+  - `MainViewModel` 文件操作串行化/取消、新建文件自动打开、删除/
+    关闭文件夹转 dirty 草稿、重命名/移动打开文件更新 URI/名称/
+    保存句柄与草稿元数据、文件夹操作按相对路径关闭受影响标签
+    （脏标签三选，取消/保存失败中止）、关闭文件夹清空存储并释放
+   旧树授权；`DocumentSession` 记录 `treeRelativePath`。
+  - `WorkspaceTab`/`MainScreen` 长按菜单、名称/删除对话框、只读原因
+    与禁用、错误/成功提示、中英文资源与 testTag/无障碍语义；
+    `WorkspaceDrawerInstrumentedTest` 新增 4 个 Compose UI 用例（仅
+   编译，未在设备运行）。
+  - 文档：`platform/workspace/README.md`、`state/workspace/README.md`、
+    `ui/README.md`、`architecture.md` §3.6、`CHANGELOG.md`、`backlog.md`。
+  - 新增 JVM 测试：`WorkspaceFileOperationsTest`（11 例）、
+    `FileTreeMutationTest`（5 例）、`MainViewModelFileOpsTest`（11 例）。
+- 未完成：真机手测（菜单/对话框/降级/含打开标签的删除与移动/
+  只读/关闭文件夹授权/大目录手感）与 `connectedDebugAndroidTest`
+  按 Q32 阻塞。
+- 测试结果：
+  - `./gradlew :app:testDebugUnitTest :app:ktlintCheck`
+    与 `:app:assembleDebug :app:compileDebugAndroidTestKotlin` →
+    BUILD SUCCESSFUL；JVM 共 693 tests / 0 failures / 0 errors；
+    ktlint、assembleDebug、AndroidTest 编译均通过。
+  - 未改 Rust/FFI，未运行 cargo 检查；无设备，未运行仪器测试。
+- 下一步建议：审查实现；有设备后执行
+  `./gradlew :app:connectedDebugAndroidTest` 与任务单手测清单，重点
+  验证 provider 降级（`moveDocument`/`renameDocument` 不支持）与
+  文件夹重命名/移动时的脏标签三选。
