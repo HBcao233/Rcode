@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +71,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -1151,6 +1156,7 @@ private fun CloseDirtyTabDialog(
  * while the name is blank and while it contains a path separator, so a tab can never
  * be named `/`, `\` or `:` in a way that suggests a location it does not have.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewFileDialog(
     open: Boolean,
@@ -1164,51 +1170,82 @@ private fun NewFileDialog(
     val invalid = trimmed.isNotEmpty() && !isBlankTabNameValid(trimmed)
     val canConfirm = trimmed.isNotEmpty() && !invalid
 
-    AlertDialog(
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    BasicAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag(MORE_MENU_NEW_FILE_DIALOG_TAG),
-        title = { Text(stringResource(R.string.menu_new_file_title)) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = onNameChange,
-                    label = { Text(stringResource(R.string.menu_new_file_label)) },
-                    singleLine = true,
-                    isError = invalid,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .testTag(MORE_MENU_NEW_FILE_INPUT_TAG),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.menu_new_file_title),
+                    style = MaterialTheme.typography.titleLarge,
                 )
-                if (invalid) {
-                    Text(
-                        text = stringResource(R.string.menu_new_file_invalid),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = NEW_FILE_ERROR_GAP_DP),
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = onNameChange,
+                        label = { Text(stringResource(R.string.menu_new_file_label)) },
+                        singleLine = true,
+                        isError = invalid,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .testTag(MORE_MENU_NEW_FILE_INPUT_TAG),
                     )
+                    if (invalid) {
+                        Text(
+                            text = stringResource(R.string.menu_new_file_invalid),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = NEW_FILE_ERROR_GAP_DP),
+                        )
+                    }
+                }
+
+                Row {
+                    TextButton(
+                        onClick = onDismiss,
+                        colors =
+                            ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        modifier = Modifier.weight(1f).testTag(MORE_MENU_NEW_FILE_CANCEL_TAG),
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+
+                    TextButton(
+                        onClick = onConfirm,
+                        enabled = canConfirm,
+                        colors =
+                            ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                // disabledContentColor = Color.Gray,
+                            ),
+                        modifier = Modifier.weight(1f).testTag(MORE_MENU_NEW_FILE_CONFIRM_TAG),
+                    ) {
+                        Text(stringResource(R.string.menu_new_file_confirm))
+                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                enabled = canConfirm,
-                modifier = Modifier.testTag(MORE_MENU_NEW_FILE_CONFIRM_TAG),
-            ) {
-                Text(stringResource(R.string.menu_new_file_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag(MORE_MENU_NEW_FILE_CANCEL_TAG),
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 /**
