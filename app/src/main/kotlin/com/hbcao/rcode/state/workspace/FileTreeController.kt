@@ -77,7 +77,7 @@ internal class FileTreeController(
     private var rootLoaded = false
     private var rootLoading = false
     private var rootError: TreeError? = null
-    private var rootExpanded = true
+    private var rootExpanded = false
 
     /** Number of entries currently retained in memory; exposed for controller tests. */
     internal val cachedEntryCount: Int get() = directories.values.sumOf { it.directory.entries.size }
@@ -285,7 +285,7 @@ internal class FileTreeController(
         rootLoaded = false
         rootLoading = false
         rootError = null
-        rootExpanded = true
+        rootExpanded = false
     }
 
     private fun bindWorkspace(key: WorkspaceKey) {
@@ -362,7 +362,7 @@ internal class FileTreeController(
         rootLoaded = false
         rootLoading = false
         rootError = null
-        rootExpanded = true
+        rootExpanded = false
     }
 
     private fun cancelRootLoad() {

@@ -41,14 +41,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -59,7 +56,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -114,6 +110,8 @@ import com.hbcao.rcode.state.SaveRequest
 import com.hbcao.rcode.state.UnavailableDocument
 import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
+import com.hbcao.rcode.ui.sidebar.SidebarDrawer
+import com.hbcao.rcode.ui.sidebar.WorkspaceTab
 import com.hbcao.rcode.ui.theme.LocalEditorColors
 import com.hbcao.rcode.ui.theme.actionBarColors
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +123,54 @@ const val IME_HIDE_TIMEOUT_MILLIS = 400L
 
 /** Polling interval while waiting for the IME to hide. */
 const val IME_HIDE_POLL_MILLIS = 16L
+
+/** No MIME filter; the Rust UTF-8 check rejects non-text documents with a message. */
+private val ANY_MIME_TYPE = arrayOf("*/*")
+
+/** `CreateDocument` keeps the extension the user types in the suggested name. */
+private const val SAVE_MIME_TYPE = "*/*"
+
+/** Plain text for the crash-report Save as picker. */
+private const val CRASH_LOG_MIME_TYPE = "text/plain"
+
+/** Dirty-dot geometry (range item 3). */
+val DIRTY_DOT_SIZE_DP = 6.dp
+
+private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
+private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
+
+/** Gap between the name field and its error text. */
+private val NEW_FILE_ERROR_GAP_DP = 4.dp
+
+/** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
+internal const val DIRTY_DOT_TAG = "dirty_dot"
+internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
+
+/** Test tags for the settings menu (Compose UI tests). */
+internal const val EDIT_MENU_BUTTON_TAG = "editor_settings_button"
+internal const val LINE_NUMBERS_ITEM_TAG = "editor_settings_line_numbers"
+internal const val LINE_NUMBERS_CHECKBOX_TAG = "editor_settings_line_numbers_checkbox"
+
+/** Soft-wrap checkbox (disabled while the index rebuilds). */
+internal const val SOFT_WRAP_ITEM_TAG = "editor_settings_soft_wrap"
+internal const val SOFT_WRAP_CHECKBOX_TAG = "editor_settings_soft_wrap_checkbox"
+internal const val FONT_DECREASE_TAG = "editor_settings_font_decrease"
+internal const val FONT_VALUE_TAG = "editor_settings_font_value"
+internal const val FONT_INCREASE_TAG = "editor_settings_font_increase"
+
+/** Test tags for the dirty-close dialog and the memory hint. */
+internal const val DOCUMENT_TITLE_TAG = "document_title"
+internal const val TABS_CLOSE_SAVE_TAG = "tabs_close_save"
+internal const val TABS_CLOSE_DISCARD_TAG = "tabs_close_discard"
+internal const val TABS_CLOSE_CANCEL_TAG = "tabs_close_cancel"
+internal const val TABS_MEMORY_CONTINUE_TAG = "tabs_memory_continue"
+internal const val TABS_MEMORY_MANAGE_TAG = "tabs_memory_manage"
+
+/** The banner's "pick the file again" action (Compose UI tests). */
+internal const val UNAVAILABLE_RELINK_TAG = "unavailable_relink"
+
+/** Drawer entry point in the top app bar (Compose UI tests). */
+internal const val WORKSPACE_DRAWER_OPEN_TAG: String = "workspace_drawer_open"
 
 /**
  * Main (and currently only) screen: the M1 editor.
@@ -177,7 +223,8 @@ fun MainScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    var drawerOpen by rememberSaveable { mutableStateOf(false) }
     val fileTreeListState = rememberLazyListState()
     val isSaving = saveRequest is SaveRequest.Saving
     // A pending close dialog or a save freezes activation, closing and "+".
@@ -252,11 +299,11 @@ fun MainScreen(
 
     // Workspace prompts live in the drawer only; a stale selection failure is dropped
     // when the drawer closes so it is not shown again on the next open.
-    LaunchedEffect(drawerState.isOpen) {
-        if (!drawerState.isOpen) viewModel.dismissWorkspaceFailure()
+    LaunchedEffect(drawerOpen) {
+        if (!drawerOpen) viewModel.dismissWorkspaceFailure()
     }
-    BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
+    BackHandler(enabled = drawerOpen) {
+        drawerOpen = false
     }
 
     // The recovery result is one-shot as well; a rotation must not re-show it.
@@ -340,85 +387,77 @@ fun MainScreen(
         Unit
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
+    SidebarDrawer(
+        isOpen = drawerOpen,
+        onOpenChange = { isOpen -> drawerOpen = isOpen },
         drawerContent = {
-            ModalDrawerSheet(
-                modifier =
-                    Modifier
-                        .fillMaxWidth(0.75f)
-                        .fillMaxHeight()
-                        .testTag(WORKSPACE_DRAWER_TAG),
-            ) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Column(
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier =
+                        Modifier
+                            .width(45.dp)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(top = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
                         modifier =
                             Modifier
-                                .width(45.dp)
-                                .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(top = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clickable(onClick = {}),
                     ) {
-                        Row(
+                        Box(
                             modifier =
                                 Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp)
-                                    .clickable(onClick = {}),
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .width(5.dp)
-                                        .fillMaxHeight()
-                                        .padding(top = 5.dp, bottom = 5.dp)
-                                        .background(MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(10.dp)),
-                            )
+                                    .width(5.dp)
+                                    .fillMaxHeight()
+                                    .padding(top = 5.dp, bottom = 5.dp)
+                                    .background(MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(10.dp)),
+                        )
 
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Documents,
-                                    contentDescription = "",
-                                    modifier = Modifier.size(25.dp),
-                                )
-                            }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Documents,
+                                contentDescription = "",
+                                modifier = Modifier.size(25.dp),
+                            )
                         }
                     }
+                }
 
-                    Box(
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WorkspaceDrawer(
-                            workspaceState = workspaceUiState,
-                            workspaceFailure = workspaceFailure,
-                            treeState = fileTreeState,
-                            listState = fileTreeListState,
-                            onOpenFolder = pickWorkspace,
-                            onReselect = pickWorkspace,
-                            onToggleRoot = viewModel::toggleFileTreeRoot,
-                            onCancelRefresh = viewModel::cancelFileTreeRefresh,
-                            onHideIgnoredChange = viewModel::setHideIgnoredFiles,
-                            onToggleDirectory = viewModel::toggleFileTreeDirectory,
-                            onOpenFile = { row ->
-                                row.documentId?.let(viewModel::openTreeDocument)
-                                scope.launch { drawerState.close() }
-                            },
-                            onRetry = viewModel::retryFileTreeDirectory,
-                        )
-                    }
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WorkspaceTab(
+                        workspaceState = workspaceUiState,
+                        workspaceFailure = workspaceFailure,
+                        treeState = fileTreeState,
+                        listState = fileTreeListState,
+                        onOpenFolder = pickWorkspace,
+                        onReselect = pickWorkspace,
+                        onToggleRoot = viewModel::toggleFileTreeRoot,
+                        onCancelRefresh = viewModel::cancelFileTreeRefresh,
+                        onHideIgnoredChange = viewModel::setHideIgnoredFiles,
+                        onToggleDirectory = viewModel::toggleFileTreeDirectory,
+                        onOpenFile = { row ->
+                            row.documentId?.let(viewModel::openTreeDocument)
+                            drawerOpen = false
+                        },
+                        onRetry = viewModel::retryFileTreeDirectory,
+                    )
                 }
             }
         },
@@ -468,7 +507,7 @@ fun MainScreen(
                             IconButton(
                                 onClick = {
                                     viewModel.onFileTreeDrawerOpened()
-                                    scope.launch { drawerState.open() }
+                                    drawerOpen = true
                                 },
                                 modifier = Modifier.testTag(WORKSPACE_DRAWER_OPEN_TAG),
                             ) {
@@ -751,15 +790,6 @@ private class OpenFolderWithTreeAccess : ActivityResultContracts.OpenDocumentTre
                 Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
     }
 }
-
-/** No MIME filter; the Rust UTF-8 check rejects non-text documents with a message. */
-private val ANY_MIME_TYPE = arrayOf("*/*")
-
-/** `CreateDocument` keeps the extension the user types in the suggested name. */
-private const val SAVE_MIME_TYPE = "*/*"
-
-/** Plain text for the crash-report Save as picker. */
-private const val CRASH_LOG_MIME_TYPE = "text/plain"
 
 @Composable
 private fun OpenRequestDialogs(
@@ -1057,45 +1087,6 @@ private fun UnavailableDocumentBanner(
         }
     }
 }
-
-/** Dirty-dot geometry (range item 3). */
-val DIRTY_DOT_SIZE_DP = 6.dp
-
-private val TITLE_DIRTY_DOT_SIZE_DP = 6.dp
-private val TITLE_DIRTY_DOT_GAP_DP = 6.dp
-
-/** Gap between the name field and its error text. */
-private val NEW_FILE_ERROR_GAP_DP = 4.dp
-
-/** Test tags for the two dirty dots (V1); the Save dot keeps the button size. */
-internal const val DIRTY_DOT_TAG = "dirty_dot"
-internal const val TITLE_DIRTY_DOT_TAG = "title_dirty_dot"
-
-/** Test tags for the settings menu (Compose UI tests). */
-internal const val EDIT_MENU_BUTTON_TAG = "editor_settings_button"
-internal const val LINE_NUMBERS_ITEM_TAG = "editor_settings_line_numbers"
-internal const val LINE_NUMBERS_CHECKBOX_TAG = "editor_settings_line_numbers_checkbox"
-
-/** Soft-wrap checkbox (disabled while the index rebuilds). */
-internal const val SOFT_WRAP_ITEM_TAG = "editor_settings_soft_wrap"
-internal const val SOFT_WRAP_CHECKBOX_TAG = "editor_settings_soft_wrap_checkbox"
-internal const val FONT_DECREASE_TAG = "editor_settings_font_decrease"
-internal const val FONT_VALUE_TAG = "editor_settings_font_value"
-internal const val FONT_INCREASE_TAG = "editor_settings_font_increase"
-
-/** Test tags for the dirty-close dialog and the memory hint. */
-internal const val DOCUMENT_TITLE_TAG = "document_title"
-internal const val TABS_CLOSE_SAVE_TAG = "tabs_close_save"
-internal const val TABS_CLOSE_DISCARD_TAG = "tabs_close_discard"
-internal const val TABS_CLOSE_CANCEL_TAG = "tabs_close_cancel"
-internal const val TABS_MEMORY_CONTINUE_TAG = "tabs_memory_continue"
-internal const val TABS_MEMORY_MANAGE_TAG = "tabs_memory_manage"
-
-/** The banner's "pick the file again" action (Compose UI tests). */
-internal const val UNAVAILABLE_RELINK_TAG = "unavailable_relink"
-
-/** Drawer entry point in the top app bar (Compose UI tests). */
-internal const val WORKSPACE_DRAWER_OPEN_TAG: String = "workspace_drawer_open"
 
 /**
  * Save / Discard / Cancel dialog for a dirty tab.
