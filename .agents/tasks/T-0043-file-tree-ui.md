@@ -3,7 +3,7 @@
 - **ID**：T-0043
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4.1-flash-1214
 - **分支**：`feat/m2-t43-file-tree-ui`
 - **依赖**：T-0042（Reviewed）、Q20、Q22、ADR-0006（Accepted）、Q32
@@ -286,4 +286,4 @@ SAF 工作区选择、持久授权、状态持久化与引用计数；T-0042 已
   - 结果：`BUILD SUCCESSFUL`（63 tasks；JVM 663 个用例通过；
     ktlint、debug APK 打包与 androidTest Kotlin 编译通过）。
   - 未运行：`connectedDebugAndroidTest` 与真机手测（无设备，Q32）。
-- 下一步建议：审查 diff；有设备后按 Q32 执行手测与仪器测试。
+- 下一步建议：有设备后按 Q32 执行手测与仪器测试。
