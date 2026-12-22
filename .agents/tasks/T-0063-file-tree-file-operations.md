@@ -3,7 +3,7 @@
 - **ID**：T-0063
 - **里程碑**：M2（`roadmap.md` §M2）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4.1-flash-1214（2026-12-22 16:32 领取）
 - **分支**：`feat/m2-t63-file-tree-file-operations`
 - **依赖**：T-0043（Reviewed：文件树抽屉、长按菜单落点与行状态）、
