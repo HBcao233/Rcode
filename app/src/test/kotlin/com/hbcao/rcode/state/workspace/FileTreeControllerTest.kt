@@ -714,7 +714,65 @@ class FileTreeControllerTest {
         }
 
     @Test
-    fun `collapsing root hides rows, clears expansion and expands from cache`() =
+    fun `collapsing and expanding a folder reloads its current entries`() =
+        runTest {
+            val src =
+                FakeSource(
+                    DirectoryListResult.Success(
+                        directory("", entry("src", "doc-src", TreeEntryKind.DIRECTORY)),
+                    ),
+                )
+            src.childResults["src"] =
+                DirectoryListResult.Success(
+                    directory("src", entry("old.txt", "doc-old", TreeEntryKind.FILE)),
+                )
+            val controller = controller(src)
+            activate(controller)
+            controller.onDrawerOpened()
+            advanceUntilIdle()
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+            assertTrue(
+                controller.state.value.rows
+                    .any { it.name == "old.txt" },
+            )
+
+            src.childResults["src"] =
+                DirectoryListResult.Success(
+                    directory(
+                        "src",
+                        entry("old.txt", "doc-old", TreeEntryKind.FILE),
+                        entry("new.txt", "doc-new", TreeEntryKind.FILE),
+                    ),
+                )
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+
+            assertEquals(2, src.calls.count { it == "src" })
+            val rows = controller.state.value.rows
+            assertTrue(rows.any { it.name == "new.txt" })
+            assertTrue(rows.any { it.name == "old.txt" })
+
+            src.childResults["src"] =
+                DirectoryListResult.Success(
+                    directory("src", entry("new.txt", "doc-new", TreeEntryKind.FILE)),
+                )
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+            controller.toggleDirectory("src")
+            advanceUntilIdle()
+
+            assertEquals(3, src.calls.count { it == "src" })
+            assertFalse(
+                controller.state.value.rows
+                    .any { it.name == "old.txt" },
+            )
+        }
+
+    @Test
+    fun `collapsing root hides rows, clears expansion and reloads on expand`() =
         runTest {
             val store = FakeStore()
             val src =
@@ -757,16 +815,24 @@ class FileTreeControllerTest {
             )
             assertEquals(emptySet<String>(), store.savedExpanded.last())
 
+            src.rootResultRef[0] =
+                DirectoryListResult.Success(
+                    directory(
+                        "",
+                        entry("src", "doc-src", TreeEntryKind.DIRECTORY),
+                        entry("fresh.txt", "doc-fresh", TreeEntryKind.FILE),
+                    ),
+                )
             controller.toggleRoot()
             advanceUntilIdle()
 
             assertTrue(controller.state.value.rootExpanded)
             assertEquals(
-                listOf("src", "a.txt"),
+                listOf("src", "fresh.txt"),
                 controller.state.value.rows
                     .map { it.name },
             )
-            assertEquals(listOf("root", "src"), src.calls)
+            assertEquals(listOf("root", "src", "root"), src.calls)
         }
 
     @Test

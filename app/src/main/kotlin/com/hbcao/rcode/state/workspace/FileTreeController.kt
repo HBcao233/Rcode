@@ -131,10 +131,6 @@ internal class FileTreeController(
         expandedPaths.add(relativePath)
         errors.remove(relativePath)
         schedulePersistExpanded()
-        if (directories.containsKey(relativePath)) {
-            publish()
-            return
-        }
         if (relativePath in loadingPaths) {
             publish()
             return
@@ -315,19 +311,17 @@ internal class FileTreeController(
 
         rootExpanded = true
         rootError = null
-        if (!rootLoaded && !rootLoading) {
+        if (session == null) {
+            session = createSession(key)
             if (session == null) {
-                session = createSession(key)
-                if (session == null) {
-                    rootError = TreeError.Io()
-                    publish()
-                    return
-                }
+                rootError = TreeError.Io()
+                publish()
+                return
             }
-            startRootLoad()
-            return
         }
-        publish()
+        cancelRootLoad()
+        rootLoaded = false
+        startRootLoad()
     }
 
     /** Cancels in-flight root/child/restore listing and keeps already loaded rows. */
