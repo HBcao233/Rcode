@@ -544,7 +544,6 @@ fun MainScreen(
                                 onSaveAs = viewModel::saveAsNewDocument,
                                 openEnabled = openRequest == null && saveRequest == null && closeRequest == null,
                                 onOpenFile = { openDocumentLauncher.launch(ANY_MIME_TYPE) },
-                                onOpenFolder = pickWorkspace,
                                 // The same freeze as the strip; closing the active
                                 // tab goes through the state machine unchanged.
                                 closeEnabled = tabStripEnabled,

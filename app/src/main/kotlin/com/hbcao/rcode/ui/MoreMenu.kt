@@ -35,7 +35,6 @@ import com.hbcao.rcode.icons.Code
 import com.hbcao.rcode.icons.ExitToApp
 import com.hbcao.rcode.icons.FileDownload
 import com.hbcao.rcode.icons.FileFilled
-import com.hbcao.rcode.icons.Folder
 import com.hbcao.rcode.icons.FolderOpen
 import com.hbcao.rcode.icons.Help
 import com.hbcao.rcode.icons.History
@@ -55,8 +54,6 @@ fun MoreMenuButton(
     onSaveAs: () -> Unit,
     openEnabled: Boolean,
     onOpenFile: () -> Unit,
-    /** Opens the SAF directory-tree picker for the single workspace folder. */
-    onOpenFolder: () -> Unit = {},
     closeEnabled: Boolean,
     onCloseFile: () -> Unit,
     onExit: () -> Unit,
@@ -147,16 +144,6 @@ fun MoreMenuButton(
             },
             trailingIcon = { Icon(FolderOpen, contentDescription = null) },
             modifier = Modifier.testTag(MORE_MENU_OPEN_TAG),
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.menu_open_folder)) },
-            enabled = openEnabled,
-            onClick = {
-                showMenu = false
-                onOpenFolder()
-            },
-            trailingIcon = { Icon(Folder, contentDescription = null) },
-            modifier = Modifier.testTag(MORE_MENU_OPEN_FOLDER_TAG),
         )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.menu_close)) },
