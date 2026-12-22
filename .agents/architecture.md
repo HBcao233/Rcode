@@ -160,6 +160,24 @@ Kotlin 不得缓存完整文本副本作为权威数据。
   编辑器；树内文件 URI 由 `DocumentsContract.buildDocumentUriUsingTree` 生成并沿用
   `GrantSource.Tree` 与 `openDocument`；当前文件按文档 URI 精确匹配高亮已加载可见行，
   不自动展开或滚动。常驻 `WorkspaceBanner` 已移除，工作区提示只在抽屉内显示。
+- **文件树文件操作（T-0063）**：`platform/workspace/WorkspaceFileOperations` 封装
+  `DocumentsContract.createDocument` / `renameDocument` / `deleteDocument` /
+  `moveDocument` 与流式复制（只在 IO 调度器执行，异常映射为
+  `WorkspaceOperationError.NotFound/PermissionDenied/UnsupportedProvider/Io`）。
+  `renameDocument`/`moveDocument` 不支持时降级为“复制副本 + 删除原文件”（文件夹递归
+  复制/删除，失败或取消清理半成品并保留原条目）；非空文件夹删除被拒时递归删除子项。
+  `state/workspace/FileTreeController` 持有单条内存剪贴板与操作进行中标记，按父目录
+  重载缓存、裁剪被删/改名/移动子树的展开路径并持久化，目标文件夹不自动展开。
+  `MainViewModel` 串行化文件操作（工作区切换/关闭/销毁时取消并丢弃过期结果）：新建
+  文件自动打开标签、新建文件夹不展开；删除文件/文件夹不关闭标签而是转为 `dirty` 草稿
+  （清空 `documentKey`/保存句柄/路径，保留文本、撤销、选区、滚动与 `tabId` 草稿槽）；
+  重命名/移动打开文件时用返回的新 URI 更新标签键、显示名、路径与保存句柄并刷新草稿元数据；
+  重命名/移动文件夹前仅关闭已确认位于子树内的标签（相对路径无法判定时中止并提示），
+  其余同树标签保留并走 ADR-0005 §2 脏标签三选；取消或保存失败中止操作。根目录“关闭
+  文件夹”清空 `WorkspaceStore`（含展开集合）与树/剪贴板状态、不关闭标签而将当前树标签
+  转为 `dirty` 草稿，并通过 `WorkspaceGrantRefs.deactivate` 释放无引用旧树授权、不写
+  设置或会话快照。用户可见文案全部进中英文 `strings.xml`，长按菜单/对话框/错误提示
+  带 `testTag` 与无障碍语义。
 - 不使用数据库，除非 M2 之后出现明确需求。
 - **保存事务**（T-0010）：Kotlin `platform/document/AtomicDocumentSaver` 先在 `cacheDir/save/` 写入新字节，再备份原文件，然后用 `"wt"` 截断覆盖并回读校验；任何可捕获的失败都用备份回滚。事务主体在 `NonCancellable` 中执行，同一 saver 实例用 `Mutex` 串行化。
 - **保证边界（Q-T10-1、Q-T10-2）**：只保证**失败原子性**——可捕获的 I/O/校验失败后，原文件字节与保存前一致（A7）。不保证进程在“截断原文件之后、回滚完成之前”被系统杀死时的磁盘一致性；此时保存未报告成功，未保存内容由草稿（T-0022/T-0023，G4）兜底。磁盘级崩溃恢复（journal、启动检查）留到 M2 评估。

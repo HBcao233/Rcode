@@ -119,6 +119,31 @@ class DraftAutosaveController(
         restartTimer(now)
     }
 
+    /**
+     * Rewrites the draft metadata of [tabId] even when the text version is unchanged,
+     * used after the tab's backing document is renamed, moved or detached.
+     */
+    fun refreshDraftMetadata(
+        tabId: Long,
+        documentKey: DocumentKey?,
+        format: DocumentFormat,
+        path: String?,
+        displayName: String,
+    ) {
+        val version = session.version()
+        writtenVersions.remove(tabId)
+        pending =
+            PendingWrite(
+                tabId = tabId,
+                documentKey = documentKey,
+                version = version,
+                format = format,
+                path = path,
+                displayName = displayName,
+            )
+        if (!paused) restartTimer(clock())
+    }
+
     /** Writes any pending draft right away, ignoring the debounce (e.g. `onStop`). */
     fun flushNow() {
         if (paused || pending == null) return

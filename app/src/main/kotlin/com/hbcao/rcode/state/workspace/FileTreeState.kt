@@ -35,6 +35,8 @@ enum class FileTreeRowKind {
  * @property name display name of an entry row.
  * @property documentId provider document id of an entry row, used only to build its
  *   tree document URI when opening it.
+ * @property parentDocumentId provider document id of the directory containing this
+ *   entry; `null` for the root row.
  * @property isDirectory `true` for directory entries.
  * @property ignored `true` when the Rust classifier marked the entry ignored.
  * @property expanded `true` for an expanded directory entry.
@@ -48,6 +50,7 @@ data class FileTreeRow(
     val kind: FileTreeRowKind,
     val name: String = "",
     val documentId: String? = null,
+    val parentDocumentId: String? = null,
     val isDirectory: Boolean = false,
     val ignored: Boolean = false,
     val expanded: Boolean = false,
@@ -65,8 +68,11 @@ data class FileTreeRow(
  * @property rootLoading root listing is in flight.
  * @property rootError root listing failure; retry via [FileTreeRow] root action.
  * @property rootExpanded whether the root row is expanded.
+ * @property rootDocumentId provider document id of the workspace root, or `null`.
  * @property rows flattened visible rows in display order.
  * @property activeDocumentUri document URI of the active tab, or `null`.
+ * @property clipboard in-memory workspace clipboard entry, or `null`.
+ * @property operationInProgress `true` while a file-tree mutation is running.
  */
 data class FileTreeState(
     val workspaceKey: WorkspaceKey? = null,
@@ -76,6 +82,9 @@ data class FileTreeState(
     val rootLoading: Boolean = false,
     val rootError: TreeError? = null,
     val rootExpanded: Boolean = true,
+    val rootDocumentId: String? = null,
     val rows: List<FileTreeRow> = emptyList(),
     val activeDocumentUri: String? = null,
+    val clipboard: WorkspaceClipboardEntry? = null,
+    val operationInProgress: Boolean = false,
 )

@@ -93,6 +93,8 @@ class DocumentSession(
      * Main thread only, for the same reason as [installedTabWidth].
      */
     var installedWrapColumns: Int = 0,
+    /** Workspace-relative path when opened from a tree; `null` when unknown or single-file. */
+    var treeRelativePath: String? = null,
 ) {
     /** Serialises `open`/save-as/close/history trimming of this tab. */
     val mutex = Mutex()

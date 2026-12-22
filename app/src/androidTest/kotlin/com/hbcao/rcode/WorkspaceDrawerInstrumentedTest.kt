@@ -3,12 +3,17 @@ package com.hbcao.rcode
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hbcao.rcode.bridge.UniffiCoreBridge
 import com.hbcao.rcode.bridge.UniffiEditorSession
@@ -38,7 +43,14 @@ import com.hbcao.rcode.platform.workspace.WorkspaceStore
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.workspace.WorkspaceTreeSource
 import com.hbcao.rcode.ui.MainScreen
+import com.hbcao.rcode.ui.WORKSPACE_DELETE_CANCEL_TAG
+import com.hbcao.rcode.ui.WORKSPACE_DELETE_DIALOG_TAG
 import com.hbcao.rcode.ui.WORKSPACE_DRAWER_OPEN_TAG
+import com.hbcao.rcode.ui.WORKSPACE_NAME_CANCEL_TAG
+import com.hbcao.rcode.ui.WORKSPACE_NAME_CONFIRM_TAG
+import com.hbcao.rcode.ui.WORKSPACE_NAME_DIALOG_TAG
+import com.hbcao.rcode.ui.WORKSPACE_NAME_ERROR_TAG
+import com.hbcao.rcode.ui.WORKSPACE_NAME_INPUT_TAG
 import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_LIST_TAG
 import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_REFRESH_TAG
 import com.hbcao.rcode.ui.sidebar.WORKSPACE_DRAWER_TITLE_TAG
@@ -46,6 +58,7 @@ import com.hbcao.rcode.ui.sidebar.WORKSPACE_HIDE_IGNORED_TAG
 import com.hbcao.rcode.ui.sidebar.WORKSPACE_OPEN_FOLDER_TAG
 import com.hbcao.rcode.ui.sidebar.WORKSPACE_READ_ONLY_TAG
 import com.hbcao.rcode.ui.sidebar.workspaceTreeErrorTag
+import com.hbcao.rcode.ui.sidebar.workspaceTreeMenuItemTag
 import com.hbcao.rcode.ui.sidebar.workspaceTreeRetryTag
 import com.hbcao.rcode.ui.sidebar.workspaceTreeRowTag
 import kotlinx.coroutines.flow.Flow
@@ -381,6 +394,163 @@ class WorkspaceDrawerInstrumentedTest {
         openDrawer()
         composeRule.onNodeWithTag(workspaceTreeRowTag("f39.txt")).assertIsDisplayed()
         assertTrue(viewModel.tabs.value.isNotEmpty())
+    }
+
+    @Test
+    fun fileAndFolderLongPressMenusExposeTheConfirmedActions() {
+        source.rootResultRef[0] =
+            DirectoryListResult.Success(
+                directory(
+                    "",
+                    entry("src", "doc-src", TreeEntryKind.DIRECTORY),
+                    entry("a.txt", "doc-a", TreeEntryKind.FILE),
+                ),
+            )
+        showScreen()
+        openDrawer()
+
+        composeRule.onNodeWithTag(workspaceTreeRowTag("a.txt")).performTouchInput { longClick() }
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(workspaceTreeMenuItemTag("a.txt", "copy"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "copy")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "rename")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "delete")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "copy")).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            viewModel.fileTreeState.value.clipboard != null
+        }
+
+        composeRule.onNodeWithTag(workspaceTreeRowTag("src")).performTouchInput { longClick() }
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(workspaceTreeMenuItemTag("src", "paste"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("src", "paste")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("src", "create_file")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("src", "create_folder")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("src", "rename")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("src", "delete")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("src", "copy")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("src", "cut")).assertIsEnabled()
+    }
+
+    @Test
+    fun rootLongPressShowsCreateDialogAndInlineDuplicateError() {
+        source.rootResultRef[0] =
+            DirectoryListResult.Success(
+                directory("", entry("src", "doc-src", TreeEntryKind.DIRECTORY)),
+            )
+        showScreen()
+        openDrawer()
+
+        composeRule.onNodeWithTag(workspaceTreeRowTag("")).performTouchInput { longClick() }
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(workspaceTreeMenuItemTag("", "create_file"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("", "create_folder")).assertExists()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("", "paste")).assertIsNotEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("", "close_folder")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("", "create_file")).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(WORKSPACE_NAME_DIALOG_TAG)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(WORKSPACE_NAME_INPUT_TAG).performTextInput("src")
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(WORKSPACE_NAME_ERROR_TAG)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(WORKSPACE_NAME_CONFIRM_TAG).assertIsNotEnabled()
+        composeRule.onNodeWithTag(WORKSPACE_NAME_CANCEL_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(WORKSPACE_NAME_DIALOG_TAG)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+    }
+
+    @Test
+    fun deleteNeedsConfirmationAndCancelKeepsTheRow() {
+        source.rootResultRef[0] =
+            DirectoryListResult.Success(
+                directory("", entry("a.txt", "doc-a", TreeEntryKind.FILE)),
+            )
+        showScreen()
+        openDrawer()
+
+        composeRule.onNodeWithTag(workspaceTreeRowTag("a.txt")).performTouchInput { longClick() }
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(workspaceTreeMenuItemTag("a.txt", "delete"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "delete")).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(WORKSPACE_DELETE_DIALOG_TAG)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(WORKSPACE_DELETE_CANCEL_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(WORKSPACE_DELETE_DIALOG_TAG)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeRowTag("a.txt")).assertExists()
+    }
+
+    @Test
+    fun readOnlyWorkspaceDisablesWriteMenuItemsButKeepsCopy() {
+        source.rootResultRef[0] =
+            DirectoryListResult.Success(
+                directory("", entry("a.txt", "doc-a", TreeEntryKind.FILE)),
+            )
+        val readOnlyViewModel = newViewModel(canWrite = false)
+        composeRule.setContent {
+            MaterialTheme {
+                Surface {
+                    MainScreen(readOnlyViewModel)
+                }
+            }
+        }
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(WORKSPACE_DRAWER_OPEN_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(WORKSPACE_DRAWER_OPEN_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(workspaceTreeRowTag("a.txt"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeRowTag("a.txt")).performTouchInput { longClick() }
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule
+                .onAllNodesWithTag(workspaceTreeMenuItemTag("a.txt", "copy"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "copy")).assertIsEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "rename")).assertIsNotEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "delete")).assertIsNotEnabled()
+        composeRule.onNodeWithTag(workspaceTreeMenuItemTag("a.txt", "cut")).assertIsNotEnabled()
     }
 
     private companion object {

@@ -6,7 +6,7 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
 | 文件 | 职责 |
 |---|---|
 | `MainScreen.kt` | 主页面：`ModalNavigationDrawer` 包裹 `TopAppBar` + 标签栏 + 编辑器 + 底栏；打开/保存/崩溃日志对话框、脏标签三选对话框、200 MiB 软提示与“管理标签” sheet；顶部菜单按钮打开文件树抽屉，返回键/遮罩/点击文件关闭，边缘手势禁用。 |
-| `WorkspaceDrawer.kt` | 工作区文件树抽屉：头部显示名称、只读徽标、刷新/取消与“隐藏被忽略项”开关；无工作区提示与“打开文件夹”、不可用原因与重选入口；目录/文件行、懒加载占位行、单目录错误与重试、截断/深度提示、忽略项灰显、当前文件高亮与无障碍语义。 |
+| `WorkspaceDrawer.kt` / `sidebar/WorkspaceTab.kt` | 工作区文件树抽屉：头部显示名称、只读徽标与原因、刷新/取消与“隐藏被忽略项”开关；无工作区提示与“打开文件夹”、不可用原因与重选入口；目录/文件/根目录行的长按菜单（复制/剪切/粘贴/创建新文件/创建新文件夹/重命名/删除/关闭文件夹）、懒加载占位行、单目录错误与重试、截断/深度提示、忽略项灰显、当前文件高亮与无障碍语义；操作结果/失败提示显示在抽屉内。 |
 | `TabStrip.kt` | 44 dp 高的横向可滚动标签栏：脏点、活动指示、关闭按钮、尾部 `+`、`testTag` 与无障碍语义。 |
 | `MoreMenu.kt` | 右上角“更多选项”菜单：创建新文件（命名对话框）、保存、另存为、打开、关闭文件、`Settings`（打开设置覆盖层）、退出；未接线项只收起菜单。文案全部来自资源文件。 |
 | `settings/SettingsHomeScreen.kt` / `EditorSettingsScreen.kt` / `ThemeSettingsScreen.kt` | 设置页内容：首页分组与预留禁用行、编辑器设置页（字号/行号/软换行/Tab 宽度/空格制表符）、主题页（跟随系统/浅色/深色三选一）；只绑定全局层，显示“当前标签有临时修改”提示。 |
@@ -26,9 +26,18 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
   打开/关闭不移动或重建 `EditorView`；抽屉滚动位置用 hoisted `LazyListState` 跨开关保持。
   抽屉内只做展示与事件转发（`MainViewModel.onFileTreeDrawerOpened` / `toggleFileTreeDirectory` /
   `retryFileTreeDirectory` / `refreshFileTree` / `cancelFileTreeRefresh` / `setHideIgnoredFiles` /
-  `openTreeDocument`），工作区选择失败提示只在抽屉内显示，不再有常驻 `WorkspaceBanner`。
-  点击文件调用 `openTreeDocument` 后关闭抽屉；当前文件高亮由 `FileTreeState.rows.isActive`
-  按文档 URI 精确匹配提供。
+  `openTreeDocument` / `copyTreeEntry` / `cutTreeEntry` / `pasteTreeEntry` /
+  `createTreeEntry` / `renameTreeEntry` / `deleteTreeEntry` / `closeWorkspaceFolder`），工作区
+  选择失败与文件操作提示只在抽屉内显示，不再有常驻 `WorkspaceBanner`。点击文件调用
+  `openTreeDocument(documentId, relativePath)` 后关闭抽屉；当前文件高亮由
+  `FileTreeState.rows.isActive` 按文档 URI 精确匹配提供。
+- 文件树长按菜单：文件行为“复制/剪切/重命名/删除”，文件夹行为“粘贴/复制/剪切/
+  创建新文件/创建新文件夹/重命名/删除”，根目录行为“创建新文件/创建新文件夹/粘贴/
+  关闭文件夹”。粘贴仅在剪贴板非空时可用；只读工作区禁用新建/重命名/删除/粘贴/剪切，
+  保留复制，根目录“关闭文件夹”仍可用；操作进行中禁用重复触发。
+- 新建/重命名对话框用 `AlertDialog` + `OutlinedTextField`，名称输入与目标保存在
+  `rememberSaveable` 中，旋转不丢；校验错误内联显示（空、非法字符、保留名、过长、重名）。
+  删除始终先弹确认框，文件夹确认文案说明会删除其中内容；取消不执行任何操作或关闭标签。
 - 设置页`MainActivity` 用 `Box` 把 `SettingsRoute` 叠在 `MainScreen` 之上：
   不要改成用 `NavHost` 替换编辑器，否则 `AndroidView` 会离开 composition 并丢失滚动/焦点。
   设置页外层还必须有**不透明 `Surface` 背景**：`NavHost` 的页面切换是透明度渐隐，`Surface`
@@ -69,4 +78,8 @@ Rust 调用；编辑器本体是 `editor/EditorView`（自定义 `View`），由
   `workspace_hide_ignored`、`workspace_open_folder`、`workspace_drawer_list`、
   `workspace_read_only`、`workspace_reselect`、`tree_row_<path>`、`tree_loading_<path>`、
   `tree_error_<path>`、`tree_retry_<path>`、`tree_hint_truncated_<path>`、
-  `tree_hint_depth_<path>`。
+  `tree_hint_depth_<path>`、`workspace_operation_notice`、
+  `tree_menu_<path|root>_<action>`（action 为 `copy`/`cut`/`paste`/`create_file`/
+  `create_folder`/`rename`/`delete`/`close_folder`）。
+  文件树对话框的 testTag：`workspace_name_dialog` / `_input` / `_error` / `_confirm` /
+  `_cancel`、`workspace_delete_dialog` / `_confirm` / `_cancel`。

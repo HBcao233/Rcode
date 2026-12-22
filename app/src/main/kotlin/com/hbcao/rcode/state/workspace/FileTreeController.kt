@@ -78,6 +78,8 @@ internal class FileTreeController(
     private var rootLoading = false
     private var rootError: TreeError? = null
     private var rootExpanded = true
+    private var clipboard: WorkspaceClipboardEntry? = null
+    private var operationInProgress = false
 
     /** Number of entries currently retained in memory; exposed for controller tests. */
     internal val cachedEntryCount: Int get() = directories.values.sumOf { it.directory.entries.size }
@@ -115,7 +117,7 @@ internal class FileTreeController(
     fun toggleDirectory(relativePath: String) {
         if (relativePath.isEmpty() || workspaceKey == null) return
 
-        val parentPath = parentPathOf(relativePath)
+        val parentPath = parentRelativePath(relativePath)
         val parent = directories[parentPath]?.directory ?: return
         val entry = findDirectory(parent, relativePath) ?: return
         if (relativePath in expandedPaths) {
@@ -156,7 +158,7 @@ internal class FileTreeController(
             startRootLoad()
             return
         }
-        val parentPath = parentPathOf(relativePath)
+        val parentPath = parentRelativePath(relativePath)
         val parent = directories[parentPath]?.directory ?: return
         val entry = findDirectory(parent, relativePath) ?: return
         errors.remove(relativePath)
@@ -179,6 +181,87 @@ internal class FileTreeController(
     fun setActiveDocumentUri(uri: String?) {
         if (activeDocumentUri == uri) return
         activeDocumentUri = uri
+        publish()
+    }
+
+    /** Stores the single in-memory clipboard entry for this workspace. */
+    fun setClipboard(entry: WorkspaceClipboardEntry?) {
+        if (clipboard == entry) return
+        clipboard = entry
+        publish()
+    }
+
+    /** Clears the in-memory clipboard entry. */
+    fun clearClipboard() {
+        setClipboard(null)
+    }
+
+    /** Publishes whether a file operation is currently running. */
+    fun setOperationInProgress(inProgress: Boolean) {
+        if (operationInProgress == inProgress) return
+        operationInProgress = inProgress
+        publish()
+    }
+
+    /**
+     * Display names currently cached directly under [directoryPath], or `null` when
+     * that directory has not been listed yet.
+     */
+    fun siblingNames(directoryPath: String): Set<String>? {
+        val loaded = directories[directoryPath] ?: return null
+        return loaded.directory.entries.mapTo(mutableSetOf()) { it.entry.name }
+    }
+
+    /** Reloads the directory after creating an entry inside it. */
+    fun invalidateAfterCreate(parentPath: String) {
+        reloadDirectory(parentPath)
+    }
+
+    /** Reloads the parent and drops the old subtree after a rename. */
+    fun invalidateAfterRename(
+        oldPath: String,
+        newPath: String,
+        isDirectory: Boolean,
+    ) {
+        val sourceParent = parentRelativePath(oldPath)
+        if (isDirectory) pruneSubtree(oldPath)
+        reloadDirectory(sourceParent)
+        if (!isDirectory && newPath.isNotEmpty()) {
+            // A file rename only changes the parent listing.
+        }
+    }
+
+    /** Reloads both parents and drops the old subtree after moving an entry. */
+    fun invalidateAfterMove(
+        sourceParentPath: String,
+        targetParentPath: String,
+        sourcePath: String,
+        targetPath: String,
+        isDirectory: Boolean,
+    ) {
+        if (isDirectory) pruneSubtree(sourcePath)
+        if (sourceParentPath == targetParentPath) {
+            reloadDirectory(sourceParentPath)
+        } else {
+            reloadDirectory(sourceParentPath)
+            reloadDirectory(targetParentPath)
+        }
+    }
+
+    /** Reloads the parent and drops the deleted subtree. */
+    fun invalidateAfterDelete(
+        parentPath: String,
+        deletedPath: String,
+        isDirectory: Boolean,
+    ) {
+        if (isDirectory) pruneSubtree(deletedPath)
+        reloadDirectory(parentPath)
+    }
+
+    /** Clears the clipboard and operation flag without touching the tree cache. */
+    fun resetOperationState() {
+        operationInProgress = false
+        clipboard = null
         publish()
     }
 
@@ -286,6 +369,8 @@ internal class FileTreeController(
         rootLoading = false
         rootError = null
         rootExpanded = true
+        clipboard = null
+        operationInProgress = false
     }
 
     private fun bindWorkspace(key: WorkspaceKey) {
@@ -296,6 +381,8 @@ internal class FileTreeController(
         workspaceKey = key
         lastKnownKey = key
         hideIgnored = false
+        clipboard = null
+        operationInProgress = false
         expandedPaths.clear()
         publish()
         val wsGen = workspaceGeneration
@@ -341,6 +428,8 @@ internal class FileTreeController(
         teardownActive()
         expandedPaths.clear()
         hideIgnored = false
+        clipboard = null
+        operationInProgress = false
         publish()
     }
 
@@ -363,6 +452,8 @@ internal class FileTreeController(
         rootLoading = false
         rootError = null
         rootExpanded = true
+        clipboard = null
+        operationInProgress = false
     }
 
     private fun cancelRootLoad() {
@@ -370,7 +461,7 @@ internal class FileTreeController(
         rootLoading = false
         rootLoaded = false
         loadTokens.remove(ROOT_PATH)
-        jobs.remove(ROOT_PATH)
+        jobs.remove(ROOT_PATH)?.cancel()
     }
 
     private fun createSession(key: WorkspaceKey): WorkspaceTreeSource? {
@@ -504,7 +595,7 @@ internal class FileTreeController(
                     if (gen != listingGeneration || wsGen != workspaceGeneration) return@launch
                     if (path !in expandedPaths) continue
                     if (directories.containsKey(path)) continue
-                    val parentPath = parentPathOf(path)
+                    val parentPath = parentRelativePath(path)
                     val parent = directories[parentPath]?.directory
                     val entry = parent?.let { findDirectory(it, path) }
                     if (parent == null || entry == null) {
@@ -617,6 +708,53 @@ internal class FileTreeController(
         if (expansionChanged) schedulePersistExpanded()
     }
 
+    private fun reloadDirectory(relativePath: String) {
+        if (workspaceKey == null) return
+        if (relativePath.isEmpty()) {
+            val key = workspaceKey ?: return
+            if (session == null) {
+                session = createSession(key)
+                if (session == null) {
+                    rootError = TreeError.Io()
+                    publish()
+                    return
+                }
+            }
+            cancelRootLoad()
+            rootLoaded = false
+            rootError = null
+            startRootLoad()
+            return
+        }
+        val parentPath = parentRelativePath(relativePath)
+        val parent = directories[parentPath]?.directory ?: return
+        val entry = findDirectory(parent, relativePath) ?: return
+        jobs[relativePath]?.cancel()
+        jobs.remove(relativePath)
+        loadingPaths.remove(relativePath)
+        loadTokens.remove(relativePath)
+        startChildLoad(relativePath, parent, entry)
+    }
+
+    private fun pruneSubtree(relativePath: String) {
+        val prefix = "$relativePath/"
+        val expiredPaths =
+            directories.keys.filter { it == relativePath || it.startsWith(prefix) }.toList()
+        for (path in expiredPaths) {
+            directories.remove(path)
+            loadingPaths.remove(path)
+            errors.remove(path)
+            loadTokens.remove(path)
+            jobs.remove(path)?.cancel()
+        }
+        val expiredExpanded =
+            expandedPaths.filter { it == relativePath || it.startsWith(prefix) }.toSet()
+        if (expiredExpanded.isNotEmpty()) {
+            expandedPaths.removeAll(expiredExpanded)
+            schedulePersistExpanded()
+        }
+    }
+
     private fun schedulePersistExpanded() {
         val targetStore = store ?: return
         val wsGen = workspaceGeneration
@@ -648,8 +786,11 @@ internal class FileTreeController(
                 rootLoading = rootLoading,
                 rootError = rootError,
                 rootExpanded = rootExpanded,
+                rootDocumentId = directories[ROOT_PATH]?.directory?.documentId,
                 rows = rows,
                 activeDocumentUri = activeDocumentUri,
+                clipboard = clipboard,
+                operationInProgress = operationInProgress,
             )
         if (_state.value != next) _state.value = next
     }
@@ -734,6 +875,7 @@ internal class FileTreeController(
                     kind = FileTreeRowKind.ENTRY,
                     name = entry.entry.name,
                     documentId = entry.entry.documentId,
+                    parentDocumentId = loaded.directory.documentId,
                     isDirectory = isDirectory,
                     ignored = entry.ignored,
                     expanded = expanded,
@@ -807,9 +949,4 @@ internal class FileTreeController(
         const val ROOT_PATH = ""
         const val RESTORE_KEY = "@restore"
     }
-}
-
-private fun parentPathOf(relativePath: String): String {
-    val index = relativePath.lastIndexOf('/')
-    return if (index < 0) "" else relativePath.substring(0, index)
 }

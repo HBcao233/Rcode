@@ -41,6 +41,7 @@ import com.hbcao.rcode.platform.settings.SettingsDataStore
 import com.hbcao.rcode.platform.settings.ThemeLaunchHint
 import com.hbcao.rcode.platform.workspace.ContentResolverDirectoryLister
 import com.hbcao.rcode.platform.workspace.ContentResolverWorkspaceDocumentReader
+import com.hbcao.rcode.platform.workspace.ContentResolverWorkspaceFileOperations
 import com.hbcao.rcode.platform.workspace.ContentResolverWorkspaceRootProbe
 import com.hbcao.rcode.platform.workspace.DataStoreWorkspaceStore
 import com.hbcao.rcode.platform.workspace.TreePermissions
@@ -207,6 +208,13 @@ class MainActivity : ComponentActivity() {
                     logger = ::log,
                 )
             },
+            workspaceFileOperations =
+                ContentResolverWorkspaceFileOperations(
+                    resolver = contentResolver,
+                    lister = ContentResolverDirectoryLister(contentResolver, Dispatchers.IO, ::log),
+                    ioDispatcher = Dispatchers.IO,
+                    logger = ::log,
+                ),
             themeLaunchHint = themeLaunchHint,
             initialThemeMode = initialThemeMode,
             logger = ::log,

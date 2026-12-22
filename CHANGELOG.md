@@ -4,6 +4,33 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added: workspace file operations
+- Long-press a file, folder or the folder root in the workspace tree to open its context
+  menu: files offer Copy / Cut / Rename / Delete; folders add Paste / Create new file /
+  Create new folder; the root offers Create new file / Create new folder / Paste / Close
+  folder. Copy, cut and paste use an in-memory single-entry workspace clipboard; pasting
+  a duplicate name appends ` (1)`, ` (2)`, ... and cutting into the same folder is a
+  no-op. The clipboard clears when the workspace switches or closes.
+- Creating/renaming uses an inline-validated name dialog (blank, forbidden characters,
+  reserved names, length and duplicate sibling checks) that keeps its draft across
+  rotation; Delete always asks for confirmation first, with folder wording warning that
+  its contents are removed. Read-only folders disable create/rename/delete/paste/cut
+  while keeping Copy and Close folder available; operation results and typed failures
+  appear inside the drawer.
+- Creating a file opens it as a tab; creating a folder does not expand it. Renaming or
+  moving an open file updates the tab URI, name, path and save handle while preserving
+  text, dirty state, undo history, selection, scroll and the draft slot. Deleting an
+  open file/folder or closing the folder turns affected tabs into dirty drafts instead
+  of closing them; renaming/moving a folder asks to save/discard/cancel only the tabs
+  confirmed inside that subtree, then reloads just the affected directories and prunes
+  stale expanded paths and cached listings.
+- SAF providers without rename/move support fall back to streaming copy plus delete
+  (recursively for folders) and non-empty folder deletes fall back to recursive delete;
+  failures and cancellation clean up partial copies, keep the source intact and map
+  provider errors to readable messages. Closing the folder clears its persisted workspace
+  and expanded paths, cancels in-flight tree work, clears the clipboard and releases
+  unreferenced old tree grants without touching settings, the tab snapshot or drafts.
+
 ### Added: workspace file-tree drawer
 - The top-left **Sidebar** button opens a drawer with the current workspace folder tree.
   Folders are loaded lazily when expanded, entries keep the classifier's directory-first

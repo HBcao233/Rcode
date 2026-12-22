@@ -137,6 +137,7 @@ class DocumentSessionHost(
         document: SavableDocument?,
         version: Long,
         format: DocumentFormat,
+        treeRelativePath: String? = null,
     ): DocumentSession =
         appendTab(
             session = session,
@@ -148,6 +149,7 @@ class DocumentSessionHost(
             document = document,
             version = version,
             format = format,
+            treeRelativePath = treeRelativePath,
         )
 
     /**
@@ -172,6 +174,7 @@ class DocumentSessionHost(
         document: SavableDocument?,
         version: Long,
         format: DocumentFormat,
+        treeRelativePath: String? = null,
     ): DocumentSession {
         tab.session = session
         tab.documentId = allocateDocumentId()
@@ -184,6 +187,7 @@ class DocumentSessionHost(
         tab.format = format
         tab.viewState = TabViewState()
         tab.unloaded = false
+        tab.treeRelativePath = treeRelativePath
         publish()
         return tab
     }
@@ -355,6 +359,7 @@ class DocumentSessionHost(
         document: SavableDocument?,
         version: Long,
         format: DocumentFormat,
+        treeRelativePath: String? = null,
     ): DocumentSession {
         val tab =
             DocumentSession(
@@ -368,6 +373,7 @@ class DocumentSessionHost(
                 path = path,
                 canWrite = canWrite,
                 document = document,
+                treeRelativePath = treeRelativePath,
             )
         sessions += tab
         _activeTabId.value = tab.tabId

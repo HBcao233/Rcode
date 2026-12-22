@@ -30,6 +30,7 @@
 | `WorkspaceClassifierApi.kt` | Rust 分类器的窄边界（`pushScope`/`popScope`/`classify`）；生产实现是 `bridge/UniffiWorkspaceClassifier`，测试用假实现。 |
 | `DirectoryLister.kt` | `DirectoryLister`/`WorkspaceDocumentReader` 接口、`ContentResolverDirectoryLister` 薄适配层、`ContentResolverWorkspaceDocumentReader`；投影映射、缺失列处理、目录判定、20 000 截断、`TreeError` 映射，全部在注入的 IO 调度器上执行。 |
 | `WorkspaceIgnoreLoader.kt` | 从已列举条目读取每目录 `.gitignore`/`.ignore`，在工作区根经 `.git`→`.git/info` 定位并读取 `.git/info/exclude`；读不到或超限按不存在处理。 |
+| `WorkspaceFileOperations.kt` | `WorkspaceFileOperations` 文件变更接口与 `ContentResolverWorkspaceFileOperations`：`DocumentsContract` 创建/重命名/删除/移动、流式复制与 `entryNames`；`WorkspaceOperationError` 类型化错误、provider 能力降级（复制+删除、递归删除）、复制/递归删除取消与半成品清理。 |
 
 ## 持久化键
 
@@ -55,6 +56,26 @@
 - 切换工作区先完成新树的授权与根校验并成功持久化，再原子替换内存状态；失败不破坏
   旧工作区，并释放新树刚取到的临时授权。
 - 树内文档失去写权限时 `DocumentIo` 返回 `canWrite = false`，保存沿用只读/另存为降级。
+
+## 文件操作与降级
+
+- 所有变更只走 `DocumentsContract` / `ContentResolver`，文档 URI 由树 URI 与 provider
+  `documentId` 用 `buildDocumentUriUsingTree` 拼出；不使用 `java.io.File`、显示路径或
+  `documentPath()` 做 I/O。全部调用在注入的 IO 调度器执行，复制和递归遍历按块检查协程
+  取消。
+- 新建文件使用 `text/plain`，新建文件夹使用 `DocumentsContract.Document.MIME_TYPE_DIR`。
+  `renameDocument` / `moveDocument` 返回 `null` 或抛 `UnsupportedOperationException` /
+  `IllegalArgumentException` 时降级为“复制副本 + 删除原文件”：文件流式复制，文件夹递归
+  复制后删除原目录；删除原条目失败时保留副本并映射为错误提示。
+- 删除文件夹先尝试 `deleteDocument`；非空被拒或 provider 不支持时递归列出子项逐个删除，
+  再删目录。递归复制/删除受树深度（默认 32）与总条目上限（默认 200 000）约束；取消或
+  失败时尽力删除已创建的目标半成品，原始条目保持不变。
+- `createDocument`/`renameDocument`/`moveDocument` 的 `null`/`false` 与
+  `FileNotFoundException`、`SecurityException`、`IllegalArgumentException`/
+  `UnsupportedOperationException`、其它 IO 失败分别映射为
+  `WorkspaceOperationError.NotFound` / `PermissionDenied` / `UnsupportedProvider` / `Io`，
+  不上抛平台异常。
+- `entryNames` 返回目标目录的当前显示名集合，供状态层粘贴重名后缀与名称校验使用。
 
 ## 目录列举与忽略源
 

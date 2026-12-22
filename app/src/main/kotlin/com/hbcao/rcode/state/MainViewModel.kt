@@ -27,11 +27,14 @@ import com.hbcao.rcode.platform.session.SessionSnapshotStore
 import com.hbcao.rcode.platform.session.SessionTab
 import com.hbcao.rcode.platform.settings.ThemeLaunchHint
 import com.hbcao.rcode.platform.workspace.RootCheck
+import com.hbcao.rcode.platform.workspace.TreeEntryKind
 import com.hbcao.rcode.platform.workspace.TreeGrant
 import com.hbcao.rcode.platform.workspace.TreePermissions
 import com.hbcao.rcode.platform.workspace.WorkspaceFailure
+import com.hbcao.rcode.platform.workspace.WorkspaceFileOperations
 import com.hbcao.rcode.platform.workspace.WorkspaceGrantRefs
 import com.hbcao.rcode.platform.workspace.WorkspaceKey
+import com.hbcao.rcode.platform.workspace.WorkspaceOperationError
 import com.hbcao.rcode.platform.workspace.WorkspaceRecoveryPolicy
 import com.hbcao.rcode.platform.workspace.WorkspaceRestoreOutcome
 import com.hbcao.rcode.platform.workspace.WorkspaceRootProbe
@@ -39,6 +42,7 @@ import com.hbcao.rcode.platform.workspace.WorkspaceState
 import com.hbcao.rcode.platform.workspace.WorkspaceStore
 import com.hbcao.rcode.platform.workspace.grantSourceFor
 import com.hbcao.rcode.platform.workspace.treeDocumentKey
+import com.hbcao.rcode.platform.workspace.treeKeyOf
 import com.hbcao.rcode.state.session.DocumentSession
 import com.hbcao.rcode.state.session.DocumentSessionHost
 import com.hbcao.rcode.state.session.EditorSessionFactory
@@ -49,7 +53,13 @@ import com.hbcao.rcode.state.session.TabUiState
 import com.hbcao.rcode.state.session.TabViewState
 import com.hbcao.rcode.state.workspace.FileTreeController
 import com.hbcao.rcode.state.workspace.FileTreeState
+import com.hbcao.rcode.state.workspace.TreeNameError
+import com.hbcao.rcode.state.workspace.WorkspaceClipboardEntry
 import com.hbcao.rcode.state.workspace.WorkspaceTreeSource
+import com.hbcao.rcode.state.workspace.childRelativePath
+import com.hbcao.rcode.state.workspace.parentRelativePath
+import com.hbcao.rcode.state.workspace.uniquePastedName
+import com.hbcao.rcode.state.workspace.validateTreeEntryName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -127,6 +137,8 @@ class MainViewModel(
     private val workspaceTreeSessionFactory: ((WorkspaceKey) -> WorkspaceTreeSource)? = null,
     /** Builds a tree document URI for a directory entry's provider document id. */
     private val workspaceDocumentKeyBuilder: (WorkspaceKey, String) -> DocumentKey = ::treeDocumentKey,
+    /** SAF file-tree mutations; `null` disables file operations in JVM tests. */
+    private val workspaceFileOperations: WorkspaceFileOperations? = null,
     /**
      * Synchronous mirror of `theme_mode` for the first frame. `null` in most
      * JVM tests; the activity injects a file-backed hint so a dark setting does not
@@ -429,6 +441,19 @@ class MainViewModel(
     /** File-tree drawer state (rows, loading/errors, ignore toggle, active highlight). */
     val fileTreeState: StateFlow<FileTreeState> = fileTreeController.state
 
+    /** One-shot result of the last file-tree operation. */
+    private val _fileOperationNotice = MutableStateFlow<FileOperationNotice?>(null)
+    val fileOperationNotice: StateFlow<FileOperationNotice?> = _fileOperationNotice.asStateFlow()
+
+    /** In-flight file-tree mutation; cancelled on workspace change, close or clear. */
+    private var fileOperationJob: Job? = null
+    private var fileOperationToken: Long = 0L
+    private var fileOperationRunning = false
+
+    /** Completion of a tab-close dialog opened by a folder operation. */
+    private var operationCloseCompletion: CompletableDeferred<Boolean>? = null
+    private var operationCloseTabId: Long? = null
+
     /** Distinguishes repeated close requests for the UI's one-shot dialog. */
     private var closeToken = 0L
 
@@ -627,7 +652,10 @@ class MainViewModel(
      * Opening is refused while a save is pending or running: releasing the target
      * URI's grant in the middle of a save transaction would break it.
      */
-    fun openDocument(key: DocumentKey) {
+    fun openDocument(
+        key: DocumentKey,
+        treeRelativePath: String? = null,
+    ) {
         if (openJob?.isActive == true) return
         if (loadJob?.isActive == true) {
             logger("open: ignored while another tab is loading (${key.uri})", null)
@@ -651,7 +679,7 @@ class MainViewModel(
         }
         val token = ++openToken
         _openError.value = null
-        openJob = viewModelScope.launch { runOpen(key, token) }
+        openJob = viewModelScope.launch { runOpen(key, token, treeRelativePath) }
     }
 
     /** Accepts the dialog described by [openRequest]: discard edits or open the large file. */
@@ -707,6 +735,11 @@ class MainViewModel(
         fileTreeController.setHideIgnored(hide)
     }
 
+    /** Reloads the workspace tree from the root, restoring expanded directories. */
+    fun refreshFileTree() {
+        fileTreeController.refresh()
+    }
+
     /** Cancels an in-flight file-tree refresh. */
     fun cancelFileTreeRefresh() {
         fileTreeController.cancelRefresh()
@@ -716,9 +749,550 @@ class MainViewModel(
      * Opens the tree document [documentId] of the active workspace through the normal
      * open flow, reusing its tree grant and the existing tab rules.
      */
-    fun openTreeDocument(documentId: String) {
+    fun openTreeDocument(
+        documentId: String,
+        relativePath: String? = null,
+    ) {
         val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return
-        openDocument(workspaceDocumentKeyBuilder(active.workspace.key, documentId))
+        openDocument(workspaceDocumentKeyBuilder(active.workspace.key, documentId), relativePath)
+    }
+
+    /** Hides the one-shot file operation notice. */
+    fun dismissFileOperationNotice() {
+        _fileOperationNotice.value = null
+    }
+
+    /** Validates a create/rename name against format rules and cached siblings. */
+    fun validateTreeName(
+        parentPath: String,
+        rawName: String,
+        excludeName: String? = null,
+    ): TreeNameError? =
+        validateTreeEntryName(
+            raw = rawName,
+            existingNames = fileTreeController.siblingNames(parentPath),
+            excludeName = excludeName,
+        )
+
+    /** Copies a tree entry reference into the in-memory workspace clipboard. */
+    fun copyTreeEntry(
+        relativePath: String,
+        documentId: String,
+        parentDocumentId: String,
+        name: String,
+        isDirectory: Boolean,
+    ) {
+        val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return
+        if (active.failure != null || fileOperationRunning) return
+        fileTreeController.setClipboard(
+            WorkspaceClipboardEntry(
+                treeKey = active.workspace.key,
+                documentId = documentId,
+                parentDocumentId = parentDocumentId,
+                relativePath = relativePath,
+                name = name,
+                kind = if (isDirectory) TreeEntryKind.DIRECTORY else TreeEntryKind.FILE,
+                isCut = false,
+            ),
+        )
+    }
+
+    /** Marks a tree entry as cut in the in-memory workspace clipboard. */
+    fun cutTreeEntry(
+        relativePath: String,
+        documentId: String,
+        parentDocumentId: String,
+        name: String,
+        isDirectory: Boolean,
+    ) {
+        val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return
+        if (active.failure != null || !active.workspace.canWrite || fileOperationRunning) return
+        fileTreeController.setClipboard(
+            WorkspaceClipboardEntry(
+                treeKey = active.workspace.key,
+                documentId = documentId,
+                parentDocumentId = parentDocumentId,
+                relativePath = relativePath,
+                name = name,
+                kind = if (isDirectory) TreeEntryKind.DIRECTORY else TreeEntryKind.FILE,
+                isCut = true,
+            ),
+        )
+    }
+
+    /** Creates a file or folder under [parentPath] and refreshes that directory. */
+    fun createTreeEntry(
+        parentPath: String,
+        parentDocumentId: String,
+        name: String,
+        isDirectory: Boolean,
+    ) {
+        val trimmed = name.trim()
+        val kind = if (isDirectory) TreeEntryKind.DIRECTORY else TreeEntryKind.FILE
+        val noticeKind = if (isDirectory) FileOperationKind.CREATE_FOLDER else FileOperationKind.CREATE_FILE
+        launchTreeOperation(noticeKind, trimmed) { workspace, token, ops ->
+            val existing = ops.entryNames(workspace.key, parentDocumentId)
+            if (validateTreeEntryName(trimmed, existing) != null) {
+                throw WorkspaceOperationError.Io()
+            }
+            val created = ops.create(workspace.key, parentDocumentId, trimmed, kind)
+            if (!isCurrentOperation(token, workspace.key)) return@launchTreeOperation
+            fileTreeController.invalidateAfterCreate(parentPath)
+            val newPath = childRelativePath(parentPath, created.name)
+            if (kind == TreeEntryKind.FILE) openDocument(created.key, newPath)
+            _fileOperationNotice.value = FileOperationNotice.Success(noticeKind, created.name)
+        }
+    }
+
+    /** Renames a file or folder and keeps affected tabs consistent. */
+    fun renameTreeEntry(
+        relativePath: String,
+        documentId: String,
+        parentDocumentId: String,
+        currentName: String,
+        isDirectory: Boolean,
+        newName: String,
+    ) {
+        val trimmed = newName.trim()
+        val parentPath = parentRelativePath(relativePath)
+        val kind = if (isDirectory) TreeEntryKind.DIRECTORY else TreeEntryKind.FILE
+        launchTreeOperation(FileOperationKind.RENAME, trimmed) { workspace, token, ops ->
+            val existing = ops.entryNames(workspace.key, parentDocumentId)
+            if (validateTreeEntryName(trimmed, existing, excludeName = currentName) != null) {
+                throw WorkspaceOperationError.Io()
+            }
+            val newPath = childRelativePath(parentPath, trimmed)
+            if (isDirectory) {
+                if (!closeAffectedFolderTabs(workspace.key, relativePath, FileOperationKind.RENAME)) {
+                    return@launchTreeOperation
+                }
+                if (!isCurrentOperation(token, workspace.key)) return@launchTreeOperation
+            }
+            val renamed =
+                ops.rename(
+                    tree = workspace.key,
+                    parentDocumentId = parentDocumentId,
+                    documentId = documentId,
+                    currentName = currentName,
+                    kind = kind,
+                    newName = trimmed,
+                )
+            if (!isCurrentOperation(token, workspace.key)) return@launchTreeOperation
+            if (kind == TreeEntryKind.FILE) {
+                val oldKey = workspaceDocumentKeyBuilder(workspace.key, documentId)
+                updateOpenTabAfterRename(workspace.key, oldKey, renamed, newPath)
+            }
+            fileTreeController.invalidateAfterRename(relativePath, newPath, isDirectory)
+            _fileOperationNotice.value = FileOperationNotice.Success(FileOperationKind.RENAME, renamed.name)
+        }
+    }
+
+    /** Deletes a file or folder; affected tabs become dirty drafts. */
+    fun deleteTreeEntry(
+        relativePath: String,
+        documentId: String,
+        parentDocumentId: String,
+        name: String,
+        isDirectory: Boolean,
+    ) {
+        val parentPath = parentRelativePath(relativePath)
+        val kind = if (isDirectory) TreeEntryKind.DIRECTORY else TreeEntryKind.FILE
+        launchTreeOperation(FileOperationKind.DELETE, name) { workspace, token, ops ->
+            ops.delete(workspace.key, documentId, kind)
+            if (!isCurrentOperation(token, workspace.key)) return@launchTreeOperation
+            val targetKey = workspaceDocumentKeyBuilder(workspace.key, documentId)
+            val affected =
+                documentHost.allSessions().filter { tab ->
+                    val key = tab.documentKey ?: return@filter false
+                    if (treeKeyOf(key) != workspace.key) return@filter false
+                    if (!isDirectory) return@filter key == targetKey
+                    val path = tab.treeRelativePath ?: return@filter false
+                    path == relativePath || path.startsWith("$relativePath/")
+                }
+            for (tab in affected) convertTabToDraft(tab)
+            fileTreeController.invalidateAfterDelete(parentPath, relativePath, isDirectory)
+            publishActive()
+            scheduleSnapshot()
+            _fileOperationNotice.value = FileOperationNotice.Success(FileOperationKind.DELETE, name)
+        }
+    }
+
+    /** Pastes the workspace clipboard into the target folder or root. */
+    fun pasteTreeEntry(
+        targetPath: String,
+        targetDocumentId: String,
+    ) {
+        val clipboard = fileTreeState.value.clipboard ?: return
+        val noticeKind = if (clipboard.isCut) FileOperationKind.MOVE else FileOperationKind.COPY
+        launchTreeOperation(noticeKind, clipboard.name) { workspace, token, ops ->
+            if (clipboard.treeKey != workspace.key) return@launchTreeOperation
+            if (clipboard.isCut && clipboard.parentDocumentId == targetDocumentId) {
+                logger("workspace: same-directory cut/paste ignored", null)
+                return@launchTreeOperation
+            }
+            if (clipboard.kind == TreeEntryKind.DIRECTORY &&
+                (targetPath == clipboard.relativePath || targetPath.startsWith("${clipboard.relativePath}/"))
+            ) {
+                throw WorkspaceOperationError.Io()
+            }
+            val existing = ops.entryNames(workspace.key, targetDocumentId)
+            val targetName = uniquePastedName(clipboard.name, existing)
+            val targetRelative = childRelativePath(targetPath, targetName)
+            if (clipboard.isCut) {
+                val moved =
+                    ops.move(
+                        tree = workspace.key,
+                        sourceParentDocumentId = clipboard.parentDocumentId,
+                        sourceDocumentId = clipboard.documentId,
+                        sourceName = clipboard.name,
+                        sourceKind = clipboard.kind,
+                        targetParentDocumentId = targetDocumentId,
+                        targetName = targetName,
+                    )
+                if (!isCurrentOperation(token, workspace.key)) return@launchTreeOperation
+                if (clipboard.kind == TreeEntryKind.FILE) {
+                    val oldKey = workspaceDocumentKeyBuilder(workspace.key, clipboard.documentId)
+                    updateOpenTabAfterRename(workspace.key, oldKey, moved, targetRelative)
+                }
+                fileTreeController.invalidateAfterMove(
+                    sourceParentPath = parentRelativePath(clipboard.relativePath),
+                    targetParentPath = targetPath,
+                    sourcePath = clipboard.relativePath,
+                    targetPath = targetRelative,
+                    isDirectory = clipboard.kind == TreeEntryKind.DIRECTORY,
+                )
+                if (fileTreeState.value.clipboard == clipboard) fileTreeController.clearClipboard()
+                _fileOperationNotice.value = FileOperationNotice.Success(noticeKind, moved.name)
+            } else {
+                val copied =
+                    ops.copy(
+                        tree = workspace.key,
+                        sourceDocumentId = clipboard.documentId,
+                        sourceName = clipboard.name,
+                        sourceKind = clipboard.kind,
+                        targetParentDocumentId = targetDocumentId,
+                        targetName = targetName,
+                    )
+                if (!isCurrentOperation(token, workspace.key)) return@launchTreeOperation
+                fileTreeController.invalidateAfterCreate(targetPath)
+                _fileOperationNotice.value = FileOperationNotice.Success(noticeKind, copied.name)
+            }
+        }
+    }
+
+    /** Closes the current folder, keeping tabs as dirty drafts. */
+    fun closeWorkspaceFolder() {
+        val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return
+        val workspaceKey = active.workspace.key
+        cancelFileOperation()
+        workspaceJob?.cancel()
+        workspaceJob = null
+        _workspaceFailure.value = null
+        _fileOperationNotice.value = null
+        val token = ++fileOperationToken
+        fileOperationRunning = true
+        fileTreeController.setOperationInProgress(true)
+        fileOperationJob =
+            viewModelScope.launch {
+                try {
+                    val store = workspaceStore
+                    if (store != null) {
+                        try {
+                            withContext(NonCancellable + ioDispatcher) { store.clear() }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            logger("workspace: clearing the stored workspace failed", e)
+                        }
+                    }
+                    val affected =
+                        documentHost.allSessions().filter { tab ->
+                            tab.documentKey?.let { treeKeyOf(it) == workspaceKey } == true
+                        }
+                    for (tab in affected) convertTabToDraft(tab)
+                    workspaceMutex.withLock {
+                        val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
+                        val release = workspaceGrantRefs.deactivate(documents)
+                        if (token == fileOperationToken) {
+                            publishWorkspaceState(WorkspaceUiState.None)
+                        }
+                        val permissions = treePermissions
+                        if (permissions != null) releaseTreeGrantsLocked(permissions, release)
+                    }
+                    if (token == fileOperationToken) {
+                        publishActive()
+                        scheduleSnapshot()
+                        _fileOperationNotice.value =
+                            FileOperationNotice.Success(
+                                FileOperationKind.CLOSE_FOLDER,
+                                active.workspace.displayName,
+                            )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger("workspace: closing the folder failed", e)
+                    if (token == fileOperationToken) {
+                        _fileOperationNotice.value =
+                            FileOperationNotice.Failure(
+                                FileOperationKind.CLOSE_FOLDER,
+                                WorkspaceOperationError.Io(e),
+                            )
+                    }
+                } finally {
+                    if (token == fileOperationToken) {
+                        fileOperationRunning = false
+                        fileOperationJob = null
+                        fileTreeController.setOperationInProgress(false)
+                    }
+                }
+            }
+    }
+
+    private fun launchTreeOperation(
+        kind: FileOperationKind,
+        name: String,
+        block: suspend (WorkspaceState, Long, WorkspaceFileOperations) -> Unit,
+    ) {
+        val ops = workspaceFileOperations ?: return
+        if (fileOperationJob?.isActive == true || fileOperationRunning) {
+            logger("workspace: ignored $kind while another file operation is running", null)
+            return
+        }
+        val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return
+        if (active.failure != null || !active.workspace.canWrite) return
+        if (openJob?.isActive == true ||
+            loadJob?.isActive == true ||
+            relinkJob?.isActive == true ||
+            saveJob?.isActive == true ||
+            _saveRequest.value != null ||
+            _closeRequest.value != null ||
+            pendingCloseTabId != null ||
+            workspaceJob?.isActive == true
+        ) {
+            logger("workspace: ignored $kind of $name while another operation is running", null)
+            return
+        }
+        _fileOperationNotice.value = null
+        val token = ++fileOperationToken
+        val workspace = active.workspace
+        fileOperationRunning = true
+        fileTreeController.setOperationInProgress(true)
+        fileOperationJob =
+            viewModelScope.launch {
+                try {
+                    if (token != fileOperationToken) return@launch
+                    block(workspace, token, ops)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: WorkspaceOperationError) {
+                    logger("workspace: $kind of $name failed: ${e.message}", e)
+                    if (isCurrentOperation(token, workspace.key)) {
+                        _fileOperationNotice.value = FileOperationNotice.Failure(kind, e)
+                    }
+                } catch (e: Exception) {
+                    logger("workspace: unexpected failure during $kind of $name", e)
+                    if (isCurrentOperation(token, workspace.key)) {
+                        _fileOperationNotice.value =
+                            FileOperationNotice.Failure(kind, WorkspaceOperationError.Io(e))
+                    }
+                } finally {
+                    if (token == fileOperationToken) {
+                        fileOperationRunning = false
+                        fileOperationJob = null
+                        fileTreeController.setOperationInProgress(false)
+                    }
+                }
+            }
+    }
+
+    private fun isCurrentOperation(
+        token: Long,
+        workspaceKey: WorkspaceKey,
+    ): Boolean {
+        if (token != fileOperationToken) return false
+        val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return false
+        return active.failure == null && active.workspace.key == workspaceKey
+    }
+
+    private fun cancelFileOperation() {
+        fileOperationToken++
+        val wasOperationClose = operationCloseCompletion != null
+        val operationTabId = operationCloseTabId
+        operationCloseCompletion?.complete(false)
+        operationCloseCompletion = null
+        operationCloseTabId = null
+        if (wasOperationClose && _closeRequest.value?.tabId == operationTabId) {
+            _closeRequest.value = null
+        }
+        fileOperationJob?.cancel()
+        fileOperationJob = null
+        fileOperationRunning = false
+        fileTreeController.setOperationInProgress(false)
+    }
+
+    private suspend fun closeAffectedFolderTabs(
+        treeKey: WorkspaceKey,
+        folderPath: String,
+        kind: FileOperationKind,
+    ): Boolean {
+        val sameTree =
+            documentHost.allSessions().filter { tab ->
+                tab.documentKey?.let { treeKeyOf(it) == treeKey } == true
+            }
+        val unknown = sameTree.filter { it.treeRelativePath == null }
+        if (unknown.isNotEmpty()) {
+            logger("workspace: cannot determine whether ${unknown.size} open tab(s) are in $folderPath", null)
+            _fileOperationNotice.value =
+                FileOperationNotice.Failure(kind, WorkspaceOperationError.Io())
+            return false
+        }
+        val prefix = "$folderPath/"
+        val affected =
+            sameTree.filter { tab ->
+                val path = tab.treeRelativePath ?: return@filter false
+                path == folderPath || path.startsWith(prefix)
+            }
+        for (tab in affected) {
+            if (!closeTabForOperation(tab.tabId)) return false
+        }
+        return true
+    }
+
+    private suspend fun closeTabForOperation(tabId: Long): Boolean {
+        var tab = documentHost.find(tabId) ?: return true
+        val pendingLoad = loadJob
+        if (pendingLoad?.isActive == true) pendingLoad.join()
+        tab = documentHost.find(tabId) ?: return true
+        if (tab.unloaded) {
+            activateSession(tabId)
+            val load = loadJob
+            if (load?.isActive == true) load.join()
+            tab = documentHost.find(tabId) ?: return true
+        }
+        if (!tab.dirty) {
+            closeTab(tabId)
+            return true
+        }
+        if (documentHost.activeSession !== tab) {
+            activateSession(tabId) ?: return false
+        }
+        val waiter = CompletableDeferred<Boolean>()
+        operationCloseCompletion = waiter
+        operationCloseTabId = tabId
+        _closeRequest.value =
+            CloseRequest(id = ++closeToken, tabId = tabId, displayName = tab.displayName)
+        return waiter.await()
+    }
+
+    private suspend fun updateOpenTabAfterRename(
+        treeKey: WorkspaceKey,
+        oldKey: DocumentKey,
+        renamed: com.hbcao.rcode.platform.workspace.WorkspaceEntryRef,
+        newRelativePath: String,
+    ) {
+        val tab = documentHost.allSessions().firstOrNull { it.documentKey == oldKey } ?: return
+        val adopted =
+            try {
+                withContext(ioDispatcher) { documentIo.adopt(renamed.key, grantSourceFor(renamed.key)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("workspace: adopting renamed document ${renamed.key.uri} failed", e)
+                null
+            }
+        tab.documentKey = renamed.key
+        tab.displayName = adopted?.displayName ?: renamed.name
+        tab.path = adopted?.path ?: renamed.key.uri
+        tab.canWrite = adopted?.canWrite == true
+        tab.document = adopted?.savable
+        tab.treeRelativePath = newRelativePath
+        if (oldKey != renamed.key) {
+            documentHost.retainDocument(renamed.key)
+            releaseTabDocument(oldKey)
+        }
+        documentHost.refresh()
+        if (documentHost.activeSession === tab) {
+            _documentState.value = tab.documentState
+        }
+        tab.draftAutosave?.refreshDraftMetadata(
+            tabId = tab.tabId,
+            documentKey = tab.documentKey,
+            format = tab.format,
+            path = tab.path,
+            displayName = tab.displayName,
+        )
+        tab.draftAutosave?.flushNow()
+        syncWorkspaceReferences()
+        scheduleSnapshot()
+        publishActive()
+    }
+
+    private suspend fun convertTabToDraft(tab: DocumentSession) {
+        val oldKey = tab.documentKey ?: return
+        if (tab.unloaded) {
+            val store = draftStore
+            if (store != null) {
+                val record =
+                    try {
+                        withContext(ioDispatcher) { store.read(tab.tabId) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger("draft: reading ${tab.tabId} before detaching failed", e)
+                        null
+                    }
+                if (record != null) {
+                    try {
+                        withContext(ioDispatcher) {
+                            store.write(
+                                DraftRecord(
+                                    tabId = record.tabId,
+                                    documentKey = null,
+                                    path = null,
+                                    displayName = record.displayName,
+                                    documentVersion = record.documentVersion,
+                                    savedAtMillis = System.currentTimeMillis(),
+                                    format = record.format,
+                                    payload = record.payload,
+                                ),
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger("draft: detaching ${tab.tabId} failed", e)
+                    }
+                } else {
+                    tab.unloaded = false
+                }
+            } else {
+                tab.unloaded = false
+            }
+        }
+        tab.documentKey = null
+        tab.document = null
+        tab.path = null
+        tab.canWrite = false
+        tab.treeRelativePath = null
+        tab.lastSavedVersion = tab.session.version() - 1
+        val draftTabId = tab.tabId
+        unavailableDocuments.update { it - draftTabId }
+        releaseTabDocument(oldKey)
+        documentHost.refresh()
+        if (documentHost.activeSession === tab) {
+            _documentState.value = tab.documentState
+            _dirty.value = tab.dirty
+        }
+        tab.draftAutosave?.refreshDraftMetadata(
+            tabId = tab.tabId,
+            documentKey = null,
+            format = tab.format,
+            path = null,
+            displayName = tab.displayName,
+        )
+        tab.draftAutosave?.flushNow()
+        scheduleSnapshot()
     }
 
     /**
@@ -811,6 +1385,7 @@ class MainViewModel(
                     publishWorkspaceFailure(WorkspaceFailure.Internal)
                     return@withLock
                 }
+                cancelFileOperation()
                 val documents = documentHost.allSessions().mapNotNull { it.documentKey?.uri }
                 val release = workspaceGrantRefs.switchTo(key, addedAt, documents)
                 publishWorkspaceState(WorkspaceUiState.Active(state))
@@ -1465,6 +2040,7 @@ class MainViewModel(
     private suspend fun runOpen(
         key: DocumentKey,
         token: Long,
+        treeRelativePath: String? = null,
     ) {
         val target = activeDocument
         var created: EditorSessionApi? = null
@@ -1535,6 +2111,7 @@ class MainViewModel(
                         document = document.savable,
                         version = opened.version,
                         format = opened.format,
+                        treeRelativePath = treeRelativePath,
                     )
                 } else {
                     documentHost.appendOpenedTab(
@@ -1546,6 +2123,7 @@ class MainViewModel(
                         document = document.savable,
                         version = opened.version,
                         format = opened.format,
+                        treeRelativePath = treeRelativePath,
                     )
                 }
             // The session is owned by the tab now; every failure path below is past.
@@ -1637,6 +2215,7 @@ class MainViewModel(
             _closeRequest.value != null ||
                 pendingCloseTabId != null ||
                 _saveRequest.value != null ||
+                fileOperationRunning ||
                 loadJob?.isActive == true ||
                 relinkJob?.isActive == true
 
@@ -1714,12 +2293,36 @@ class MainViewModel(
     fun resolveCloseRequest(action: CloseTabAction) {
         val request = _closeRequest.value ?: return
         _closeRequest.value = null
-        val tab = documentHost.find(request.tabId) ?: return
+        val completion = operationCloseCompletion?.takeIf { operationCloseTabId == request.tabId }
+        val tab = documentHost.find(request.tabId)
         when (action) {
-            CloseTabAction.Cancel -> Unit
-            CloseTabAction.Discard -> closeTab(tab.tabId)
-            CloseTabAction.Save -> saveBeforeClose(tab)
+            CloseTabAction.Cancel -> {
+                clearOperationClose(request.tabId, false)
+            }
+
+            CloseTabAction.Discard -> {
+                if (tab != null) closeTab(tab.tabId)
+                clearOperationClose(request.tabId, true)
+            }
+
+            CloseTabAction.Save -> {
+                if (tab != null) saveBeforeClose(tab)
+                if (completion != null && pendingCloseTabId != tab?.tabId) {
+                    clearOperationClose(request.tabId, false)
+                }
+            }
         }
+    }
+
+    private fun clearOperationClose(
+        tabId: Long,
+        closed: Boolean,
+    ) {
+        if (operationCloseTabId != tabId) return
+        val completion = operationCloseCompletion
+        operationCloseCompletion = null
+        operationCloseTabId = null
+        completion?.complete(closed)
     }
 
     /**
@@ -1948,6 +2551,7 @@ class MainViewModel(
     private fun saveBeforeClose(tab: DocumentSession) {
         if (openJob?.isActive == true || saveJob?.isActive == true || loadJob?.isActive == true || _saveRequest.value != null) {
             logger("close: save ignored, another document operation is running", null)
+            clearOperationClose(tab.tabId, false)
             return
         }
         pendingCloseTabId = tab.tabId
@@ -1970,6 +2574,7 @@ class MainViewModel(
         if (pendingCloseTabId != tab.tabId) return
         pendingCloseTabId = null
         if (saved) closeTab(tab.tabId)
+        clearOperationClose(tab.tabId, saved)
     }
 
     // endregion
@@ -2095,7 +2700,11 @@ class MainViewModel(
     fun cancelSave() {
         if (isSaving) return
         // A cancelled "save before close" aborts the close; the tab stays open.
-        if (_saveRequest.value is SaveRequest.SaveAs) pendingCloseTabId = null
+        if (_saveRequest.value is SaveRequest.SaveAs) {
+            val tabId = pendingCloseTabId
+            pendingCloseTabId = null
+            if (tabId != null) clearOperationClose(tabId, false)
+        }
         _saveRequest.value = null
     }
 
@@ -2875,6 +3484,7 @@ class MainViewModel(
     // endregion
 
     override fun onCleared() {
+        cancelFileOperation()
         fileTreeController.close()
         // Stop any running parse before closing sessions; closing while a refresh is
         // in flight would race the worker.

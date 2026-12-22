@@ -132,6 +132,34 @@ internal class WorkspaceGrantRefs(
         return released
     }
 
+    /**
+     * Clears the active workspace while keeping grants referenced by open tabs.
+     *
+     * @return keys whose persisted tree grant must be released now, oldest first.
+     */
+    fun deactivate(documentUris: Collection<String>): List<WorkspaceKey> {
+        retainReferencedTrees(documentUris)
+        updateReferences(documentUris)
+        grants.values.forEach { it.active = false }
+        val released = mutableListOf<WorkspaceKey>()
+        val immediately = unreferencedInactive()
+        immediately.forEach { grants.remove(it) }
+        released += immediately
+        while (grants.size > maxGrants) {
+            val candidate =
+                grants.values
+                    .filter { (references[it.key] ?: 0) == 0 }
+                    .minByOrNull { it.addedAtMillis }
+                    ?: break
+            grants.remove(candidate.key)
+            released += candidate.key
+        }
+        if (released.isNotEmpty()) {
+            logger("workspace: releasing ${released.size} tree grant(s) after closing workspace", null)
+        }
+        return released
+    }
+
     private fun unreferencedInactive(): List<WorkspaceKey> =
         grants.values
             .filter { !it.active && (references[it.key] ?: 0) == 0 }

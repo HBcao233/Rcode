@@ -116,8 +116,10 @@ import com.hbcao.rcode.state.UnavailableDocument
 import com.hbcao.rcode.state.WorkspaceUiState
 import com.hbcao.rcode.state.isBlankTabNameValid
 import com.hbcao.rcode.state.session.TabUiState
+import com.hbcao.rcode.state.workspace.parentRelativePath
 import com.hbcao.rcode.ui.sidebar.SidebarDrawer
 import com.hbcao.rcode.ui.sidebar.WorkspaceTab
+import com.hbcao.rcode.ui.sidebar.treeNameErrorText
 import com.hbcao.rcode.ui.theme.LocalEditorColors
 import com.hbcao.rcode.ui.theme.actionBarColors
 import kotlinx.coroutines.Dispatchers
@@ -178,6 +180,16 @@ internal const val UNAVAILABLE_RELINK_TAG = "unavailable_relink"
 /** Drawer entry point in the top app bar (Compose UI tests). */
 internal const val WORKSPACE_DRAWER_OPEN_TAG: String = "workspace_drawer_open"
 
+/** Test tags for file-tree name/delete dialogs. */
+internal const val WORKSPACE_NAME_DIALOG_TAG: String = "workspace_name_dialog"
+internal const val WORKSPACE_NAME_INPUT_TAG: String = "workspace_name_input"
+internal const val WORKSPACE_NAME_ERROR_TAG: String = "workspace_name_error"
+internal const val WORKSPACE_NAME_CONFIRM_TAG: String = "workspace_name_confirm"
+internal const val WORKSPACE_NAME_CANCEL_TAG: String = "workspace_name_cancel"
+internal const val WORKSPACE_DELETE_DIALOG_TAG: String = "workspace_delete_dialog"
+internal const val WORKSPACE_DELETE_CONFIRM_TAG: String = "workspace_delete_confirm"
+internal const val WORKSPACE_DELETE_CANCEL_TAG: String = "workspace_delete_cancel"
+
 /**
  * Main (and currently only) screen: the M1 editor.
  *
@@ -224,6 +236,7 @@ fun MainScreen(
     val workspaceUiState by viewModel.workspaceUiState.collectAsStateWithLifecycle()
     val workspaceFailure by viewModel.workspaceFailure.collectAsStateWithLifecycle()
     val fileTreeState by viewModel.fileTreeState.collectAsStateWithLifecycle()
+    val fileOperationNotice by viewModel.fileOperationNotice.collectAsStateWithLifecycle()
     // The palette of the active theme; `EditorView.setColors` applies it.
     val editorColors = LocalEditorColors.current
     val context = LocalContext.current
@@ -309,6 +322,7 @@ fun MainScreen(
     LaunchedEffect(drawerOpen, workspaceUiState) {
         if (!drawerOpen) {
             viewModel.dismissWorkspaceFailure()
+            viewModel.dismissFileOperationNotice()
         } else {
             val active = workspaceUiState as? WorkspaceUiState.Active
             if (active != null && active.failure == null) {
@@ -382,6 +396,24 @@ fun MainScreen(
     // name is never confirmed, so the field cannot create a blank-named tab.
     var showNewFileDialog by rememberSaveable { mutableStateOf(false) }
     var newFileName by rememberSaveable { mutableStateOf("") }
+
+    // Workspace file-tree dialogs also survive rotation through rememberSaveable.
+    var treeDialogMode by rememberSaveable { mutableStateOf("") }
+    var treeDialogInput by rememberSaveable { mutableStateOf("") }
+    var treeDialogParentPath by rememberSaveable { mutableStateOf("") }
+    var treeDialogParentDocId by rememberSaveable { mutableStateOf("") }
+    var treeDialogTargetPath by rememberSaveable { mutableStateOf("") }
+    var treeDialogTargetDocId by rememberSaveable { mutableStateOf("") }
+    var treeDialogTargetParentDocId by rememberSaveable { mutableStateOf("") }
+    var treeDialogTargetName by rememberSaveable { mutableStateOf("") }
+    var treeDialogTargetIsDirectory by rememberSaveable { mutableStateOf(false) }
+    var deleteDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var deleteDialogPath by rememberSaveable { mutableStateOf("") }
+    var deleteDialogDocId by rememberSaveable { mutableStateOf("") }
+    var deleteDialogParentPath by rememberSaveable { mutableStateOf("") }
+    var deleteDialogParentDocId by rememberSaveable { mutableStateOf("") }
+    var deleteDialogName by rememberSaveable { mutableStateOf("") }
+    var deleteDialogIsDirectory by rememberSaveable { mutableStateOf(false) }
 
     val clipboard = LocalClipboard.current
 
@@ -459,18 +491,86 @@ fun MainScreen(
                         workspaceState = workspaceUiState,
                         workspaceFailure = workspaceFailure,
                         treeState = fileTreeState,
+                        operationNotice = fileOperationNotice,
                         listState = fileTreeListState,
                         onOpenFolder = pickWorkspace,
                         onReselect = pickWorkspace,
                         onToggleRoot = viewModel::toggleFileTreeRoot,
+                        onRefresh = viewModel::refreshFileTree,
                         onCancelRefresh = viewModel::cancelFileTreeRefresh,
                         onHideIgnoredChange = viewModel::setHideIgnoredFiles,
                         onToggleDirectory = viewModel::toggleFileTreeDirectory,
                         onOpenFile = { row ->
-                            row.documentId?.let(viewModel::openTreeDocument)
+                            row.documentId?.let { id -> viewModel.openTreeDocument(id, row.relativePath) }
                             drawerOpen = false
                         },
                         onRetry = viewModel::retryFileTreeDirectory,
+                        onCopyEntry = { row ->
+                            val id = row.documentId
+                            val parentId = row.parentDocumentId
+                            if (id != null && parentId != null) {
+                                viewModel.copyTreeEntry(row.relativePath, id, parentId, row.name, row.isDirectory)
+                            }
+                        },
+                        onCutEntry = { row ->
+                            val id = row.documentId
+                            val parentId = row.parentDocumentId
+                            if (id != null && parentId != null) {
+                                viewModel.cutTreeEntry(row.relativePath, id, parentId, row.name, row.isDirectory)
+                            }
+                        },
+                        onPasteInto = { row ->
+                            row.documentId?.let { id -> viewModel.pasteTreeEntry(row.relativePath, id) }
+                        },
+                        onCreateFileIn = { row ->
+                            val id = row.documentId ?: return@WorkspaceTab
+                            treeDialogMode = CREATE_FILE_MODE
+                            treeDialogParentPath = row.relativePath
+                            treeDialogParentDocId = id
+                            treeDialogTargetPath = ""
+                            treeDialogTargetDocId = ""
+                            treeDialogTargetParentDocId = ""
+                            treeDialogTargetName = ""
+                            treeDialogTargetIsDirectory = false
+                            treeDialogInput = ""
+                        },
+                        onCreateFolderIn = { row ->
+                            val id = row.documentId ?: return@WorkspaceTab
+                            treeDialogMode = CREATE_FOLDER_MODE
+                            treeDialogParentPath = row.relativePath
+                            treeDialogParentDocId = id
+                            treeDialogTargetPath = ""
+                            treeDialogTargetDocId = ""
+                            treeDialogTargetParentDocId = ""
+                            treeDialogTargetName = ""
+                            treeDialogTargetIsDirectory = true
+                            treeDialogInput = ""
+                        },
+                        onRenameEntry = { row ->
+                            val id = row.documentId ?: return@WorkspaceTab
+                            val parentId = row.parentDocumentId ?: return@WorkspaceTab
+                            treeDialogMode = RENAME_MODE
+                            treeDialogParentPath = parentRelativePath(row.relativePath)
+                            treeDialogParentDocId = parentId
+                            treeDialogTargetPath = row.relativePath
+                            treeDialogTargetDocId = id
+                            treeDialogTargetParentDocId = parentId
+                            treeDialogTargetName = row.name
+                            treeDialogTargetIsDirectory = row.isDirectory
+                            treeDialogInput = row.name
+                        },
+                        onDeleteEntry = { row ->
+                            val id = row.documentId ?: return@WorkspaceTab
+                            val parentId = row.parentDocumentId ?: return@WorkspaceTab
+                            deleteDialogPath = row.relativePath
+                            deleteDialogDocId = id
+                            deleteDialogParentPath = parentRelativePath(row.relativePath)
+                            deleteDialogParentDocId = parentId
+                            deleteDialogName = row.name
+                            deleteDialogIsDirectory = row.isDirectory
+                            deleteDialogOpen = true
+                        },
+                        onCloseFolder = viewModel::closeWorkspaceFolder,
                     )
                 }
             }
@@ -680,6 +780,76 @@ fun MainScreen(
             showNewFileDialog = false
             viewModel.newTab(newFileName)
             newFileName = ""
+        },
+    )
+
+    TreeNameDialog(
+        mode = treeDialogMode,
+        name = treeDialogInput,
+        onNameChange = { treeDialogInput = it },
+        error = {
+            if (treeDialogMode.isEmpty()) {
+                null
+            } else {
+                viewModel.validateTreeName(
+                    parentPath = treeDialogParentPath,
+                    rawName = treeDialogInput,
+                    excludeName = if (treeDialogMode == RENAME_MODE) treeDialogTargetName else null,
+                )
+            }
+        },
+        onDismiss = {
+            treeDialogMode = ""
+            treeDialogInput = ""
+        },
+        onConfirm = {
+            val trimmed = treeDialogInput.trim()
+            when (treeDialogMode) {
+                CREATE_FILE_MODE ->
+                    viewModel.createTreeEntry(
+                        parentPath = treeDialogParentPath,
+                        parentDocumentId = treeDialogParentDocId,
+                        name = trimmed,
+                        isDirectory = false,
+                    )
+
+                CREATE_FOLDER_MODE ->
+                    viewModel.createTreeEntry(
+                        parentPath = treeDialogParentPath,
+                        parentDocumentId = treeDialogParentDocId,
+                        name = trimmed,
+                        isDirectory = true,
+                    )
+
+                RENAME_MODE ->
+                    viewModel.renameTreeEntry(
+                        relativePath = treeDialogTargetPath,
+                        documentId = treeDialogTargetDocId,
+                        parentDocumentId = treeDialogTargetParentDocId,
+                        currentName = treeDialogTargetName,
+                        isDirectory = treeDialogTargetIsDirectory,
+                        newName = trimmed,
+                    )
+            }
+            treeDialogMode = ""
+            treeDialogInput = ""
+        },
+    )
+
+    DeleteTreeEntryDialog(
+        open = deleteDialogOpen,
+        name = deleteDialogName,
+        isDirectory = deleteDialogIsDirectory,
+        onDismiss = { deleteDialogOpen = false },
+        onConfirm = {
+            deleteDialogOpen = false
+            viewModel.deleteTreeEntry(
+                relativePath = deleteDialogPath,
+                documentId = deleteDialogDocId,
+                parentDocumentId = deleteDialogParentDocId,
+                name = deleteDialogName,
+                isDirectory = deleteDialogIsDirectory,
+            )
         },
     )
 
@@ -1143,6 +1313,134 @@ private fun CloseDirtyTabDialog(
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
+            }
+        },
+    )
+}
+
+private const val CREATE_FILE_MODE = "create_file"
+private const val CREATE_FOLDER_MODE = "create_folder"
+private const val RENAME_MODE = "rename"
+
+/** Name dialog for creating a file/folder in the tree or renaming an entry. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TreeNameDialog(
+    mode: String,
+    name: String,
+    onNameChange: (String) -> Unit,
+    error: () -> com.hbcao.rcode.state.workspace.TreeNameError?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (mode.isEmpty()) return
+    val validation = error()
+    val title =
+        when (mode) {
+            CREATE_FILE_MODE -> stringResource(R.string.workspace_name_title_create_file)
+            CREATE_FOLDER_MODE -> stringResource(R.string.workspace_name_title_create_folder)
+            else -> stringResource(R.string.workspace_name_title_rename)
+        }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(WORKSPACE_NAME_DIALOG_TAG),
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = onNameChange,
+                    label = { Text(stringResource(R.string.workspace_name_label)) },
+                    singleLine = true,
+                    isError = validation != null,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag(WORKSPACE_NAME_INPUT_TAG),
+                )
+                if (validation != null) {
+                    Text(
+                        text = treeNameErrorText(validation),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier =
+                            Modifier
+                                .padding(top = NEW_FILE_ERROR_GAP_DP)
+                                .testTag(WORKSPACE_NAME_ERROR_TAG),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = validation == null,
+                modifier = Modifier.testTag(WORKSPACE_NAME_CONFIRM_TAG),
+            ) {
+                Text(stringResource(R.string.menu_new_file_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(WORKSPACE_NAME_CANCEL_TAG),
+            ) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+/** Confirmation dialog shown before deleting a file or folder. */
+@Composable
+private fun DeleteTreeEntryDialog(
+    open: Boolean,
+    name: String,
+    isDirectory: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (!open) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(WORKSPACE_DELETE_DIALOG_TAG),
+        title = {
+            Text(
+                stringResource(
+                    if (isDirectory) {
+                        R.string.workspace_delete_title_folder
+                    } else {
+                        R.string.workspace_delete_title_file
+                    },
+                ),
+            )
+        },
+        text = {
+            Text(
+                stringResource(
+                    if (isDirectory) {
+                        R.string.workspace_delete_message_folder
+                    } else {
+                        R.string.workspace_delete_message_file
+                    },
+                    name,
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag(WORKSPACE_DELETE_CONFIRM_TAG),
+            ) {
+                Text(stringResource(R.string.workspace_action_delete))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(WORKSPACE_DELETE_CANCEL_TAG),
+            ) {
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )
