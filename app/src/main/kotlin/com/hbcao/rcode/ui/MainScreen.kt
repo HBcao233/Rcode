@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -854,25 +853,46 @@ fun MainScreen(
         // Resolve strings in composition; `Context.getString` in a click callback would
         // go stale on a configuration change (lint LocalContextGetResourceValueCall).
         val reportTitle = stringResource(R.string.crash_report_title)
-        AlertDialog(
-            onDismissRequest = {
+
+        Dialog(
+            onDismiss = {
                 CrashLog.markSeen(context, report)
                 shownCrashReport = null
             },
-            title = { Text(reportTitle) },
-            text = {
-                SelectionContainer {
-                    Text(
-                        text = report.text,
-                        style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                        modifier =
-                            Modifier
-                                .heightIn(max = 320.dp)
-                                .verticalScroll(rememberScrollState()),
-                    )
+            title = reportTitle,
+        ) {
+            SelectionContainer {
+                Text(
+                    text = report.text,
+                    style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                    modifier =
+                        Modifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                )
+            }
+
+            Row {
+                TextButton(
+                    onClick = {
+                        pendingCrashText = report.text
+                        crashSaveLauncher.launch(report.fileName)
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.crash_report_save_as))
                 }
-            },
-            confirmButton = {
+
+                TextButton(
+                    onClick = {
+                        CrashLog.markSeen(context, report)
+                        shownCrashReport = null
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.crash_report_close))
+                }
+
                 TextButton(
                     onClick = {
                         val clipboard =
@@ -885,52 +905,36 @@ fun MainScreen(
                         )
                         Toast.makeText(context, R.string.crash_report_copied, Toast.LENGTH_SHORT).show()
                     },
+                    modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.action_copy))
                 }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            pendingCrashText = report.text
-                            crashSaveLauncher.launch(report.fileName)
-                        },
-                    ) {
-                        Text(stringResource(R.string.crash_report_save_as))
-                    }
-                    TextButton(
-                        onClick = {
-                            CrashLog.markSeen(context, report)
-                            shownCrashReport = null
-                        },
-                    ) {
-                        Text(stringResource(R.string.crash_report_close))
-                    }
-                }
-            },
-        )
+            }
+        }
     }
 
     backupLostPath?.let { path ->
-        AlertDialog(
-            onDismissRequest = {
+        Dialog(
+            onDismiss = {
                 backupLostPath = null
                 viewModel.dismissSaveOutcome()
             },
-            title = { Text(stringResource(R.string.editor_save_backup_lost_title)) },
-            text = { Text(stringResource(R.string.editor_save_backup_lost_message, path)) },
-            confirmButton = {
+            title = stringResource(R.string.editor_save_backup_lost_title),
+        ) {
+            Text(stringResource(R.string.editor_save_backup_lost_message, path))
+
+            Row {
                 TextButton(
                     onClick = {
                         backupLostPath = null
                         viewModel.dismissSaveOutcome()
                     },
+                    modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.editor_save_backup_lost_confirm))
                 }
-            },
-        )
+            }
+        }
     }
 }
 
@@ -972,46 +976,58 @@ private fun OpenRequestDialogs(
 ) {
     when (openRequest) {
         OpenRequest.ConfirmDiscard ->
-            AlertDialog(
-                onDismissRequest = viewModel::cancelOpen,
-                title = { Text(stringResource(R.string.editor_discard_title)) },
-                text = { Text(stringResource(R.string.editor_discard_message)) },
-                confirmButton = {
-                    TextButton(onClick = viewModel::confirmOpen) {
+            Dialog(
+                onDismiss = viewModel::cancelOpen,
+                title = stringResource(R.string.editor_discard_title),
+            ) {
+                Text(stringResource(R.string.editor_discard_message))
+
+                Row {
+                    TextButton(
+                        onClick = viewModel::cancelOpen,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+
+                    TextButton(
+                        onClick = viewModel::confirmOpen,
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Text(stringResource(R.string.editor_discard_confirm))
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::cancelOpen) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                },
-            )
+                }
+            }
 
         is OpenRequest.ConfirmLargeFile ->
-            AlertDialog(
-                onDismissRequest = viewModel::cancelOpen,
-                title = { Text(stringResource(R.string.editor_large_file_title)) },
-                text = {
-                    Text(
-                        stringResource(
-                            R.string.editor_large_file_message,
-                            openRequest.fileName,
-                            Formatter.formatShortFileSize(context, openRequest.sizeBytes),
-                        ),
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = viewModel::confirmOpen) {
-                        Text(stringResource(R.string.editor_large_file_confirm))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::cancelOpen) {
+            Dialog(
+                onDismiss = viewModel::cancelOpen,
+                title = stringResource(R.string.editor_large_file_title),
+            ) {
+                Text(
+                    stringResource(
+                        R.string.editor_large_file_message,
+                        openRequest.fileName,
+                        Formatter.formatShortFileSize(context, openRequest.sizeBytes),
+                    ),
+                )
+
+                Row {
+                    TextButton(
+                        onClick = viewModel::cancelOpen,
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Text(stringResource(R.string.action_cancel))
                     }
-                },
-            )
+
+                    TextButton(
+                        onClick = viewModel::confirmOpen,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.editor_large_file_confirm))
+                    }
+                }
+            }
 
         OpenRequest.Reading, null -> Unit
     }
@@ -1273,39 +1289,40 @@ private fun CloseDirtyTabDialog(
     viewModel: MainViewModel,
 ) {
     val request = closeRequest ?: return
-    AlertDialog(
-        onDismissRequest = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) },
-        title = { Text(stringResource(R.string.tabs_close_dirty_title)) },
-        text = { Text(stringResource(R.string.tabs_close_dirty_message, request.displayName)) },
-        confirmButton = {
+
+    Dialog(
+        onDismiss = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) },
+        title = stringResource(R.string.tabs_close_dirty_title),
+    ) {
+        Text(stringResource(R.string.tabs_close_dirty_message, request.displayName))
+
+        Row {
+            if (CloseTabAction.Discard in request.actions) {
+                TextButton(
+                    onClick = { viewModel.resolveCloseRequest(CloseTabAction.Discard) },
+                    modifier = Modifier.weight(1f).testTag(TABS_CLOSE_DISCARD_TAG),
+                ) {
+                    Text(stringResource(R.string.tabs_close_discard))
+                }
+            }
+
+            TextButton(
+                onClick = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) },
+                modifier = Modifier.weight(1f).testTag(TABS_CLOSE_CANCEL_TAG),
+            ) {
+                Text(stringResource(R.string.action_cancel))
+            }
+
             if (CloseTabAction.Save in request.actions) {
                 TextButton(
                     onClick = { viewModel.resolveCloseRequest(CloseTabAction.Save) },
-                    modifier = Modifier.testTag(TABS_CLOSE_SAVE_TAG),
+                    modifier = Modifier.weight(1f).testTag(TABS_CLOSE_SAVE_TAG),
                 ) {
                     Text(stringResource(R.string.tabs_close_save))
                 }
             }
-        },
-        dismissButton = {
-            Row {
-                if (CloseTabAction.Discard in request.actions) {
-                    TextButton(
-                        onClick = { viewModel.resolveCloseRequest(CloseTabAction.Discard) },
-                        modifier = Modifier.testTag(TABS_CLOSE_DISCARD_TAG),
-                    ) {
-                        Text(stringResource(R.string.tabs_close_discard))
-                    }
-                }
-                TextButton(
-                    onClick = { viewModel.resolveCloseRequest(CloseTabAction.Cancel) },
-                    modifier = Modifier.testTag(TABS_CLOSE_CANCEL_TAG),
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        },
-    )
+        }
+    }
 }
 
 private const val CREATE_FILE_MODE = "create_file"
@@ -1360,49 +1377,46 @@ private fun DeleteTreeEntryDialog(
     onConfirm: () -> Unit,
 ) {
     if (!open) return
-    AlertDialog(
-        onDismissRequest = onDismiss,
+
+    Dialog(
+        onDismiss = onDismiss,
         modifier = Modifier.testTag(WORKSPACE_DELETE_DIALOG_TAG),
-        title = {
-            Text(
-                stringResource(
-                    if (isDirectory) {
-                        R.string.workspace_delete_title_folder
-                    } else {
-                        R.string.workspace_delete_title_file
-                    },
-                ),
-            )
-        },
-        text = {
-            Text(
-                stringResource(
-                    if (isDirectory) {
-                        R.string.workspace_delete_message_folder
-                    } else {
-                        R.string.workspace_delete_message_file
-                    },
-                    name,
-                ),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                modifier = Modifier.testTag(WORKSPACE_DELETE_CONFIRM_TAG),
-            ) {
-                Text(stringResource(R.string.workspace_action_delete))
-            }
-        },
-        dismissButton = {
+        title =
+            stringResource(
+                if (isDirectory) {
+                    R.string.workspace_delete_title_folder
+                } else {
+                    R.string.workspace_delete_title_file
+                },
+            ),
+    ) {
+        Text(
+            stringResource(
+                if (isDirectory) {
+                    R.string.workspace_delete_message_folder
+                } else {
+                    R.string.workspace_delete_message_file
+                },
+                name,
+            ),
+        )
+
+        Row {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag(WORKSPACE_DELETE_CANCEL_TAG),
+                modifier = Modifier.weight(1f).testTag(WORKSPACE_DELETE_CANCEL_TAG),
             ) {
                 Text(stringResource(R.string.action_cancel))
             }
-        },
-    )
+
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.weight(1f).testTag(WORKSPACE_DELETE_CONFIRM_TAG),
+            ) {
+                Text(stringResource(R.string.workspace_action_delete))
+            }
+        }
+    }
 }
 
 /**
@@ -1468,37 +1482,37 @@ private fun MemoryPressureDialogs(
 
     if (visible && !dismissed) {
         val total = remember(visible, tabs) { viewModel.totalTabBytes() }
-        AlertDialog(
-            onDismissRequest = { dismissed = true },
-            title = { Text(stringResource(R.string.tabs_memory_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.tabs_memory_message,
-                        Formatter.formatShortFileSize(context, total),
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { dismissed = true },
-                    modifier = Modifier.testTag(TABS_MEMORY_CONTINUE_TAG),
-                ) {
-                    Text(stringResource(R.string.tabs_memory_continue))
-                }
-            },
-            dismissButton = {
+
+        Dialog(
+            onDismiss = { dismissed = true },
+            title = stringResource(R.string.tabs_memory_title),
+        ) {
+            Text(
+                stringResource(
+                    R.string.tabs_memory_message,
+                    Formatter.formatShortFileSize(context, total),
+                ),
+            )
+
+            Row {
                 TextButton(
                     onClick = {
                         dismissed = true
                         managing = true
                     },
-                    modifier = Modifier.testTag(TABS_MEMORY_MANAGE_TAG),
+                    modifier = Modifier.weight(1f).testTag(TABS_MEMORY_MANAGE_TAG),
                 ) {
                     Text(stringResource(R.string.tabs_memory_manage))
                 }
-            },
-        )
+
+                TextButton(
+                    onClick = { dismissed = true },
+                    modifier = Modifier.weight(1f).testTag(TABS_MEMORY_CONTINUE_TAG),
+                ) {
+                    Text(stringResource(R.string.tabs_memory_continue))
+                }
+            }
+        }
     }
 
     if (managing) {
