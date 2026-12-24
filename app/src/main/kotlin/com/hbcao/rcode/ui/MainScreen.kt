@@ -325,6 +325,7 @@ fun MainScreen(
             context.getString(
                 when (notice) {
                     ExternalChangeNotice.ProbeFailed -> R.string.editor_external_change_probe_failed
+                    ExternalChangeNotice.FileDeleted -> R.string.editor_external_change_file_deleted
                     ExternalChangeNotice.ReloadFailed -> R.string.editor_external_change_reload_failed
                     ExternalChangeNotice.SaveBlocked -> R.string.editor_external_change_save_blocked
                 },

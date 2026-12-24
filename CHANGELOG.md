@@ -22,9 +22,9 @@ All notable changes are documented here. Format follows Keep a Changelog.
   external baseline while old v2 drafts still load as having no baseline. If the provider
   cannot be queried or reloaded, local text, dirty state, baseline, draft and editing
   stay untouched and a readable one-shot notice is shown. If the file itself was
-  deleted externally, Save falls back to the create-document picker (Save as) instead of
-  refusing to save. File trees are not refreshed automatically when returning to the
-  foreground.
+  deleted externally, the tab is marked dirty with a **The file was deleted** notice and
+  Save falls back to the create-document picker (Save as) instead of refusing to save.
+  File trees are not refreshed automatically when returning to the foreground.
 
 ### Added: workspace file operations
 - Long-press a file, folder or the folder root in the workspace tree to open its context

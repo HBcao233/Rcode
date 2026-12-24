@@ -24,6 +24,9 @@ sealed interface ExternalChangeNotice {
     /** The provider could not be queried; no document state changed. */
     data object ProbeFailed : ExternalChangeNotice
 
+    /** The backing file was deleted externally; the tab becomes dirty so it can be saved elsewhere. */
+    data object FileDeleted : ExternalChangeNotice
+
     /** Reloading the externally changed file failed; local text was kept. */
     data object ReloadFailed : ExternalChangeNotice
 

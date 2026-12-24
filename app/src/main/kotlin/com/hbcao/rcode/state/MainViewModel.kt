@@ -840,8 +840,14 @@ class MainViewModel(
             when (result) {
                 DocumentProbeResult.NoBaseline, DocumentProbeResult.Unchanged -> Unit
                 is DocumentProbeResult.Failed -> {
-                    logger("external: probing ${snapshot.key.uri} failed: ${result.failure}", null)
-                    _externalChangeNotice.value = ExternalChangeNotice.ProbeFailed
+                    if (result.failure == DocumentProbeFailure.NotFound) {
+                        logger("external: ${snapshot.key.uri} was deleted", null)
+                        markFileDeletedDirty(current)
+                        _externalChangeNotice.value = ExternalChangeNotice.FileDeleted
+                    } else {
+                        logger("external: probing ${snapshot.key.uri} failed: ${result.failure}", null)
+                        _externalChangeNotice.value = ExternalChangeNotice.ProbeFailed
+                    }
                 }
                 is DocumentProbeResult.Changed -> {
                     if (current.dirty) {
@@ -882,6 +888,17 @@ class MainViewModel(
         } finally {
             if (probeJobs[tabId] === created) probeJobs.remove(tabId)
         }
+    }
+
+    /** Makes [tab] dirty after its backing file disappeared so saving falls back to Save as. */
+    private fun markFileDeletedDirty(tab: DocumentSession) {
+        if (!tab.dirty) {
+            tab.lastSavedVersion = tab.session.version() - 1
+            documentHost.refresh()
+            if (documentHost.activeSession === tab) publishActive()
+            scheduleSnapshot()
+        }
+        if (documentHost.activeSession === tab) scheduleDraft(tab.session.version())
     }
 
     private fun showConflictIfNeeded(
@@ -3692,6 +3709,8 @@ class MainViewModel(
                         is DocumentProbeResult.Failed -> {
                             if (probe.failure == DocumentProbeFailure.NotFound) {
                                 logger("save: ${documentKey.uri} disappeared; falling back to save as", null)
+                                markFileDeletedDirty(tab)
+                                _externalChangeNotice.value = ExternalChangeNotice.FileDeleted
                                 saveAsAfter = SaveAsReason.Missing
                             } else {
                                 logger("save: probing ${documentKey.uri} failed: ${probe.failure}", null)

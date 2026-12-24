@@ -418,7 +418,7 @@ class MainViewModelExternalChangeTest {
             assertEquals(0, saver.saveCount)
             assertTrue(viewModel.dirty.value)
             assertEquals("!alpha", session.text())
-            assertNull(viewModel.externalChangeNotice.value)
+            assertEquals(ExternalChangeNotice.FileDeleted, viewModel.externalChangeNotice.value)
 
             val created = DocumentKey("content://test/copy.txt")
             io.addCreated(created, displayName = "copy.txt")
@@ -431,6 +431,32 @@ class MainViewModelExternalChangeTest {
             assertEquals("copy.txt", viewModel.documentState.value.fileName)
             assertFalse(viewModel.dirty.value)
             assertTrue(io.released.contains(key))
+        }
+
+    @Test
+    fun `an externally deleted file shows the deleted notice and marks a clean tab dirty`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val viewModel = newViewModel(io, session)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            assertFalse(viewModel.dirty.value)
+            io.probeResults[key] =
+                DocumentProbeResult.Failed(
+                    com.hbcao.rcode.platform.document.DocumentProbeFailure.NotFound,
+                )
+
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+
+            assertEquals(ExternalChangeNotice.FileDeleted, viewModel.externalChangeNotice.value)
+            assertTrue(viewModel.dirty.value)
+            val tab = viewModel.tabs.value.single()
+            assertTrue(tab.dirty)
+            assertEquals("alpha", session.text())
+            assertNull(viewModel.externalConflict.value)
         }
 
     @Test
