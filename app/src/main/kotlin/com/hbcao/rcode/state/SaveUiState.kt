@@ -10,6 +10,9 @@ enum class SaveAsReason {
     /** The opened file granted read access only. */
     ReadOnly,
 
+    /** The backing file disappeared externally, so saving must pick a new location. */
+    Missing,
+
     /** The user picked "Save as" for an already writable document. */
     Manual,
 }

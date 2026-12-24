@@ -3653,6 +3653,7 @@ class MainViewModel(
         var needsDraftWrite = false
         // Only a successful write closes the tab that asked to be closed.
         var saved = false
+        var saveAsAfter: SaveAsReason? = null
         try {
             val target =
                 if (key != null) {
@@ -3689,8 +3690,13 @@ class MainViewModel(
                         }
 
                         is DocumentProbeResult.Failed -> {
-                            logger("save: probing ${documentKey.uri} failed: ${probe.failure}", null)
-                            _externalChangeNotice.value = ExternalChangeNotice.SaveBlocked
+                            if (probe.failure == DocumentProbeFailure.NotFound) {
+                                logger("save: ${documentKey.uri} disappeared; falling back to save as", null)
+                                saveAsAfter = SaveAsReason.Missing
+                            } else {
+                                logger("save: probing ${documentKey.uri} failed: ${probe.failure}", null)
+                                _externalChangeNotice.value = ExternalChangeNotice.SaveBlocked
+                            }
                             return
                         }
 
@@ -3768,9 +3774,17 @@ class MainViewModel(
             if (needsDraftWrite && tab.dirty && documentHost.activeSession === tab) {
                 scheduleDraft(tab.session.version())
             }
-            // A successful "save before close" closes the tab now that the
-            // transaction is over (and `isSaving` is false again); a failure keeps it.
-            finishPendingClose(tab, saved)
+            // A deleted backing file falls back to the create-document picker; keep a
+            // pending "save before close" in that case so the picker result still
+            // completes the close after a successful save-as.
+            val fallback = saveAsAfter
+            if (fallback != null) {
+                requestSaveAs(fallback)
+            } else {
+                // A successful "save before close" closes the tab now that the
+                // transaction is over (and `isSaving` is false again); a failure keeps it.
+                finishPendingClose(tab, saved)
+            }
         }
     }
 

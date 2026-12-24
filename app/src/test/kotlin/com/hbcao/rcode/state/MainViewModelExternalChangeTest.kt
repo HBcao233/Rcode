@@ -394,6 +394,79 @@ class MainViewModelExternalChangeTest {
         }
 
     @Test
+    fun `save on an externally deleted file falls back to save as`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            io.probeResults[key] =
+                DocumentProbeResult.Failed(
+                    com.hbcao.rcode.platform.document.DocumentProbeFailure.NotFound,
+                )
+
+            viewModel.saveDocument()
+            advanceUntilIdle()
+
+            val request = viewModel.saveRequest.value as SaveRequest.SaveAs
+            assertEquals(SaveAsReason.Missing, request.reason)
+            assertEquals(0, saver.saveCount)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+            assertNull(viewModel.externalChangeNotice.value)
+
+            val created = DocumentKey("content://test/copy.txt")
+            io.addCreated(created, displayName = "copy.txt")
+            viewModel.saveAs(created)
+            advanceUntilIdle()
+
+            assertEquals(1, saver.saveCount)
+            val written = saver.written.values.single()
+            assertEquals("!alpha", written.toString(Charsets.UTF_8))
+            assertEquals("copy.txt", viewModel.documentState.value.fileName)
+            assertFalse(viewModel.dirty.value)
+            assertTrue(io.released.contains(key))
+        }
+
+    @Test
+    fun `save before close on a deleted file keeps the picker path and closes after save as`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            io.probeResults[key] =
+                DocumentProbeResult.Failed(
+                    com.hbcao.rcode.platform.document.DocumentProbeFailure.NotFound,
+                )
+
+            viewModel.requestCloseTab(1L)
+            viewModel.resolveCloseRequest(CloseTabAction.Save)
+            advanceUntilIdle()
+            assertEquals(SaveAsReason.Missing, (viewModel.saveRequest.value as SaveRequest.SaveAs).reason)
+            assertEquals(1, viewModel.tabs.value.size)
+
+            val created = DocumentKey("content://test/copy.txt")
+            io.addCreated(created, displayName = "copy.txt")
+            viewModel.saveAs(created)
+            advanceUntilIdle()
+
+            assertEquals(1, saver.saveCount)
+            assertFalse(viewModel.dirty.value)
+            assertEquals("untitled.txt", viewModel.documentState.value.fileName)
+        }
+
+    @Test
     fun `reload failure through a decode error keeps local text and baseline`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
