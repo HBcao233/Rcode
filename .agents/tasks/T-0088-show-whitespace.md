@@ -39,7 +39,7 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 
 1. **设置项与接线**
    - 按 Q-T88-4 在 `platform/settings` 新增持久化布尔键
-     `show_whitespace`（默认 `false`），`PersistedSettings` 与
+     `show_whitespace`（默认 `true`），`PersistedSettings` 与
      `EditorViewSettings` 增加对应字段及不可变更新方法，
      `SettingsRepository` 增加 setter；沿用损坏回退。
    - `SettingsMerge`、`MainViewModel` 全局设置写入与有效值应用；
@@ -169,7 +169,7 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
   - 背景：文档称 `showSpaces`，设置页资源与 backlog 标题用
     “突出显示空格符/show whitespace”；当前没有持久化键。
   - 已确认：DataStore 键 `show_whitespace`（Boolean，默认
-    `false`），Kotlin 字段统一为 `showWhitespace`，设置页占位
+    `true`），Kotlin 字段统一为 `showWhitespace`，设置页占位
     改为全局开关并持久化；不加会话覆盖或 `EditorMenu` 项；同步
     修正文档 §1 命名。
 
@@ -187,7 +187,7 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 
 ## 验收标准
 
-- [x] **V1 设置**：`show_whitespace` 键默认 `false`、读写/损坏
+- [x] **V1 设置**：`show_whitespace` 键默认 `true`、读写/损坏
   回退测试通过；设置页开关可操作并持久化（有设备时验证重启
   保留）；切换不改变文档版本、撤销栈、光标、选区、dirty 或
   复制结果；无会话覆盖/`EditorMenu` 变更。
@@ -231,12 +231,13 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 
 ## 交接记录
 
-- 日期：2026-12-24 20:04
+- 日期：2026-12-24 20:12
 - 分支与提交：`feat/m2-t88-show-whitespace`，实现提交
-  `20aef2c`（文档修订 `3dfcd8f`）
+  `20aef2c`，默认值调整 `959a2b6`（文档修订 `3dfcd8f`）
 - 已完成：
   - 按 Q-T88-1～6 修订 `.agents/whitespace-rendering.md` 与
-    任务单。
+    任务单；按人类指示将 `showWhitespace` 默认值改为 `true`
+    （代码、文档与测试同步）。
   - 新增 `WhitespaceRendering`（分类、显示替换、固定格/无效宽度、
     行尾空白范围、换行标记与绘制层级），并接入
     `LineLayoutBuilder`/`LaidOutLine`/`EditorLayoutController`。
