@@ -1,6 +1,6 @@
 ---
 name: perf-benchmark
-description: Measure and verify performance for Rcode, including Rust Criterion benchmarks, Android Macrobenchmark for startup and scrolling, and memory profiling against the targets. Use when changing hot paths, editor rendering, search, or startup code, or when investigating slowness.
+description: Measure and verify performance for Rcode, including Rust Criterion benchmarks, memory profiling, and planned Android Macrobenchmark work. Use when changing hot paths, editor rendering, search, or startup code, or when investigating slowness.
 ---
 
 # 性能基准
@@ -23,17 +23,16 @@ description: Measure and verify performance for Rcode, including Rust Criterion 
 ```bash
 cd core
 cargo bench -p rcode-buffer
-cargo bench -p rcode-search
+# 其他已有基准：rcode-fs / rcode-syntax / rcode-workspace / rcode-ffi
 ```
 - 使用 Criterion，基准文件放在各 crate 的 `benches/`。
 - 数据集：生成固定种子的合成文本（10 MB、100 MB），不提交大文件到 Git。
 - 结果记录：任务单中填写中位数、标准差和机器信息。
 
 ## Android 基准
-- 使用 `:benchmark` 模块（Macrobenchmark）。
-- 启动：`StartupBenchmark`，测量 `TimeToInitialDisplay` 与 `TimeToFullDisplay`。
-- 滚动：`ScrollBenchmark`，在 10 MB 文件上滚动 5 秒。
-- 必须在 release-like 配置（非 debug，开启 R8）下运行。
+- Macrobenchmark 尚未落地（T-0025，需先审批依赖并创建 `:benchmark` 模块）；落地前只用手动计时/Perfetto tracing 记录观测值。
+- 计划中的模块包含 `StartupBenchmark`（`TimeToInitialDisplay` / `TimeToFullDisplay`）与 `ScrollBenchmark`（10 MB 文件滚动 5 秒）；模块建立前不要假设这些任务可用。
+- Macrobenchmark 必须在 release-like 配置（非 debug，开启 R8）下运行。
 - 在真机上运行，记录机型、Android 版本、温度状态。
 
 ## 对比规则

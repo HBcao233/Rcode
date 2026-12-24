@@ -28,10 +28,10 @@ description: Build, sign-free debug run, and troubleshoot the Rcode Android proj
 ## 环境要求（记录在 `README.md` 中，版本以 `gradle/libs.versions.toml` 为准）
 - JDK 17
 - Android SDK（compileSdk 见 Gradle 配置）
-- Android NDK（版本固定在 `local.properties` 外的 `build.gradle.kts` 中）
+- Android NDK（CI 安装 NDK 29.0.14206865 并通过 `ANDROID_NDK_HOME` 指定；本地需提供可用 NDK）
 - Rust stable（`rust-toolchain.toml` 固定）
 - `cargo-ndk`
-- 所需 Rust target：`aarch64-linux-android`、`x86_64-linux-android`
+- 所需 Rust target：`aarch64-linux-android`
 
 ## 故障排查
 | 现象 | 可能原因 | 处理 |
@@ -39,7 +39,7 @@ description: Build, sign-free debug run, and troubleshoot the Rcode Android proj
 | `UnsatisfiedLinkError` | `.so` 未打包或 ABI 不匹配 | 检查 `jniLibs/` 与 `abiFilters` |
 | UniFFI 绑定与 Kotlin 不一致 | 绑定未重新生成 | 重新运行 `scripts/build-core.sh` |
 | NDK 找不到 linker | NDK 版本或路径错误 | 检查 `ANDROID_NDK_HOME` |
-| Termux 下构建失败 | 工具链不完整 | 优先在桌面环境或 CI 构建，Termux 仅用于 Rust 单元测试 |
+| Termux/Android 上构建失败 | 缺少 `ANDROID_NDK_HOME`、`cargo` 或 target；`build-core.sh` 在 Android 上走 `cargo build` 分支 | 检查依赖环境，必要时改用桌面环境或 CI |
 
 ## 规则
 - 不修改 `local.properties`、签名配置。

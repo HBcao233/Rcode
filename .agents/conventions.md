@@ -5,13 +5,13 @@
 ## 1. 通用
 
 - 语言：代码标识符、提交信息、代码注释使用英文；面向用户的字符串使用资源文件（`strings.xml`），初期支持英文和简体中文。
-- 文档：`.agents/` 中的文档使用中文；`docs/` 面向开源读者时使用英文。
+- 文档：`.agents/` 中的文档使用中文。
 - 单个 PR/任务只做一件事。超过约 400 行有效改动应拆分。
 - 禁止提交密钥、签名文件、`local.properties`、`*.jks`。
 
 ## 2. Kotlin / Android
 
-- 代码风格：官方 Kotlin 风格，由 `ktlint`（或 `detekt`）检查。
+- 代码风格：官方 Kotlin 风格，由 `ktlint` 检查。
 - UI：仅使用 Jetpack Compose，禁止新增 XML 布局（除非 Android 平台要求）。
 - 状态：`ViewModel` + `StateFlow`；Composable 参数使用不可变类型。
 - 协程：使用结构化并发，禁止 `GlobalScope`。
@@ -35,16 +35,16 @@
 
 | 层 | 工具 | 最低要求 |
 |---|---|---|
-| Rust 单元测试 | `cargo test` | 缓冲区、搜索、高亮的核心逻辑覆盖率目标 80% 以上 |
+| Rust 单元测试 | `cargo test` | 缓冲区、文件编解码、高亮的核心逻辑覆盖率目标 80% 以上 |
 | Rust 属性测试 | `proptest` | 缓冲区编辑序列的不变量 |
 | Rust 快照测试 | `insta` | 高亮输出 |
 | Kotlin 单元测试 | JUnit4.13.2 | ViewModel、状态映射 |
 | Android 仪器测试 | Compose UI Test | 关键用户流程（打开、编辑、保存） |
-| 基准 | Criterion（Rust）、Macrobenchmark（Android） | 见成功指标 |
+| 基准 | Criterion（Rust）；Macrobenchmark（Android，待 T-0025 落地） | 见 `skills/perf-benchmark` |
 
-覆盖率（`roadmap.md` A11）：Rust 核心按 **行覆盖率（line coverage）** 计，唯一入口是 `./scripts/coverage.sh`。
+覆盖率：Rust 核心按 **行覆盖率（line coverage）** 计，唯一入口是 `./scripts/coverage.sh`。
 
-- 门禁范围：`rcode-buffer`（buffer / undo / visual）、`rcode-fs`（codec）、`rcode-syntax`（语法高亮）各自 ≥ 80%；`rcode-ffi` 只打印数值、不设阈值（A11 未列，且其逻辑主要由 Kotlin 仪器测试覆盖）。
+- 门禁范围：`rcode-buffer`（buffer / undo / visual）、`rcode-fs`（codec）、`rcode-syntax`（语法高亮）各自 ≥ 80%；`rcode-ffi` 只打印数值、不设阈值（未列入门禁，且其逻辑主要由 Kotlin 仪器测试覆盖）。
 - 排除规则：`tests/`、`benches/`、`examples/`、`src/**/tests.rs`、`src/test_text.rs` 不计入分母（见脚本内的 `--ignore-filename-regex`）。
 - 本地准备：`cargo install cargo-llvm-cov --locked`；工具链需带 `llvm-tools-preview`（rustup），或在 PATH 提供与 rustc 匹配的 `llvm-cov` / `llvm-profdata`。
 - 阈值可用 `MIN_LINES`（默认 80）覆盖，`--report-only` 仅供排查；CI 的 `coverage` job 使用默认硬门禁，改成“只报告不拦截”属于降低检查级别。
@@ -99,13 +99,14 @@ Bug 修复必须先写能复现的测试。
 
 - [ ] 代码已实现，且符合本文件规范
 - [ ] 相关测试已新增或更新，并全部通过
-- [ ] `cargo fmt`、`cargo clippy`、`ktlint`（或 `detekt`）、`./gradlew test` 通过
-- [ ] 若涉及 UI，已在模拟器或真机上手动验证，并在 PR 中附截图或录屏说明
+- [ ] Rust 检查通过（在 `core/` 下运行）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`
+- [ ] Android 检查通过：`./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug`
+- [ ] 若涉及 UI，已在模拟器或真机上手动验证并附截图/录屏说明；无设备时在任务单记录阻塞原因与已实际运行的检查，不得声称已通过
 - [ ] 若涉及性能，已运行基准并记录结果
 - [ ] 若改变用户可见行为，已更新 `CHANGELOG.md`
 - [ ] 任务单状态已更新（见 `tasks/`）
 
 ## 8. 文档
 
-- 每个模块目录应包含简短的 `README.md`，说明职责与公开接口。
+- 不再为模块单独维护 README；职责与接口说明写在代码注释中。
 - 过时文档必须删除或修正，禁止留下与代码矛盾的说明。

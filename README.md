@@ -79,7 +79,7 @@ Humans collaborating with coding agents on this project follow these steps:
 - [`docs/development.md`](docs/development.md): environment setup and troubleshooting
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): workflow and definition of done
 - [`CHANGELOG.md`](CHANGELOG.md)
-- [`.agents/`](.agents/README.md): goals, roadmap, architecture
+- [`.agents/`](.agents/README.md): roadmap, workflow, conventions, tasks
 
 ## License
 

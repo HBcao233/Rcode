@@ -6,7 +6,7 @@ description: Pick up, pause, or hand off an Rcode development task between agent
 # 任务领取与交接
 
 ## 领取任务
-1. 打开 `.agents/tasks/backlog.md`，确认任务在 “Ready” 区。
+1. 打开 `.agents/tasks/backlog.md`，选择已确认可领取的任务（对应任务单状态为 `Ready`）；尚未建任务单的条目先按 `workflow.md` 起草并确认。
 2. 在 `.agents/tasks/` 下复制 `TEMPLATE.md` 为 `T-XXXX-<slug>.md`，填写基本信息。
 3. 创建分支：`git switch -c feat/<slug>` 或 `fix/<slug>`。
 4. 将 backlog 中该条目标记为 In Progress，写入负责人与分支。
@@ -24,14 +24,14 @@ description: Pick up, pause, or hand off an Rcode development task between agent
    - 未完成的步骤与原因
    - 未通过的测试及错误摘要
    - 下一步建议（具体到文件和函数）
-4. 更新 backlog 状态（In Progress → Ready 或 Review）。
+4. 更新任务单与 backlog 状态：暂停回到 `Ready`，完成进入 `Review`。
 
 ## 接手任务
 1. 阅读任务单全部内容，尤其是“交接记录”和“阻塞”。
 2. 运行 `git log --oneline -n 5` 与 `git status`，确认分支状态与任务单一致。
 3. 先重跑一次测试，确认当前基线：
    ```bash
-   cd core && cargo test --workspace
+   (cd core && cargo test --workspace)
    ./gradlew :app:testDebugUnitTest
    ```
 4. 若基线已失败，先记录并判断是否属于前任遗留，再继续。

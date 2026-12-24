@@ -4,7 +4,7 @@ Read [`.agents/README.md`](.agents/README.md) first. The rules there are binding
 
 ## Workflow
 
-1. Pick a task from `.agents/tasks/backlog.md` (Ready section).
+1. Pick a confirmed task from `.agents/tasks/backlog.md` whose task sheet is `Ready` (see `.agents/README.md` for the full status list).
 2. Create a branch: `feat/<slug>`, `fix/<slug>`, or `chore/<slug>`.
 3. Write failing tests first where practical.
 4. Keep changes small (about 400 changed lines or fewer).

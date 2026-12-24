@@ -78,7 +78,7 @@ bash ./scripts/build-core.sh
 - [`docs/development.md`](docs/development.md)：环境配置与故障排查
 - [`CONTRIBUTING.md`](CONTRIBUTING.md)：工作流与完成定义
 - [`CHANGELOG.md`](CHANGELOG.md)
-- [`.agents/`](.agents/README.md)：目标、路线图、架构
+- [`.agents/`](.agents/README.md)：路线图、工作流、规范、任务
 
 ## 许可证
 

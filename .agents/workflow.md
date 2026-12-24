@@ -15,38 +15,41 @@
 
 ## 2. 任务生命周期
 
+任务单状态使用 `.agents/README.md` 定义的 7 个值；`backlog.md` 中尚未建任务单的想法不是任务单状态。
+
 ```
-Backlog ──► Ready ──► In Progress ──► Review ──► Reviewed
-   │          │            │             │
-   └─ 待确认   └─ 需求完整    └─ 有失败测试   └─ 审查未通过 → 回到 In Progress
+Backlog/Block ──► Ready ──► In Progress ──► Review ──► Reviewed ──► Done
+                    ▲            ▲            │
+                    │            └────────────┘ 审查未通过
 ```
 
-- **Backlog**：想法或未明确的需求。
-- **待确认**：缺少关键信息，需要人类回答。Agent 不得自行假设。
-- **Ready**：任务单字段完整（目标、范围、验收标准、涉及模块）。
+- **Backlog**：待确认，缺少关键信息，需要人类回答。Agent 不得自行假设。
+- **Block**：任务被依赖任务阻塞。
+- **Ready**：任务单字段完整（目标、范围、验收标准、涉及模块），可以领取。
 - **In Progress**：agent 已领取，并在任务单中记录分支名。
 - **Review**：代码完成，通过 DoD 自检，等待审查。
-- **Done**：已合并，任务单归档。
+- **Reviewed**：审查通过，等待合并。
+- **Done**：已合并或验收完成；任务单保留在 `.agents/tasks/`。
 
 ## 3. 标准执行循环
 
 每个实现 agent 按下面的顺序工作：
 
-1. **读上下文**：`README.md` → 任务单 → 相关 skill → 相关模块 README。
+1. **读上下文**：`AGENTS.md` → `.agents/README.md` → 任务单 → 相关 skill。
 2. **确认范围**：如果任务单缺少验收标准，停止并在任务单“待确认”中提问。
 3. **写计划**：在任务单中列出 3–7 步计划，并标注需要修改的文件。
 4. **先写测试**：能用测试表达的行为，先写失败测试。
 5. **最小实现**：只改必要的文件，不做顺手重构。
 6. **运行检查**：依次运行格式化、lint、单元测试、构建。失败则修复后重跑，不得跳过。
 7. **自检 DoD**：对照 `conventions.md` 第 7 节逐项确认。
-8. **更新文档**：任务单、必要的模块 README、CHANGELOG。
+8. **更新文档**：任务单、CHANGELOG（用户可见行为变化时）。
 9. **提交审查**：输出变更摘要、测试结果、遗留问题。
 
 ## 4. 权限与安全边界
 
 ### Agent 可以自主做的
 - 读取、创建、修改本仓库内的源代码、测试、文档
-- 运行 `cargo`、`./gradlew`、`ktlint`、`git status/diff/log/add/commit`（本地分支）
+- 运行 `cargo`、`./gradlew`（含 `:app:ktlintCheck`）、`git status/diff/log/add/commit`（本地分支）
 - 在功能分支上提交
 
 ### 需要人类审批的
@@ -54,7 +57,7 @@ Backlog ──► Ready ──► In Progress ──► Review ──► Reviewe
 - 修改 `.agents/` 中的目标、非目标、里程碑范围
 - 修改签名配置、包名、应用权限（`AndroidManifest.xml` 中的 `uses-permission`）
 - 合并到 `main`、发布、推送到应用商店
-- 删除超过 1 个文件或删除测试
+- 删除或移动任何文件（每次均需人类同意，见 `AGENTS.md`）
 
 ### 禁止
 - 提交密钥、令牌、签名文件

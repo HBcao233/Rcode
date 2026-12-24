@@ -14,9 +14,10 @@ description: Write and run tests for Rcode across Rust unit/property/snapshot te
 | 层 | 命令 | 时机 |
 |---|---|---|
 | Rust 单元/属性/快照 | `cd core && cargo test --workspace` | 每次修改 core |
+| Rust 静态检查 | `cd core && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings` | 每次修改 core |
 | Kotlin 单元 | `./gradlew :app:testDebugUnitTest` | 每次修改 app |
-| Compose / 仪器 | `./gradlew :app:connectedDebugAndroidTest` | 修改 UI 流程时 |
-| Lint | `./gradlew :app:lintDebug` | 提交前 |
+| Compose / 仪器 | `./gradlew :app:connectedDebugAndroidTest`（无设备时至少 `:app:compileDebugAndroidTestKotlin` 并记录阻塞） | 修改 UI 流程时 |
+| Lint | `./gradlew :app:ktlintCheck`（可选 `:app:lintDebug`） | 提交前 |
 
 Kotlin 单元测试在 `isReturnDefaultValues` 下运行：可断言的类型与禁止依赖的桩测量值见 `conventions.md` §4。
 
