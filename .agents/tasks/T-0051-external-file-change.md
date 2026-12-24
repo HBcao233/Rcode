@@ -3,7 +3,7 @@
 - **ID**：T-0051
 - **里程碑**：M2（`roadmap.md` §M2“外部文件变化检测”）
 - **类型**：feat
-- **状态**：Review
+- **状态**：Reviewed
 - **负责人**：deepseek-v4.1-flash-1214 (2026-12-24 15:11 领取)
 - **分支**：`feat/m2-t51-external-file-change`
 - **依赖**：T-0048（Done：设置存储/持久化基础）、T-0039（Reviewed：
