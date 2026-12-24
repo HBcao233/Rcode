@@ -155,6 +155,9 @@
   - 验收：`smart_home` 关闭时行为与 M1 完全一致；开启时多行/缩进/空白行/`Shift+HOME` 用例通过；`show_line_endings` 只影响显示，不改变文档字节、`version`、撤销栈与保存格式；两键重启后保留；设置页 UI 测试覆盖。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa（若新增 Rust 查询再加 rust-core、uniffi-bridge）
 
+- [ ] **T-0088 突出显示空格符**
+  - 突出显示空格符
+
 ### 4.6 文件生命周期（roadmap §M2 “外部文件变化检测”）
 
 - [x] **T-0051 外部文件变化检测与冲突处理**（依赖 T-0048）
@@ -227,7 +230,7 @@
 - [ ] **T-0059 无障碍支持**：编辑器 Canvas 的 `AccessibilityNodeProvider` 文本暴露、TalkBack 走查。
 - [ ] **T-0060 剪贴板 M2 验证项**（T-0031 遗留）：复制多字节/跨行文本与系统剪贴板逐字节一致（可由 T-0024 的测试骨架覆盖，避免单开任务）。
 
-## 6. 待确认
+## 待确认
 
 **范围与模型（阻塞后续任务，优先回答）**
 
