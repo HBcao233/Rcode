@@ -7,7 +7,7 @@ import com.hbcao.rcode.platform.document.DocumentFingerprint
  *
  * The dialog is modal and only shown for the active tab. Dismissing it records
  * [fingerprint] as dismissed so the same external state does not pop up again until
- * the user presses Save (Q-T51-4).
+ * the user presses Save.
  *
  * @property tabId tab that owns the conflict.
  * @property displayName file name shown in the dialog title/message.
@@ -19,18 +19,15 @@ data class ExternalConflict(
     val fingerprint: DocumentFingerprint,
 )
 
-/** One-shot user-facing notice for probe/reload failures (Q-T51-5). */
+/** One-shot user-facing notice for probe/reload failures. */
 sealed interface ExternalChangeNotice {
     /** The provider could not be queried; no document state changed. */
     data object ProbeFailed : ExternalChangeNotice
 
-    /** The backing file was deleted externally; the tab becomes dirty so it can be saved elsewhere. */
-    data object FileDeleted : ExternalChangeNotice
-
     /** Reloading the externally changed file failed; local text was kept. */
     data object ReloadFailed : ExternalChangeNotice
 
-    /** Saving stopped because the pre-save probe failed (Q-T51-5). */
+    /** Saving stopped because the pre-save probe failed. */
     data object SaveBlocked : ExternalChangeNotice
 }
 

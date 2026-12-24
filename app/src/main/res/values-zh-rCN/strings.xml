@@ -108,7 +108,6 @@
     <string name="editor_external_change_diff">对比</string>
     <string name="editor_external_change_overwrite">覆盖</string>
     <string name="editor_external_change_probe_failed">检查文件外部修改失败。</string>
-    <string name="editor_external_change_file_deleted">文件被删除。</string>
     <string name="editor_external_change_reload_failed">重新读取外部文件失败，已保留当前内容。</string>
     <string name="editor_external_change_save_blocked">无法确认外部文件状态，已中止保存。</string>
     <string name="editor_restoring_draft">正在恢复草稿…</string>

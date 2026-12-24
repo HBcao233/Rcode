@@ -100,7 +100,7 @@ sealed interface DocumentProbeResult {
         val fingerprint: DocumentFingerprint,
     ) : DocumentProbeResult
 
-    /** The provider could not be queried; no conflict is raised (Q-T51-5). */
+    /** The provider could not be queried; no conflict is raised. */
     data class Failed(
         val failure: DocumentProbeFailure,
     ) : DocumentProbeResult

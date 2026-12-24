@@ -11,7 +11,9 @@ import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
 import com.hbcao.rcode.platform.draft.DraftWriteResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -314,6 +316,54 @@ class DraftAutosaveControllerTest {
         }
 
     @Test
+    fun `same version with a new baseline is rewritten`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+            val first = DocumentBaseline.fromBytes("one".toByteArray(), 1L)
+            val second = DocumentBaseline.fromBytes("two".toByteArray(), 2L)
+
+            session.insertText("x")
+            controller.report(session.version(), baseline = first)
+            advanceUntilIdle()
+            assertEquals(1, store.records.size)
+
+            controller.report(session.version(), baseline = second)
+            advanceUntilIdle()
+
+            assertEquals(2, store.records.size)
+            val last = store.records.last()
+            assertEquals(session.version(), last.documentVersion)
+            assertEquals(second.size, last.externalSize)
+            assertEquals(second.headSha256, last.externalHash)
+        }
+
+    @Test
+    fun `onDiscarded waits for an in-flight write and leaves no stale draft`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val gate = CompletableDeferred<Unit>()
+            store.writeGate = gate
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+
+            session.insertText("old")
+            controller.report(session.version())
+            advanceTimeBy(1_500)
+            assertTrue("the write should be blocked on the gate", store.records.isEmpty())
+
+            val discard = launch { controller.onDiscarded(TAB_ID) }
+            gate.complete(Unit)
+            advanceUntilIdle()
+            discard.join()
+
+            assertTrue(store.deleted.contains(TAB_ID))
+            assertTrue(store.records.isEmpty())
+            assertNull(store.read(TAB_ID))
+        }
+
+    @Test
     fun `refreshDraftMetadata rewrites the same version with a new baseline`() =
         runTest {
             val store = RecordingDraftStore()
@@ -376,7 +426,11 @@ internal class RecordingDraftStore : DraftStore {
     /** Overrides the write outcome when set. */
     var nextResult: ((DraftRecord) -> DraftWriteResult)? = null
 
+    /** When set, [write] suspends until it completes (race tests). */
+    var writeGate: CompletableDeferred<Unit>? = null
+
     override suspend fun write(record: DraftRecord): DraftWriteResult {
+        writeGate?.await()
         records += record
         return nextResult?.invoke(record) ?: DraftWriteResult.Written(record.documentVersion)
     }

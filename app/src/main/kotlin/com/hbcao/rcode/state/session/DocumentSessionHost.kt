@@ -193,6 +193,7 @@ class DocumentSessionHost(
         tab.unloaded = false
         tab.treeRelativePath = treeRelativePath
         tab.baseline = baseline
+        tab.documentGeneration += 1
         publish()
         return tab
     }
@@ -225,6 +226,7 @@ class DocumentSessionHost(
         tab.format = format
         tab.baseline = baseline
         tab.unloaded = false
+        tab.documentGeneration += 1
         publish()
     }
 

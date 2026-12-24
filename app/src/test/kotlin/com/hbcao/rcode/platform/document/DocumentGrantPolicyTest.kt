@@ -90,6 +90,23 @@ class DocumentGrantPolicyTest {
     }
 
     @Test
+    fun probeReadAccessFollowsTheGrantSourceWithoutTakingGrants() {
+        val api =
+            FakeGrantApi(
+                preloaded = listOf(HeldGrant(TREE, read = true, write = false)),
+            )
+        val policy = DocumentGrantPolicy(api)
+
+        assertTrue(policy.hasReadAccess(GrantSource.Tree(treeKey)))
+        assertTrue(policy.hasReadAccess(GrantSource.SingleFile))
+        assertFalse(
+            DocumentGrantPolicy(FakeGrantApi()).hasReadAccess(GrantSource.Tree(treeKey)),
+        )
+        assertTrue(api.takes.isEmpty())
+        assertTrue(api.releases.isEmpty())
+    }
+
+    @Test
     fun singleFileReleaseUsesTheExactListedFlags() {
         val api =
             FakeGrantApi(

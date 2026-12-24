@@ -2,7 +2,9 @@ package com.hbcao.rcode
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -31,6 +33,7 @@ import com.hbcao.rcode.ui.EXTERNAL_CHANGE_RELOAD_TAG
 import com.hbcao.rcode.ui.MainScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -51,18 +54,20 @@ class ExternalChangeDialogInstrumentedTest {
 
     private lateinit var session: UniffiEditorSession
     private lateinit var viewModel: MainViewModel
+    private lateinit var saver: ConflictSaver
     private val key = DocumentKey("content://test/a.txt")
 
     @Before
     fun setUp() {
         session = UniffiEditorSession()
         val io = ConflictDocumentIo(key)
+        saver = ConflictSaver()
         viewModel =
             MainViewModel(
                 bridge = UniffiCoreBridge(),
                 sessionFactory = instrumentedSessionFactory(session),
                 documentIo = io,
-                documentSaver = ConflictSaver(),
+                documentSaver = saver,
                 memoryPressureThresholdBytes = Long.MAX_VALUE / 4,
                 memoryPressureResetBytes = 0L,
             )
@@ -100,10 +105,10 @@ class ExternalChangeDialogInstrumentedTest {
         }
 
         composeRule.onNodeWithTag(EXTERNAL_CHANGE_DIALOG_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(EXTERNAL_CHANGE_CANCEL_TAG).assertExists()
-        composeRule.onNodeWithTag(EXTERNAL_CHANGE_RELOAD_TAG).assertExists()
+        composeRule.onNodeWithTag(EXTERNAL_CHANGE_CANCEL_TAG).assertIsEnabled().assertHasClickAction()
+        composeRule.onNodeWithTag(EXTERNAL_CHANGE_RELOAD_TAG).assertIsEnabled().assertHasClickAction()
         composeRule.onNodeWithTag(EXTERNAL_CHANGE_DIFF_TAG).assertIsNotEnabled()
-        composeRule.onNodeWithTag(EXTERNAL_CHANGE_OVERWRITE_TAG).assertExists()
+        composeRule.onNodeWithTag(EXTERNAL_CHANGE_OVERWRITE_TAG).assertIsEnabled().assertHasClickAction()
 
         composeRule.onNodeWithTag(EXTERNAL_CHANGE_CANCEL_TAG).performClick()
         composeRule.waitUntil(TIMEOUT_MILLIS) {
@@ -112,7 +117,58 @@ class ExternalChangeDialogInstrumentedTest {
         composeRule.runOnIdle {
             assertNull(viewModel.externalConflict.value)
             assertTrue(viewModel.dirty.value)
-            assertEquals("localalpha", session.text())
+            assertEquals("localexternal", session.text())
+        }
+    }
+
+    @Test
+    fun conflictDialogReloadReplacesWithExternalContent() {
+        composeRule.setContent {
+            MaterialTheme {
+                Surface {
+                    MainScreen(viewModel)
+                }
+            }
+        }
+        openAndMakeDirty()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(EXTERNAL_CHANGE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(EXTERNAL_CHANGE_RELOAD_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(EXTERNAL_CHANGE_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.runOnIdle {
+            assertNull(viewModel.externalConflict.value)
+            assertFalse(viewModel.dirty.value)
+            assertEquals("external", session.text())
+        }
+    }
+
+    @Test
+    fun conflictDialogOverwriteWritesLocalContentAndClearsDirty() {
+        composeRule.setContent {
+            MaterialTheme {
+                Surface {
+                    MainScreen(viewModel)
+                }
+            }
+        }
+        openAndMakeDirty()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(EXTERNAL_CHANGE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(EXTERNAL_CHANGE_OVERWRITE_TAG).performClick()
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(EXTERNAL_CHANGE_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.runOnIdle {
+            assertNull(viewModel.externalConflict.value)
+            assertFalse(viewModel.dirty.value)
+            assertEquals("localexternal", session.text())
+            assertEquals(1, saver.saveCount)
         }
     }
 
@@ -157,10 +213,16 @@ private class ConflictDocumentIo(
 }
 
 private class ConflictSaver : DocumentSaver {
+    var saveCount = 0
+        private set
+
     override suspend fun save(
         document: SavableDocument,
         bytes: ByteArray,
-    ): SaveResult = SaveResult.Success
+    ): SaveResult {
+        saveCount += 1
+        return SaveResult.Success
+    }
 }
 
 private class ConflictSavable(

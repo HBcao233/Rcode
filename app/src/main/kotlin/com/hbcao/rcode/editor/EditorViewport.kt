@@ -57,6 +57,14 @@ interface EditorViewport {
     fun setInputSuppressed(suppressed: Boolean) = Unit
 
     /**
+     * Blocks text input while an in-place reload replaces the bound document.
+     *
+     * Unlike [setInputSuppressed] this keeps focus and the IME open; input callbacks
+     * that arrive while the flag is set are ignored. Fakes may keep the no-op default.
+     */
+    fun setReloading(reloading: Boolean) = Unit
+
+    /**
      * Binds the view to [newSession] / [documentId] and restores the viewport to
      * ([scrollX], [scrollY]) clamped to the new content; `restartInput` runs last.
      *

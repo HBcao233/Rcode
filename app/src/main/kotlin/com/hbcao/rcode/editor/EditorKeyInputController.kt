@@ -68,11 +68,14 @@ internal class EditorKeyInputController(
         outAttrs.initialSelEnd = end
     }
 
+    private fun inputBlocked(): Boolean = input.inputSuppressed || input.reloading
+
     /** Applies `InputConnection.commitText` to the document (replaces a selection). */
     fun commitText(
         text: String,
         newCursorPosition: Int,
     ) {
+        if (inputBlocked()) return
         host.onEditorInteraction()
         host.inputHandler.commitText(text, newCursorPosition)
         scroll.refreshViewport()
@@ -85,6 +88,7 @@ internal class EditorKeyInputController(
         text: String,
         newCursorPosition: Int,
     ) {
+        if (inputBlocked()) return
         host.onEditorInteraction()
         host.inputHandler.setComposingText(text, newCursorPosition)
         scroll.refreshViewport()
@@ -102,6 +106,7 @@ internal class EditorKeyInputController(
         beforeUtf16Units: Int,
         afterUtf16Units: Int,
     ) {
+        if (inputBlocked()) return
         host.onEditorInteraction()
         host.inputHandler.deleteSurroundingText(beforeUtf16Units, afterUtf16Units)
         scroll.refreshViewport()
@@ -112,6 +117,7 @@ internal class EditorKeyInputController(
         beforeCodePoints: Int,
         afterCodePoints: Int,
     ) {
+        if (inputBlocked()) return
         host.onEditorInteraction()
         host.inputHandler.deleteSurroundingTextInCodePoints(beforeCodePoints, afterCodePoints)
         scroll.refreshViewport()
@@ -140,6 +146,7 @@ internal class EditorKeyInputController(
         start: Int,
         end: Int,
     ): Boolean {
+        if (inputBlocked()) return false
         if (host.inputHandler.isComposing) host.inputHandler.finishComposingText()
         val anchor = byteOffsetForUtf16(start)
         val focus = byteOffsetForUtf16(end)
@@ -275,8 +282,8 @@ internal class EditorKeyInputController(
         event: KeyEvent,
         viaIme: Boolean,
     ): Boolean {
-        // a covering page owns the input; never edit the hidden document.
-        if (input.inputSuppressed) return false
+        // a covering page or an in-place reload owns the input; never edit.
+        if (inputBlocked()) return false
         reportHardwareModifiers(event)
         val command = EditorKeyCommands.commandFor(strokeOf(event))
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -458,6 +465,7 @@ internal class EditorKeyInputController(
 
     /** Bottom-bar Undo: one undo group, then a full refresh. */
     fun undoBarAction(): Boolean {
+        if (inputBlocked()) return false
         if (host.session.undo() == null) return false
         finishBarAction(editorInteraction = false)
         return true
@@ -465,6 +473,7 @@ internal class EditorKeyInputController(
 
     /** Bottom-bar Redo: one redo group, then a full refresh. */
     fun redoBarAction(): Boolean {
+        if (inputBlocked()) return false
         if (host.session.redo() == null) return false
         finishBarAction(editorInteraction = false)
         return true
@@ -472,12 +481,14 @@ internal class EditorKeyInputController(
 
     /** Bottom-bar arrow: collapses a selection, then moves by [deltaChars] characters. */
     fun moveCaretHorizontalBarAction(deltaChars: Int) {
+        if (inputBlocked()) return
         host.inputHandler.moveHorizontal(deltaChars)
         finishBarAction(editorInteraction = true)
     }
 
     /** Bottom-bar arrow: collapses a selection, then moves by [deltaLines] rows. */
     fun moveCaretVerticalBarAction(deltaLines: Int) {
+        if (inputBlocked()) return
         if (layout.softWrapEnabled) {
             moveCaretVertically(deltaLines, extend = false)
             finishBarAction(editorInteraction = true)

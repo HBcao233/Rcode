@@ -381,6 +381,9 @@ internal class EditorInputState(
     /** `true` while another page covers the editor. */
     internal var inputSuppressed: Boolean = false
 
+    /** `true` while an in-place document reload owns the session. */
+    internal var reloading: Boolean = false
+
     /** How often the view asked the IME to open; test hook only. */
     internal var keyboardShowCount: Int = 0
 }

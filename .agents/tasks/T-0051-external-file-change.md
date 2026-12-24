@@ -400,19 +400,23 @@ G5（可被 agent 持续开发与验证）。
 
 ## 交接记录
 
-- 日期：2026-12-24 15:29
+- 日期：2026-12-24 16:25
 - 分支：`feat/m2-t51-external-file-change`
 - 已完成：按 Q-T51-1~7 实现基线/探测/草稿 v3、三时机检测、未 dirty
   静默可撤销重载、dirty 对话框（取消/重新读取/对比占位/覆盖）、保存前
   探测与备份阶段校验；冲突对话框使用 `com.hbcao.rcode.ui.Dialog`；
-  更新中英文文案、`architecture.md` §3.6、`glossary.md`、`CHANGELOG.md`
+  更新中英文文案、`architecture.md` §3.6、`glossary.md`、`CHANGELOG.md`；
+  按审查意见补齐文档代数与重载输入/操作互斥、草稿丢弃与在途写入串行化、
+  探测授权来源校验与 SIZE 回退、Overwrite 失败保持未决、通知/保存对
+  `NotFound` 按 Q-T51-5 保留本地状态，并补充重载光标/滚动、保存事务
+  外部变化、覆盖失败/只读降级、v3 草稿与探测授权来源；同步更新
+  ADR-0006 §6 的按 URI 元数据查询口径
 - 未完成：真机手测与 Compose 仪器用例执行（Q32 无设备，仅编译）；
-  对比按钮等待 T-0061；ADR-0006 §6 的“复用列举元数据”措辞与本任务
-  确认的“按 URI 查询元数据”需审查确认，本次未改 Accepted ADR
+  对比按钮等待 T-0061
 - 测试结果：
-  - 命令：`./gradlew :app:testDebugUnitTest :app:ktlintCheck
+  - 命令：`./gradlew --offline :app:testDebugUnitTest :app:ktlintCheck
     :app:assembleDebug :app:compileDebugAndroidTestKotlin`
-  - 结果：通过（720 tests，0 failed；ktlint/assemble/仪器测试编译成功）
+  - 结果：通过（BUILD SUCCESSFUL；ktlint/assemble/仪器测试编译成功）
   - `connectedDebugAndroidTest` 与真机手测：未运行（Q32 无设备）
-- 下一步建议：审查 diff 与 ADR-0006 措辞差异；无设备时按 Q32 记录
-  阻塞，有设备后补跑 `connectedDebugAndroidTest` 与手测清单
+- 下一步建议：无设备时按 Q32 记录阻塞，有设备后补跑
+  `connectedDebugAndroidTest` 与手测清单

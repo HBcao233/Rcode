@@ -72,6 +72,22 @@ internal class DocumentGrantPolicy(
     }
 
     /**
+     * `true` when [source] still grants read access to [key] without taking or
+     * releasing any per-document permission.
+     *
+     * A tree document checks the tree root's prefix grant; a single file checks its
+     * own persisted grant. `file://` URIs and an unverifiable grant list stay
+     * best-effort `true`.
+     */
+    fun hasReadAccess(source: GrantSource): Boolean =
+        when (source) {
+            // A single-file probe relies on the provider's own SecurityException; the
+            // transient grant may still be valid without a persisted permission.
+            GrantSource.SingleFile -> true
+            is GrantSource.Tree -> treePermissions.check(source.treeUri) != TreeGrant.UNAVAILABLE
+        }
+
+    /**
      * `true` while a persisted read grant covers [key].
      *
      * Tree documents read the tree root's grant; single documents keep the exact URI

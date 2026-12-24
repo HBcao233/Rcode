@@ -72,6 +72,8 @@ class DraftAutosaveController(
         class Failure(
             val cause: Throwable,
         ) : WriteOutcome()
+
+        data object Discarded : WriteOutcome()
     }
 
     private val writeMutex = Mutex()
@@ -86,6 +88,10 @@ class DraftAutosaveController(
     private var burstStartMillis: Long? = null
     private var timer: Job? = null
     private var paused = false
+
+    /** Bumped by save/discard so an in-flight write cannot land after the delete. */
+    @Volatile
+    private var discardEpoch: Long = 0L
 
     /**
      * Reports a new document version of [tabId].
@@ -195,6 +201,7 @@ class DraftAutosaveController(
         tabId: Long,
         version: Long,
     ) {
+        discardEpoch += 1
         cancelTimer()
         if (pending?.tabId == tabId) pending = null
         writtenVersions[tabId] = version
@@ -204,6 +211,7 @@ class DraftAutosaveController(
 
     /** Cancels pending writes and removes the draft of [tabId] after the user discarded it. */
     suspend fun onDiscarded(tabId: Long) {
+        discardEpoch += 1
         cancelTimer()
         if (pending?.tabId == tabId) pending = null
         writtenVersions.remove(tabId)
@@ -213,7 +221,10 @@ class DraftAutosaveController(
 
     private suspend fun deleteDraft(tabId: Long) {
         try {
-            withContext(NonCancellable + ioDispatcher) { store.delete(tabId) }
+            withContext(NonCancellable + ioDispatcher) {
+                // Wait for an in-flight drain so the delete is the last store operation.
+                writeMutex.withLock { store.delete(tabId) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -260,18 +271,22 @@ class DraftAutosaveController(
                     if (target.version == lastVersion && writtenBaselines[target.tabId] == target.baseline) return
                 }
 
-                when (val outcome = write(target)) {
+                val epoch = discardEpoch
+                when (val outcome = write(target, epoch)) {
                     is WriteOutcome.Written -> {
+                        if (discardEpoch != epoch) return
                         writtenVersions[target.tabId] = outcome.version
                         writtenBaselines[target.tabId] = target.baseline
                         burstStartMillis = null
                     }
                     is WriteOutcome.Skipped -> {
+                        if (discardEpoch != epoch) return
                         writtenVersions[target.tabId] = outcome.version
                         writtenBaselines[target.tabId] = target.baseline
                         burstStartMillis = null
                     }
                     is WriteOutcome.Failure -> {
+                        if (discardEpoch != epoch) return
                         logger("draft: autosaving ${target.tabId} failed", outcome.cause)
                         if (target.attempt < MAX_RETRIES) {
                             pending = target.copy(attempt = target.attempt + 1)
@@ -280,6 +295,7 @@ class DraftAutosaveController(
                         }
                         return
                     }
+                    WriteOutcome.Discarded -> return
                 }
                 if (pending == null) return
             }
@@ -287,17 +303,21 @@ class DraftAutosaveController(
     }
 
     /** Encodes the latest text and stores it; never throws except cancellation. */
-    private suspend fun write(target: PendingWrite): WriteOutcome =
+    private suspend fun write(
+        target: PendingWrite,
+        epoch: Long,
+    ): WriteOutcome =
         withContext(NonCancellable) {
             val encoded =
                 try {
-                    // A 10 MB encode must never run on the UI thread (V7).
+                    // A 10 MB encode must never run on the UI thread.
                     withContext(workDispatcher) { session.encode(target.format) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     return@withContext WriteOutcome.Failure(e)
                 }
+            if (discardEpoch != epoch) return@withContext WriteOutcome.Discarded
             val record =
                 DraftRecord(
                     tabId = target.tabId,
@@ -320,6 +340,7 @@ class DraftAutosaveController(
                 } catch (e: Exception) {
                     return@withContext WriteOutcome.Failure(e)
                 }
+            if (discardEpoch != epoch) return@withContext WriteOutcome.Discarded
             when (result) {
                 is DraftWriteResult.Written -> WriteOutcome.Written(record.documentVersion)
                 is DraftWriteResult.Skipped -> WriteOutcome.Skipped(record.documentVersion)

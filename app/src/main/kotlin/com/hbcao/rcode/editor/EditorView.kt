@@ -386,6 +386,11 @@ class EditorView(
         pointerController.setInputSuppressed(suppressed)
     }
 
+    /** Blocks edits while the bound document is replaced in place. */
+    override fun setReloading(reloading: Boolean) {
+        pointerController.setReloading(reloading)
+    }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         pointerController.onWindowFocusChanged(hasWindowFocus)

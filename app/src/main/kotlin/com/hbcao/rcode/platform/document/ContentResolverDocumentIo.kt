@@ -176,6 +176,9 @@ class ContentResolverDocumentIo internal constructor(
         baseline: DocumentBaseline?,
     ): DocumentProbeResult {
         if (baseline == null) return DocumentProbeResult.NoBaseline
+        if (!grantPolicy.hasReadAccess(source)) {
+            return DocumentProbeResult.Failed(DocumentProbeFailure.PermissionDenied)
+        }
         val uri = Uri.parse(key.uri)
         val metadata = queryMetadataOrFailure(uri)
         if (metadata is MetadataLookup.Failure) {
@@ -327,13 +330,45 @@ class ContentResolverDocumentIo internal constructor(
         } catch (e: FileNotFoundException) {
             MetadataLookup.Failure(DocumentProbeFailure.NotFound)
         } catch (e: UnsupportedOperationException) {
-            Log.w(LOG_TAG, "metadata query unsupported for $uri", e)
-            MetadataLookup.Failure(DocumentProbeFailure.Unavailable)
+            Log.w(LOG_TAG, "combined metadata query unsupported for $uri; trying SIZE only", e)
+            querySizeOnlyOrFailure(uri)
         } catch (e: IllegalArgumentException) {
-            Log.w(LOG_TAG, "metadata query unsupported for $uri", e)
-            MetadataLookup.Failure(DocumentProbeFailure.Unavailable)
+            Log.w(LOG_TAG, "combined metadata query rejected for $uri; trying SIZE only", e)
+            querySizeOnlyOrFailure(uri)
         } catch (e: Exception) {
             Log.w(LOG_TAG, "metadata query failed for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.Io)
+        }
+
+    private fun querySizeOnlyOrFailure(uri: Uri): MetadataLookup =
+        try {
+            val size =
+                resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) {
+                        null
+                    } else {
+                        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (index >= 0 && !cursor.isNull(index)) {
+                            cursor.getLong(index).takeIf { it >= 0L }
+                        } else {
+                            null
+                        }
+                    }
+                }
+            MetadataLookup.Available(DocumentMetadata(size = size, lastModifiedMillis = null))
+        } catch (e: SecurityException) {
+            Log.w(LOG_TAG, "size query denied for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.PermissionDenied)
+        } catch (e: FileNotFoundException) {
+            MetadataLookup.Failure(DocumentProbeFailure.NotFound)
+        } catch (e: UnsupportedOperationException) {
+            Log.w(LOG_TAG, "size query unsupported for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.Unavailable)
+        } catch (e: IllegalArgumentException) {
+            Log.w(LOG_TAG, "size query rejected for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.Unavailable)
+        } catch (e: Exception) {
+            Log.w(LOG_TAG, "size query failed for $uri", e)
             MetadataLookup.Failure(DocumentProbeFailure.Io)
         }
 

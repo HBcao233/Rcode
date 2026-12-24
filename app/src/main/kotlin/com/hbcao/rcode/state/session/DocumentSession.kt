@@ -98,6 +98,13 @@ class DocumentSession(
     var treeRelativePath: String? = null,
     /** External-file baseline used for change detection; `null` for untitled tabs/v2 drafts. */
     var baseline: DocumentBaseline? = null,
+    /**
+     * Monotonic generation of the document identity, metadata and baseline.
+     *
+     * Bumped by every open, save, reload, rename or detach so an asynchronous
+     * external-change probe can discard results computed for an older document state.
+     */
+    var documentGeneration: Long = 0L,
 ) {
     /** Serialises `open`/save-as/close/history trimming of this tab. */
     val mutex = Mutex()

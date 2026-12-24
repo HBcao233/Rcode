@@ -427,6 +427,16 @@ internal class EditorPointerController(
         resetHardwareState()
     }
 
+    /** Blocks edits during an in-place reload without dropping focus or the IME. */
+    fun setReloading(reloading: Boolean) {
+        if (reloading == input.reloading) return
+        input.reloading = reloading
+        if (reloading) {
+            clipboard.dismissSelectionMenu()
+            resetHardwareState()
+        }
+    }
+
     /** Window focus: remembers an open IME on loss and restores it once on the next gain. */
     fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         if (hasWindowFocus) {

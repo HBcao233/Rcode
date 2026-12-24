@@ -708,6 +708,10 @@ internal class FakeDocumentIo : DocumentIo {
     var probeCount = 0
         private set
 
+    /** Grant source passed to the last [probe] call. */
+    var lastProbeSource: GrantSource? = null
+        private set
+
     /** When set, [open] suspends until it completes (re-entrancy and cancellation tests). */
     var gate: CompletableDeferred<Unit>? = null
 
@@ -772,6 +776,7 @@ internal class FakeDocumentIo : DocumentIo {
         baseline: DocumentBaseline?,
     ): DocumentProbeResult {
         probeCount += 1
+        lastProbeSource = source
         probeGate?.await()
         probeFailure?.let { throw it }
         probeResults[key]?.let { return it }
@@ -830,6 +835,9 @@ internal class FakeDocumentSaver : DocumentSaver {
     /** Returned by [save] instead of [SaveResult.Success] when set. */
     var failure: SaveResult.Failure? = null
 
+    /** Returns [SaveResult.ExternalChanged] once on the next save when `true`. */
+    var externalChangedOnce: Boolean = false
+
     /** Thrown by [save] instead of returning a result when set. */
     var error: Throwable? = null
 
@@ -854,6 +862,10 @@ internal class FakeDocumentSaver : DocumentSaver {
         lastExpectedBaseline = expectedBaseline
         gate?.await()
         error?.let { throw it }
+        if (externalChangedOnce) {
+            externalChangedOnce = false
+            return SaveResult.ExternalChanged
+        }
         written[document] = bytes
         return failure ?: SaveResult.Success
     }

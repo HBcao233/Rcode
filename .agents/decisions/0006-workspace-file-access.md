@@ -212,7 +212,7 @@ interface WorkspaceClassifier {
   - `SavableDocument` 仍只依赖 `ContentResolver` + URI，`AtomicDocumentSaver` 不需要改动。
 - 保存语义：树内文档就地保存走 M1 的原子保存事务；若树授权已失效或只读，保存（含 `Ctrl+S`）降级为“另存为”（`ACTION_CREATE_DOCUMENT`）并给出一次可见提示，不静默失败，也不丢草稿。
 - 新建/重命名/删除/移动（T-0063）用 `DocumentsContract.createDocument` / `renameDocument` / `deleteDocument` / `moveDocument`。provider 能力不同：AOSP 外部存储 provider 支持前三者，`moveDocument` 往往抛 `UnsupportedOperationException`，`renameDocument` 也可能被拒绝；所有调用都要 `catch` 这些异常并降级（例如“新建副本 + 删除原文件 + 提示”），不能把异常漏到 UI。删除前必须走确认对话框；删除的是仍打开的文档时，先关闭标签（遵循 ADR-0005 §2 的脏标签三选），再删文件。
-- 外部变化检测（T-0051）优先复用列举时已有的 `SIZE`/`LAST_MODIFIED`，不额外查询；provider 不给该列时回退到 M1 的“前 4 KiB 哈希”。
+- 外部变化检测（T-0051）按 URI 查询 `OpenableColumns.SIZE` 与 `DocumentsContract.Document.COLUMN_LAST_MODIFIED`（树内文档同样不取/不释放逐文档授权，并按 `GrantSource` 校验读权限），不额外读取全文；provider 不给该列时回退到“前 4 KiB 哈希”。单文件标签没有目录列举结果可复用，按 URI 查询也避免标签与文件树缓存耦合；该实现口径已经审查确认。
 - 文件树不跟随符号链接（SAF 不暴露符号链接语义，指向树外的链接可能表现为普通文件的 `NotFound`）。
 
 ### 7. 性能预期与 M2-A1 的判定规则
@@ -281,7 +281,7 @@ interface WorkspaceClassifier {
   - **T-0042**：新建 `core/crates/rcode-workspace`（`WorkspaceClassifier`、排序、上限）、`rcode-ffi` 的 `WorkspaceClassifier` 接口与 UniFFI 生成、`ignore` 依赖按 §6 审批、`ignore::Walk` 对拍测试与 `git check-ignore` fixture、Criterion 基准（10 万条分类）。
   - **T-0043**：文件树 UI（惰性展开、页缓存、错误行、只读徽标、忽略项灰显与开关、截断提示），使用 `icons/` 中已有的 `File`/`FileFilled`/`Folder`/`FolderFilled`。
   - **T-0046**：`rcode-search` 的 `search_batch`（缓冲匹配、二进制检测、上限、`truncated`）、Kotlin 驱动的批次遍历与并发、M2-A1 实测与交接记录；把 `rayon` 从该任务的必选依赖中移除（若 profiling 证明 Rust 侧是瓶颈再单独审批）。
-  - **T-0051**：工作区文档的外部变化检测优先复用列举的 `SIZE`/`LAST_MODIFIED`，不回退到全量重读。
+  - **T-0051**：外部变化检测按 URI 查询 `SIZE`/`LAST_MODIFIED` 并回退到前 4 KiB 哈希，不回退到全量重读；树内文档沿用前缀授权，不取/释放逐文档授权。
   - **T-0063**：`DocumentsContract` 的新建/重命名/删除/移动，删除仍打开的文件时先走 ADR-0005 §2 的关闭流程。
   - 更新 `architecture.md` §2（文件遍历的 Kotlin/Rust 分工）、§3.6（工作区状态、树授权引用计数）、§4（新增 `rcode-workspace` crate）、§5（`ignore` 只用于匹配、明确不用 `WalkBuilder`；`rayon` M2 不引入）。
   - 更新 `roadmap.md` §M2 的 M2-A1 判定说明（若批准 §7 的测量口径）；`goals.md` §5 的校准栏在实测后填入。

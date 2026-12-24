@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pure baseline/comparison policy tests (V1). */
+/** Pure baseline/comparison policy tests. */
 class ExternalChangePolicyTest {
     private fun baseline(
         bytes: ByteArray,

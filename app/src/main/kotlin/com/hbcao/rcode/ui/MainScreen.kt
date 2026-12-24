@@ -318,14 +318,13 @@ fun MainScreen(
         viewModel.dismissOpenError()
     }
 
-    // External-change probe/reload failures are one-shot snackbars as well (Q-T51-5).
+    // External-change probe/reload failures are one-shot snackbars as well.
     LaunchedEffect(externalChangeNotice) {
         val notice = externalChangeNotice ?: return@LaunchedEffect
         val message =
             context.getString(
                 when (notice) {
                     ExternalChangeNotice.ProbeFailed -> R.string.editor_external_change_probe_failed
-                    ExternalChangeNotice.FileDeleted -> R.string.editor_external_change_file_deleted
                     ExternalChangeNotice.ReloadFailed -> R.string.editor_external_change_reload_failed
                     ExternalChangeNotice.SaveBlocked -> R.string.editor_external_change_save_blocked
                 },

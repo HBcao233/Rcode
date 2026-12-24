@@ -18,7 +18,7 @@ sealed interface ExternalChangeDecision {
 }
 
 /**
- * Pure comparison policy for external file changes (Q-T51-1).
+ * Pure comparison policy for external file changes.
  *
  * Metadata (`SIZE` + `LAST_MODIFIED`) is compared first when both sides have both
  * values: equal values mean unchanged without opening the stream. Missing metadata or

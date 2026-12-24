@@ -3,14 +3,20 @@ package com.hbcao.rcode.state
 import com.hbcao.rcode.bridge.CoreBridge
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
+import com.hbcao.rcode.editor.EditorViewport
 import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.editor.LineEnding
 import com.hbcao.rcode.platform.document.DocumentBaseline
 import com.hbcao.rcode.platform.document.DocumentFingerprint
 import com.hbcao.rcode.platform.document.DocumentKey
+import com.hbcao.rcode.platform.document.DocumentProbeFailure
 import com.hbcao.rcode.platform.document.DocumentProbeResult
 import com.hbcao.rcode.platform.document.DocumentReadException
+import com.hbcao.rcode.platform.document.GrantSource
+import com.hbcao.rcode.platform.document.SaveResult
+import com.hbcao.rcode.platform.document.SaveStage
 import com.hbcao.rcode.platform.draft.DraftRecord
+import com.hbcao.rcode.platform.workspace.WorkspaceKey
 import com.hbcao.rcode.state.session.EditorSessionFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -394,47 +400,7 @@ class MainViewModelExternalChangeTest {
         }
 
     @Test
-    fun `save on an externally deleted file falls back to save as`() =
-        runTest {
-            val key = DocumentKey("content://test/a.txt")
-            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
-            val session = FakeEditorSession()
-            val saver = FakeDocumentSaver()
-            val viewModel = newViewModel(io, session, saver)
-            viewModel.openDocument(key)
-            advanceUntilIdle()
-            session.insertText("!")
-            viewModel.onDocumentVersionChanged(session.version())
-            io.probeResults[key] =
-                DocumentProbeResult.Failed(
-                    com.hbcao.rcode.platform.document.DocumentProbeFailure.NotFound,
-                )
-
-            viewModel.saveDocument()
-            advanceUntilIdle()
-
-            val request = viewModel.saveRequest.value as SaveRequest.SaveAs
-            assertEquals(SaveAsReason.Missing, request.reason)
-            assertEquals(0, saver.saveCount)
-            assertTrue(viewModel.dirty.value)
-            assertEquals("!alpha", session.text())
-            assertEquals(ExternalChangeNotice.FileDeleted, viewModel.externalChangeNotice.value)
-
-            val created = DocumentKey("content://test/copy.txt")
-            io.addCreated(created, displayName = "copy.txt")
-            viewModel.saveAs(created)
-            advanceUntilIdle()
-
-            assertEquals(1, saver.saveCount)
-            val written = saver.written.values.single()
-            assertEquals("!alpha", written.toString(Charsets.UTF_8))
-            assertEquals("copy.txt", viewModel.documentState.value.fileName)
-            assertFalse(viewModel.dirty.value)
-            assertTrue(io.released.contains(key))
-        }
-
-    @Test
-    fun `an externally deleted file shows the deleted notice and marks a clean tab dirty`() =
+    fun `a missing backing file keeps a clean tab clean and only shows a notice`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
@@ -442,25 +408,26 @@ class MainViewModelExternalChangeTest {
             val viewModel = newViewModel(io, session)
             viewModel.openDocument(key)
             advanceUntilIdle()
+            val tab = viewModel.activateSession(1L)!!
+            val baseline = tab.baseline
             assertFalse(viewModel.dirty.value)
             io.probeResults[key] =
-                DocumentProbeResult.Failed(
-                    com.hbcao.rcode.platform.document.DocumentProbeFailure.NotFound,
-                )
+                DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
 
             viewModel.onAppForeground()
             advanceUntilIdle()
 
-            assertEquals(ExternalChangeNotice.FileDeleted, viewModel.externalChangeNotice.value)
-            assertTrue(viewModel.dirty.value)
-            val tab = viewModel.tabs.value.single()
-            assertTrue(tab.dirty)
+            assertEquals(ExternalChangeNotice.ProbeFailed, viewModel.externalChangeNotice.value)
+            assertFalse(viewModel.dirty.value)
+            val tabState = viewModel.tabs.value.single()
+            assertFalse(tabState.dirty)
             assertEquals("alpha", session.text())
             assertNull(viewModel.externalConflict.value)
+            assertEquals(baseline, tab.baseline)
         }
 
     @Test
-    fun `save before close on a deleted file keeps the picker path and closes after save as`() =
+    fun `a probe failure before save aborts without writing or changing the tab`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
@@ -471,25 +438,47 @@ class MainViewModelExternalChangeTest {
             advanceUntilIdle()
             session.insertText("!")
             viewModel.onDocumentVersionChanged(session.version())
+            val tab = viewModel.activateSession(1L)!!
+            val baseline = tab.baseline
             io.probeResults[key] =
-                DocumentProbeResult.Failed(
-                    com.hbcao.rcode.platform.document.DocumentProbeFailure.NotFound,
-                )
+                DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
+
+            viewModel.saveDocument()
+            advanceUntilIdle()
+
+            assertEquals(0, saver.saveCount)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+            assertEquals(ExternalChangeNotice.SaveBlocked, viewModel.externalChangeNotice.value)
+            assertNull(viewModel.saveRequest.value)
+            assertNull(viewModel.externalConflict.value)
+            assertEquals(baseline, tab.baseline)
+        }
+
+    @Test
+    fun `save before close aborts when the probe fails and keeps the tab open`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            io.probeResults[key] = DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
 
             viewModel.requestCloseTab(1L)
             viewModel.resolveCloseRequest(CloseTabAction.Save)
             advanceUntilIdle()
-            assertEquals(SaveAsReason.Missing, (viewModel.saveRequest.value as SaveRequest.SaveAs).reason)
+
             assertEquals(1, viewModel.tabs.value.size)
-
-            val created = DocumentKey("content://test/copy.txt")
-            io.addCreated(created, displayName = "copy.txt")
-            viewModel.saveAs(created)
-            advanceUntilIdle()
-
-            assertEquals(1, saver.saveCount)
-            assertFalse(viewModel.dirty.value)
-            assertEquals("untitled.txt", viewModel.documentState.value.fileName)
+            assertTrue(viewModel.dirty.value)
+            assertEquals(0, saver.saveCount)
+            assertNull(viewModel.closeRequest.value)
+            assertNull(viewModel.saveRequest.value)
+            assertEquals(ExternalChangeNotice.SaveBlocked, viewModel.externalChangeNotice.value)
         }
 
     @Test
@@ -508,6 +497,8 @@ class MainViewModelExternalChangeTest {
             advanceUntilIdle()
             assertNotNull(viewModel.externalConflict.value)
 
+            val tab = viewModel.activateSession(1L)!!
+            val baseline = tab.baseline
             io.addBytes(key, byteArrayOf(0xFF.toByte()), displayName = "a.txt")
             viewModel.resolveExternalConflict(ExternalConflictAction.Reload)
             advanceUntilIdle()
@@ -515,5 +506,268 @@ class MainViewModelExternalChangeTest {
             assertEquals(ExternalChangeNotice.ReloadFailed, viewModel.externalChangeNotice.value)
             assertEquals("!alpha", session.text())
             assertTrue(viewModel.dirty.value)
+            assertEquals(baseline, tab.baseline)
         }
+
+    @Test
+    fun `silent reload keeps clamped caret, scroll and baseline and deletes the draft`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "abcdef", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val store = RecordingDraftStore()
+            val viewModel = newViewModel(io, session, store = store)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            val viewport = ReloadViewport(scrollX = 12f, scrollY = 34f)
+            viewModel.attachEditorViewport(viewport)
+            val tab = viewModel.activateSession(1L)!!
+            val documentId = tab.documentId
+            session.setSelection(2, 2)
+            store.write(
+                DraftRecord(
+                    tabId = 1L,
+                    documentKey = key,
+                    path = key.uri,
+                    displayName = "a.txt",
+                    documentVersion = 1,
+                    savedAtMillis = 1L,
+                    format = DocumentFormat(bom = false, lineEnding = LineEnding.LF),
+                    payload = "stale".toByteArray(),
+                ),
+            )
+            io.modelExternalChanges = true
+            io.add(key, "aé", displayName = "a.txt")
+
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+
+            assertEquals("aé", session.text())
+            assertFalse(viewModel.dirty.value)
+            assertEquals("byte 2 lands inside é and snaps to 1", 1, session.selection().endByte)
+            assertTrue(session.selection().isEmpty)
+            assertEquals(12f to 34f, viewport.reloadedScroll)
+            assertEquals(listOf(true, false), viewport.reloadingStates)
+            assertEquals(documentId, tab.documentId)
+            assertEquals(DocumentBaseline.fromBytes("aé".toByteArray()), tab.baseline)
+            assertTrue(store.deleted.contains(1L))
+            assertNull(store.read(1L))
+        }
+
+    @Test
+    fun `dirty reload deletes the draft and updates the baseline and keeps the document id`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val store = RecordingDraftStore()
+            val viewModel = newViewModel(io, session, store = store)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            val tab = viewModel.activateSession(1L)!!
+            val documentId = tab.documentId
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            viewModel.flushDraftNow()
+            advanceUntilIdle()
+            assertEquals(1, store.records.size)
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt")
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+            assertNotNull(viewModel.externalConflict.value)
+
+            viewModel.resolveExternalConflict(ExternalConflictAction.Reload)
+            advanceUntilIdle()
+
+            assertEquals("external", session.text())
+            assertFalse(viewModel.dirty.value)
+            assertEquals(documentId, tab.documentId)
+            assertEquals(DocumentBaseline.fromBytes("external".toByteArray()), tab.baseline)
+            assertTrue(store.deleted.contains(1L))
+            assertNull(store.read(1L))
+        }
+
+    @Test
+    fun `an edit while a silent reload is reading is not overwritten`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val viewModel = newViewModel(io, session)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt")
+            val gate = CompletableDeferred<Unit>()
+            io.gate = gate
+
+            viewModel.onAppForeground()
+            session.insertText("x")
+            viewModel.onDocumentVersionChanged(session.version())
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("xalpha", session.text())
+            assertTrue(viewModel.dirty.value)
+            assertNull(viewModel.externalConflict.value)
+        }
+
+    @Test
+    fun `save transaction baseline mismatch enters the conflict flow`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            val tab = viewModel.activateSession(1L)!!
+            val baseline = tab.baseline
+            saver.externalChangedOnce = true
+
+            viewModel.saveDocument()
+            advanceUntilIdle()
+
+            assertEquals(1, saver.saveCount)
+            assertEquals(baseline, saver.lastExpectedBaseline)
+            assertTrue(saver.written.isEmpty())
+            assertNotNull(viewModel.externalConflict.value)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+            assertEquals(baseline, tab.baseline)
+        }
+
+    @Test
+    fun `overwrite failure keeps the conflict unresolved and preserves local state`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val store = RecordingDraftStore()
+            val viewModel = newViewModel(io, session, saver, store)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            val tab = viewModel.activateSession(1L)!!
+            val baseline = tab.baseline
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            viewModel.flushDraftNow()
+            advanceUntilIdle()
+            assertEquals(1, store.records.size)
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt")
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+            assertNotNull(viewModel.externalConflict.value)
+            saver.failure =
+                SaveResult.Failure(
+                    SaveStage.WRITE_TEMP,
+                    IllegalStateException("disk full"),
+                    originalPreserved = true,
+                )
+
+            viewModel.resolveExternalConflict(ExternalConflictAction.Overwrite)
+            advanceUntilIdle()
+
+            assertNotNull(viewModel.externalConflict.value)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+            assertEquals(baseline, tab.baseline)
+            assertTrue(store.records.isNotEmpty())
+            assertFalse(store.deleted.contains(1L))
+            assertTrue(viewModel.saveOutcome.value is SaveOutcome.Failed)
+        }
+
+    @Test
+    fun `overwrite on a read-only tab falls back to save as`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt", canWrite = false) }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt", canWrite = false)
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+            assertNotNull(viewModel.externalConflict.value)
+
+            viewModel.resolveExternalConflict(ExternalConflictAction.Overwrite)
+            advanceUntilIdle()
+
+            val request = viewModel.saveRequest.value as SaveRequest.SaveAs
+            assertEquals(SaveAsReason.ReadOnly, request.reason)
+            assertEquals(0, saver.saveCount)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+
+            val created = DocumentKey("content://test/copy.txt")
+            io.addCreated(created, displayName = "copy.txt")
+            viewModel.saveAs(created)
+            advanceUntilIdle()
+
+            assertEquals(1, saver.saveCount)
+            assertFalse(viewModel.dirty.value)
+            assertEquals("copy.txt", viewModel.documentState.value.fileName)
+        }
+
+    @Test
+    fun `workspace probe uses the tree grant source`() =
+        runTest {
+            val treeUri = "content://p/tree/primary%3AProject"
+            val key = DocumentKey("$treeUri/document/1")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val viewModel = newViewModel(io)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+
+            assertEquals(GrantSource.Tree(WorkspaceKey(treeUri)), io.lastProbeSource)
+        }
+}
+
+/** [EditorViewport] that records reload calls and reports fixed scroll offsets. */
+private class ReloadViewport(
+    private val scrollX: Float,
+    private val scrollY: Float,
+) : EditorViewport {
+    var reloadedScroll: Pair<Float, Float>? = null
+    val reloadingStates = mutableListOf<Boolean>()
+
+    override fun isComposing(): Boolean = false
+
+    override fun commitComposition() = Unit
+
+    override fun abandonComposition() = Unit
+
+    override fun scrollOffsets(): Pair<Float, Float> = scrollX to scrollY
+
+    override fun rebindSession(
+        newSession: EditorSessionApi,
+        documentId: Long,
+        scrollX: Float,
+        scrollY: Float,
+    ) = Unit
+
+    override fun reloadDocument(
+        scrollX: Float,
+        scrollY: Float,
+    ) {
+        reloadedScroll = scrollX to scrollY
+    }
+
+    override fun setReloading(reloading: Boolean) {
+        reloadingStates += reloading
+    }
 }
