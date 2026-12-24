@@ -205,7 +205,7 @@ M1 欠账（并行，先跑基线）
 ### 4.6 文件生命周期（roadmap §M2 “外部文件变化检测”）
 
 - [ ] **T-0051 外部文件变化检测与冲突处理**（依赖 T-0048、Q29）
-  - 任务单：`T-0051-external-file-change.md` - Pending
+  - 任务单：`T-0051-external-file-change.md` - Ready
   - 分支：`feat/m2-t51-external-file-change`
   - 范围：三时机外部变化检测、基线/草稿 v3 兼容、静默重载、
     dirty 冲突处理与保存前校验。
