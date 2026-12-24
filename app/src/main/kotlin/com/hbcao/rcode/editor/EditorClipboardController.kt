@@ -52,11 +52,14 @@ internal class EditorClipboardController(
     private val paint: EditorPaintState,
     private val layout: EditorLayoutState,
     private val selection: EditorSelectionInteractionState,
+    private val input: EditorInputState,
     private val geometry: EditorLayoutController,
     private val scroll: EditorScrollController,
     private val selectionController: EditorSelectionController,
     private val menu: SelectionMenu,
 ) {
+    private fun inputBlocked(): Boolean = input.inputSuppressed || input.reloading
+
     fun dismissSelectionMenu() {
         selection.selectionMenuPending = false
         menu.dismiss()
@@ -76,6 +79,10 @@ internal class EditorClipboardController(
 
     /** Reopens the menu after a scroll, when a selection is still around. */
     fun showPendingSelectionMenu() {
+        if (inputBlocked()) {
+            selection.selectionMenuPending = false
+            return
+        }
         if (!selection.selectionMenuPending) return
         selection.selectionMenuPending = false
         showSelectionMenu()
@@ -88,7 +95,7 @@ internal class EditorClipboardController(
      * when the clipboard holds no plain text.
      */
     fun showSelectionMenu() {
-        if (selection.selection.isEmpty || host.widthPx <= 0 || host.heightPx <= 0 || !host.attachedToWindow) {
+        if (inputBlocked() || selection.selection.isEmpty || host.widthPx <= 0 || host.heightPx <= 0 || !host.attachedToWindow) {
             dismissSelectionMenu()
             return
         }
@@ -143,6 +150,7 @@ internal class EditorClipboardController(
         pointY: Float,
         copyEnabled: Boolean,
     ) {
+        if (inputBlocked()) return
         menu.show(
             pasteEnabled = clipboardPlainText() != null,
             copyEnabled = copyEnabled,
@@ -186,6 +194,10 @@ internal class EditorClipboardController(
 
     /** Copy (or cut) the selection; Rust supplies the bounded text. */
     fun copySelection(deleteAfterCopy: Boolean) {
+        if (inputBlocked()) {
+            dismissSelectionMenu()
+            return
+        }
         val state = host.session.selection()
         selection.selection = state
         if (state.isEmpty) {
@@ -237,6 +249,7 @@ internal class EditorClipboardController(
     /** Insert clipboard text at the caret, replacing the selection (one undo step). */
     fun pasteFromClipboard() {
         dismissSelectionMenu()
+        if (inputBlocked()) return
         val text = clipboardPlainText()
         if (text == null) {
             toast(R.string.editor_paste_unsupported)
@@ -249,6 +262,7 @@ internal class EditorClipboardController(
     }
 
     fun selectAllDocument() {
+        if (inputBlocked()) return
         host.session.setSelection(0, host.session.byteLength())
         host.onEditorInteraction()
         dismissSelectionMenu()

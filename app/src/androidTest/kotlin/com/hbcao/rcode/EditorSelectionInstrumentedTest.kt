@@ -308,6 +308,36 @@ class EditorSelectionInstrumentedTest {
     }
 
     @Test
+    fun reloadingBlocksPointerAndClipboardEdits() {
+        withEditor(TEXT) { view, session, columns ->
+            setClipboard("qux")
+            view.longPressForTest(x = columns[5] + 1f, y = halfLine(view))
+            assertFalse(session.selection().isEmpty)
+            val version = session.version()
+
+            view.setReloading(true)
+            try {
+                assertFalse("reloading closes the selection menu", view.isSelectionMenuShowingForTest())
+                view.pasteForTest()
+                view.copySelectionForTest(deleteAfterCopy = true)
+                assertEquals("clipboard actions must be ignored", TEXT, session.text())
+                assertEquals(version, session.version())
+
+                val time = SystemClock.uptimeMillis()
+                dispatchEvent(view, MotionEvent.ACTION_DOWN, columns[1] + 1f, halfLine(view), time)
+                dispatchEvent(view, MotionEvent.ACTION_UP, columns[1] + 1f, halfLine(view), time)
+                assertEquals("pointer gestures must be ignored", version, session.version())
+                assertEquals(TEXT, session.text())
+            } finally {
+                view.setReloading(false)
+            }
+
+            view.pasteForTest()
+            assertEquals("input works again after the reload", "quxfoo bar baz", session.text())
+        }
+    }
+
+    @Test
     fun menuAppearsWithASelectionAndClosesOnTap() {
         val session = UniffiEditorSession()
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)

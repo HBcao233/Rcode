@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import com.hbcao.rcode.platform.workspace.treeKeyOf
+import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -335,6 +336,8 @@ class ContentResolverDocumentIo internal constructor(
         } catch (e: IllegalArgumentException) {
             Log.w(LOG_TAG, "combined metadata query rejected for $uri; trying SIZE only", e)
             querySizeOnlyOrFailure(uri)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(LOG_TAG, "metadata query failed for $uri", e)
             MetadataLookup.Failure(DocumentProbeFailure.Io)
@@ -367,6 +370,8 @@ class ContentResolverDocumentIo internal constructor(
         } catch (e: IllegalArgumentException) {
             Log.w(LOG_TAG, "size query rejected for $uri", e)
             MetadataLookup.Failure(DocumentProbeFailure.Unavailable)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(LOG_TAG, "size query failed for $uri", e)
             MetadataLookup.Failure(DocumentProbeFailure.Io)
@@ -396,6 +401,8 @@ class ContentResolverDocumentIo internal constructor(
             HeadLookup.Failure(DocumentProbeFailure.PermissionDenied)
         } catch (e: UnsupportedOperationException) {
             HeadLookup.Failure(DocumentProbeFailure.Unavailable)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             Log.w(LOG_TAG, "head read failed for $uri", e)
             HeadLookup.Failure(DocumentProbeFailure.Io)

@@ -764,6 +764,74 @@ class MainViewModelExternalChangeTest {
         }
 
     @Test
+    fun `cancelling a read-only overwrite picker restores the unresolved conflict`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt", canWrite = false) }
+            val session = FakeEditorSession()
+            val viewModel = newViewModel(io, session)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt", canWrite = false)
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+            assertNotNull(viewModel.externalConflict.value)
+
+            viewModel.resolveExternalConflict(ExternalConflictAction.Overwrite)
+            assertTrue(viewModel.saveRequest.value is SaveRequest.SaveAs)
+            assertNull(viewModel.externalConflict.value)
+
+            viewModel.cancelSave()
+
+            assertNull(viewModel.saveRequest.value)
+            assertNotNull(viewModel.externalConflict.value)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+        }
+
+    @Test
+    fun `a failed read-only overwrite save keeps the conflict unresolved`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt", canWrite = false) }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            val tab = viewModel.activateSession(1L)!!
+            val baseline = tab.baseline
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt", canWrite = false)
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+            assertNotNull(viewModel.externalConflict.value)
+
+            viewModel.resolveExternalConflict(ExternalConflictAction.Overwrite)
+            val created = DocumentKey("content://test/copy.txt")
+            io.addCreated(created, displayName = "copy.txt")
+            saver.failure =
+                SaveResult.Failure(
+                    SaveStage.WRITE_TEMP,
+                    IllegalStateException("disk full"),
+                    originalPreserved = true,
+                )
+            viewModel.saveAs(created)
+            advanceUntilIdle()
+
+            assertNotNull(viewModel.externalConflict.value)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+            assertEquals(baseline, tab.baseline)
+            assertTrue(viewModel.saveOutcome.value is SaveOutcome.Failed)
+        }
+
+    @Test
     fun `workspace probe uses the tree grant source`() =
         runTest {
             val treeUri = "content://p/tree/primary%3AProject"

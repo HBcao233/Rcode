@@ -575,6 +575,29 @@ class MainViewModelRecoveryTest {
         }
 
     @Test
+    fun `foreground external checks still run after recovery fails`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val store = RecoveryDraftStore().apply { listFailure = IllegalStateException("listing failed") }
+            val viewModel = newViewModel(io = io, store = store)
+            advanceUntilIdle()
+            assertTrue("the failed listing must not leave recovery pending", store.calls.contains("list"))
+
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            assertEquals("alpha", viewModel.editorSession.text())
+
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt")
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+
+            assertEquals("external", viewModel.editorSession.text())
+            assertFalse(viewModel.dirty.value)
+        }
+
+    @Test
     fun `a corrupt snapshot falls back to the M1 recovery path`() =
         runTest {
             val store = RecoveryDraftStore(listOf(untitledDraft("stale draft", savedAt = 1)))
@@ -816,6 +839,9 @@ private class RecoveryDraftStore(
     /** Overrides what [read] returns when set. */
     var readResult: ((Long) -> DraftRecord?)? = null
 
+    /** Thrown by [deleteExpired] when set (startup listing failure). */
+    var listFailure: Throwable? = null
+
     override suspend fun write(record: DraftRecord): DraftWriteResult {
         calls += "write:${record.tabId}"
         writes += record
@@ -853,6 +879,10 @@ private class RecoveryDraftStore(
 
     override suspend fun deleteExpired(nowMillis: Long) {
         calls += "deleteExpired"
+        listFailure?.let {
+            calls += "list"
+            throw it
+        }
     }
 }
 

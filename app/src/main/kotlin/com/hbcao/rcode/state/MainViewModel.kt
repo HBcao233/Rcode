@@ -345,6 +345,15 @@ class MainViewModel(
      */
     private var sessionRecoveryFinished = false
 
+    /**
+     * `true` once the startup recovery attempt settled (succeeded or failed).
+     *
+     * Snapshot writes stay gated by [sessionRecoveryFinished] so a failed recovery
+     * cannot overwrite the saved tab set, while foreground external checks only wait
+     * for the attempt itself.
+     */
+    private var sessionRecoverySettled = false
+
     /** Format detected by the last `open`; drafts encode with it. */
     private var currentFormat: DocumentFormat
         get() = activeDocument.format
@@ -751,7 +760,7 @@ class MainViewModel(
      * in-flight probe. The file tree is deliberately not refreshed.
      */
     fun onAppForeground() {
-        if ((draftStore != null || snapshotStore != null) && !sessionRecoveryFinished) return
+        if ((draftStore != null || snapshotStore != null) && !sessionRecoverySettled) return
         if (reloadingTabs.isNotEmpty() || anotherOperationRunning()) {
             logger("external: foreground check skipped while another operation runs", null)
             return
@@ -835,10 +844,10 @@ class MainViewModel(
                 if (!beginSave()) return
                 externalConflicts.update { it - tabId }
                 dismissedExternalFingerprints.remove(tabId)
+                pendingOverwriteConflicts[tabId] = conflict
                 if (reason != null) {
                     requestSaveAs(reason)
                 } else {
-                    pendingOverwriteConflicts[tabId] = conflict
                     startSave(key = null, skipConflictCheck = true)
                 }
             }
@@ -1068,16 +1077,19 @@ class MainViewModel(
                     _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
                     return false
                 }
-            val stillCurrentAfter =
+            val stillSameDocument =
                 documentHost.find(tab.tabId) === tab &&
                     tab.documentId == beforeDocumentId &&
                     tab.documentKey == beforeKey &&
                     tab.baseline == beforeBaseline &&
-                    tab.documentGeneration == beforeGeneration &&
-                    tab.session.version() == opened.version
-            if (!stillCurrentAfter) {
+                    tab.documentGeneration == beforeGeneration
+            if (!stillSameDocument) {
                 logger("external: reload of ${key.uri} was superseded while replacing text", null)
                 return false
+            }
+            val concurrentEdit = tab.session.version() != opened.version
+            if (concurrentEdit) {
+                logger("external: reload of ${key.uri} kept a concurrent edit", null)
             }
             val selection = tab.session.setSelection(beforeView.caretByte, beforeView.caretByte)
             tab.viewState = beforeView.copy(caretByte = selection.endByte)
@@ -1116,6 +1128,9 @@ class MainViewModel(
                 publishActive()
             } else {
                 documentHost.refresh()
+            }
+            if (concurrentEdit && tab.dirty && documentHost.activeSession === tab) {
+                scheduleDraft(tab.session.version())
             }
             historyBudget.checkSoon()
             memoryPressureController.check()
@@ -3193,6 +3208,10 @@ class MainViewModel(
         if (isSaving) return
         // A cancelled "save before close" aborts the close; the tab stays open.
         if (_saveRequest.value is SaveRequest.SaveAs) {
+            val overwrite = pendingOverwriteConflicts.remove(activeTabId.value)
+            if (overwrite != null) {
+                externalConflicts.update { it + (overwrite.tabId to overwrite) }
+            }
             val tabId = pendingCloseTabId
             pendingCloseTabId = null
             if (tabId != null) clearOperationClose(tabId, false)
@@ -3237,23 +3256,25 @@ class MainViewModel(
                     throw e
                 } catch (e: Exception) {
                     logger("draft: listing for recovery failed", e)
-                    return
+                    null
                 }
 
-            val snapshot = listing.snapshot
-            if (snapshot != null) {
-                installSnapshot(store, snapshot, listing.drafts)
-                sessionRecoveryFinished = true
-            } else {
-                // No snapshot (first upgrade or corrupt file): keep the M1 behaviour and
-                // restore the newest draft into the single startup tab. Other drafts stay
-                // on disk for the next start.
-                documentHost.ensureNextTabIdAtLeast((listing.drafts.maxOfOrNull { it.tabId } ?: 0L) + 1)
-                val latest = listing.drafts.maxByOrNull { it.savedAtMillis }
-                if (latest != null) restoreDraft(store, latest, startupVersion)
-                sessionRecoveryFinished = true
+            if (listing != null) {
+                val snapshot = listing.snapshot
+                if (snapshot != null) {
+                    installSnapshot(store, snapshot, listing.drafts)
+                    sessionRecoveryFinished = true
+                } else {
+                    // No snapshot (first upgrade or corrupt file): keep the M1 behaviour and
+                    // restore the newest draft into the single startup tab. Other drafts stay
+                    // on disk for the next start.
+                    documentHost.ensureNextTabIdAtLeast((listing.drafts.maxOfOrNull { it.tabId } ?: 0L) + 1)
+                    val latest = listing.drafts.maxByOrNull { it.savedAtMillis }
+                    if (latest != null) restoreDraft(store, latest, startupVersion)
+                    sessionRecoveryFinished = true
+                }
+                scheduleSnapshot()
             }
-            scheduleSnapshot()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -3263,8 +3284,9 @@ class MainViewModel(
         } finally {
             documentHost.allSessions().forEach { it.draftAutosave?.resume() }
             syncWorkspaceReferences()
+            sessionRecoverySettled = true
         }
-        if (sessionRecoveryFinished) launchExternalCheck(activeDocument)
+        launchExternalCheck(activeDocument)
     }
 
     /** The draft list and the snapshot, read together on the I/O dispatcher. */

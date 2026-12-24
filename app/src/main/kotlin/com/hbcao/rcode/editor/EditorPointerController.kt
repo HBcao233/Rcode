@@ -147,6 +147,12 @@ internal class EditorPointerController(
      * button first), so the `?:` in the view is equivalent to the previous code.
      */
     fun onTouchEvent(event: MotionEvent): Boolean? {
+        // An in-place reload owns the session: never start a gesture or move the
+        // selection while another thread is replacing the whole document.
+        if (input.reloading) {
+            clipboard.dismissSelectionMenu()
+            return true
+        }
         // A mouse is dispatched before the touch chain: its buttons and drags must
         // not reach the gesture detector, where a right click would be taken as a tap that
         // moves the caret and opens the IME.
@@ -432,6 +438,9 @@ internal class EditorPointerController(
         if (reloading == input.reloading) return
         input.reloading = reloading
         if (reloading) {
+            sel.selectionDrag = DRAG_NONE
+            selection.stopEdgeAutoScroll()
+            pointer.scroller.forceFinished(true)
             clipboard.dismissSelectionMenu()
             resetHardwareState()
         }

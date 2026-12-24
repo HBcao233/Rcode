@@ -152,6 +152,7 @@ class EditorView(
             paint = paint,
             layout = layout,
             selection = sel,
+            input = input,
             geometry = layoutController,
             scroll = scroll,
             selectionController = selection,
