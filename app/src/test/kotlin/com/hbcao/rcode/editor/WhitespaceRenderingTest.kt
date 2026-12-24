@@ -13,6 +13,7 @@ class WhitespaceRenderingTest {
     @Test
     fun `space and tab are distinct from other controls`() {
         assertEquals(WhitespaceClass.SPACE, WhitespaceRendering.classifyCodePoint(0x20))
+        assertEquals(WhitespaceClass.SPACE, WhitespaceRendering.classifyCodePoint(0x00A0))
         assertEquals(WhitespaceClass.TAB, WhitespaceRendering.classifyCodePoint(0x09))
         for (codePoint in 0x00..0x1F) {
             if (codePoint == 0x09) continue

@@ -63,6 +63,9 @@ internal object WhitespaceRendering {
     /** Replacement glyph for an unpaired surrogate. */
     const val REPLACEMENT_CHAR = '\uFFFD'
 
+    /** U+00A0 NO-BREAK SPACE is marked like U+0020. */
+    private const val NO_BREAK_SPACE = 0x00A0
+
     /** Upper bound of the control-picture block (U+2400 + C0 code). */
     private const val CONTROL_PICTURE_BASE = 0x2400
 
@@ -89,7 +92,7 @@ internal object WhitespaceRendering {
     fun classifyCodePoint(codePoint: Int): WhitespaceClass =
         when {
             codePoint == '\t'.code -> WhitespaceClass.TAB
-            codePoint == ' '.code -> WhitespaceClass.SPACE
+            codePoint == ' '.code || codePoint == NO_BREAK_SPACE -> WhitespaceClass.SPACE
             codePoint in 0x00..0x1F -> WhitespaceClass.C0_CONTROL
             codePoint == 0x7F -> WhitespaceClass.DEL
             codePoint in 0x80..0x9F -> WhitespaceClass.C1_CONTROL

@@ -279,7 +279,7 @@ internal class LineLayoutBuilder(
 
                 WhitespaceClass.SPACE -> {
                     spaces.add(displayIndex)
-                    if (display != null) display.append(' ')
+                    if (display != null) display.append(text, index, index + units)
                     x += advances[index - chunkStart]
                     offsets.add(x)
                 }

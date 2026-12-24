@@ -6,7 +6,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ### Added: whitespace rendering
 - Editor settings now has a persisted **Show whitespace** switch (`show_whitespace`,
-  on by default) that draws `·` for spaces, `→` at Tab starts, a red background over
+  on by default) that draws `·` for spaces (including U+00A0), `→` at Tab starts, a red background over
   trailing spaces and Tabs, and `↵` at the end of every line except the last. The switch
   is global and painting-only: toggling it never edits the document, clears the layout
   cache or changes copy/selection.
