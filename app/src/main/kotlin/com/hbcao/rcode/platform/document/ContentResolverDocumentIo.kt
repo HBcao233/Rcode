@@ -383,7 +383,7 @@ class ContentResolverDocumentIo internal constructor(
             MetadataLookup.Failure(DocumentProbeFailure.Io)
         }
 
-    /** Reads at most the first 4 KiB of [uri] and returns its SHA-256 hex digest. */
+    /** Reads at most the first 128 KiB of [uri] and returns its SHA-256 hex digest. */
     private fun readHeadSha256(uri: Uri): HeadLookup =
         try {
             val stream =

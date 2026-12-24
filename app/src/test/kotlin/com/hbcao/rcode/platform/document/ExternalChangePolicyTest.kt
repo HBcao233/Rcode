@@ -1,6 +1,7 @@
 package com.hbcao.rcode.platform.document
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,16 +25,20 @@ class ExternalChangePolicyTest {
     }
 
     @Test
-    fun `only the first four kilobytes are hashed`() {
-        val a = ByteArray(8_000) { 1 }.also { it[5_000] = 2 }
-        val b = ByteArray(8_000) { 1 }.also { it[5_000] = 3 }
-        val first = DocumentBaseline.fromBytes(a)
-        val second = DocumentBaseline.fromBytes(b)
+    fun `only the first 128 kilobytes are hashed`() {
+        val base = ByteArray(300_000) { 1 }
+        val inside = base.copyOf().also { it[100_000] = 2 }
+        val outside = base.copyOf().also { it[200_000] = 3 }
+        val first = DocumentBaseline.fromBytes(base)
+        val changedInside = DocumentBaseline.fromBytes(inside)
+        val changedOutside = DocumentBaseline.fromBytes(outside)
 
-        assertEquals(a.size.toLong(), first.size)
-        assertEquals(first, second.copy(size = first.size))
+        assertEquals(128 * 1024, DocumentBaseline.HEAD_BYTES)
+        assertEquals(base.size.toLong(), first.size)
+        assertNotEquals(first.headSha256, changedInside.headSha256)
+        assertEquals(first.headSha256, changedOutside.headSha256)
         assertEquals(
-            DocumentBaseline.sha256Hex(a, DocumentBaseline.HEAD_BYTES),
+            DocumentBaseline.sha256Hex(base, DocumentBaseline.HEAD_BYTES),
             first.headSha256,
         )
     }

@@ -179,7 +179,7 @@ interface DocumentIo {
      * Compares the current provider state of [key] with [baseline].
      *
      * Production implementations query `SIZE`/`LAST_MODIFIED` first and only read the
-     * first 4 KiB through `openInputStream` when the metadata is missing, unavailable
+     * first 128 KiB through `openInputStream` when the metadata is missing, unavailable
      * or not comparable. Implementations that do not model external changes return
      * [DocumentProbeResult.Unchanged] so in-memory test doubles keep working.
      */

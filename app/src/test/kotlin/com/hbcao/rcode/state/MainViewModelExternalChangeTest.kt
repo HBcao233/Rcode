@@ -400,7 +400,7 @@ class MainViewModelExternalChangeTest {
         }
 
     @Test
-    fun `a version 3 dirty draft detects a file changed while the process was dead`() =
+    fun `a version 4 dirty draft detects a file changed while the process was dead`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "new content", displayName = "a.txt") }

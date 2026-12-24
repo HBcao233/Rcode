@@ -18,7 +18,7 @@ data class DocumentBaseline(
 ) {
     companion object {
         /** Number of leading bytes hashed by the fallback probe and the save transaction. */
-        const val HEAD_BYTES: Int = 4096
+        const val HEAD_BYTES: Int = 128 * 1024
 
         /** Computes a baseline from bytes already held by the caller, with no extra read. */
         fun fromBytes(

@@ -94,7 +94,7 @@ class FileDraftStoreTest {
         }
 
     @Test
-    fun `version 3 round-trips the external baseline`() =
+    fun `version 4 round-trips the external baseline`() =
         runBlocking {
             val store = newStore()
             val hash = "a".repeat(64)
@@ -180,6 +180,42 @@ class FileDraftStoreTest {
             assertNull(read?.externalHash)
             assertEquals(TAB_ID, store.list().single().tabId)
             assertNull(store.list().single().externalSize)
+        }
+
+    @Test
+    fun `a version 3 draft drops its legacy baseline but keeps the payload`() =
+        runBlocking {
+            val directory = folder.newFolder()
+            val store = newStore(directory)
+            val payload = "legacy draft".toByteArray()
+            val file = File(directory, "$TAB_ID${FileDraftStore.EXTENSION}")
+            java.io.DataOutputStream(FileOutputStream(file)).use { output ->
+                output.write(FileDraftStore.MAGIC)
+                output.writeShort(3)
+                output.writeByte(0)
+                output.writeByte(0)
+                output.writeLong(9L)
+                output.writeLong(55L)
+                output.writeLong(TAB_ID)
+                writeField(output, documentKey.uri)
+                writeField(output, "content://test/a.txt")
+                writeField(output, "a.txt")
+                output.writeLong(5L)
+                output.writeLong(77L)
+                writeField(output, "c".repeat(64))
+                output.writeInt(payload.size)
+                output.write(payload)
+                val crc = java.util.zip.CRC32()
+                crc.update(payload)
+                output.writeInt(crc.value.toInt())
+            }
+
+            val read = store.read(TAB_ID)
+            assertEquals("legacy draft", read?.payload?.toString(Charsets.UTF_8))
+            assertEquals(9L, read?.documentVersion)
+            assertNull(read?.externalSize)
+            assertNull(read?.externalMtimeMillis)
+            assertNull(read?.externalHash)
         }
 
     @Test

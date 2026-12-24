@@ -32,7 +32,7 @@ import java.util.zip.CRC32
  *
  * ```
  * magic           8 bytes  "RCDRAFT1"
- * formatVersion   u16      = 3
+ * formatVersion   u16      = 4
  * bom             u8       0/1
  * lineEnding      u8       0 = LF, 1 = CRLF
  * documentVersion u64
@@ -48,6 +48,9 @@ import java.util.zip.CRC32
  * crc32 u32                               (over the payload)
  * ```
  *
+ * Version 4 stores the external baseline whose head hash covers 128 KiB. Version 3 has
+ * the same header but its baseline was hashed over 4 KiB, so its baseline fields are
+ * validated and then dropped (read as "no baseline"); the draft text is still kept.
  * Version 2 has the same header without the three external-baseline fields and is
  * still read as "no baseline". Version 1 used a `sha256(key)` file name and a non-null
  * key; the app has never been released, so v1 records are skipped instead of being
@@ -270,7 +273,7 @@ class FileDraftStore(
         input.readFully(magic)
         if (!magic.contentEquals(MAGIC)) return null
         val version = input.readUnsignedShort()
-        if (version != 2 && version != 3) return null
+        if (version != 2 && version != 3 && version != 4) return null
         val bom = input.readUnsignedByte()
         if (bom > 1) return null
         val lineEnding =
@@ -291,13 +294,19 @@ class FileDraftStore(
         if (version >= 3) {
             val sizeValue = input.readLong()
             if (sizeValue != NO_EXTERNAL_VALUE && sizeValue < 0L) return null
-            externalSize = sizeValue.takeIf { it != NO_EXTERNAL_VALUE }
             val mtimeValue = input.readLong()
             if (mtimeValue != NO_EXTERNAL_VALUE && mtimeValue < 0L) return null
-            externalMtime = mtimeValue.takeIf { it != NO_EXTERNAL_VALUE }
             val hash = readString(input, MAX_HASH_BYTES, allowEmpty = true) ?: return null
             if (hash.isNotEmpty() && !isValidHash(hash)) return null
-            externalHash = hash.ifEmpty { null }
+            if (version >= 4) {
+                externalSize = sizeValue.takeIf { it != NO_EXTERNAL_VALUE }
+                externalMtime = mtimeValue.takeIf { it != NO_EXTERNAL_VALUE }
+                externalHash = hash.ifEmpty { null }
+            } else {
+                externalSize = null
+                externalMtime = null
+                externalHash = null
+            }
         } else {
             externalSize = null
             externalMtime = null
@@ -450,7 +459,7 @@ class FileDraftStore(
         /** File magic; also the version tag of the container format. */
         internal val MAGIC = "RCDRAFT1".toByteArray(Charsets.US_ASCII)
 
-        internal const val FORMAT_VERSION = 3
+        internal const val FORMAT_VERSION = 4
 
         internal const val EXTENSION = ".rcdraft"
         internal const val TEMP_SUFFIX = ".tmp"

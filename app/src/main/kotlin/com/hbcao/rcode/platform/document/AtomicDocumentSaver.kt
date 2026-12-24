@@ -196,7 +196,7 @@ class AtomicDocumentSaver(
             size == expected.size && headSha256.equals(expected.headSha256, ignoreCase = true)
     }
 
-    /** Copies [input] to [backup] while hashing the first 4 KiB in the same pass. */
+    /** Copies [input] to [backup] while hashing the first 128 KiB in the same pass. */
     private fun copyWithHeadHash(
         input: InputStream,
         backup: File,

@@ -8,7 +8,7 @@ sealed interface ExternalChangeDecision {
     /** The metadata or head hash matches the baseline. */
     data object Unchanged : ExternalChangeDecision
 
-    /** Metadata is comparable but not sufficient; compare the first 4 KiB hash. */
+    /** Metadata is comparable but not sufficient; compare the first 128 KiB hash. */
     data object NeedsHeadHash : ExternalChangeDecision
 
     /** The metadata already differs from the baseline. */
