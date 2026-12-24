@@ -163,18 +163,4 @@ class WhitespaceRenderingTest {
         assertFalse(WhitespaceRendering.drawsLineBreak(lineIndex = 1, lineCount = 2, isLastVisualRow = true))
         assertFalse(WhitespaceRendering.drawsLineBreak(lineIndex = 0, lineCount = 1, isLastVisualRow = true))
     }
-
-    @Test
-    fun `draw layers keep the documented order`() {
-        assertEquals(
-            listOf(
-                WhitespaceDrawLayer.TRAILING_SPACE_BACKGROUND,
-                WhitespaceDrawLayer.TEXT,
-                WhitespaceDrawLayer.WHITESPACE_MARKS,
-                WhitespaceDrawLayer.SPECIAL_CHARACTERS,
-                WhitespaceDrawLayer.LINE_BREAK_MARK,
-            ),
-            WhitespaceRendering.DRAW_ORDER,
-        )
-    }
 }

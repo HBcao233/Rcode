@@ -120,24 +120,27 @@ class WhitespaceLayoutTest {
     fun `NBSP is marked like a space but is not trailing whitespace`() {
         val layout = builder().layout(line("a\u00A0 "), maxWidthPx = 1_000f)
 
-        assertEquals("a\u00A0 ", layout.displayText)
+        assertEquals("a\u00A0 ", layout.text)
+        assertEquals("a  ", layout.displayText)
         assertEquals(listOf(1, 2), layout.whitespace.spaces.toList())
         assertEquals(2, layout.whitespace.trailingStart)
         assertEquals(3, layout.whitespace.trailingEnd)
     }
 
     @Test
-    fun `NBSP uses the space advance and keeps its display character`() {
+    fun `NBSP uses the font space advance and draws as a plain space`() {
         val measurer =
             FakeMeasurer { codePoint ->
                 when (codePoint) {
-                    0x20, 0xA0 -> 5f
+                    0x20 -> 5f
+                    0xA0 -> 99f
                     else -> 1f
                 }
             }
         val layout = LineLayoutBuilder(measurer).layout(line("a\u00A0b"), maxWidthPx = 1_000f)
 
-        assertEquals("a\u00A0b", layout.displayText)
+        assertEquals("a\u00A0b", layout.text)
+        assertEquals("a b", layout.displayText)
         assertEquals(7f, layout.width, 0f)
         assertArrayEqualsFloats(floatArrayOf(0f, 1f, 6f, 7f), layout.xOffsets)
         assertEquals(listOf(1), layout.whitespace.spaces.toList())

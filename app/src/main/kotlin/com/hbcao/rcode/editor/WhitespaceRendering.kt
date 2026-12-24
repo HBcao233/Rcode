@@ -19,15 +19,6 @@ internal enum class WhitespaceClass {
     NONCHARACTER,
 }
 
-/** Draw layers of one frame, bottom to top. */
-internal enum class WhitespaceDrawLayer {
-    TRAILING_SPACE_BACKGROUND,
-    TEXT,
-    WHITESPACE_MARKS,
-    SPECIAL_CHARACTERS,
-    LINE_BREAK_MARK,
-}
-
 /**
  * Per-line display markers computed once while a line is laid out.
  *
@@ -63,8 +54,8 @@ internal object WhitespaceRendering {
     /** Replacement glyph for an unpaired surrogate. */
     const val REPLACEMENT_CHAR = '\uFFFD'
 
-    /** U+00A0 NO-BREAK SPACE is marked like U+0020. */
-    private const val NO_BREAK_SPACE = 0x00A0
+    /** U+00A0 NO-BREAK SPACE is marked and advanced like U+0020. */
+    const val NO_BREAK_SPACE = 0x00A0
 
     /** Upper bound of the control-picture block (U+2400 + C0 code). */
     private const val CONTROL_PICTURE_BASE = 0x2400
@@ -77,16 +68,6 @@ internal object WhitespaceRendering {
 
     /** A measured width this close to an integer number of cells rounds to it. */
     private const val INTEGER_GRID_TOLERANCE = 0.25f
-
-    /** Drawing order from the bottom layer to the top layer. */
-    val DRAW_ORDER: List<WhitespaceDrawLayer> =
-        listOf(
-            WhitespaceDrawLayer.TRAILING_SPACE_BACKGROUND,
-            WhitespaceDrawLayer.TEXT,
-            WhitespaceDrawLayer.WHITESPACE_MARKS,
-            WhitespaceDrawLayer.SPECIAL_CHARACTERS,
-            WhitespaceDrawLayer.LINE_BREAK_MARK,
-        )
 
     /** Classifies one code point; a surrogate value passed alone is a lone surrogate. */
     fun classifyCodePoint(codePoint: Int): WhitespaceClass =

@@ -60,10 +60,10 @@ internal class PaintLineMeasurer(
  * @property startByte UTF-8 byte offset of the line start in the buffer.
  * @property text the line as returned by `viewport`, without terminator and tabs expanded.
  * @property displayText what is drawn: [text] with each `\t` replaced by [tabWidth]
- *   spaces and display-only replacements for C0/DEL/C1 controls, invisible format
- *   characters and lone surrogates; a new string only when the line has substitutions,
- *   tabs or was truncated to the visible window. Its length equals the original text
- *   length plus `(tabWidth - 1)` per tab.
+ *   spaces, U+00A0 replaced by a plain space, and display-only replacements for
+ *   C0/DEL/C1 controls, invisible format characters and lone surrogates; a new string
+ *   only when the line has substitutions, tabs or was truncated to the visible window.
+ *   Its length equals the original text length plus `(tabWidth - 1)` per tab.
  * @property xOffsets x (px, from the line start) of every UTF-16 boundary of
  *   [displayText]; size is `displayText.length + 1`. Valid code point boundaries are the
  *   ones a caret or selection can use.
@@ -279,8 +279,14 @@ internal class LineLayoutBuilder(
 
                 WhitespaceClass.SPACE -> {
                     spaces.add(displayIndex)
-                    if (display != null) display.append(text, index, index + units)
-                    x += advances[index - chunkStart]
+                    if (codePoint == WhitespaceRendering.NO_BREAK_SPACE) {
+                        // Drawn as a plain space so the painted advance matches the layout.
+                        display = appendPrefix(display, text, index, 1).append(' ')
+                        x += cellWidth()
+                    } else {
+                        if (display != null) display.append(text, index, index + units)
+                        x += advances[index - chunkStart]
+                    }
                     offsets.add(x)
                 }
 

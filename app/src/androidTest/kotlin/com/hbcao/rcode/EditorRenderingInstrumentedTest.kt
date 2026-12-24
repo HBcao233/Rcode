@@ -17,6 +17,7 @@ import com.hbcao.rcode.editor.OpenedDocumentState
 import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.ui.theme.EditorColors
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -128,16 +129,7 @@ class EditorRenderingInstrumentedTest {
                 val view = EditorView(instrumentation.targetContext, session, colors())
                 val height = VIEW_HEIGHT / 4
                 view.layout(0, 0, VIEW_WIDTH, height)
-                val base =
-                    EditorViewSettings(
-                        textSizeSp = 14,
-                        lineNumbers = false,
-                        softWrap = false,
-                        wrapColumns = 0,
-                        tabWidth = 4,
-                        installedTabWidth = 4,
-                        showWhitespace = false,
-                    )
+                val base = whitespaceSettings(false)
                 view.applySettings(base)
                 view.refreshViewport()
 
@@ -161,6 +153,141 @@ class EditorRenderingInstrumentedTest {
                 val offAgain = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 view.draw(Canvas(offAgain))
                 assertTrue("toggling back restores the same drawing", off.sameAs(offAgain))
+                assertEquals(versionBefore, session.version())
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun spaceAndTabMarkersPaintOnlyWhenEnabled() {
+        val session = UniffiEditorSession()
+        try {
+            instrumentation.runOnMainSync {
+                session.open("a\tb c".encodeToByteArray())
+                val view =
+                    EditorView(
+                        instrumentation.targetContext,
+                        session,
+                        markerColors(Color.BLUE, Color.GREEN, Color.RED),
+                    )
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT / 4)
+                view.applySettings(whitespaceSettings(false))
+                view.refreshViewport()
+
+                assertEquals("a    b c", view.visibleTextAt(0))
+                val off = render(view)
+                assertFalse(off.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+
+                view.applySettings(whitespaceSettings(true))
+                val on = render(view)
+                assertTrue(on.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun lineBreakAndTrailingWhitespaceMarksPaintOnlyWhenEnabled() {
+        val session = UniffiEditorSession()
+        try {
+            instrumentation.runOnMainSync {
+                session.open("abc\ntrail  \nlast".encodeToByteArray())
+                val view =
+                    EditorView(
+                        instrumentation.targetContext,
+                        session,
+                        markerColors(Color.BLUE, Color.GREEN, Color.RED),
+                    )
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT / 2)
+                view.applySettings(whitespaceSettings(false))
+                view.refreshViewport()
+
+                val off = render(view)
+                assertFalse(off.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+                assertFalse(off.hasColorInRow(view, 1) { r, g, b -> isGreenish(r, g, b) })
+                assertFalse(off.hasColorInRow(view, 1) { r, g, b -> isBlueish(r, g, b) })
+
+                view.applySettings(whitespaceSettings(true))
+                val on = render(view)
+                // Line 0 has no spaces or tabs: blue can only be the line-break marker.
+                assertTrue(on.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+                assertTrue(on.hasColorInRow(view, 1) { r, g, b -> isGreenish(r, g, b) })
+                assertTrue(on.hasColorInRow(view, 1) { r, g, b -> isBlueish(r, g, b) })
+                // The last document line never draws a line-break marker.
+                assertFalse(on.hasColorInRow(view, 2) { r, g, b -> isBlueish(r, g, b) })
+                assertFalse(on.hasColorInRow(view, 2) { r, g, b -> isGreenish(r, g, b) })
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun controlAndInvisibleSubstitutionsStayPaintedWhenWhitespaceIsOff() {
+        val session = UniffiEditorSession()
+        try {
+            instrumentation.runOnMainSync {
+                session.open("\u0001\u0085".encodeToByteArray())
+                val view =
+                    EditorView(
+                        instrumentation.targetContext,
+                        session,
+                        markerColors(Color.BLUE, Color.GREEN, Color.RED),
+                    )
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT / 4)
+                view.applySettings(whitespaceSettings(false))
+                view.refreshViewport()
+
+                assertEquals("\u2401\u2022", view.visibleTextAt(0))
+                val off = render(view)
+                assertTrue(off.hasColorInRow(view, 0) { r, g, b -> isDarkInk(r, g, b) })
+                assertTrue(off.hasColorInRow(view, 0) { r, g, b -> isReddish(r, g, b) })
+                assertFalse(off.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+
+                view.applySettings(whitespaceSettings(true))
+                val on = render(view)
+                assertTrue(on.hasColorInRow(view, 0) { r, g, b -> isDarkInk(r, g, b) })
+                assertTrue(on.hasColorInRow(view, 0) { r, g, b -> isReddish(r, g, b) })
+                // The only line is also the last line, so no line-break marker appears.
+                assertFalse(on.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun themeSwitchRecolorsWhitespaceTrailingAndSpecialCharacters() {
+        val session = UniffiEditorSession()
+        try {
+            instrumentation.runOnMainSync {
+                session.open("a b\ntrail  \n\u0085".encodeToByteArray())
+                val lightMode = markerColors(Color.BLUE, Color.GREEN, Color.RED)
+                val darkMode = markerColors(Color.MAGENTA, Color.YELLOW, Color.CYAN)
+                val view = EditorView(instrumentation.targetContext, session, lightMode)
+                view.layout(0, 0, VIEW_WIDTH, VIEW_HEIGHT / 2)
+                view.applySettings(whitespaceSettings(true))
+                view.refreshViewport()
+                val cachedBefore = view.cachedLayoutCount()
+                val versionBefore = session.version()
+
+                val before = render(view)
+                assertTrue(before.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+                assertTrue(before.hasColorInRow(view, 1) { r, g, b -> isGreenish(r, g, b) })
+                assertTrue(before.hasColorInRow(view, 2) { r, g, b -> isReddish(r, g, b) })
+
+                view.setColors(darkMode)
+                val after = render(view)
+                assertTrue(after.hasColorInRow(view, 0) { r, g, b -> isMagenta(r, g, b) })
+                assertFalse(after.hasColorInRow(view, 0) { r, g, b -> isBlueish(r, g, b) })
+                assertTrue(after.hasColorInRow(view, 1) { r, g, b -> isYellow(r, g, b) })
+                assertFalse(after.hasColorInRow(view, 1) { r, g, b -> isGreenish(r, g, b) })
+                assertTrue(after.hasColorInRow(view, 2) { r, g, b -> isCyan(r, g, b) })
+                assertFalse(after.hasColorInRow(view, 2) { r, g, b -> isReddish(r, g, b) })
+                assertEquals(cachedBefore, view.cachedLayoutCount())
                 assertEquals(versionBefore, session.version())
             }
         } finally {
@@ -272,6 +399,105 @@ class EditorRenderingInstrumentedTest {
             selection = Color.argb(72, 0, 0, 0),
             lineNumber = Color.GRAY,
         )
+
+    private fun markerColors(
+        whitespace: Int,
+        trailingSpace: Int,
+        specialChar: Int,
+    ) = EditorColors(
+        background = Color.WHITE,
+        text = Color.BLACK,
+        caret = Color.TRANSPARENT,
+        composingUnderline = Color.TRANSPARENT,
+        selection = Color.TRANSPARENT,
+        lineNumber = Color.GRAY,
+        whitespace = whitespace,
+        trailingSpace = trailingSpace,
+        specialChar = specialChar,
+    )
+
+    private fun whitespaceSettings(showWhitespace: Boolean) =
+        EditorViewSettings(
+            textSizeSp = 14,
+            lineNumbers = false,
+            softWrap = false,
+            wrapColumns = 0,
+            tabWidth = 4,
+            installedTabWidth = 4,
+            showWhitespace = showWhitespace,
+        )
+
+    private fun render(view: EditorView): Bitmap {
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        return bitmap
+    }
+
+    private fun Bitmap.hasColorInRow(
+        view: EditorView,
+        line: Int,
+        predicate: (Int, Int, Int) -> Boolean,
+    ): Boolean {
+        val topFloat = view.rowTopForTest(line) ?: return false
+        val top = (topFloat.toInt() + 1).coerceAtLeast(0)
+        val bottom = ((topFloat + view.lineHeightPx()).toInt() - 1).coerceAtMost(height)
+        val left = view.textOriginXPixels().toInt().coerceIn(0, width)
+        for (y in top until bottom) {
+            for (x in left until width) {
+                val pixel = getPixel(x, y)
+                val red = (pixel shr 16) and 0xFF
+                val green = (pixel shr 8) and 0xFF
+                val blue = pixel and 0xFF
+                if (predicate(red, green, blue)) return true
+            }
+        }
+        return false
+    }
+
+    private fun isBlueish(
+        r: Int,
+        g: Int,
+        b: Int,
+    ): Boolean = b > r + 40 && b > g + 40
+
+    private fun isGreenish(
+        r: Int,
+        g: Int,
+        b: Int,
+    ): Boolean = g > r + 40 && g > b + 40
+
+    private fun isReddish(
+        r: Int,
+        g: Int,
+        b: Int,
+    ): Boolean = r > g + 40 && r > b + 40
+
+    private fun isMagenta(
+        r: Int,
+        g: Int,
+        b: Int,
+    ): Boolean = r > g + 40 && b > g + 40
+
+    private fun isYellow(
+        r: Int,
+        g: Int,
+        b: Int,
+    ): Boolean = r > b + 40 && g > b + 40
+
+    private fun isCyan(
+        r: Int,
+        g: Int,
+        b: Int,
+    ): Boolean = g > r + 40 && b > r + 40
+
+    private fun isDarkInk(
+        r: Int,
+        g: Int,
+        b: Int,
+    ): Boolean {
+        val max = maxOf(r, g, b)
+        return max < 200 && max - minOf(r, g, b) < 20
+    }
 
     private inline fun measureNanos(block: () -> Unit): Long {
         val start = System.nanoTime()
