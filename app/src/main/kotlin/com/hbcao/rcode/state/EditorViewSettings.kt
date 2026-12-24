@@ -122,8 +122,8 @@ data class EditorViewSettings(
         /** The Tab key inserts spaces by default, as in M1. */
         const val DEFAULT_SOFT_TABS = true
 
-        /** Whitespace marks are off by default. */
-        const val DEFAULT_SHOW_WHITESPACE = false
+        /** Whitespace marks are on by default. */
+        const val DEFAULT_SHOW_WHITESPACE = true
 
         /** Clamps and rounds a requested size to a whole point in the supported range. */
         fun normalizeTextSize(textSizeSp: Float): Int =

@@ -80,7 +80,7 @@ class SettingsRepositoryTest {
                 first.setFontFamily("monospace")
                 first.setTabWidth(2)
                 first.setSoftTabs(false)
-                first.setShowWhitespace(true)
+                first.setShowWhitespace(false)
                 first.setThemeMode(ThemeMode.DARK)
                 first.awaitSettings { it.textSizeSp == 22 }
             } finally {
@@ -99,7 +99,7 @@ class SettingsRepositoryTest {
                         fontFamily = "monospace",
                         tabWidth = 2,
                         softTabs = false,
-                        showWhitespace = true,
+                        showWhitespace = false,
                         themeMode = ThemeMode.DARK,
                     ),
                     reopened,
@@ -170,7 +170,7 @@ class SettingsRepositoryTest {
                 repository.setTextSizeSp(20)
                 repository.setLineNumbers(false)
                 repository.setSoftWrap(true)
-                repository.setShowWhitespace(true)
+                repository.setShowWhitespace(false)
 
                 repository.setTabWidth(3)
 
@@ -180,7 +180,7 @@ class SettingsRepositoryTest {
                         textSizeSp = 20,
                         lineNumbers = false,
                         softWrap = true,
-                        showWhitespace = true,
+                        showWhitespace = false,
                         tabWidth = 3,
                     ),
                     settings,
@@ -251,10 +251,10 @@ class SettingsRepositoryTest {
 
                 assertEquals(false, value.softTabs)
 
-                repository.setShowWhitespace(true)
-                val whitespace = repository.awaitSettings { it.showWhitespace }
+                repository.setShowWhitespace(false)
+                val whitespace = repository.awaitSettings { !it.showWhitespace }
 
-                assertEquals(true, whitespace.showWhitespace)
+                assertEquals(false, whitespace.showWhitespace)
             } finally {
                 close(scope)
             }

@@ -99,9 +99,9 @@ class SettingsPageInstrumentedTest {
         composeRule.onNodeWithTag(SETTINGS_LINE_NUMBERS_TAG).assertIsOff()
 
         composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performScrollTo()
-        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOff()
-        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performClick()
         composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOn()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performClick()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOff()
     }
 
     @Test
@@ -131,20 +131,20 @@ class SettingsPageInstrumentedTest {
     }
 
     @Test
-    fun showWhitespaceStaysEnabledAcrossRotation() {
+    fun showWhitespaceStaysDisabledAcrossRotation() {
         openEditorSettings()
         composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performScrollTo()
-        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOff()
-        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performClick()
         composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOn()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performClick()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOff()
 
         composeRule.activityRule.scenario.recreate()
 
         composeRule.waitUntil(TIMEOUT_MILLIS) {
             composeRule.onAllNodesWithTag(SETTINGS_SHOW_WHITESPACE_TAG).fetchSemanticsNodes().isNotEmpty() &&
-                SettingsBaseline.isToggleOn(composeRule, SETTINGS_SHOW_WHITESPACE_TAG) == true
+                SettingsBaseline.isToggleOn(composeRule, SETTINGS_SHOW_WHITESPACE_TAG) == false
         }
-        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOn()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOff()
     }
 
     @Test

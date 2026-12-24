@@ -24,7 +24,7 @@ class SettingsMergeTest {
         assertEquals("monospace", merged.fontFamily)
         assertEquals(4, merged.tabWidth)
         assertTrue(merged.softTabs)
-        assertFalse(merged.showWhitespace)
+        assertTrue(merged.showWhitespace)
         assertEquals(ThemeMode.SYSTEM, merged.themeMode)
     }
 
@@ -38,14 +38,14 @@ class SettingsMergeTest {
                 fontFamily = "monospace",
                 tabWidth = 6,
                 softTabs = false,
-                showWhitespace = true,
+                showWhitespace = false,
                 themeMode = ThemeMode.DARK,
             )
 
         val merged = SettingsMerge.merge(defaults = PersistedSettings(), global = global)
 
         assertEquals(global, merged)
-        assertTrue(merged.showWhitespace)
+        assertFalse(merged.showWhitespace)
     }
 
     @Test
@@ -57,7 +57,7 @@ class SettingsMergeTest {
                 softWrap = true,
                 tabWidth = 6,
                 softTabs = false,
-                showWhitespace = true,
+                showWhitespace = false,
             )
         val overrides = SettingsOverrides(textSizeSp = 11, lineNumbers = true, softWrap = false, tabWidth = 2, softTabs = true)
 
@@ -71,7 +71,7 @@ class SettingsMergeTest {
         // Keys without a session value still come from the global layer.
         assertEquals(global.fontFamily, merged.fontFamily)
         assertEquals(global.themeMode, merged.themeMode)
-        assertTrue(merged.showWhitespace)
+        assertFalse(merged.showWhitespace)
     }
 
     @Test

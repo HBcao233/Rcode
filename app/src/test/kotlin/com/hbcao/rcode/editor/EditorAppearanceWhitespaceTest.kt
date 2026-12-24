@@ -23,17 +23,21 @@ class EditorAppearanceWhitespaceTest {
         val size = cache.size
         val invalidatesBefore = fixture.host.invalidateCalls
 
-        fixture.appearance.setShowWhitespace(true)
+        fixture.appearance.setShowWhitespace(false)
 
-        assertTrue(fixture.layout.showWhitespace)
+        assertFalse(fixture.layout.showWhitespace)
         assertSame(cache, fixture.layout.layoutCache)
         assertSame(rows, fixture.layout.laidOutRows)
         assertEquals(size, cache.size)
         assertTrue(fixture.host.invalidateCalls > invalidatesBefore)
 
         val invalidatesAfter = fixture.host.invalidateCalls
-        fixture.appearance.setShowWhitespace(true)
+        fixture.appearance.setShowWhitespace(false)
         assertEquals(invalidatesAfter, fixture.host.invalidateCalls)
+
+        fixture.appearance.setShowWhitespace(true)
+        assertTrue(fixture.layout.showWhitespace)
+        assertSame(cache, fixture.layout.layoutCache)
     }
 
     @Test
@@ -42,15 +46,15 @@ class EditorAppearanceWhitespaceTest {
         val cache = fixture.layout.layoutCache
         val rows = fixture.layout.laidOutRows
 
-        fixture.appearance.applySettings(EditorViewSettings(showWhitespace = true))
-
-        assertTrue(fixture.layout.showWhitespace)
-        assertSame(cache, fixture.layout.layoutCache)
-        assertSame(rows, fixture.layout.laidOutRows)
-
         fixture.appearance.applySettings(EditorViewSettings(showWhitespace = false))
 
         assertFalse(fixture.layout.showWhitespace)
+        assertSame(cache, fixture.layout.layoutCache)
+        assertSame(rows, fixture.layout.laidOutRows)
+
+        fixture.appearance.applySettings(EditorViewSettings(showWhitespace = true))
+
+        assertTrue(fixture.layout.showWhitespace)
         assertSame(cache, fixture.layout.layoutCache)
         assertSame(rows, fixture.layout.laidOutRows)
     }

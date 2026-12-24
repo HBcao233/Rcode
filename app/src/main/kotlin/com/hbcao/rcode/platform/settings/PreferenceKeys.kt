@@ -40,7 +40,7 @@ object PreferenceKeys {
     /** Theme selection: `system` / `light` / `dark`. */
     val THEME_MODE: Preferences.Key<String> = stringPreferencesKey("theme_mode")
 
-    /** Show space, Tab, trailing-whitespace and line-break markers (default off). */
+    /** Show space, Tab, trailing-whitespace and line-break markers (default on). */
     val SHOW_WHITESPACE: Preferences.Key<Boolean> = booleanPreferencesKey("show_whitespace")
 
     /** Stored settings format version, reserved for migrations. */

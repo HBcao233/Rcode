@@ -31,7 +31,7 @@ class SettingsPersistenceInstrumentedTest {
             val repository = DataStoreSettingsRepository(store, logger)
             try {
                 repository.setTextSizeSp(23)
-                repository.setShowWhitespace(true)
+                repository.setShowWhitespace(false)
                 repository.setThemeMode(ThemeMode.DARK)
 
                 val reloaded =
@@ -43,7 +43,7 @@ class SettingsPersistenceInstrumentedTest {
                     }
 
                 assertEquals(23, reloaded.textSizeSp)
-                assertEquals(true, reloaded.showWhitespace)
+                assertEquals(false, reloaded.showWhitespace)
                 assertEquals(ThemeMode.DARK, reloaded.themeMode)
                 assertSame(store, SettingsDataStore.get(context, logger))
             } finally {

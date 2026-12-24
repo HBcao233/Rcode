@@ -279,7 +279,7 @@ class MainViewModelSettingsTest {
             viewModel.setGlobalLineNumbers(false)
             viewModel.setGlobalSoftWrap(true)
             viewModel.setGlobalSoftTabs(false)
-            viewModel.setGlobalShowWhitespace(true)
+            viewModel.setGlobalShowWhitespace(false)
             advanceUntilIdle()
 
             assertEquals(6, repository.totalWrites)
@@ -317,7 +317,7 @@ class MainViewModelSettingsTest {
             viewModel.setGlobalSoftWrap(true)
             viewModel.setGlobalTabWidth(6)
             viewModel.setGlobalSoftTabs(false)
-            viewModel.setGlobalShowWhitespace(true)
+            viewModel.setGlobalShowWhitespace(false)
             advanceUntilIdle()
 
             assertEquals(1, repository.writes["textSizeSp"])
@@ -507,14 +507,14 @@ class MainViewModelSettingsTest {
             val draftWrites = drafts.writes
             val snapshotWrites = snapshots.writes
 
-            viewModel.setGlobalShowWhitespace(true)
+            viewModel.setGlobalShowWhitespace(false)
             advanceUntilIdle()
-            repository.emit(PersistedSettings(showWhitespace = true))
+            repository.emit(PersistedSettings(showWhitespace = false))
             advanceUntilIdle()
 
             assertEquals(1, repository.writes["showWhitespace"])
-            assertTrue(viewModel.persistedSettings.value.showWhitespace)
-            assertTrue(viewModel.editorViewSettings.value.showWhitespace)
+            assertFalse(viewModel.persistedSettings.value.showWhitespace)
+            assertFalse(viewModel.editorViewSettings.value.showWhitespace)
             assertEquals(textBefore, session.text())
             assertEquals(versionBefore, session.version())
             assertEquals(cursorBefore, session.cursor())
@@ -530,15 +530,15 @@ class MainViewModelSettingsTest {
     @Test
     fun `show whitespace follows the global layer across tab switches`() =
         runTest {
-            val repository = FakeSettingsRepository(PersistedSettings(showWhitespace = true))
+            val repository = FakeSettingsRepository(PersistedSettings(showWhitespace = false))
             val viewModel = newViewModel(repository)
             advanceUntilIdle()
-            assertTrue(viewModel.editorViewSettings.value.showWhitespace)
+            assertFalse(viewModel.editorViewSettings.value.showWhitespace)
 
             viewModel.newTab()
             advanceUntilIdle()
 
-            assertTrue(viewModel.editorViewSettings.value.showWhitespace)
+            assertFalse(viewModel.editorViewSettings.value.showWhitespace)
             assertEquals(0, repository.totalWrites)
         }
 

@@ -6,7 +6,7 @@
 
 ## 1. 数据来源与开关
 
-- 设置项：`showWhitespace: Boolean`（默认 `false`），持久化键为
+- 设置项：`showWhitespace: Boolean`（默认 `true`），持久化键为
   `show_whitespace`，只存在于全局设置层。
 - 控制/不可见字符的替换**不依赖 `showWhitespace`**：
   - 始终把 C0 控制字符和 DEL 替换为 Control Pictures 字形；
