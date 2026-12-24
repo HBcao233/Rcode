@@ -80,6 +80,7 @@ class SettingsRepositoryTest {
                 first.setFontFamily("monospace")
                 first.setTabWidth(2)
                 first.setSoftTabs(false)
+                first.setShowWhitespace(true)
                 first.setThemeMode(ThemeMode.DARK)
                 first.awaitSettings { it.textSizeSp == 22 }
             } finally {
@@ -98,6 +99,7 @@ class SettingsRepositoryTest {
                         fontFamily = "monospace",
                         tabWidth = 2,
                         softTabs = false,
+                        showWhitespace = true,
                         themeMode = ThemeMode.DARK,
                     ),
                     reopened,
@@ -168,6 +170,7 @@ class SettingsRepositoryTest {
                 repository.setTextSizeSp(20)
                 repository.setLineNumbers(false)
                 repository.setSoftWrap(true)
+                repository.setShowWhitespace(true)
 
                 repository.setTabWidth(3)
 
@@ -177,6 +180,7 @@ class SettingsRepositoryTest {
                         textSizeSp = 20,
                         lineNumbers = false,
                         softWrap = true,
+                        showWhitespace = true,
                         tabWidth = 3,
                     ),
                     settings,
@@ -220,6 +224,7 @@ class SettingsRepositoryTest {
                     preferences[stringPreferencesKey("tab_width")] = "wide"
                     preferences[stringPreferencesKey("line_numbers")] = "yes"
                     preferences[stringPreferencesKey("soft_wrap")] = "yes"
+                    preferences[stringPreferencesKey("show_whitespace")] = "yes"
                     preferences[stringPreferencesKey("font_family")] = "serif"
                     preferences[stringPreferencesKey("soft_tabs")] = "yes"
                     preferences[PreferenceKeys.THEME_MODE] = "solarized"
@@ -245,6 +250,11 @@ class SettingsRepositoryTest {
                 val value = repository.awaitSettings { !it.softTabs }
 
                 assertEquals(false, value.softTabs)
+
+                repository.setShowWhitespace(true)
+                val whitespace = repository.awaitSettings { it.showWhitespace }
+
+                assertEquals(true, whitespace.showWhitespace)
             } finally {
                 close(scope)
             }

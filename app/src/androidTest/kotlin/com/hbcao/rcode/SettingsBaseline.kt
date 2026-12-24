@@ -49,6 +49,7 @@ object SettingsBaseline {
             repository.setSoftWrap(PersistedSettings.DEFAULT_SOFT_WRAP)
             repository.setTabWidth(PersistedSettings.DEFAULT_TAB_WIDTH)
             repository.setSoftTabs(PersistedSettings.DEFAULT_SOFT_TABS)
+            repository.setShowWhitespace(PersistedSettings.DEFAULT_SHOW_WHITESPACE)
             // The theme lives in the same global layer and changes every surface,
             // so a test that asserts on a palette must not inherit the previous one.
             repository.setThemeMode(PersistedSettings().themeMode)
@@ -57,13 +58,14 @@ object SettingsBaseline {
         return repository
     }
 
-    /** `true` while the six keys [resetGlobalSettings] writes all hold their default. */
+    /** `true` while every key [resetGlobalSettings] writes holds its default. */
     private fun hasDefaultValues(settings: PersistedSettings): Boolean =
         settings.textSizeSp == PersistedSettings.DEFAULT_TEXT_SIZE_SP &&
             settings.lineNumbers == PersistedSettings.DEFAULT_LINE_NUMBERS &&
             settings.softWrap == PersistedSettings.DEFAULT_SOFT_WRAP &&
             settings.tabWidth == PersistedSettings.DEFAULT_TAB_WIDTH &&
             settings.softTabs == PersistedSettings.DEFAULT_SOFT_TABS &&
+            settings.showWhitespace == PersistedSettings.DEFAULT_SHOW_WHITESPACE &&
             settings.themeMode == ThemeMode.DEFAULT
 
     /**

@@ -60,8 +60,10 @@ internal class PaintLineMeasurer(
  * @property startByte UTF-8 byte offset of the line start in the buffer.
  * @property text the line as returned by `viewport`, without terminator and tabs expanded.
  * @property displayText what is drawn: [text] with each `\t` replaced by [tabWidth]
- *   spaces; a new string only when the line has tabs or was truncated to the
- *   visible window.
+ *   spaces and display-only replacements for C0/DEL/C1 controls, invisible format
+ *   characters and lone surrogates; a new string only when the line has substitutions,
+ *   tabs or was truncated to the visible window. Its length equals the original text
+ *   length plus `(tabWidth - 1)` per tab.
  * @property xOffsets x (px, from the line start) of every UTF-16 boundary of
  *   [displayText]; size is `displayText.length + 1`. Valid code point boundaries are the
  *   ones a caret or selection can use.
@@ -72,6 +74,7 @@ internal class PaintLineMeasurer(
  * @property hasTabs `true` when [text] contains tabs, so text indices and display
  *   indices differ.
  * @property tabWidth display width the `\t` replacements use.
+ * @property whitespace display marker indices and trailing-whitespace range.
  */
 internal class LaidOutLine(
     val index: Int,
@@ -83,6 +86,7 @@ internal class LaidOutLine(
     val truncated: Boolean,
     val hasTabs: Boolean,
     val tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
+    val whitespace: WhitespaceMarks = WhitespaceMarks.EMPTY,
 ) {
     /**
      * x offset in px for the [textIndex]-th UTF-16 unit of [text] (clamped).
@@ -186,18 +190,42 @@ internal class LineLayoutBuilder(
 ) {
     private var tabAdvances: FloatArray? = null
     private var tabAdvancesWidth: Int = -1
+    private var cellAdvance: Float = Float.NaN
+
+    /**
+     * Drops cached advances measured with the old font.
+     *
+     * The builder outlives a font-size change, while [PaintLineMeasurer] measures with
+     * the live paint; without this reset tab and fixed-cell widths would stay at the old
+     * size until the next process restart.
+     */
+    fun clearMetricCaches() {
+        tabAdvances = null
+        tabAdvancesWidth = -1
+        cellAdvance = Float.NaN
+    }
 
     /**
      * Lays [line] out, measuring at most the text that fits in `maxWidthPx`.
      *
+     * Display-only substitutions (control pictures, red bullets, lone-surrogate
+     * replacement) are applied unconditionally; `showWhitespace` only decides whether
+     * the whitespace marks and trailing background are painted. The replacement glyphs
+     * keep the source UTF-16 units unchanged except tabs, so [LaidOutLine.xForTextIndex]
+     * and hit testing stay aligned with [LaidOutLine.text].
+     *
      * @param maxWidthPx visible width plus a small margin; `<= 0` still measures one
      *   code point so the line is not empty.
      * @param tabWidth display columns per `\t`, clamped to 1..8.
+     * @param trailingStartUtf16 overrides the local trailing-whitespace start computed
+     *   from [line] (`null` computes it from the text, `-1` means none). Wrapped segments
+     *   pass the intersection with the logical line's trailing run.
      */
     fun layout(
         line: EditorLineSlice,
         maxWidthPx: Float,
         tabWidth: Int = EditorViewSettings.DEFAULT_TAB_WIDTH,
+        trailingStartUtf16: Int? = null,
     ): LaidOutLine {
         val tabWidth = EditorViewSettings.normalizeTabWidth(tabWidth)
         val text = line.text
@@ -207,6 +235,9 @@ internal class LineLayoutBuilder(
         val offsets = FloatList(text.length + 1)
         offsets.add(0f)
         val advances = FloatArray(MEASURE_CHUNK)
+        val spaces = IntList(4)
+        val tabs = IntList(2)
+        val specials = IntList(2)
         var display: StringBuilder? = null
         var chunkStart = 0
         var chunkEnd = 0
@@ -215,6 +246,13 @@ internal class LineLayoutBuilder(
         var truncatedAt = text.length
         var hasTabs = false
         var index = 0
+        val effectiveTrailingStart =
+            when {
+                trailingStartUtf16 == null -> WhitespaceRendering.trailingWhitespaceStart(text)
+                trailingStartUtf16 in 0 until text.length -> trailingStartUtf16
+                else -> -1
+            }
+        var trailingStartDisplay = if (effectiveTrailingStart == 0) 0 else -1
 
         while (index < text.length) {
             val codePoint = Character.codePointAt(text, index)
@@ -224,24 +262,64 @@ internal class LineLayoutBuilder(
                 chunkEnd = minOf(text.length, index + MEASURE_CHUNK)
                 measurer.advances(text, chunkStart, chunkEnd, advances)
             }
-            if (codePoint == TAB_CODE_POINT) {
-                hasTabs = true
-                display = appendPrefix(display, text, index, tabWidth).append(tabSpaces(tabWidth))
-                val tab = tabAdvances(tabWidth)
-                for (space in 0 until tabWidth) {
-                    x += tab[space]
+            val displayIndex = offsets.count() - 1
+            if (index == effectiveTrailingStart) trailingStartDisplay = displayIndex
+            val category = WhitespaceRendering.classifyCodePoint(codePoint)
+            when (category) {
+                WhitespaceClass.TAB -> {
+                    hasTabs = true
+                    tabs.add(displayIndex)
+                    display = appendPrefix(display, text, index, tabWidth).append(tabSpaces(tabWidth))
+                    val tab = tabAdvances(tabWidth)
+                    for (space in 0 until tabWidth) {
+                        x += tab[space]
+                        offsets.add(x)
+                    }
+                }
+
+                WhitespaceClass.SPACE -> {
+                    spaces.add(displayIndex)
+                    if (display != null) display.append(' ')
+                    x += advances[index - chunkStart]
                     offsets.add(x)
                 }
-            } else {
-                if (display != null) display.append(text, index, index + units)
-                val first = advances[index - chunkStart]
-                x += first
-                offsets.add(x)
-                if (units == 2) {
-                    // Surrogate pair: record the (unusable) boundary between the units
-                    // so xOffsets stays aligned with displayText indices.
-                    x += advances[index - chunkStart + 1]
+
+                WhitespaceClass.C0_CONTROL,
+                WhitespaceClass.DEL,
+                WhitespaceClass.C1_CONTROL,
+                WhitespaceClass.INVISIBLE_FORMAT,
+                WhitespaceClass.LONE_SURROGATE,
+                -> {
+                    if (WhitespaceRendering.isSpecialMarker(category)) specials.add(displayIndex)
+                    val replacement = WhitespaceRendering.replacementFor(category, codePoint) ?: codePoint.toChar()
+                    display = appendPrefix(display, text, index, 1).append(replacement)
+                    x += cellWidth()
                     offsets.add(x)
+                }
+
+                WhitespaceClass.REPLACEMENT,
+                WhitespaceClass.NONCHARACTER,
+                -> {
+                    if (display != null) display.append(text, index, index + units)
+                    var measured = advances[index - chunkStart]
+                    if (units == 2) measured += advances[index - chunkStart + 1]
+                    val width = WhitespaceRendering.fallbackWidth(measured, cellWidth())
+                    x += width
+                    offsets.add(x)
+                    if (units == 2) offsets.add(x)
+                }
+
+                WhitespaceClass.NORMAL -> {
+                    if (display != null) display.append(text, index, index + units)
+                    val first = advances[index - chunkStart]
+                    x += first
+                    offsets.add(x)
+                    if (units == 2) {
+                        // Surrogate pair: record the (unusable) boundary between the
+                        // units so xOffsets stays aligned with displayText indices.
+                        x += advances[index - chunkStart + 1]
+                        offsets.add(x)
+                    }
                 }
             }
             index += units
@@ -258,6 +336,8 @@ internal class LineLayoutBuilder(
                 truncated -> text.substring(0, truncatedAt)
                 else -> text
             }
+        val trailingStart = if (effectiveTrailingStart >= 0 && trailingStartDisplay >= 0) trailingStartDisplay else -1
+        val trailingEnd = if (trailingStart >= 0) displayText.length else -1
         return LaidOutLine(
             index = line.index,
             startByte = line.startByte,
@@ -268,7 +348,24 @@ internal class LineLayoutBuilder(
             truncated = truncated,
             hasTabs = hasTabs,
             tabWidth = tabWidth,
+            whitespace =
+                WhitespaceMarks(
+                    spaces = spaces.toArray(),
+                    tabs = tabs.toArray(),
+                    specials = specials.toArray(),
+                    trailingStart = trailingStart,
+                    trailingEnd = trailingEnd,
+                ),
         )
+    }
+
+    /** One cell advance (the space advance in monospace); measured once per builder. */
+    private fun cellWidth(): Float {
+        if (!cellAdvance.isNaN()) return cellAdvance
+        val out = FloatArray(1)
+        measurer.advances(CELL_SAMPLE, 0, 1, out)
+        cellAdvance = out[0]
+        return cellAdvance
     }
 
     /** Spaces a tab expands to for [tabWidth]; one shared string per supported width. */
@@ -290,8 +387,8 @@ internal class LineLayoutBuilder(
         display: StringBuilder?,
         text: String,
         end: Int,
-        tabWidth: Int,
-    ): StringBuilder = display ?: StringBuilder(end + tabWidth).append(text, 0, end)
+        extraCapacity: Int,
+    ): StringBuilder = display ?: StringBuilder(text.length + extraCapacity).append(text, 0, end)
 
     private class FloatList(
         initialCapacity: Int,
@@ -304,12 +401,30 @@ internal class LineLayoutBuilder(
             values[size++] = value
         }
 
+        fun count(): Int = size
+
         fun toArray(): FloatArray = values.copyOf(size)
+    }
+
+    private class IntList(
+        initialCapacity: Int,
+    ) {
+        private var values = IntArray(initialCapacity.coerceAtLeast(1))
+        private var size = 0
+
+        fun add(value: Int) {
+            if (size == values.size) values = values.copyOf(size * 2)
+            values[size++] = value
+        }
+
+        fun toArray(): IntArray = values.copyOf(size)
     }
 
     internal companion object {
         /** Units measured per `getTextWidths` call: large enough to keep JNI overhead low. */
         internal const val MEASURE_CHUNK = 256
+
+        private const val CELL_SAMPLE = " "
 
         private const val TAB_CODE_POINT = '\t'.code
 

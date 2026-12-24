@@ -72,6 +72,10 @@ class DataStoreSettingsRepository(
         edit { preferences -> preferences[PreferenceKeys.SOFT_TABS] = enabled }
     }
 
+    override suspend fun setShowWhitespace(enabled: Boolean) {
+        edit { preferences -> preferences[PreferenceKeys.SHOW_WHITESPACE] = enabled }
+    }
+
     override suspend fun setThemeMode(mode: ThemeMode) {
         edit { preferences -> preferences[PreferenceKeys.THEME_MODE] = mode.wireValue }
     }
@@ -114,6 +118,7 @@ internal fun Preferences.toPersistedSettings(): PersistedSettings {
                 PersistedSettings.normalizeTabWidth(tabWidth)
             },
         softTabs = values[PreferenceKeys.SOFT_TABS] as? Boolean ?: PersistedSettings.DEFAULT_SOFT_TABS,
+        showWhitespace = values[PreferenceKeys.SHOW_WHITESPACE] as? Boolean ?: PersistedSettings.DEFAULT_SHOW_WHITESPACE,
         themeMode = ThemeMode.fromWire(values[PreferenceKeys.THEME_MODE] as? String),
         settingsVersion = settingsVersion ?: PersistedSettings.SETTINGS_VERSION,
     )

@@ -78,6 +78,25 @@ internal class EditorPaintState(
             color = colors.selection
         }
 
+    /** Space, Tab and line-break markers; same typeface/size as the body text. */
+    internal val whitespacePaint =
+        Paint(textPaint).apply {
+            color = colors.whitespace
+        }
+
+    /** Invisible-format and C1 control bullet; same typeface/size as the body text. */
+    internal val specialCharPaint =
+        Paint(textPaint).apply {
+            color = colors.specialChar
+        }
+
+    /** Trailing-whitespace background; drawn under text and selection. */
+    internal val trailingSpacePaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = colors.trailingSpace
+        }
+
     /** Handles use the theme primary, which [EditorColors.caret] resolves to. */
     internal val handlePaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -144,6 +163,9 @@ internal class EditorPaintState(
     /** Reused while painting the highlight, so `onDraw` allocates nothing. */
     internal val selectionRowRect = RectF()
 
+    /** Reused while painting a trailing-whitespace background row. */
+    internal val trailingSpaceRect = RectF()
+
     /** Builds the 18 colour paints; called once and after a font-size change. */
     internal fun createSyntaxPaints(): Array<Paint> =
         Array(HighlightKind.entries.size) { index ->
@@ -203,6 +225,9 @@ internal class EditorLayoutState(
 
     /** Q7: soft wrap is off until [EditorView.applySettings] turns it on. */
     internal var softWrapEnabled: Boolean = false
+
+    /** Painting-only whitespace marks; toggling it never invalidates the layout cache. */
+    internal var showWhitespace: Boolean = EditorViewSettings.DEFAULT_SHOW_WHITESPACE
 
     /** What the settings ask for; the view switches only once the index is installed. */
     internal var softWrapRequested: Boolean = false

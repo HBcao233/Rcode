@@ -38,6 +38,9 @@ interface SettingsRepository {
     /** Stores whether the Tab key inserts spaces. */
     suspend fun setSoftTabs(enabled: Boolean)
 
+    /** Shows or hides whitespace marks (space, Tab, trailing and line-break). */
+    suspend fun setShowWhitespace(enabled: Boolean)
+
     /** Stores the theme selection. */
     suspend fun setThemeMode(mode: ThemeMode)
 }

@@ -71,6 +71,10 @@ class MainViewModelTabSettingsTest {
             writeCalls++
         }
 
+        override suspend fun setShowWhitespace(enabled: Boolean) {
+            writeCalls++
+        }
+
         override suspend fun setThemeMode(mode: ThemeMode) {
             writeCalls++
         }

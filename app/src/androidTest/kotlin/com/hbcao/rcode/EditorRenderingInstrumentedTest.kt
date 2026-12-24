@@ -14,6 +14,7 @@ import com.hbcao.rcode.editor.EditorView
 import com.hbcao.rcode.editor.EditorViewportSnapshot
 import com.hbcao.rcode.editor.EncodedDocument
 import com.hbcao.rcode.editor.OpenedDocumentState
+import com.hbcao.rcode.state.EditorViewSettings
 import com.hbcao.rcode.ui.theme.EditorColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -112,6 +113,55 @@ class EditorRenderingInstrumentedTest {
                         assertNull(view.visibleTextAt(view.firstVisibleLine - 1))
                     }
                 }
+            }
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun whitespaceMarksArePaintOnlyAndControlSubstitutionsStayWhenOff() {
+        val session = UniffiEditorSession()
+        try {
+            instrumentation.runOnMainSync {
+                session.open("a b\nc\td  \n\u0001\u0085".encodeToByteArray())
+                val view = EditorView(instrumentation.targetContext, session, colors())
+                val height = VIEW_HEIGHT / 4
+                view.layout(0, 0, VIEW_WIDTH, height)
+                val base =
+                    EditorViewSettings(
+                        textSizeSp = 14,
+                        lineNumbers = false,
+                        softWrap = false,
+                        wrapColumns = 0,
+                        tabWidth = 4,
+                        installedTabWidth = 4,
+                        showWhitespace = false,
+                    )
+                view.applySettings(base)
+                view.refreshViewport()
+
+                assertEquals("a b", view.visibleTextAt(0))
+                assertEquals("c    d  ", view.visibleTextAt(1))
+                assertEquals("\u2401\u2022", view.visibleTextAt(2))
+                val versionBefore = session.version()
+                val cachedBefore = view.cachedLayoutCount()
+                val width = VIEW_WIDTH
+                val off = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(off))
+
+                view.applySettings(base.withShowWhitespace(true))
+                val on = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(on))
+                assertTrue("whitespace marks must change pixels", !off.sameAs(on))
+                assertEquals(versionBefore, session.version())
+                assertEquals(cachedBefore, view.cachedLayoutCount())
+
+                view.applySettings(base.withShowWhitespace(false))
+                val offAgain = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(offAgain))
+                assertTrue("toggling back restores the same drawing", off.sameAs(offAgain))
+                assertEquals(versionBefore, session.version())
             }
         } finally {
             session.close()

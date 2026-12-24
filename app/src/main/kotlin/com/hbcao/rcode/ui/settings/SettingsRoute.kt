@@ -88,6 +88,7 @@ fun SettingsRoute(
                 onSoftWrapChange = viewModel::setGlobalSoftWrap,
                 onTabWidthStep = viewModel::stepGlobalTabWidth,
                 onSoftTabsChange = viewModel::setGlobalSoftTabs,
+                onShowWhitespaceChange = viewModel::setGlobalShowWhitespace,
             )
         }
         composable(SettingsRoutes.THEME) {

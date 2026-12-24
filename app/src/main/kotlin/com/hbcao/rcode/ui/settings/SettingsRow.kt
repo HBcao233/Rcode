@@ -370,4 +370,5 @@ const val SETTINGS_TAB_WIDTH_DECREASE_TAG: String = "settings_tab_width_decrease
 const val SETTINGS_TAB_WIDTH_VALUE_TAG: String = "settings_tab_width_value"
 const val SETTINGS_TAB_WIDTH_INCREASE_TAG: String = "settings_tab_width_increase"
 const val SETTINGS_LINE_NUMBERS_TAG: String = "settings_line_numbers"
+const val SETTINGS_SHOW_WHITESPACE_TAG: String = "settings_show_whitespace"
 const val SETTINGS_RAINBOW_BRACKETS_TAG: String = "settings_rainbow_brackets"

@@ -517,6 +517,8 @@ class EditorView(
 
     fun setSoftTabs(enabled: Boolean) = appearance.setSoftTabs(enabled)
 
+    fun setShowWhitespace(enabled: Boolean) = appearance.setShowWhitespace(enabled)
+
     fun setTabWidth(newTabWidth: Int) = appearance.setTabWidth(newTabWidth)
 
     fun setSoftWrap(enabled: Boolean) = appearance.setSoftWrap(enabled)

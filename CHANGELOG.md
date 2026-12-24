@@ -4,6 +4,17 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added: whitespace rendering
+- Editor settings now has a persisted **Show whitespace** switch (`show_whitespace`,
+  off by default) that draws `·` for spaces, `→` at Tab starts, a red background over
+  trailing spaces and Tabs, and `↵` at the end of every line except the last. The switch
+  is global and painting-only: toggling it never edits the document, clears the layout
+  cache or changes copy/selection.
+- C0 control characters and DEL are always shown as Control Pictures, C1 controls and
+  invisible format characters as a red `•`, and lone surrogates as `U+FFFD` even while
+  **Show whitespace** is off; copying still uses the original characters. Theme palettes
+  gained dedicated whitespace, trailing-space and special-character colours.
+
 ### Added: external file change detection and conflict handling
 - Open files are checked for external changes when a tab is activated, when the app
   returns to the foreground, and before saving in place. A clean tab silently reloads

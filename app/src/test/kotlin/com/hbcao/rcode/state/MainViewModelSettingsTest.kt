@@ -90,6 +90,8 @@ class MainViewModelSettingsTest {
 
         override suspend fun setSoftTabs(enabled: Boolean) = record("softTabs")
 
+        override suspend fun setShowWhitespace(enabled: Boolean) = record("showWhitespace")
+
         override suspend fun setThemeMode(mode: ThemeMode) {
             record("themeMode")
             writtenThemeModes += mode
@@ -277,9 +279,11 @@ class MainViewModelSettingsTest {
             viewModel.setGlobalLineNumbers(false)
             viewModel.setGlobalSoftWrap(true)
             viewModel.setGlobalSoftTabs(false)
+            viewModel.setGlobalShowWhitespace(true)
             advanceUntilIdle()
 
-            assertEquals(5, repository.totalWrites)
+            assertEquals(6, repository.totalWrites)
+            assertEquals(1, repository.writes["showWhitespace"])
         }
 
     @Test
@@ -313,6 +317,7 @@ class MainViewModelSettingsTest {
             viewModel.setGlobalSoftWrap(true)
             viewModel.setGlobalTabWidth(6)
             viewModel.setGlobalSoftTabs(false)
+            viewModel.setGlobalShowWhitespace(true)
             advanceUntilIdle()
 
             assertEquals(1, repository.writes["textSizeSp"])
@@ -320,7 +325,8 @@ class MainViewModelSettingsTest {
             assertEquals(1, repository.writes["softWrap"])
             assertEquals(1, repository.writes["tabWidth"])
             assertEquals(1, repository.writes["softTabs"])
-            assertEquals(5, repository.totalWrites)
+            assertEquals(1, repository.writes["showWhitespace"])
+            assertEquals(6, repository.totalWrites)
             assertEquals(null, repository.writes["fontFamily"])
             assertEquals(null, repository.writes["themeMode"])
         }
@@ -478,6 +484,62 @@ class MainViewModelSettingsTest {
             assertEquals(0, drafts.deletes)
             assertEquals(snapshotReadsAfterStartup, snapshots.reads)
             assertEquals(snapshotWritesAfterStartup, snapshots.writes)
+        }
+
+    @Test
+    fun `show whitespace is global and never touches the session or document state`() =
+        runTest {
+            val factory = Factory(FakeEditorSession("alpha\nbeta"))
+            val repository = FakeSettingsRepository()
+            val drafts = CountingDraftStore()
+            val snapshots = CountingSnapshotStore()
+            val viewModel = newViewModel(repository, factory, drafts, snapshots)
+            advanceUntilIdle()
+            val session = factory.created.first()
+            val textBefore = session.text()
+            val versionBefore = session.version()
+            val cursorBefore = session.cursor()
+            val selectionBefore = session.selection()
+            val undoBefore = session.canUndo()
+            val redoBefore = session.canRedo()
+            val dirtyBefore = viewModel.dirty.value
+            val documentBefore = viewModel.documentState.value
+            val draftWrites = drafts.writes
+            val snapshotWrites = snapshots.writes
+
+            viewModel.setGlobalShowWhitespace(true)
+            advanceUntilIdle()
+            repository.emit(PersistedSettings(showWhitespace = true))
+            advanceUntilIdle()
+
+            assertEquals(1, repository.writes["showWhitespace"])
+            assertTrue(viewModel.persistedSettings.value.showWhitespace)
+            assertTrue(viewModel.editorViewSettings.value.showWhitespace)
+            assertEquals(textBefore, session.text())
+            assertEquals(versionBefore, session.version())
+            assertEquals(cursorBefore, session.cursor())
+            assertEquals(selectionBefore, session.selection())
+            assertEquals(undoBefore, session.canUndo())
+            assertEquals(redoBefore, session.canRedo())
+            assertEquals(dirtyBefore, viewModel.dirty.value)
+            assertEquals(documentBefore, viewModel.documentState.value)
+            assertEquals(draftWrites, drafts.writes)
+            assertEquals(snapshotWrites, snapshots.writes)
+        }
+
+    @Test
+    fun `show whitespace follows the global layer across tab switches`() =
+        runTest {
+            val repository = FakeSettingsRepository(PersistedSettings(showWhitespace = true))
+            val viewModel = newViewModel(repository)
+            advanceUntilIdle()
+            assertTrue(viewModel.editorViewSettings.value.showWhitespace)
+
+            viewModel.newTab()
+            advanceUntilIdle()
+
+            assertTrue(viewModel.editorViewSettings.value.showWhitespace)
+            assertEquals(0, repository.totalWrites)
         }
 
     @Test

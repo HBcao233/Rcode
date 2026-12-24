@@ -23,7 +23,9 @@ internal class ComposingUnderline(
  * @property startUtf16 segment start in the line text (UTF-16).
  * @property endUtf16 segment end in the line text (UTF-16).
  * @property startByte document byte offset of [startUtf16].
- * @property layout geometry of the segment text (tabs expanded, caret offsets).
+ * @property layout geometry of the segment text (display substitutions, caret offsets).
+ * @property drawsLineBreak `true` when this row is the last visual row of a document
+ *   line that has a following line, so the renderer may paint the `↵` marker there.
  */
 internal class SegmentRow(
     val row: Int,
@@ -35,4 +37,5 @@ internal class SegmentRow(
     val layout: LaidOutLine,
     /** Colour runs of [layout.displayText], rebuilt when highlight spans arrive. */
     var runs: List<HighlightRun> = emptyList(),
+    val drawsLineBreak: Boolean = false,
 )

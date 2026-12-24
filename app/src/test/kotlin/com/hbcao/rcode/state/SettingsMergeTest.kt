@@ -24,6 +24,7 @@ class SettingsMergeTest {
         assertEquals("monospace", merged.fontFamily)
         assertEquals(4, merged.tabWidth)
         assertTrue(merged.softTabs)
+        assertFalse(merged.showWhitespace)
         assertEquals(ThemeMode.SYSTEM, merged.themeMode)
     }
 
@@ -37,17 +38,27 @@ class SettingsMergeTest {
                 fontFamily = "monospace",
                 tabWidth = 6,
                 softTabs = false,
+                showWhitespace = true,
                 themeMode = ThemeMode.DARK,
             )
 
         val merged = SettingsMerge.merge(defaults = PersistedSettings(), global = global)
 
         assertEquals(global, merged)
+        assertTrue(merged.showWhitespace)
     }
 
     @Test
     fun `session overrides win over global values`() {
-        val global = PersistedSettings(textSizeSp = 20, lineNumbers = false, softWrap = true, tabWidth = 6, softTabs = false)
+        val global =
+            PersistedSettings(
+                textSizeSp = 20,
+                lineNumbers = false,
+                softWrap = true,
+                tabWidth = 6,
+                softTabs = false,
+                showWhitespace = true,
+            )
         val overrides = SettingsOverrides(textSizeSp = 11, lineNumbers = true, softWrap = false, tabWidth = 2, softTabs = true)
 
         val merged = SettingsMerge.merge(defaults = PersistedSettings(), global = global, overrides = overrides)
@@ -60,6 +71,7 @@ class SettingsMergeTest {
         // Keys without a session value still come from the global layer.
         assertEquals(global.fontFamily, merged.fontFamily)
         assertEquals(global.themeMode, merged.themeMode)
+        assertTrue(merged.showWhitespace)
     }
 
     @Test
@@ -109,9 +121,18 @@ class SettingsMergeTest {
                 wrapBuilding = true,
                 tabWidth = 4,
                 softTabs = true,
+                showWhitespace = false,
                 installedTabWidth = 6,
             )
-        val merged = PersistedSettings(textSizeSp = 18, lineNumbers = true, softWrap = false, tabWidth = 3, softTabs = false)
+        val merged =
+            PersistedSettings(
+                textSizeSp = 18,
+                lineNumbers = true,
+                softWrap = false,
+                tabWidth = 3,
+                softTabs = false,
+                showWhitespace = true,
+            )
 
         val projected = SettingsMerge.applyTo(current, merged)
 
@@ -120,6 +141,7 @@ class SettingsMergeTest {
         assertFalse(projected.softWrap)
         assertEquals(3, projected.tabWidth)
         assertFalse(projected.softTabs)
+        assertTrue(projected.showWhitespace)
         // Runtime visual-index state belongs to the tab, not to a settings layer.
         assertEquals(75, projected.wrapColumns)
         assertTrue(projected.wrapBuilding)

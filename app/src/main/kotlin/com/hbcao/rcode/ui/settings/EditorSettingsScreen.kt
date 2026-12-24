@@ -22,6 +22,7 @@ import com.hbcao.rcode.state.PersistedSettings
  * @param onSoftWrapChange global soft-wrap flag.
  * @param onTabWidthStep one step of the tab-width stepper, same rules as the font size.
  * @param onSoftTabsChange global Tab-key policy.
+ * @param onShowWhitespaceChange global whitespace-mark visibility.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,6 +34,7 @@ fun EditorSettingsScreen(
     onSoftWrapChange: (Boolean) -> Unit,
     onTabWidthStep: (Int) -> Unit,
     onSoftTabsChange: (Boolean) -> Unit,
+    onShowWhitespaceChange: (Boolean) -> Unit,
 ) {
     SettingsScaffold(title = stringResource(R.string.settings_editor_title), onBack = onBack) {
         SettingsSectionHeader(stringResource(R.string.settings_group_text_layout))
@@ -113,9 +115,12 @@ fun EditorSettingsScreen(
             title = stringResource(R.string.settings_relative_line_numbers),
             summary = stringResource(R.string.settings_relative_line_numbers_summary),
         )
-        SettingsPlaceholderRow(
+        SettingsSwitchRow(
             title = stringResource(R.string.settings_show_whitespace),
             summary = stringResource(R.string.settings_show_whitespace_summary),
+            checked = settings.showWhitespace,
+            onCheckedChange = onShowWhitespaceChange,
+            modifier = Modifier.testTag(SETTINGS_SHOW_WHITESPACE_TAG),
         )
         SettingsPlaceholderRow(
             title = stringResource(R.string.settings_indent_guides),

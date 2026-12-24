@@ -2370,6 +2370,9 @@ class MainViewModel(
     /** Settings page: stores the global Tab-key policy. */
     fun setGlobalSoftTabs(enabled: Boolean) = writeSettings { it.setSoftTabs(enabled) }
 
+    /** Settings page: stores the global whitespace-mark visibility. */
+    fun setGlobalShowWhitespace(enabled: Boolean) = writeSettings { it.setShowWhitespace(enabled) }
+
     /**
      * Settings page: stores the global theme selection.
      *

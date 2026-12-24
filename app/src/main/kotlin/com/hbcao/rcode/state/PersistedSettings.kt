@@ -20,6 +20,8 @@ import androidx.compose.runtime.Immutable
  * @property fontFamily font family id; M2 only ships [DEFAULT_FONT_FAMILY] (Q27).
  * @property tabWidth display columns per tab character, 1..8.
  * @property softTabs whether the Tab key inserts spaces instead of `\t`.
+ * @property showWhitespace whether spaces, Tabs, trailing whitespace and line breaks
+ *   are marked (default off). Control and invisible characters are always substituted.
  * @property themeMode light/dark/system selection.
  * @property settingsVersion stored format version, reserved for future migrations.
  */
@@ -31,6 +33,7 @@ data class PersistedSettings(
     val fontFamily: String = DEFAULT_FONT_FAMILY,
     val tabWidth: Int = DEFAULT_TAB_WIDTH,
     val softTabs: Boolean = DEFAULT_SOFT_TABS,
+    val showWhitespace: Boolean = DEFAULT_SHOW_WHITESPACE,
     val themeMode: ThemeMode = ThemeMode.DEFAULT,
     val settingsVersion: Int = SETTINGS_VERSION,
 ) {
@@ -76,6 +79,9 @@ data class PersistedSettings(
 
         /** Current Tab key behaviour inserts spaces. */
         const val DEFAULT_SOFT_TABS = EditorViewSettings.DEFAULT_SOFT_TABS
+
+        /** Whitespace marks are off by default. */
+        const val DEFAULT_SHOW_WHITESPACE = EditorViewSettings.DEFAULT_SHOW_WHITESPACE
 
         /** First stored format; not written as a bulk default. */
         const val SETTINGS_VERSION = 1

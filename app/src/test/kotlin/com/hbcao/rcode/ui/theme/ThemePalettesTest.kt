@@ -62,6 +62,22 @@ class ThemePalettesTest {
     }
 
     @Test
+    fun `whitespace colours follow the documented theme defaults`() {
+        assertEquals(0x40, (light.whitespace ushr 24) and 0xFF)
+        assertEquals(0x00, (light.whitespace ushr 16) and 0xFF)
+        assertEquals(0x38, (dark.whitespace ushr 24) and 0xFF)
+        assertEquals(0xFF, (dark.whitespace ushr 16) and 0xFF)
+        for (colors in listOf(light, dark)) {
+            assertEquals(0x38, (colors.trailingSpace ushr 24) and 0xFF)
+            assertEquals(0xFF, (colors.trailingSpace ushr 16) and 0xFF)
+            assertEquals(0x4D, (colors.trailingSpace ushr 8) and 0xFF)
+            assertEquals(0x4D, colors.trailingSpace and 0xFF)
+        }
+        assertEquals(0xFFFF0000.toInt(), light.specialChar)
+        assertEquals(0xFFFF7788.toInt(), dark.specialChar)
+    }
+
+    @Test
     fun `action bar palettes are defined per theme`() {
         for (colors in listOf(LightActionBarColors, DarkActionBarColors)) {
             assertEquals(1f, colors.selected.alpha, 0f)

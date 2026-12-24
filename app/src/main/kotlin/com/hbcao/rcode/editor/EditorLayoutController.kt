@@ -231,17 +231,37 @@ internal class EditorLayoutController(
                         line.startByte,
                         layout,
                         SyntaxHighlightRuns.runsForRow(line.startByte, layout.text, layout.displayText, highlightSpans, layout.tabWidth),
+                        drawsLineBreak =
+                            WhitespaceRendering.drawsLineBreak(
+                                lineIndex = line.index,
+                                lineCount = viewport.lineCount,
+                                isLastVisualRow = true,
+                            ),
                     )
                 row += 1
                 continue
             }
             val fromSegment = if (line.index == firstLineIndex) startSegment.coerceAtLeast(0) else 0
             val (base, segments) = segmentsFrom(line, fromSegment)
+            val lineTrailingStart = WhitespaceRendering.trailingWhitespaceStart(line.text)
             for (index in (fromSegment - base).coerceAtLeast(0) until segments.size) {
                 if (row >= lastRowExclusive) break
                 val segment = segments[index]
                 val slice = segmentSlice(line, segment)
-                val layout = layout.layoutBuilder.layout(slice, window.coerceAtLeast(1f), layout.tabWidth)
+                val localTrailing =
+                    WhitespaceRendering.trailingWhitespaceLocalStart(
+                        lineLengthUtf16 = line.text.length,
+                        trailingStartUtf16 = lineTrailingStart,
+                        segmentStartUtf16 = segment.startUtf16,
+                        segmentEndUtf16 = segment.endUtf16,
+                    )
+                val layout =
+                    layout.layoutBuilder.layout(
+                        slice,
+                        window.coerceAtLeast(1f),
+                        layout.tabWidth,
+                        localTrailing,
+                    )
                 result +=
                     SegmentRow(
                         row,
@@ -252,6 +272,12 @@ internal class EditorLayoutController(
                         slice.startByte,
                         layout,
                         SyntaxHighlightRuns.runsForRow(slice.startByte, layout.text, layout.displayText, highlightSpans, layout.tabWidth),
+                        drawsLineBreak =
+                            WhitespaceRendering.drawsLineBreak(
+                                lineIndex = line.index,
+                                lineCount = viewport.lineCount,
+                                isLastVisualRow = segment.endUtf16 >= line.text.length,
+                            ),
                     )
                 row += 1
             }
@@ -450,8 +476,21 @@ internal class EditorLayoutController(
     fun segmentLayout(
         line: EditorLineSlice,
         segment: VisualSegment,
-    ): LaidOutLine =
-        layout.layoutBuilder.layout(segmentSlice(line, segment), textAreaWidthPx().toFloat().coerceAtLeast(1f), layout.tabWidth)
+    ): LaidOutLine {
+        val localTrailing =
+            WhitespaceRendering.trailingWhitespaceLocalStart(
+                lineLengthUtf16 = line.text.length,
+                trailingStartUtf16 = WhitespaceRendering.trailingWhitespaceStart(line.text),
+                segmentStartUtf16 = segment.startUtf16,
+                segmentEndUtf16 = segment.endUtf16,
+            )
+        return layout.layoutBuilder.layout(
+            segmentSlice(line, segment),
+            textAreaWidthPx().toFloat().coerceAtLeast(1f),
+            layout.tabWidth,
+            localTrailing,
+        )
+    }
 
     /**
      * Layout of the row that starts [lineIndex].

@@ -65,7 +65,22 @@ internal class EditorRenderer(
             layout.scrollX + host.widthPx.toFloat(),
             layout.scrollY + host.heightPx.toFloat(),
         )
-        // Selection highlight first, so the text and composing underline stay readable.
+        // Layer 1: trailing-whitespace backgrounds. Selection is painted on top of them
+        // below so the selection tint stays visible, and all rows share the text clip.
+        if (layout.showWhitespace) {
+            for (entry in layout.laidOutRows) {
+                if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
+                val marks = entry.layout.whitespace
+                if (marks.trailingStart < 0 || marks.trailingEnd <= marks.trailingStart) continue
+                val offsets = entry.layout.xOffsets
+                val left = textOrigin + offsets[marks.trailingStart.coerceIn(0, offsets.lastIndex)]
+                val right = textOrigin + offsets[marks.trailingEnd.coerceIn(0, offsets.lastIndex)]
+                val top = geometry.rowTop(entry.row)
+                paint.trailingSpaceRect.set(left, top, right, top + paint.lineHeight)
+                canvas.drawRect(paint.trailingSpaceRect, paint.trailingSpacePaint)
+            }
+        }
+        // Selection highlight next, so the text and composing underline stay readable.
         // Rows were computed off the draw path; canvas clipping trims the
         // prefetch rows for free.
         for (row in selection.selectionRows) {
@@ -76,33 +91,72 @@ internal class EditorRenderer(
         layout.drawnRunCount = 0
         for (entry in layout.laidOutRows) {
             if (entry.row < topRow || entry.row >= bottomRowExclusive) continue
-            if (entry.layout.displayText.isEmpty()) continue
             val y = geometry.rowTop(entry.row) + baselineOffset
-            val runs = entry.runs
-            if (runs.isEmpty()) {
-                // No highlight (yet): one draw with the default text paint.
-                canvas.drawText(entry.layout.displayText, textOrigin, y, paint.textPaint)
-                layout.drawnRunCount += 1
-                continue
+            val displayText = entry.layout.displayText
+            val offsets = entry.layout.xOffsets
+            val marks = entry.layout.whitespace
+            if (displayText.isNotEmpty()) {
+                val runs = entry.runs
+                if (runs.isEmpty()) {
+                    // No highlight (yet): one draw with the default text paint.
+                    drawTextWithoutSpecials(
+                        canvas,
+                        displayText,
+                        offsets,
+                        marks.specials,
+                        0,
+                        displayText.length,
+                        textOrigin,
+                        y,
+                        paint.textPaint,
+                    )
+                    layout.drawnRunCount += 1
+                } else {
+                    for (run in runs) {
+                        // `Canvas.drawText(text, start, end, x, y, paint)` takes x as the
+                        // origin of the **substring**, not of the whole line. Each run
+                        // therefore needs the measured advance of everything before it,
+                        // otherwise every run is painted at the line start and overlaps.
+                        drawTextWithoutSpecials(
+                            canvas,
+                            displayText,
+                            offsets,
+                            marks.specials,
+                            run.startDisplay,
+                            run.endDisplay,
+                            textOrigin,
+                            y,
+                            syntaxPaintFor(run.kind),
+                        )
+                    }
+                    layout.drawnRunCount += runs.size
+                }
             }
-            for (run in runs) {
-                // `Canvas.drawText(text, start, end, x, y, paint)` takes x as the origin
-                // of the **substring**, not of the whole line. Each run therefore needs
-                // the measured advance of everything before it, otherwise every run is
-                // painted at the line start and they overlap.
-                val runX =
-                    textOrigin +
-                        entry.layout.xOffsets[run.startDisplay.coerceIn(0, entry.layout.xOffsets.lastIndex)]
+            if (layout.showWhitespace) {
+                val spaces = marks.spaces
+                for (index in spaces.indices) {
+                    val x = textOrigin + offsets[spaces[index].coerceIn(0, offsets.lastIndex)]
+                    canvas.drawText(WhitespaceRendering.SPACE_MARKER, x, y, paint.whitespacePaint)
+                }
+                val tabs = marks.tabs
+                for (index in tabs.indices) {
+                    val x = textOrigin + offsets[tabs[index].coerceIn(0, offsets.lastIndex)]
+                    canvas.drawText(WhitespaceRendering.TAB_MARKER, x, y, paint.whitespacePaint)
+                }
+            }
+            val specials = marks.specials
+            for (index in specials.indices) {
+                val x = textOrigin + offsets[specials[index].coerceIn(0, offsets.lastIndex)]
+                canvas.drawText(WhitespaceRendering.SPECIAL_MARKER, x, y, paint.specialCharPaint)
+            }
+            if (layout.showWhitespace && entry.drawsLineBreak && !entry.layout.truncated) {
                 canvas.drawText(
-                    entry.layout.displayText,
-                    run.startDisplay,
-                    run.endDisplay,
-                    runX,
+                    WhitespaceRendering.LINE_BREAK_MARKER,
+                    textOrigin + entry.layout.width,
                     y,
-                    syntaxPaintFor(run.kind),
+                    paint.whitespacePaint,
                 )
             }
-            layout.drawnRunCount += runs.size
         }
         for (underline in layout.composingUnderlines) {
             canvas.drawLine(underline.startX, underline.y, underline.endX, underline.y, paint.composingPaint)
@@ -117,6 +171,53 @@ internal class EditorRenderer(
         if (paint.lineNumbersVisible) drawLineNumbers(canvas, topRow, bottomRowExclusive, baselineOffset)
         drawHandles(canvas)
         drawScrollBars(canvas)
+    }
+
+    /**
+     * Paints one text range except the red-bullet placeholders, which layer 4 draws.
+     *
+     * Splitting by [specials] keeps the normal text layer from painting a syntax-coloured
+     * bullet under the red one (anti-aliased edges would otherwise blend both colours).
+     * Called from `onDraw`, so it only indexes precomputed arrays.
+     */
+    private fun drawTextWithoutSpecials(
+        canvas: Canvas,
+        text: String,
+        offsets: FloatArray,
+        specials: IntArray,
+        start: Int,
+        end: Int,
+        textOrigin: Float,
+        y: Float,
+        runPaint: Paint,
+    ) {
+        var cursor = start
+        for (index in specials.indices) {
+            val special = specials[index]
+            if (special < cursor) continue
+            if (special >= end) break
+            if (special > cursor) {
+                canvas.drawText(
+                    text,
+                    cursor,
+                    special,
+                    textOrigin + offsets[cursor.coerceIn(0, offsets.lastIndex)],
+                    y,
+                    runPaint,
+                )
+            }
+            cursor = special + 1
+        }
+        if (cursor < end) {
+            canvas.drawText(
+                text,
+                cursor,
+                end,
+                textOrigin + offsets[cursor.coerceIn(0, offsets.lastIndex)],
+                y,
+                runPaint,
+            )
+        }
     }
 
     /**

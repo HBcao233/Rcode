@@ -24,6 +24,7 @@ class EditorViewSettingsTest {
         assertEquals(EditorViewSettings.DEFAULT_TAB_WIDTH, settings.tabWidth)
         assertEquals(EditorViewSettings.DEFAULT_TAB_WIDTH, settings.installedTabWidth)
         assertEquals(EditorViewSettings.DEFAULT_SOFT_TABS, settings.softTabs)
+        assertFalse(settings.showWhitespace)
         assertTrue(settings.canDecreaseTextSize)
         assertTrue(settings.canIncreaseTextSize)
     }
@@ -96,6 +97,7 @@ class EditorViewSettingsTest {
         assertTrue(settings === settings.withTabWidth(4))
         assertTrue(settings === settings.withSoftTabs(true))
         assertTrue(settings === settings.withInstalledTabWidth(4))
+        assertTrue(settings === settings.withShowWhitespace(false))
     }
 
     @Test
@@ -124,6 +126,18 @@ class EditorViewSettingsTest {
         assertEquals(6, settings.withTabWidth(6).tabWidth)
         assertEquals(20, settings.withTabWidth(6).textSizeSp)
         assertFalse(settings.withSoftTabs(false).softTabs)
+    }
+
+    @Test
+    fun `show whitespace toggles independently of the other settings`() {
+        val settings = EditorViewSettings(textSizeSp = 20)
+
+        val enabled = settings.withShowWhitespace(true)
+
+        assertTrue(enabled.showWhitespace)
+        assertFalse(enabled.withShowWhitespace(false).showWhitespace)
+        assertEquals(20, enabled.textSizeSp)
+        assertEquals(settings.tabWidth, enabled.tabWidth)
     }
 
     @Test

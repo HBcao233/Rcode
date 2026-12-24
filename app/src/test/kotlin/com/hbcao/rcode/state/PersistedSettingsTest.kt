@@ -1,6 +1,7 @@
 package com.hbcao.rcode.state
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** Pure-model tests for the persisted settings defaults and clamping. */
@@ -17,6 +18,7 @@ class PersistedSettingsTest {
         assertEquals("monospace", settings.fontFamily)
         assertEquals(4, settings.tabWidth)
         assertEquals(true, settings.softTabs)
+        assertFalse(settings.showWhitespace)
         assertEquals(ThemeMode.SYSTEM, settings.themeMode)
         assertEquals(1, settings.settingsVersion)
     }

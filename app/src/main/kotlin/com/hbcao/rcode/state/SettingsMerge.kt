@@ -41,6 +41,7 @@ object SettingsMerge {
             fontFamily = PersistedSettings.normalizeFontFamily(base.fontFamily),
             tabWidth = PersistedSettings.normalizeTabWidth(session.tabWidth ?: base.tabWidth),
             softTabs = session.softTabs ?: base.softTabs,
+            showWhitespace = base.showWhitespace,
         )
     }
 
@@ -60,4 +61,5 @@ object SettingsMerge {
             .withSoftWrap(merged.softWrap)
             .withTabWidth(merged.tabWidth)
             .withSoftTabs(merged.softTabs)
+            .withShowWhitespace(merged.showWhitespace)
 }

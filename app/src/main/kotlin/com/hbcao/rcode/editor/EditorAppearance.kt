@@ -86,8 +86,22 @@ internal class EditorAppearance(
         setInstalledWrapColumns(settings.wrapColumns)
         setSoftWrap(settings.softWrap)
         setSoftTabs(settings.softTabs)
+        setShowWhitespace(settings.showWhitespace)
         setTabWidth(settings.installedTabWidth)
         layout.requestedTabWidth = EditorViewSettings.normalizeTabWidth(settings.tabWidth)
+    }
+
+    /**
+     * Shows or hides whitespace marks.
+     *
+     * Pure painting switch: the layout geometry and cache are untouched and the view
+     * only repaints. Control and invisible-character substitutions stay active in both
+     * states because they are part of the line layout.
+     */
+    fun setShowWhitespace(enabled: Boolean) {
+        if (enabled == layout.showWhitespace) return
+        layout.showWhitespace = enabled
+        host.invalidate()
     }
 
     /**
@@ -190,6 +204,9 @@ internal class EditorAppearance(
         paint.textPaint.textSize = host.spToPx(size.toFloat())
         paint.lineHeight = paint.textPaint.fontSpacing
         paint.syntaxPaints = paint.createSyntaxPaints()
+        paint.whitespacePaint.textSize = paint.textPaint.textSize
+        paint.specialCharPaint.textSize = paint.textPaint.textSize
+        layout.layoutBuilder.clearMetricCaches()
         paint.gutterPaint.textSize = host.spToPx((size - GUTTER_SIZE_STEP_SP).toFloat())
         paint.gutterDigitWidth = paint.gutterPaint.measureText(GUTTER_DIGIT_SAMPLE)
         geometry.updateGutterWidth()
@@ -234,6 +251,9 @@ internal class EditorAppearance(
         paint.selectionPaint.color = palette.selection
         paint.handlePaint.color = palette.caret
         paint.scrollBarPaint.color = palette.scrollbar
+        paint.whitespacePaint.color = palette.whitespace
+        paint.specialCharPaint.color = palette.specialChar
+        paint.trailingSpacePaint.color = palette.trailingSpace
         paint.syntaxPaints = paint.createSyntaxPaints()
         host.setHostBackgroundColor(palette.background)
         // Layout keys contain the font, not the colours, so the caches stay valid.

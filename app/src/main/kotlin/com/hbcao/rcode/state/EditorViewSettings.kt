@@ -24,6 +24,8 @@ import kotlin.math.roundToInt
  *   a space always counts one column.
  * @property softTabs `true` when the Tab key inserts `tabWidth` spaces, `false` when it
  *   inserts a `\t`. It only affects future input.
+ * @property showWhitespace whether space, Tab, trailing-whitespace and line-break marks
+ *   are painted; it only repaints and never affects layout geometry or the session.
  * @property installedTabWidth the width the active session's Rust visual index is
  *   built with. The editor lays out with this value, so its geometry cannot get ahead
  *   of a background rebuild; it becomes equal to [tabWidth] once the install finished.
@@ -37,6 +39,7 @@ data class EditorViewSettings(
     val wrapBuilding: Boolean = false,
     val tabWidth: Int = DEFAULT_TAB_WIDTH,
     val softTabs: Boolean = DEFAULT_SOFT_TABS,
+    val showWhitespace: Boolean = DEFAULT_SHOW_WHITESPACE,
     val installedTabWidth: Int = DEFAULT_TAB_WIDTH,
 ) {
     /** `true` while the font size can still shrink; the menu disables `A−` otherwise. */
@@ -85,6 +88,9 @@ data class EditorViewSettings(
     /** Chooses whether the Tab key inserts spaces or a `\t`. */
     fun withSoftTabs(softTabs: Boolean): EditorViewSettings = if (softTabs == this.softTabs) this else copy(softTabs = softTabs)
 
+    /** Shows or hides whitespace marks; drawing-only, so the layout cache stays valid. */
+    fun withShowWhitespace(enabled: Boolean): EditorViewSettings = if (enabled == showWhitespace) this else copy(showWhitespace = enabled)
+
     /** Records the tab width the active session's Rust index installed. */
     fun withInstalledTabWidth(tabWidth: Int): EditorViewSettings {
         val normalized = normalizeTabWidth(tabWidth)
@@ -115,6 +121,9 @@ data class EditorViewSettings(
 
         /** The Tab key inserts spaces by default, as in M1. */
         const val DEFAULT_SOFT_TABS = true
+
+        /** Whitespace marks are off by default. */
+        const val DEFAULT_SHOW_WHITESPACE = false
 
         /** Clamps and rounds a requested size to a whole point in the supported range. */
         fun normalizeTextSize(textSizeSp: Float): Int =

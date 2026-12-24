@@ -24,6 +24,7 @@ import com.hbcao.rcode.ui.settings.SETTINGS_HOME_EDITOR_TAG
 import com.hbcao.rcode.ui.settings.SETTINGS_LINE_NUMBERS_TAG
 import com.hbcao.rcode.ui.settings.SETTINGS_RAINBOW_BRACKETS_TAG
 import com.hbcao.rcode.ui.settings.SETTINGS_ROOT_TAG
+import com.hbcao.rcode.ui.settings.SETTINGS_SHOW_WHITESPACE_TAG
 import com.hbcao.rcode.ui.settings.SETTINGS_SOFT_TABS_TAG
 import com.hbcao.rcode.ui.settings.SETTINGS_SOFT_WRAP_TAG
 import com.hbcao.rcode.ui.settings.SETTINGS_TAB_WIDTH_INCREASE_TAG
@@ -96,6 +97,11 @@ class SettingsPageInstrumentedTest {
         composeRule.onNodeWithTag(SETTINGS_LINE_NUMBERS_TAG).assertIsOn()
         composeRule.onNodeWithTag(SETTINGS_LINE_NUMBERS_TAG).performClick()
         composeRule.onNodeWithTag(SETTINGS_LINE_NUMBERS_TAG).assertIsOff()
+
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performScrollTo()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOff()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performClick()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOn()
     }
 
     @Test
@@ -122,6 +128,23 @@ class SettingsPageInstrumentedTest {
             valueOf(SETTINGS_FONT_VALUE_TAG) == sizeText(15)
         }
         composeRule.onNodeWithTag(SETTINGS_FONT_VALUE_TAG).assertTextEquals(sizeText(15))
+    }
+
+    @Test
+    fun showWhitespaceStaysEnabledAcrossRotation() {
+        openEditorSettings()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performScrollTo()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOff()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).performClick()
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOn()
+
+        composeRule.activityRule.scenario.recreate()
+
+        composeRule.waitUntil(TIMEOUT_MILLIS) {
+            composeRule.onAllNodesWithTag(SETTINGS_SHOW_WHITESPACE_TAG).fetchSemanticsNodes().isNotEmpty() &&
+                SettingsBaseline.isToggleOn(composeRule, SETTINGS_SHOW_WHITESPACE_TAG) == true
+        }
+        composeRule.onNodeWithTag(SETTINGS_SHOW_WHITESPACE_TAG).assertIsOn()
     }
 
     @Test
