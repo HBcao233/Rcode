@@ -117,6 +117,37 @@ class FileDraftStoreTest {
         }
 
     @Test
+    fun `same version and baseline still rewrites changed metadata`() =
+        runBlocking {
+            val store = newStore()
+            val baselineRecord =
+                record(
+                    version = 7,
+                    externalSize = 12L,
+                    externalMtimeMillis = 345L,
+                    externalHash = "b".repeat(64),
+                )
+            assertTrue(store.write(baselineRecord) is DraftWriteResult.Written)
+
+            val renamed =
+                record(
+                    documentKey = DocumentKey("content://test/b.txt"),
+                    path = "content://test/b.txt",
+                    displayName = "b.txt",
+                    version = 7,
+                    externalSize = 12L,
+                    externalMtimeMillis = 345L,
+                    externalHash = "b".repeat(64),
+                )
+            assertTrue(store.write(renamed) is DraftWriteResult.Written)
+
+            val read = store.read(TAB_ID)
+            assertEquals(DocumentKey("content://test/b.txt"), read?.documentKey)
+            assertEquals("content://test/b.txt", read?.path)
+            assertEquals("b.txt", read?.displayName)
+        }
+
+    @Test
     fun `a version 2 draft is still readable without a baseline`() =
         runBlocking {
             val directory = folder.newFolder()

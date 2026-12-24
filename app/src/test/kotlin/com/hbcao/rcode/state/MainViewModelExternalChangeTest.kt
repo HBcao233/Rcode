@@ -432,6 +432,29 @@ class MainViewModelExternalChangeTest {
         }
 
     @Test
+    fun `an externally deleted file reports the notice only once`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val viewModel = newViewModel(io, session)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            io.probeResults[key] =
+                DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
+
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+            assertEquals(ExternalChangeNotice.FileDeleted, viewModel.externalChangeNotice.value)
+            viewModel.dismissExternalChangeNotice()
+
+            viewModel.onAppForeground()
+            advanceUntilIdle()
+            assertNull(viewModel.externalChangeNotice.value)
+            assertTrue(viewModel.dirty.value)
+        }
+
+    @Test
     fun `save on an externally deleted file falls back to save as`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")

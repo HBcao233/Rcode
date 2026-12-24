@@ -88,6 +88,10 @@ class FileDraftStore(
 
     private data class WrittenState(
         val version: Long,
+        val documentKey: DocumentKey?,
+        val path: String?,
+        val displayName: String,
+        val format: DocumentFormat,
         val externalSize: Long?,
         val externalMtimeMillis: Long?,
         val externalHash: String?,
@@ -96,6 +100,10 @@ class FileDraftStore(
     private fun DraftRecord.writtenState(): WrittenState =
         WrittenState(
             version = documentVersion,
+            documentKey = documentKey,
+            path = path,
+            displayName = displayName,
+            format = format,
             externalSize = externalSize,
             externalMtimeMillis = externalMtimeMillis,
             externalHash = externalHash,

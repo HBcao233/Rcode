@@ -189,6 +189,7 @@ class ContentResolverDocumentIo internal constructor(
                 return DocumentProbeResult.Failed(metadata.failure)
             }
         }
+        val metadataFailure = (metadata as? MetadataLookup.Failure)?.failure
         val values =
             when (metadata) {
                 is MetadataLookup.Available -> metadata.metadata
@@ -201,7 +202,12 @@ class ContentResolverDocumentIo internal constructor(
                 is HeadLookup.Available ->
                     when (val compared = ExternalChangePolicy.compareHeadHash(baseline, values, head.hash)) {
                         is ExternalChangeDecision.Changed -> DocumentProbeResult.Changed(compared.fingerprint)
-                        ExternalChangeDecision.Unchanged -> DocumentProbeResult.Unchanged
+                        ExternalChangeDecision.Unchanged ->
+                            if (metadataFailure != null) {
+                                DocumentProbeResult.Failed(metadataFailure)
+                            } else {
+                                DocumentProbeResult.Unchanged
+                            }
                         ExternalChangeDecision.NoBaseline -> DocumentProbeResult.NoBaseline
                         ExternalChangeDecision.NeedsHeadHash -> DocumentProbeResult.Unchanged
                     }

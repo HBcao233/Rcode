@@ -231,6 +231,9 @@ class MainViewModel(
     /** Tabs with an in-place reload currently applying its result. */
     private val reloadingTabs = mutableSetOf<Long>()
 
+    /** Tabs whose probe already reported their deleted backing file. */
+    private val deletedBackingFiles = mutableSetOf<Long>()
+
     /** Transient save state: a running transaction or a pending "save as" picker. */
     private val _saveRequest = MutableStateFlow<SaveRequest?>(null)
     val saveRequest: StateFlow<SaveRequest?> = _saveRequest.asStateFlow()
@@ -909,18 +912,24 @@ class MainViewModel(
                 return@launch
             }
             when (result) {
-                DocumentProbeResult.NoBaseline, DocumentProbeResult.Unchanged -> Unit
+                DocumentProbeResult.NoBaseline, DocumentProbeResult.Unchanged -> {
+                    deletedBackingFiles.remove(current.tabId)
+                }
                 is DocumentProbeResult.Failed -> {
                     if (result.failure == DocumentProbeFailure.NotFound) {
                         logger("external: ${snapshot.key.uri} was deleted", null)
+                        val firstObservation = deletedBackingFiles.add(current.tabId)
                         markFileDeletedDirty(current)
-                        _externalChangeNotice.value = ExternalChangeNotice.FileDeleted
+                        if (firstObservation) {
+                            _externalChangeNotice.value = ExternalChangeNotice.FileDeleted
+                        }
                     } else {
                         logger("external: probing ${snapshot.key.uri} failed: ${result.failure}", null)
                         _externalChangeNotice.value = ExternalChangeNotice.ProbeFailed
                     }
                 }
                 is DocumentProbeResult.Changed -> {
+                    deletedBackingFiles.remove(current.tabId)
                     if (current.dirty) {
                         showConflictIfNeeded(current, result.fingerprint)
                     } else {
@@ -3080,6 +3089,7 @@ class MainViewModel(
     private fun clearExternalStateForTab(tabId: Long) {
         cancelProbe(tabId)
         pendingOverwriteConflicts.remove(tabId)
+        deletedBackingFiles.remove(tabId)
         externalConflicts.update { it - tabId }
         dismissedExternalFingerprints.remove(tabId)
     }
@@ -3882,7 +3892,11 @@ class MainViewModel(
                             if (tab.dirty) {
                                 showConflictForced(tab, probe.fingerprint)
                             } else {
-                                reloadTab(tab, fromSave = true)
+                                reloadTab(tab, fromSave = true).let { reloaded ->
+                                    if (!reloaded) {
+                                        _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
+                                    }
+                                }
                             }
                             return
                         }
@@ -3922,8 +3936,8 @@ class MainViewModel(
                         val fingerprint = currentFingerprint(tab, documentKey, baseline)
                         if (tab.dirty) {
                             showConflictForced(tab, fingerprint)
-                        } else {
-                            reloadTab(tab, fromSave = true)
+                        } else if (!reloadTab(tab, fromSave = true)) {
+                            _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
                         }
                     } else {
                         publishInternal("save: unexpected external change result")

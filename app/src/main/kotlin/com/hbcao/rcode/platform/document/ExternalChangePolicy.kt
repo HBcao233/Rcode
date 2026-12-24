@@ -70,6 +70,9 @@ object ExternalChangePolicy {
                 lastModifiedMillis = metadata.lastModifiedMillis,
                 headSha256 = headSha256,
             )
+        if (metadata.size != null && metadata.size != baseline.size) {
+            return ExternalChangeDecision.Changed(fingerprint)
+        }
         if (headSha256.equals(baseline.headSha256, ignoreCase = true)) {
             return ExternalChangeDecision.Unchanged
         }

@@ -98,6 +98,20 @@ class ExternalChangePolicyTest {
     }
 
     @Test
+    fun `head hash still reports a size change`() {
+        val bytes = "alpha".toByteArray()
+        val baseline = baseline(bytes, 99L)
+        val sameHead = DocumentBaseline.sha256Hex(bytes, bytes.size)
+        val decision =
+            ExternalChangePolicy.compareHeadHash(
+                baseline,
+                DocumentMetadata(size = 6L, lastModifiedMillis = null),
+                sameHead,
+            )
+        assertTrue(decision is ExternalChangeDecision.Changed)
+    }
+
+    @Test
     fun `head hash decides when metadata is insufficient`() {
         val bytes = "alpha".toByteArray()
         val baseline = baseline(bytes, 99L)
