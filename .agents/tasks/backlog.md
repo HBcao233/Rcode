@@ -156,7 +156,7 @@
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa（若新增 Rust 查询再加 rust-core、uniffi-bridge）
 
 - [ ] **T-0088 突出显示空格符**
-  - 任务单：`T-0088-show-whitespace.md` - Ready
+  - 任务单：`T-0088-show-whitespace.md` - In Progress
   - 分支：`feat/m2-t88-show-whitespace`
   - 范围：按 `.agents/whitespace-rendering.md` 实现空格/Tab/行尾空白/
     换行标记、始终生效的控制/不可见字符绘制、主题色与设置开关。

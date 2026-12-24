@@ -3,8 +3,8 @@
 - **ID**：T-0088
 - **里程碑**：M2（`roadmap.md` §M2 设置与主题）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：-
+- **状态**：In Progress
+- **负责人**：deepseek-v4.1-flash-1214（2026-12-24 19:50 领取）
 - **分支**：`feat/m2-t88-show-whitespace`
 - **依赖**：T-0048（设置存储）、T-0049（设置页）、T-0050
   （主题色板）、T-0064（Tab 列模型）；`.agents/whitespace-rendering.md`；
@@ -211,10 +211,19 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 
 ## 计划
 
-（实现 agent 领取后填写，3–7 步）
-
-1. ...
-2. ...
+1. 先补齐纯 Kotlin 分类/布局辅助与 JVM 失败测试：字符分类表、
+   行尾空白范围、显示替换与宽度、行尾空白/换行标记视觉模型。
+2. 接线设置：`PreferenceKeys`、`PersistedSettings`、
+   `SettingsRepository`、`EditorViewSettings`、`SettingsMerge`、
+   `MainViewModel` 全局写入/有效值应用，以及设置页开关与文案。
+3. 扩展 `EditorColors` 浅/深色板字段与默认值，`EditorAppearance`
+   同步重着色，纯绘制开关只重绘不清布局缓存。
+4. 布局接入：`LineLayoutBuilder`/`LaidOutLine` 显示层替换与占格，
+   保持 `xOffsets`/命中/选区/IME/高亮 run 对齐（含软换行分段）。
+5. 绘制接入：`EditorRenderer` 按层级绘制行尾背景、空格/Tab、控制/
+   不可见字符占位与 `↵`，裁剪在文本区域内且 `onDraw` 无分配/无 FFI。
+6. 补齐 JVM 与 Compose/仪器测试，更新 `CHANGELOG.md`、本任务单与
+   `backlog.md`，跑齐 Kotlin 检查并记录无设备阻塞。
 
 ## 阻塞
 
