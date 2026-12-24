@@ -1,10 +1,9 @@
 ; Kotlin highlights, **authored for Rcode** against the node types of
-; tree-sitter-kotlin-ng 1.1.0 (MIT licensed, see THIRD_PARTY_NOTICES.md).
+; tree-sitter-kotlin-ng 1.1.0.
 ; Not vendored: the grammar crate ships no `queries/` directory, and the
 ; nvim-treesitter/Helix queries that exist target the older fwcd grammar
 ; (`simple_identifier`, `navigation_suffix`, …), so they do not compile here
-; (Q-T18-2 fallback does not apply; recorded in T-0018's handoff).
-; Do not edit by hand without re-running the capture audit (ADR-0004 §8).
+; Do not edit by hand without re-running the capture audit.
 ;
 ; Capture order matters: tree-sitter-highlight keeps the **last** capture that
 ; matches a node, so the general `@variable` rule comes first and the more

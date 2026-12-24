@@ -868,8 +868,14 @@ class MainViewModel(
             when (result) {
                 DocumentProbeResult.NoBaseline, DocumentProbeResult.Unchanged -> Unit
                 is DocumentProbeResult.Failed -> {
-                    logger("external: probing ${snapshot.key.uri} failed: ${result.failure}", null)
-                    _externalChangeNotice.value = ExternalChangeNotice.ProbeFailed
+                    if (result.failure == DocumentProbeFailure.NotFound) {
+                        logger("external: ${snapshot.key.uri} was deleted", null)
+                        markFileDeletedDirty(current)
+                        _externalChangeNotice.value = ExternalChangeNotice.FileDeleted
+                    } else {
+                        logger("external: probing ${snapshot.key.uri} failed: ${result.failure}", null)
+                        _externalChangeNotice.value = ExternalChangeNotice.ProbeFailed
+                    }
                 }
                 is DocumentProbeResult.Changed -> {
                     if (current.dirty) {
@@ -909,6 +915,17 @@ class MainViewModel(
         } finally {
             if (probeJobs[snapshot.tabId] === entry) probeJobs.remove(snapshot.tabId)
         }
+    }
+
+    /** Makes [tab] dirty after its backing file disappeared so saving falls back to Save as. */
+    private fun markFileDeletedDirty(tab: DocumentSession) {
+        if (!tab.dirty) {
+            tab.lastSavedVersion = tab.session.version() - 1
+            documentHost.refresh()
+            if (documentHost.activeSession === tab) publishActive()
+            scheduleSnapshot()
+        }
+        if (documentHost.activeSession === tab) scheduleDraft(tab.session.version())
     }
 
     private fun showConflictIfNeeded(
@@ -3732,6 +3749,7 @@ class MainViewModel(
         var needsDraftWrite = false
         // Only a successful write closes the tab that asked to be closed.
         var saved = false
+        var saveAsAfter: SaveAsReason? = null
         try {
             val target =
                 if (key != null) {
@@ -3770,8 +3788,15 @@ class MainViewModel(
                         }
 
                         is DocumentProbeResult.Failed -> {
-                            logger("save: probing ${documentKey.uri} failed: ${probe.failure}", null)
-                            _externalChangeNotice.value = ExternalChangeNotice.SaveBlocked
+                            if (probe.failure == DocumentProbeFailure.NotFound) {
+                                logger("save: ${documentKey.uri} disappeared; falling back to save as", null)
+                                markFileDeletedDirty(tab)
+                                _externalChangeNotice.value = ExternalChangeNotice.FileDeleted
+                                saveAsAfter = SaveAsReason.Missing
+                            } else {
+                                logger("save: probing ${documentKey.uri} failed: ${probe.failure}", null)
+                                _externalChangeNotice.value = ExternalChangeNotice.SaveBlocked
+                            }
                             return
                         }
 
@@ -3853,9 +3878,17 @@ class MainViewModel(
                 // A failed overwrite leaves the conflict unresolved and visible again.
                 showConflictForced(tab, overwriteConflict.fingerprint)
             }
-            // A successful "save before close" closes the tab now that the
-            // transaction is over (and `isSaving` is false again); a failure keeps it.
-            finishPendingClose(tab, saved)
+            // A deleted backing file falls back to the create-document picker; keep a
+            // pending "save before close" in that case so the picker result still
+            // completes the close after a successful save-as.
+            val fallback = saveAsAfter
+            if (fallback != null) {
+                requestSaveAs(fallback)
+            } else {
+                // A successful "save before close" closes the tab now that the
+                // transaction is over (and `isSaving` is false again); a failure keeps it.
+                finishPendingClose(tab, saved)
+            }
         }
     }
 

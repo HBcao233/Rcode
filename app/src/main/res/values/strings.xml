@@ -108,6 +108,7 @@
     <string name="editor_external_change_diff">Diff</string>
     <string name="editor_external_change_overwrite">Overwrite</string>
     <string name="editor_external_change_probe_failed">Failed to check whether the file changed on disk.</string>
+    <string name="editor_external_change_file_deleted">The file was deleted.</string>
     <string name="editor_external_change_reload_failed">Reloading the changed file failed. Your text was kept.</string>
     <string name="editor_external_change_save_blocked">Saving stopped because the file could not be checked.</string>
     <string name="editor_restoring_draft">Restoring draft…</string>

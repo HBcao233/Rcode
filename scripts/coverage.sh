@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rust line-coverage gate for the A11 crates (`roadmap.md` A11, task T-0026).
+# Rust line-coverage gate for the A11 crates.
 #
 #   ./scripts/coverage.sh                 # measure, enforce 80% line coverage
 #   MIN_LINES=90 ./scripts/coverage.sh    # same, with a different threshold

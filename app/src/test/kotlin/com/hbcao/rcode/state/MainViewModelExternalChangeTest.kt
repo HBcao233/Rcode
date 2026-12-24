@@ -400,7 +400,45 @@ class MainViewModelExternalChangeTest {
         }
 
     @Test
-    fun `a missing backing file keeps a clean tab clean and only shows a notice`() =
+    fun `save on an externally deleted file falls back to save as`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            session.insertText("!")
+            viewModel.onDocumentVersionChanged(session.version())
+            io.probeResults[key] =
+                DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
+
+            viewModel.saveDocument()
+            advanceUntilIdle()
+
+            val request = viewModel.saveRequest.value as SaveRequest.SaveAs
+            assertEquals(SaveAsReason.Missing, request.reason)
+            assertEquals(0, saver.saveCount)
+            assertTrue(viewModel.dirty.value)
+            assertEquals("!alpha", session.text())
+            assertEquals(ExternalChangeNotice.FileDeleted, viewModel.externalChangeNotice.value)
+
+            val created = DocumentKey("content://test/copy.txt")
+            io.addCreated(created, displayName = "copy.txt")
+            viewModel.saveAs(created)
+            advanceUntilIdle()
+
+            assertEquals(1, saver.saveCount)
+            val written = saver.written.values.single()
+            assertEquals("!alpha", written.toString(Charsets.UTF_8))
+            assertEquals("copy.txt", viewModel.documentState.value.fileName)
+            assertFalse(viewModel.dirty.value)
+            assertTrue(io.released.contains(key))
+        }
+
+    @Test
+    fun `an externally deleted file shows the deleted notice and marks a clean tab dirty`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
@@ -408,8 +446,6 @@ class MainViewModelExternalChangeTest {
             val viewModel = newViewModel(io, session)
             viewModel.openDocument(key)
             advanceUntilIdle()
-            val tab = viewModel.activateSession(1L)!!
-            val baseline = tab.baseline
             assertFalse(viewModel.dirty.value)
             io.probeResults[key] =
                 DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
@@ -417,17 +453,16 @@ class MainViewModelExternalChangeTest {
             viewModel.onAppForeground()
             advanceUntilIdle()
 
-            assertEquals(ExternalChangeNotice.ProbeFailed, viewModel.externalChangeNotice.value)
-            assertFalse(viewModel.dirty.value)
-            val tabState = viewModel.tabs.value.single()
-            assertFalse(tabState.dirty)
+            assertEquals(ExternalChangeNotice.FileDeleted, viewModel.externalChangeNotice.value)
+            assertTrue(viewModel.dirty.value)
+            val tab = viewModel.tabs.value.single()
+            assertTrue(tab.dirty)
             assertEquals("alpha", session.text())
             assertNull(viewModel.externalConflict.value)
-            assertEquals(baseline, tab.baseline)
         }
 
     @Test
-    fun `a probe failure before save aborts without writing or changing the tab`() =
+    fun `save before close on a deleted file keeps the picker path and closes after save as`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
@@ -438,47 +473,23 @@ class MainViewModelExternalChangeTest {
             advanceUntilIdle()
             session.insertText("!")
             viewModel.onDocumentVersionChanged(session.version())
-            val tab = viewModel.activateSession(1L)!!
-            val baseline = tab.baseline
             io.probeResults[key] =
                 DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
-
-            viewModel.saveDocument()
-            advanceUntilIdle()
-
-            assertEquals(0, saver.saveCount)
-            assertTrue(viewModel.dirty.value)
-            assertEquals("!alpha", session.text())
-            assertEquals(ExternalChangeNotice.SaveBlocked, viewModel.externalChangeNotice.value)
-            assertNull(viewModel.saveRequest.value)
-            assertNull(viewModel.externalConflict.value)
-            assertEquals(baseline, tab.baseline)
-        }
-
-    @Test
-    fun `save before close aborts when the probe fails and keeps the tab open`() =
-        runTest {
-            val key = DocumentKey("content://test/a.txt")
-            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
-            val session = FakeEditorSession()
-            val saver = FakeDocumentSaver()
-            val viewModel = newViewModel(io, session, saver)
-            viewModel.openDocument(key)
-            advanceUntilIdle()
-            session.insertText("!")
-            viewModel.onDocumentVersionChanged(session.version())
-            io.probeResults[key] = DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
 
             viewModel.requestCloseTab(1L)
             viewModel.resolveCloseRequest(CloseTabAction.Save)
             advanceUntilIdle()
-
+            assertEquals(SaveAsReason.Missing, (viewModel.saveRequest.value as SaveRequest.SaveAs).reason)
             assertEquals(1, viewModel.tabs.value.size)
-            assertTrue(viewModel.dirty.value)
-            assertEquals(0, saver.saveCount)
-            assertNull(viewModel.closeRequest.value)
-            assertNull(viewModel.saveRequest.value)
-            assertEquals(ExternalChangeNotice.SaveBlocked, viewModel.externalChangeNotice.value)
+
+            val created = DocumentKey("content://test/copy.txt")
+            io.addCreated(created, displayName = "copy.txt")
+            viewModel.saveAs(created)
+            advanceUntilIdle()
+
+            assertEquals(1, saver.saveCount)
+            assertFalse(viewModel.dirty.value)
+            assertEquals("untitled.txt", viewModel.documentState.value.fileName)
         }
 
     @Test

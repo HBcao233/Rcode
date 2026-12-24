@@ -43,6 +43,6 @@ description: Build, sign-free debug run, and troubleshoot the Rcode Android proj
 
 ## 规则
 - 不修改 `local.properties`、签名配置。
-- 不关闭 lint 规则来让构建通过；确需关闭必须在 ADR 中说明。
+- 不关闭 lint 规则来让构建通过。
 - Release 构建必须开启 R8（`isMinifyEnabled = true`），并保留 UniFFI 所需的 keep 规则。
 - 构建产物不提交到 Git（`.gitignore` 已覆盖 `build/`、`jniLibs/` 的生成内容）。

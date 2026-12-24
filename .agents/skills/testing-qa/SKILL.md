@@ -51,4 +51,3 @@ Kotlin 单元测试在 `isReturnDefaultValues` 下运行：可断言的类型与
 ## 禁止
 - 用 `#[ignore]` 或 `@Ignore` 绕过失败测试，除非任务单中有明确记录和后续任务编号。
 - 删除断言使测试变绿。
-- 在 CI 中降低覆盖率门槛而不记录 ADR。

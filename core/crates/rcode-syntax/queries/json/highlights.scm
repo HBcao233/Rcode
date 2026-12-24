@@ -1,7 +1,7 @@
 ; Vendored from tree-sitter/tree-sitter-json 0.24.8,
-; queries/highlights.scm (MIT licensed, see THIRD_PARTY_NOTICES.md).
+; queries/highlights.scm.
 ; Do not edit by hand: re-vendor when the grammar version changes and re-run
-; the capture audit (ADR-0004 §2, §8).
+; the capture audit.
 
 ; Local deviation from upstream order: tree-sitter-highlight keeps the last
 ; capture that matches a node, and a JSON key *is* a `string` node. Upstream

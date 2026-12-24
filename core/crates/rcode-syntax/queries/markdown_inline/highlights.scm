@@ -1,10 +1,8 @@
 ; Vendored from tree-sitter-grammars/tree-sitter-markdown,
 ; package tree-sitter-md 0.5.4,
-; tree-sitter-markdown-inline/queries/highlights.scm
-; (MIT crate; query text originally from nvim-treesitter, Apache-2.0;
-; see THIRD_PARTY_NOTICES.md).
+; tree-sitter-markdown-inline/queries/highlights.scm.
 ; Do not edit by hand: re-vendor when the grammar version changes and re-run
-; the capture audit (ADR-0004 §2, §8).
+; the capture audit.
 
 ; From nvim-treesitter/nvim-treesitter
 [

@@ -52,13 +52,12 @@ android {
 
     testOptions {
         unitTests {
-            // T-0085 Q-T85-6: the editor controllers are plain JVM-testable classes, but
+            // The editor controllers are plain JVM-testable classes, but
             // their state holders construct android.graphics objects (Paint/Path/RectF/
             // TypedValue) eagerly. Returning defaults lets the fake-host tests build them
             // without Robolectric (a new dependency that also needs network). The tests
             // assert controller arithmetic and session arguments, never measured widths.
-            // The allowed/forbidden assertions are written down in conventions.md §4
-            // (T-0087 Q-T87-3).
+            // The allowed/forbidden assertions are written down.
             isReturnDefaultValues = true
         }
     }
@@ -90,7 +89,7 @@ kotlin {
     }
 }
 
-// T-0003: build the Rust core (cargo-ndk → jniLibs, UniFFI → Kotlin) before compiling Kotlin.
+// Build the Rust core (cargo-ndk → jniLibs, UniFFI → Kotlin) before compiling Kotlin.
 val buildCore by tasks.registering(Exec::class) {
     group = "rcode"
     description = "Builds core/ for arm64-v8a and regenerates UniFFI Kotlin bindings."
@@ -124,9 +123,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    // T-0048: persisted settings (Q23 approved datastore-preferences).
+    // Persisted settings (Q23 approved datastore-preferences).
     implementation(libs.androidx.datastore.preferences)
-    // T-0049: settings page navigation (Q-T49-1 approved navigation-compose).
+    // Settings page navigation (Q-T49-1 approved navigation-compose).
     implementation(libs.androidx.navigation.compose)
     // Android build of JNA (aar), required by UniFFI Kotlin bindings.
     implementation("${libs.jna.get().module}:${libs.versions.jna.get()}@aar")

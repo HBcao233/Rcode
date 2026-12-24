@@ -15,18 +15,16 @@ description: Build Android UI in Kotlin with Jetpack Compose for Rcode, includin
 - Rust 调用通过 `bridge/` 的封装，并在 `Dispatchers.Default` 或 `IO` 上执行。
 
 ## 步骤
-1. 阅读 `.agents/architecture.md` 第 3.3、3.4 节。
-2. 为新界面定义 `UiState` 数据类（不可变）和 `UiEvent` 密封类。
-3. 先写 ViewModel 单元测试（用假的 bridge 实现），再写 Composable。
-4. Composable 使用 `@Preview`，且预览不依赖真实 Rust 库。
-5. 字符串全部放入 `res/values/strings.xml`（英文）和 `values-zh-rCN/strings.xml`。
-6. 颜色、字体、间距只从 `ui/theme/` 读取，不在页面中硬编码。
-7. 运行：
+1. 为新界面定义 `UiState` 数据类（不可变）和 `UiEvent` 密封类。
+2. 先写 ViewModel 单元测试（用假的 bridge 实现），再写 Composable。
+3. Composable 使用 `@Preview`，且预览不依赖真实 Rust 库。
+4. 字符串全部放入 `res/values/strings.xml`（英文）和 `values-zh-rCN/strings.xml`。
+5. 颜色、字体、间距只从 `ui/theme/` 读取，不在页面中硬编码。
+6. 运行：
    ```bash
    ./gradlew :app:ktlintCheck :app:testDebugUnitTest
    ./gradlew :app:assembleDebug
    ```
-8. 涉及视觉变化时，附上截图到任务单。
 
 ## 编辑器视图（editor/）
 - 使用 `AndroidView` 或自定义 `View` 承载 Canvas 绘制，不使用 `BasicTextField` 作为主编辑器。

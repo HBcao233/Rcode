@@ -1,7 +1,7 @@
 ; Vendored from tree-sitter/tree-sitter-rust 0.24.2,
-; queries/highlights.scm (MIT licensed, see THIRD_PARTY_NOTICES.md).
+; queries/highlights.scm.
 ; Do not edit by hand: re-vendor when the grammar version changes and re-run
-; the capture audit (ADR-0004 §2, §8).
+; the capture audit.
 ;
 ; Local deviations from upstream (both documented in README.md):
 ; 1. `(identifier) @variable` is added at the top: upstream leaves ordinary

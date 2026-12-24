@@ -31,18 +31,18 @@ criterion = { version = "0.7", default-features = false }
 # Text storage: only `\n` is a line break (default `unicode_lines` / `cr_lines` off).
 ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
 proptest = "1"
-# Soft wrap display columns and grapheme clusters (ADR-0003 §1, approved 2026-12-01).
+# Soft wrap display columns and grapheme clusters.
 unicode-width = "0.2"
 unicode-segmentation = "1.12"
 unicode-general-category = "1"
-# Syntax highlighting (ADR-0004, approved 2026-12-02; revised by T-0019).
+# Syntax highlighting.
 # `tree-sitter-highlight` is a dev-dependency only (test oracle); the runtime
 # path walks the query itself. Grammars are pinned in Cargo.lock.
 tree-sitter = "0.27.2"
 tree-sitter-highlight = "0.27.2"
 tree-sitter-json = "0.24.8"
 tree-sitter-md = { version = "0.5.4", features = ["parser"] }
-# T-0018 languages. Python/Rust are the official grammar crates; Kotlin has no
+# languages. Python/Rust are the official grammar crates; Kotlin has no
 # official grammar, so the maintained `-ng` fork (fwcd -> tree-sitter-grammars)
 # is used. All three depend on `tree-sitter-language 0.1`, i.e. they share the
 # 0.27 `tree-sitter::Language` type instead of pulling a second tree-sitter.

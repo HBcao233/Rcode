@@ -1,6 +1,6 @@
 # 规范
 
-以下规范对 agent 和人类开发者同样适用。与工具自动检查冲突时，以工具配置为准，并在 ADR 中说明。
+以下规范对 agent 和人类开发者同样适用。与工具自动检查冲突时，以工具配置为准。
 
 ## 1. 通用
 
@@ -12,10 +12,10 @@
 ## 2. Kotlin / Android
 
 - 代码风格：官方 Kotlin 风格，由 `ktlint`（或 `detekt`）检查。
-- UI：仅使用 Jetpack Compose，禁止新增 XML 布局（除非 Android 平台要求）。编辑器视图除外，见 ADR-0002。
+- UI：仅使用 Jetpack Compose，禁止新增 XML 布局（除非 Android 平台要求）。
 - 状态：`ViewModel` + `StateFlow`；Composable 参数使用不可变类型。
 - 协程：使用结构化并发，禁止 `GlobalScope`。
-- 依赖注入：初期手动构造；超过 10 个组件后再评估 Hilt/Koin（需 ADR）。
+- 依赖注入：初期手动构造；超过 10 个组件后再评估 Hilt/Koin。
 - 包名：`com.hbcao.rcode`。
 - 禁止在 Composable 内直接调用 Rust 的重计算函数，必须通过 ViewModel 或 `Dispatchers.Default`。
 - 资源命名：`snake_case`；Composable 函数使用 `PascalCase`。
@@ -47,7 +47,7 @@
 - 门禁范围：`rcode-buffer`（buffer / undo / visual）、`rcode-fs`（codec）、`rcode-syntax`（语法高亮）各自 ≥ 80%；`rcode-ffi` 只打印数值、不设阈值（A11 未列，且其逻辑主要由 Kotlin 仪器测试覆盖）。
 - 排除规则：`tests/`、`benches/`、`examples/`、`src/**/tests.rs`、`src/test_text.rs` 不计入分母（见脚本内的 `--ignore-filename-regex`）。
 - 本地准备：`cargo install cargo-llvm-cov --locked`；工具链需带 `llvm-tools-preview`（rustup），或在 PATH 提供与 rustc 匹配的 `llvm-cov` / `llvm-profdata`。
-- 阈值可用 `MIN_LINES`（默认 80）覆盖，`--report-only` 仅供排查；CI 的 `coverage` job 使用默认硬门禁，改成“只报告不拦截”属于降低检查级别，需先写 ADR。
+- 阈值可用 `MIN_LINES`（默认 80）覆盖，`--report-only` 仅供排查；CI 的 `coverage` job 使用默认硬门禁，改成“只报告不拦截”属于降低检查级别。
 - 报告写入 `core/target/coverage/{coverage.json,lcov.info,summary.txt}`，不入库。
 - Android/Termux 主机无法测量（rust 包写出的 raw profile 与打包的 LLVM 工具版本不匹配），请在 CI 或桌面主机上运行。
 
@@ -87,7 +87,7 @@ Bug 修复必须先写能复现的测试。
 
 新增任何依赖前，必须在 PR 描述中回答：
 
-1. 许可证是否与项目兼容（MIT/Apache-2.0/BSD 优先；LGPL 需 ADR 确认，GPL 默认禁止）
+1. 许可证是否与项目兼容（MIT/Apache-2.0/BSD 优先；LGPL,GPL 默认禁止）
 2. 最近 12 个月是否有维护 (12 个月内有维护 beta 也算)
 3. 包体积和 NDK 体积影响
 4. 是否有替代方案，为什么选它
@@ -102,7 +102,6 @@ Bug 修复必须先写能复现的测试。
 - [ ] `cargo fmt`、`cargo clippy`、`ktlint`（或 `detekt`）、`./gradlew test` 通过
 - [ ] 若涉及 UI，已在模拟器或真机上手动验证，并在 PR 中附截图或录屏说明
 - [ ] 若涉及性能，已运行基准并记录结果
-- [ ] 若做了架构决策，已新增 ADR
 - [ ] 若改变用户可见行为，已更新 `CHANGELOG.md`
 - [ ] 任务单状态已更新（见 `tasks/`）
 

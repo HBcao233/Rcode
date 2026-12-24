@@ -6,7 +6,7 @@
 
 | 角色 | 职责 | 典型执行者 |
 |---|---|---|
-| 人类负责人 | 决定目标、里程碑、审批 ADR、合并主分支 | 项目所有者 |
+| 人类负责人 | 决定目标、里程碑、合并主分支 | 项目所有者 |
 | 规划 agent | 拆解需求为任务单，更新 `roadmap.md` 与 `backlog.md` | 大模型 agent，只写文档不写代码 |
 | 实现 agent | 按任务单修改代码和测试 | 大模型 agent |
 | 审查 agent | 对照规范和 DoD 审查 diff，给出阻塞/建议意见 | 独立会话，不参与实现 |
@@ -16,9 +16,9 @@
 ## 2. 任务生命周期
 
 ```
-Backlog ──► Ready ──► In Progress ──► Review ──► Done
+Backlog ──► Ready ──► In Progress ──► Review ──► Reviewed
    │          │            │             │
-   └─ 待确认   └─ 需求完整   └─ 有失败测试   └─ 审查未通过 → 回到 In Progress
+   └─ 待确认   └─ 需求完整    └─ 有失败测试   └─ 审查未通过 → 回到 In Progress
 ```
 
 - **Backlog**：想法或未明确的需求。
@@ -52,7 +52,6 @@ Backlog ──► Ready ──► In Progress ──► Review ──► Done
 ### 需要人类审批的
 - 新增依赖（需通过 `conventions.md` 第 6 节检查，并在 PR 中标注）
 - 修改 `.agents/` 中的目标、非目标、里程碑范围
-- 创建或修改 ADR 的 Accepted 状态
 - 修改签名配置、包名、应用权限（`AndroidManifest.xml` 中的 `uses-permission`）
 - 合并到 `main`、发布、推送到应用商店
 - 删除超过 1 个文件或删除测试
@@ -67,7 +66,6 @@ Backlog ──► Ready ──► In Progress ──► Review ──► Done
 ## 5. 失败处理
 
 - 同一错误连续修复 3 次仍失败：停止，写入任务单的“阻塞”区，附错误日志与已尝试的方案，请求人类介入。
-- 发现需求与文档矛盾：以 `goals.md` 为准；矛盾本身记录到 `backlog.md`。
 - 发现已有代码违反规范：不在当前任务中顺带修复，新建 `chore` 任务。
 
 ## 6. 交接

@@ -21,9 +21,10 @@ All notable changes are documented here. Format follows Keep a Changelog.
   backup and aborts before truncating on a mismatch. Drafts move to format v3 with the
   external baseline while old v2 drafts still load as having no baseline. If the provider
   cannot be queried or reloaded, local text, dirty state, baseline, draft and editing
-  stay untouched and a readable one-shot notice is shown. Saving stops with a notice
-  when the provider cannot confirm the file state. File trees are not refreshed
-  automatically when returning to the foreground.
+  stay untouched and a readable one-shot notice is shown. If the file itself was
+  deleted externally, the tab is marked dirty with a **The file was deleted** notice and
+  Save falls back to the create-document picker (Save as) instead of refusing to save.
+  File trees are not refreshed automatically when returning to the foreground.
 
 ### Added: workspace file operations
 - Long-press a file, folder or the folder root in the workspace tree to open its context
@@ -94,7 +95,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ### Added: light and dark themes (follow the system)
 - **Settings → Theme** offers *Follow system*, *Light* and *Dark*. The choice is stored
-  with the other settings, so it survives a restart (M2-A2); *Follow system* switches as
+  with the other settings, so it survives a restart; *Follow system* switches as
   soon as Android switches, without restarting the app.
 - The editor, syntax highlighting, line numbers, selection, caret and handles, scrollbar,
   IME composing underline and the bottom bar all use a hand-written palette per theme.
@@ -143,10 +144,10 @@ All notable changes are documented here. Format follows Keep a Changelog.
   tab width / wrap width only records the values instead of loading a viewport from the
   session that is being replaced.
 
-### T-0049 (settings page and layered settings)
+### settings page and layered settings
 - `More options → Settings` now opens a real settings page: a landing page with the
   planned categories and an **editor settings** page for font size, line numbers, soft
-  wrap, tab width and space tabs. The font row is read-only (`monospace` only in M2),
+  wrap, tab width and space tabs. The font row is read-only,
   and controls that belong to later tasks (theme, line height, format on save,
   relative line numbers, whitespace marks, indent guides, rainbow brackets, backup,
   `settings.toml`, reset defaults) are visible but disabled instead of doing nothing.
@@ -158,7 +159,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   are never written to DataStore, a draft or the session snapshot. Effective values
   are merged as `defaults → global → tab override`; a tab without an override follows
   global changes immediately, and closing a tab drops its overrides. Switching,
-  restoring and closing tabs as a feature remains T-0066.
+  restoring and closing tabs as a feature remains.
 - The settings page is an overlay above the editor (navigation-compose handles its two
   pages), so the editor keeps its content, caret and viewport while the page is open.
   The covered editor also stops taking input, so a hardware keyboard or an IME cannot
@@ -168,7 +169,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   faster than the stored value comes back; a rejected write falls back to the stored
   value instead of staying on an optimistic one.
 
-### T-0064 (configurable tab width and soft/hard tabs)
+### configurable tab width and soft/hard tabs
 - Tab display width is now configurable from 1 to 8 columns (default 4). Only existing
   `\t` characters change width; spaces always count one column, and no text is rewritten,
   converted or re-indented. The Rust wrap index and the Kotlin layout, caret, selection,
@@ -178,7 +179,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   the bottom-bar highlight now share one policy. `Shift+Tab` still goes to the platform,
   and a selection is replaced as one undoable step.
 - The app reads the global `tab_width` / `soft_tabs` values without ever writing them
-  back (the settings page and session overrides remain T-0049). Switching settings never
+  back. Switching settings never
   changes the document bytes, version, caret, selection, undo history or dirty flag, and
   inserted spaces are not merged or reinterpreted when the width changes later.
 - Activating, opening or creating a tab installs the current tab width in that tab's Rust
@@ -186,7 +187,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   rebuild completes, so a tab switch cannot show geometry that disagrees with the index.
   With soft wrap off the install is O(1).
 
-### T-0062 (More options menu)
+### More options menu
 - The "More options" menu is now fully translated (English and Simplified Chinese)
   instead of hard-coded Chinese text, and every item has a test tag so UI tests do
   not depend on the device language.
@@ -200,7 +201,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - "Exit" leaves the app the same way the double-Back shortcut does, after the tab set
   and the current draft are flushed.
 
-### T-0039 (multi-draft recovery and session restore)
+### multi-draft recovery and session restore
 - The app now reopens the tabs you left open, in the same order and with the same
   active tab, after Android kills the process. The active tab's content and caret are
   restored immediately; other tabs load when you first switch to them, so a large
@@ -216,7 +217,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Fixed a startup crash where the restored tab replaced the session while the editor
   was already bound to the old one, so the next layout called a closed session.
 
-### T-0038 (tab strip UI)
+### tab strip UI
 - The editor now shows a tab strip under the app bar: every open document is a tab
   with its name, a dirty dot while it has unsaved edits and an always-visible close
   button. Tabs scroll sideways when they do not fit (names are elided, never hidden
@@ -233,11 +234,11 @@ All notable changes are documented here. Format follows Keep a Changelog.
   "Continue" and "Manage tabs"; the sheet lists every tab with its size and lets you
   switch to or close it. The hint resets below 180 MiB and never blocks editing.
 
-### T-0037 (multi-document session layer)
+### multi-document session layer
 - Opening a file while another document is active no longer replaces the current
   text: the new file gets its own tab (the original blank tab is still reused) and
   the previous document stays open behind it. The tab strip and the close-tab
-  dialog arrive in T-0038, so until then the background tab is not reachable from
+  dialog arrive, so until then the background tab is not reachable from
   the UI and **no edits are discarded** by opening another file.
 - Each tab keeps its own Rust session, undo history, caret, selection and draft;
   switching tabs is a view rebind, not a re-read/re-decode of the text. Only the
@@ -248,8 +249,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   are composing IME text or saving are never trimmed. The per-document 64 MiB limit
   still applies.
 - The total decoded size of all tabs is monitored with a 200 MiB soft hint that
-  resets below 180 MiB; it never blocks opening a file. The user-facing prompt is
-  part of T-0038.
+  resets below 180 MiB; it never blocks opening a file.
 - `EditorSession` gains additive `history_bytes`, `trim_history_to`,
   `cancel_highlight` and `release_highlight` bindings, and the syntax engine is now
   built once per process and shared by every tab.
@@ -264,13 +264,13 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - `tracing` integration (logcat tag `rcode-core` on Android).
 - GitHub Actions workflow: Rust fmt/clippy/test, ktlint, unit tests, assembleDebug.
 
-### T-0022 (draft autosave)
+### draft autosave
 - Unsaved text is now copied to an app-private draft so a crash, a background kill or
-  a system process kill no longer loses it (G4). Drafts live in `filesDir/drafts/`,
+  a system process kill no longer loses it. Drafts live in `filesDir/drafts/`,
   one per document, named by the SHA-256 of the document key so URIs and non-ASCII
   names never reach the filesystem. The payload is exactly the bytes
   `EditorSession.encode(format)` would save, so BOM and CRLF are preserved when
-  T-0023 restores it; the header also stores the path, display name, document
+  restores it; the header also stores the path, display name, document
   version and write time.
 - A draft is written 1.5 s after the last edit, at least every 15 s while typing
   continues, and immediately when the app goes to the background (`onStop`).
@@ -279,7 +279,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   previous draft untouched, and retries once.
 - Writes go to a temporary file in the same directory, are flushed and synced, then
   renamed over the previous draft. A failed or killed write therefore keeps the
-  previous draft readable (A9). Drafts untouched for seven days and leftover
+  previous draft readable. Drafts untouched for seven days and leftover
   temporary files older than one hour are deleted asynchronously at startup.
 - Saving deletes the draft of the saved document (including the `untitled` draft on
   a save-as); confirming "discard and open" deletes the old document's draft only
@@ -288,13 +288,13 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Pressing Back once now shows "Press back again to exit" for two seconds; a second
   Back within that window exits.
 
-### T-0023 (draft recovery)
-- Startup now restores the draft written by T-0022: the newest draft (by write time)
+### draft recovery
+- Startup now restores the draft written: the newest draft (by write time)
   is read, decoded in Rust and shown as the current document in a dirty state, so a
-  process kill no longer loses text even after a cold start (G4, A8). No recovery
+  process kill no longer loses text even after a cold start. No recovery
   dialog: the editor simply opens with the recovered text, the title shows the dirty
   marker and a one-shot "Restored the unsaved draft" snackbar explains why. Older
-  drafts stay on disk for M2's multi-document recovery.
+  drafts stay on disk for multi-document recovery.
 - A restored file draft is adopted through SAF without reading the file again, so a
   file changed while the app was dead is never mistaken for the user's text. When the
   URI grant is gone the text comes back read-only and saving asks for a new location;
@@ -339,7 +339,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   fling hides it, and it reopens once the content stops moving (finger lifted with no
   fling, or the fling settled) instead of being repositioned on every frame.
 
-### T-0021 (editor view settings)
+### editor view settings
 - The top-bar `Edit` button now opens a menu with two session-only view settings:
   line numbers, and a font-size stepper (`A−`, the current size in its own size,
   `A+`; 8–32 sp in 1 sp steps, default 14, the matching button disabled at the
@@ -357,15 +357,15 @@ All notable changes are documented here. Format follows Keep a Changelog.
   and only changes width when the line count gains a digit (9→10, 99→100). Turning it
   off restores the previous layout and scroll range.
 
-### T-0034 (soft wrap)
-- The `Edit` menu has a **Soft wrap** checkbox, off by default (Q7). Turning it on
+### soft wrap
+- The `Edit` menu has a **Soft wrap** checkbox, off by default. Turning it on
   wraps long lines to the text area, so there is no horizontal scrolling: `scrollX`
-  is pinned to 0 and the horizontal scrollbar is hidden (Q-T34-4). Turning it off
+  is pinned to 0 and the horizontal scrollbar is hidden. Turning it off
   restores the previous unwrapped layout and scroll range exactly.
 - Wrapping follows display columns, not characters: a tab is four columns, East Asian
   wide characters take two, combining marks and format characters take none, and a
   break retracts to the nearest whitespace or punctuation within eight code points
-  before falling back to a hard break (ADR-0003 §2). Grapheme clusters are never
+  before falling back to a hard break. Grapheme clusters are never
   split.
 - Rust keeps a document-wide visual row index (`rcode-buffer::VisualIndex`), updated
   incrementally after every edit, undo and redo. Total height, the scrollbar, "scroll
@@ -374,14 +374,14 @@ All notable changes are documented here. Format follows Keep a Changelog.
   the line from its start.
 - Hit testing, the caret, the IME composing underline, the selection highlight, the
   handles, drag auto-scroll and the scrollbar all work in visual rows. Up/down arrows
-  and the bottom-bar arrows move one visual row and keep the caret x (Q-T34-3);
+  and the bottom-bar arrows move one visual row and keep the caret x;
   `HOME`/`END` stay per logical line. Line numbers are drawn only on the first row of
-  a logical line; continuation rows are blank (Q-T34-5).
+  a logical line; continuation rows are blank.
 - A width, font size or gutter change recomputes the columns per row and rebuilds the
-  index off the UI thread, keeping the checkbox disabled until it is installed
-  (Q-T34-6); typing is never blocked and the old index stays valid in the meantime.
+  index off the UI thread, keeping the checkbox disabled until it is installed;
+  typing is never blocked and the old index stays valid in the meantime.
 
-### T-0030 (mouse input)
+### mouse input
 - A USB / Bluetooth / DeX / Chromebook mouse now works in the editor. The left button
   places the caret and drags a selection anchored at the pressed character; holding a
   physical `Shift` extends from the current selection end instead, and a drag past the
@@ -399,7 +399,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Touch input is unchanged: mouse events are dispatched before the touch gesture
   chain, so a right click and a wheel turn cannot be mistaken for a tap or a drag.
 
-### T-0033 (hardware keys and bottom-bar arrows)
+### hardware keys and bottom-bar arrows
 - A physical `TAB`, arrow or bracket key (`[` `]` `{` `}`) now lights the matching
   bottom-bar button while the key is held and for 150 ms after it is released, so
   the bar shows which button the keyboard is standing in for. Keys without a button
@@ -407,16 +407,16 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Holding one of the four bottom-bar arrows moves the caret continuously: after
   400 ms it repeats every 60 ms until the finger is lifted or slides off the button.
   A tap still moves exactly one step, and the release after a repeat does not add
-  one more (Q-T33-5).
+  one more.
 
-### T-0032 (bottom bar press feedback)
+### bottom bar press feedback
 - Every bottom-bar button now keeps its blue press tint visible for 150 ms after the
-  last release (Q-T32-4): a quick tap no longer flashes by unseen, a long press ends
+  last release: a quick tap no longer flashes by unseen, a long press ends
   with the same flash, and a rapid second tap restarts the window. The click still
   runs at release with no added delay. Ctrl / Shift keep their separate on/off
   highlight.
 
-### T-0029 (hardware keyboard)
+### hardware keyboard
 - A physical (Bluetooth/USB/DeX) keyboard can now type: letters, digits, symbols,
   space and `TAB` (four spaces) insert through the same IME handler as the soft
   keyboard, so composing ranges and undo grouping stay identical. Auto-repeat works
@@ -424,7 +424,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Shortcuts: `Ctrl+S` save, `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo,
   `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `Ctrl+A`, `HOME` / `END` (line start / line end),
   `Shift+HOME` / `Shift+END`, `Shift+arrows` select, and `Ctrl+HOME` / `Ctrl+END`
-  for the document edges. `Shift+arrows` selection was left over from T-0031.
+  for the document edges. `Shift+arrows` selection was left over.
 - Physical Ctrl/Shift light up the bottom-bar CTRL / SHFT buttons while held without
   changing the touch toggles; releasing a key restores the touch state.
 - Unrelated keys (volume, Back, Alt/Meta combinations) are no longer consumed.
@@ -436,7 +436,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   `END`, `Ctrl+END` and `Ctrl+A` no longer need the line/document text in Kotlin, so
   a 10 MB single-line file is not copied across the bridge on every key press.
 
-### T-0028 (bottom action bar)
+### bottom action bar
 - Bottom bar buttons now act: Tab inserts four spaces, the arrows move the caret
   (collapsing a selection first), and `{ } [ ]` insert that character at the caret or
   replace the selection, each as one undoable edit. Undo / Redo run one history step
@@ -451,21 +451,21 @@ All notable changes are documented here. Format follows Keep a Changelog.
   the document has unsaved changes (drawn outside the icon, so it does not cover it),
   and the title shows the same dot before the file name instead of the former `* `
   prefix. Save is disabled while a save runs and for read-only documents;
-  Search and More do nothing yet (their panels arrive in M2).
+  Search and More do nothing yet.
 - Every bottom-bar button turns the same blue while pressed and the default press
   ripple is gone; a press is now expressed only by the tint.
 - All bottom-bar labels and content descriptions moved to `strings.xml` (English and
   Simplified Chinese) and the buttons carry stable test tags.
 
-### M1.0 (minimal editor)
-- App starts directly in an `untitled.txt` editing session; the M0 version screen is replaced by a toolbar that keeps showing the core version.
+### minimal editor
+- App starts directly in an `untitled.txt` editing session; the version screen is replaced by a toolbar that keeps showing the core version.
 - Rust `EditorSession` (temporary `String` buffer): insert, delete, replace range, move caret, viewport queries, UTF-16 context for the IME. Offsets are UTF-8 bytes.
 - Custom `EditorView` draws only the visible lines on a Canvas, with caret and composing-text underline; line layout is cached per document version.
 - `InputConnection` support for English/CJK IME input: `commitText`, `setComposingText`, `finishComposingText`, `deleteSurroundingText` (UTF-16 and code point variants), Enter/Delete/arrow key events.
 - Composing span state machine (`EditorInputHandler`) with JVM unit tests; session survives activity rotation via the ViewModel.
-- Instrumented tests for the cold-start screen (A0) and FFI editing session.
+- Instrumented tests for the cold-start screen and FFI editing session.
 
-### T-0007 (rope text buffer)
+### rope text buffer
 - Added `rcode-buffer`, a rope-backed text buffer (`ropey`). Byte/char/line/UTF-16
   offset conversions and line lookups are `O(log n)` instead of full-document scans.
   Public API is documented with units; 1000-case property tests compare it against a
@@ -476,7 +476,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   `delete_range`) no longer increment the document version.
 - Added Criterion benchmarks for the buffer on a synthetic 10 MB document.
 
-### T-0009 (text codec)
+### text codec
 - Added `rcode-fs` with the `codec` module: `decode` turns a file's bytes into the
   buffer text plus a `DocumentFormat` (whether the file had a UTF-8 BOM and which
   line ending it uses), and `encode`/`encode_into` write it back. `decode` strips
@@ -484,61 +484,61 @@ All notable changes are documented here. Format follows Keep a Changelog.
   containing a `NUL` byte as `UnsupportedEncoding` while reporting other invalid
   UTF-8 as `NotUtf8 { offset }` (offset counted in the original bytes, BOM included).
 - Changed: files whose line breaks are all `\n` or all `\r\n` round-trip byte for
-  byte, BOM included (A6). A file with **mixed** line endings is no longer preserved
+  byte, BOM included. A file with **mixed** line endings is no longer preserved
   per line: `decode` records the dominant form (most frequent; ties go to the first
   break; LF when there is none) and saving writes that form for every line, so such
-  a file's bytes change on save (Q-T9-2). New lines in an edited file use the same
-  form. `DocumentFormat::new_file()` is UTF-8 without BOM and with LF (Q-T9-5).
+  a file's bytes change on save. New lines in an edited file use the same
+  form. `DocumentFormat::new_file()` is UTF-8 without BOM and with LF.
 - Fixed: two stale assertions in `rcode-ffi`'s `EditorSession` tests referred to
   error variants that the previous commit removed/renamed (`InvalidOffset`,
   `InvalidRange` for an out-of-bounds range), which had left `cargo test` red.
 
-### T-0010 (atomic save)
+### atomic save
 - Added `EditorSession::encode(format)` and the FFI records `DocumentFormat`
   (`bom`, `line_ending`), `LineEnding` and `EncodedDocument { version, bytes }`.
   Encoding runs in Rust through `rcode-fs::codec::encode_into`; the text snapshot
   and the version are taken under one lock, and the method does not change text,
   caret or version. Twelve codec fixtures round-trip through
-  `decode -> insert_text -> encode` byte for byte (A6, Rust side).
+  `decode -> insert_text -> encode` byte for byte (Rust side).
 - Added `platform/document`: `SavableDocument`, `ContentResolverDocument`,
   `AtomicDocumentSaver` and `SaveResult`/`SaveStage`. Saving writes the new bytes
   to `cacheDir/save/new-*.tmp`, copies the original to `old-*.tmp`, overwrites the
   document with `"wt"`, reads it back and compares it byte for byte; any catchable
   failure restores the backup. Transactions are serialized per saver (`Mutex`) and
   run under `NonCancellable`, so cancelling the coroutine cannot stop a rollback.
-- Guarantee boundary (Q-T10-1, Q-T10-2): **failure atomicity only**. After a
-  catchable I/O or verification failure the document still has its pre-save bytes
-  (A7); a failed restore reports `originalPreserved = false` and keeps the backup.
+- Guarantee boundary: **failure atomicity only**. After a
+  catchable I/O or verification failure the document still has its pre-save bytes;
+  a failed restore reports `originalPreserved = false` and keeps the backup.
   If the process is killed between truncating the document and finishing the
   rollback, the file can be incomplete. No save reports success in that case, and
-  the draft mechanism (T-0022/T-0023, G4) remains the recovery path. Disk-level
-  crash recovery is left to an M2 evaluation.
+  the draft mechanism remains the recovery path. Disk-level
+  crash recovery is left to an evaluation.
 - Added JVM tests for the success path, four injected failure points, a failed
   restore, empty bytes, concurrent saves and cancellation, plus instrumented tests
-  for FFI encoding and A7 through `ContentResolverDocument`.
+  for FFI encoding and through `ContentResolverDocument`.
 - Fixed: an unused `kotlin.math.roundToInt` import in `EditorView` that had left
   `ktlintCheck` red (pre-existing on `main`, not introduced by this task).
 
 ### Added
 - Added bottom action bar ui.
 
-### T-0008 (undo/redo grouping)
+### undo/redo grouping
 - Added `rcode-buffer::history`: `History` and `UndoGroup`. Undo/redo replays one
   group as a single rope replacement; a failed replay leaves the text and both
   stacks unchanged. Consecutive inserts/deletes merge within a 500 ms window when
   the caret did not jump and no newline is involved; a merged group is capped at
   64 KiB, while one paste may exceed it. Replacing a range is always its own step.
   The total text bytes of undo + redo are capped at 64 MiB by truncating the oldest
-  groups, always keeping the newest one (Q9, Q15).
+  groups, always keeping the newest one.
 - Added IME composition boundaries: `begin_composition` / `end_composition` group
   an entire pinyin sequence (including the final CJK commit) into one undo step;
   a cancelled composition leaves no step.
 - Added `EditorSession` exports `undo`, `redo`, `can_undo`, `can_redo`,
   `clear_history`, `begin_composition` and `end_composition`. Undo restores the
-  caret recorded before the group (Q-T8-3); redo puts it just past the redone text.
+  caret recorded before the group; redo puts it just past the redone text.
   `undo`/`redo` return `None` when there is nothing to do and do not change the
   version.
-- Added A5 property tests (`prop_undo`, 1000 cases), a history grouping property
+- Added property tests (`prop_undo`, 1000 cases), a history grouping property
   test (`prop_history`) and Criterion benchmarks for recording, single-character
   undo/redo and undoing a 64 KiB group on a 10 MB document.
 - Changed `EditorInputHandler` to open a composition on `setComposingText` and to
@@ -547,10 +547,9 @@ All notable changes are documented here. Format follows Keep a Changelog.
   end an active composition. `FakeEditorSession` mirrors the new API for JVM tests.
 - Added Kotlin/FFI instrumented tests for undo/redo, composition grouping and
   `clearHistory`; JVM tests cover the pinyin sequence, cancelled composition and
-  normal undo/redo. UI wiring of the Undo/Redo buttons remains out of scope
-  (Q-T8-4, T-0028).
+  normal undo/redo. UI wiring of the Undo/Redo buttons remains out of scope.
 
-### T-0011 (edit-session FFI: open, format, batch viewport)
+### edit-session FFI: open, format, batch viewport
 - Added `EditorSession::open(bytes)` (Rust) and the FFI record `OpenedDocument
   { version, line_count, format, cursor }`: the session decodes the file in Rust
   through `rcode-fs::codec::decode`, replaces the whole text, clears undo/redo,
@@ -565,7 +564,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Added `TextBuffer::reset(&str)` (buffer): whole-document replacement with a
   single version bump, no `Edit` and no history bookkeeping.
 - Added Criterion benchmark `rcode-ffi/open` for `open` on 10 MB mixed-script and
-  10 MB ASCII documents, plus `viewport(0, 100)` after opening (V10).
+  10 MB ASCII documents, plus `viewport(0, 100)` after opening.
 - Formalized `viewport(first_line, max_lines)` as the only bulk line API: one
   call per screen, `first_line` clamped, `max_lines` clamped to `1..=10000`,
   `start_byte` in UTF-8 bytes, line text without its terminator, and `version` /
@@ -576,32 +575,32 @@ All notable changes are documented here. Format follows Keep a Changelog.
   open → insert → undo → viewport flow, history reset, rejected encodings keeping
   the document intact, and repeated opening.
 
-### T-0012 (SAF open: URI → Rust decode → editor state)
+### SAF open: URI → Rust decode → editor state
 - Added `platform/document/DocumentIo`: `DocumentKey` (SAF URI as a string, so
   `state` and JVM tests never depend on `android.net.Uri`), `ReadDocument`,
   `DocumentReadException` (`NotFound`, `PermissionDenied`, `TooLarge`, `Io`) and the
   production `ContentResolverDocumentIo`. It reads the whole document into one
-  `ByteArray` with a hard 64 MiB cap (Q-T12-3, stops reading instead of loading),
+  `ByteArray` with a hard 64 MiB cap (stops reading instead of loading),
   takes the picker's persisted read/write grant (read-only providers and `file://`
   URIs still open with `canWrite = false`), resolves the display name from
   `OpenableColumns.DISPLAY_NAME` with a `lastPathSegment` fallback, and hands the
-  same URI to T-0013 as a `ContentResolverDocument`.
+  same URI as a `ContentResolverDocument`.
 - Added the open flow to `MainViewModel`: `openDocument` reads on the I/O
   dispatcher and calls `EditorSession.open` on the work dispatcher, asks before
-  opening files above 10 MiB (Q6), asks before discarding unsaved edits
-  (`session.version() != lastLoadedVersion`, Q-T12-4), maps every failure to an
+  opening files above 10 MiB, asks before discarding unsaved edits
+  (`session.version() != lastLoadedVersion`), maps every failure to an
   `OpenFailure` without touching the current document, serializes overlapping
-  requests, releases the replaced document's grant (Q-T12-5) and logs
+  requests, releases the replaced document's grant and logs
   `read`/`decode` timings plus stack traces for unexpected errors. `currentDocument`
-  exposes the `SavableDocument` T-0013 will save into.
+  exposes the `SavableDocument` will save into.
 - Added the SAF entry point and document UI: `ACTION_OPEN_DOCUMENT` with read+write
-  grant flags (Q-T12-2, no MIME filter per Q-T12-1), the file name as the title with
+  grant flags (no MIME filter per), the file name as the title with
   a `*` while dirty and a read-only marker, an "opening…" indicator, a large-file
   dialog, a discard-changes dialog and a snackbar for failures. New strings are in
   `values/strings.xml` and `values-zh-rCN/strings.xml`.
 - Added `EditorView.onDocumentOpened()` / `showDocument(documentId)`: resets the
   viewport to the first line and calls `InputMethodManager.restartInput` because the
-  composing range and surrounding text are stale after `open` (Q-T12-6). The view
+  composing range and surrounding text are stale after `open`. The view
   now reports version changes back to the view model, which is how `*` appears.
 - Added JVM tests for every open-flow branch (success, read-only, large-file
   confirm/cancel, each read and decode failure, unexpected failure logging, dirty
@@ -617,7 +616,7 @@ All notable changes are documented here. Format follows Keep a Changelog.
   document shows `<read-only marker> · <path>` and the marker keeps its own text
   node, so the ellipsis can never swallow it.
 
-### T-0013 (save flow in the UI: encode → atomic write → feedback)
+### save flow in the UI: encode → atomic write → feedback
 - Added `platform/document/DocumentSaver` (the save transaction the UI drives;
   `AtomicDocumentSaver` now implements it) and `DocumentIo.adopt(WritableDocument)`
   for `ACTION_CREATE_DOCUMENT` results: the persisted grant is taken without reading
@@ -628,16 +627,16 @@ All notable changes are documented here. Format follows Keep a Changelog.
   sets `lastSavedVersion = encoded.version` and recomputes `dirty`. `dirty` now
   compares against the last **saved** version (renamed from `lastLoadedVersion`), so
   edits made while a save is running leave the document dirty (version drift,
-  Q-T13-5) instead of being silently reported as saved. Untitled and read-only
+  instead of being silently reported as saved. Untitled and read-only
   documents go through `saveAs()`; a successful save-as switches the current URI to
   the new document, keeps `documentId` (the editor must not reset its viewport) and
-  releases the old grant (Q-T13-2/3/4). Opening and repeated saves are ignored while
+  releases the old grant. Opening and repeated saves are ignored while
   a save is pending or running, so a save transaction can never lose its URI grant
-  midway (Q-T13-7).
+  midway.
 - Added `SaveRequest`/`SaveAsReason`/`SaveFailure`/`SaveOutcome` to `state`. Failures
   are mapped from `SaveStage` to stage-level text (`WRITE_TEMP`/`READ_ORIGINAL`:
   original untouched; `WRITE_ORIGINAL`/`VERIFY`: original restored); a failed restore
-  surfaces the kept backup path in a dialog (V5) and unexpected exceptions are logged
+  surfaces the kept backup path in a dialog and unexpected exceptions are logged
   and reported as `Internal`, never swallowed.
 - Added the save entries: the menu "保存"/"另存为" items, the bottom toolbar `Save`
   button and the hardware `Ctrl+S` shortcut (`EditorView.onKeyDown`), a
@@ -647,42 +646,42 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Added JVM tests for the save state machine (success, version drift, every
   `SaveStage`, lost backup, unknown exceptions, untitled/read-only save-as, menu
   save-as, ignored repeats and opens, cancelled picker, failing adopt, one-shot
-  outcome) and instrumented tests for A6 through the production chain
+  outcome) and instrumented tests for through the production chain
   (`DocumentIo.open` → `EditorSession.open` → `encode` → `AtomicDocumentSaver`) plus
-  A7 through the view model and `adopt` on a device.
+  through the view model and `adopt` on a device.
 
-### T-0014 (canvas line rendering: layout cache, prefetch, first-frame measurement)
+### canvas line rendering: layout cache, prefetch, first-frame measurement
 - Added `editor/EditorLineLayout.kt`: `LaidOutLine`, `LineLayoutBuilder`, `LineMeasurer`
   (`PaintLineMeasurer` in production) and `EditorLineLayoutCache`. Layout is pure math
   with an injected measurer, so Tab expansion, CJK, surrogate pairs and the long-line
   window are covered by JVM tests without an Android framework. Tabs expand to four
-  spaces (Q-T14-3); every UTF-16 boundary gets an x offset, so the caret and composing
+  spaces; every UTF-16 boundary gets an x offset, so the caret and composing
   underline are lookups instead of `measureText` calls from the line start.
 - Added the layout cache keyed by `(documentId, version, lineIndex, fontConfig)` with
-  `max(3 × visible rows, 256)` least-recently-used entries (Q-T14-1). `showDocument`
+  `max(3 × visible rows, 256)` least-recently-used entries. `showDocument`
   clears it when the document id changes; a **width** change rebuilds it because the
   measured x window changed, while a **height**-only change (the IME opening or
   closing via `adjustResize`) keeps every entry and only recomputes the row count and
-  the capacity, which never shrinks. Saving (T-0013) does not touch it either: the
+  the capacity, which never shrinks. Saving does not touch it either: the
   version and the document id stay the same, so no relayout happens.
 - Changed `EditorView.refreshViewport()` to fetch one viewport call covering the
-  visible rows plus one screen above and below (Q-T14-2, capped at 10000 lines) and to
+  visible rows plus one screen above and below (capped at 10000 lines) and to
   lay out only those rows; `onDraw` walks the visible rows out of the cached
   `LaidOutLine`s, performs no FFI calls and allocates nothing.
-- Added long-line protection (Q-T14-5): layout stops once the measured width passes
+- Added long-line protection: layout stops once the measured width passes
   the visible window, so a 1 MB single line costs the same as a 100 KB one; the rest of
-  the line is not measured or drawn, which is the structure T-0015's horizontal scroll
+  the line is not measured or drawn, which is the structure horizontal scroll
   reuses.
 - Added JVM tests for the layout math (Tab, wide characters, surrogate pairs, empty
   lines, truncation, window-bounded measurement) and the cache (hit, version/document/
   font invalidation, LRU eviction, capacity), plus instrumented tests that measure the
-  10 MB `open` / first layout / first draw first-frame timings (A1 first data point),
+  10 MB `open` / first layout / first draw first-frame timings (first data point),
   draw through 200 adjacent viewports while asserting `onDraw` calls no session method,
   and check that opening another document drops the cached layouts.
 - Changed: the previous "one extra line" prefetch and the `RenderedLine` wrapper are
   gone; prefetch screens are laid out but never painted.
 
-### T-0015 (touch cursor and scrolling)
+### touch cursor and scrolling
 - Added pixel-based `scrollX` / `scrollY` to `EditorView`: one-finger drags move the
   viewport with the finger, flings decelerate through an `OverScroller` and stop at
   the document bounds, and touching the screen interrupts a fling. `onDraw` translates
@@ -727,16 +726,16 @@ All notable changes are documented here. Format follows Keep a Changelog.
 - Fixed: a drag that started right after a tap could not scroll. `SimpleOnGestureListener`
   also implements `OnDoubleTapListener`, so the quick second touch was consumed as a
   double tap and ACTION_MOVE went to `onDoubleTapEvent` instead of `onScroll`. The
-  double-tap listener is now cleared (T-0016 can install its own for word selection).
+  double-tap listener is now cleared (can install its own for word selection).
 - Fixed the issue of the title wrapping.
 
-### T-0031 (selection UI)
+### selection UI
 - Added selection to the editor UI: long-pressing a word selects it (letters, digits,
   `_`, `$`, CJK runs and punctuation runs; whitespace only places the caret), and
   moving the finger after the long press extends or shrinks the selection without
   scrolling. Double-tapping a word selects it the same way (detected from completed
   taps so tap-then-drag still scrolls). A single tap clears the selection, and
-  scrolling keeps the existing T-0015 behaviour.
+  scrolling keeps the existing behaviour.
 - Added a teardrop caret handle under the caret and two mirrored teardrop handles at
   the selection ends, drawn with the theme `primary` colour. Dragging a handle moves
   the caret or the corresponding selection endpoint (crossing the other end is
@@ -762,11 +761,10 @@ All notable changes are documented here. Format follows Keep a Changelog.
   it in a dialog with Copy and Save as, so a crash can be collected on devices where
   `adb logcat` is not available (for example Android 7 without wireless debugging).
 
-### T-0020 (syntax highlighting in the editor)
+### syntax highlighting in the editor
 - Opening a Kotlin, Rust, Python, JSON or Markdown file now paints syntax colours.
   The language is chosen from the file name's extension; unknown extensions, untitled
-  documents and files without an extension stay plain text. Colours never change the
-  font weight or style in M1, and the palette lives entirely in `ui/theme`.
+  documents and files without an extension stay plain text.
 - Highlighting runs on a background worker, one parse at a time, debounced 120 ms after
   the last edit and at most every 500 ms while typing continues. The first frame is
   painted immediately without waiting for the parse, and the colours appear when the

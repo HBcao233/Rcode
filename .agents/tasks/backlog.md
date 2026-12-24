@@ -1,50 +1,14 @@
-# 任务：M2 日常可用（草稿）
+# 任务：M2 日常可用
 
-- **里程碑**：M2（`roadmap.md` §M2）
-- **状态**：Ready（2026-12-04 09:17 起草）。本文件只做拆解与提问，未创建任务单。
-- **上游**：M1 已归档到 `tasks/m1/backlog.md`。M1 的 A1–A3、A12 尚无实测结果（见下方“M1 欠账”），M2 的部分验收依赖这两个任务。
-- **范围原则**：只有 `roadmap.md` §M2 列出的 7 项功能是 M2 承诺范围。除此之外的遗留项一律放进“候选任务”，需人类批准后才算进 M2。修改范围仍需 ADR（`roadmap.md` §变更规则）。
-
-## 1. roadmap M2 验收（编号化，供任务引用）
+## 验收
 
 | 编号 | 验收项 | 判定方法 |
 |---|---|---|
 | M2-A1 | 在 10 万文件的目录中，全局搜索首条结果 < 1 s | Macrobenchmark 或 tracing 计时；目录构成与参考机型见 Q31 |
-| M2-A2 | 所有设置（字号、字体、行号、软换行、Tab、主题）重启后保留 | 仪器测试 + 手动用例（通过 `MoreMenu → Settings` 修改全局层 → 杀进程 → 重启；`EditorMenu` 的会话临时值按 ADR-0008 不持久化） |
+| M2-A2 | 所有设置（字号、字体、行号、软换行、Tab、主题）重启后保留 | 仪器测试 + 手动用例（通过 `MoreMenu → Settings` 修改全局层 → 杀进程 → 重启；`EditorMenu` 的会话临时值不持久化） |
 | M2-A3 | 主要页面通过 Compose UI 测试：标签页、文件树、查找/替换、全局搜索、设置 | Compose UI Test（仪器测试） |
 
-## 2. 依赖图（实施顺序）
-
-```
-M1 欠账（并行，先跑基线）
-  T-0024 Compose UI 测试 ─┬─► 供 T-0038/T-0043/T-0045/T-0047/T-0049 的 UI 测试复用
-  T-0025 10 MB 基准      ─┴─► 供 T-0044/T-0046/T-0055 对照
-
-多文档主线
-  T-0036 ADR-0005 多文档模型
-     └─► T-0037 会话层多文档 ──► T-0038 标签页 UI ──► T-0039 多草稿与工作区恢复
-
-工作区主线
-  T-0036 ─► T-0040 ADR-0006 工作区访问方式（SAF tree vs 全盘）
-     └─► T-0041 工作区打开（SAF tree）──► T-0042 文件树枚举 ──► T-0043 文件树 UI
-
-搜索主线
-  T-0044 当前文件查找（Rust，无新依赖风险低）──► T-0045 查找/替换 UI
-  T-0041 + T-0042 ─► T-0046 全局搜索（rcode-search）──► T-0047 全局搜索 UI
-  T-0046 ──► 100k 文件性能验收（M2-A1）
-
-设置/主题主线（可与上面并行，但尽早落地，其它任务要用它持久化）
-  ADR-0008 设置分层（默认 → 全局 → 工作区(M3) → 会话）
-  T-0048 设置存储（DataStore，全局层）──► T-0049 设置页 UI ──► T-0050 主题（浅/深 + 跟随系统）──► T-0072 Markdown 字体属性
-  T-0048 ──► T-0064 Tab 宽度与软/硬 Tab ──► T-0049 的 Tab 控件
-  T-0049 ──► T-0066 EditorMenu 会话层按标签隔离（ADR-0008 已修订）
-  T-0049 ──► M2-A2 验收
-
-文件生命周期
-  T-0051 外部文件变化检测（依赖 T-0048；可与 T-0049 并行）
-```
-
-## 3. M1 欠账（P0，沿用原编号，先于 M2 新功能）
+## 欠帐
 
 - [ ] **T-0024 关键流程 Compose UI 测试**（M1-A12；无代码依赖，纯测试）
   - 范围：打开 → 输入 → 撤销 → 保存 → 重新打开核对内容的仪器测试；测试用 `DocumentIo` / `DocumentSaver` 假实现，不依赖真机 SAF。
@@ -53,7 +17,7 @@ M1 欠账（并行，先跑基线）
   - 相关 skill：testing-qa、kotlin-compose-ui
 
 - [ ] **T-0025 10 MB 性能基准（Macrobenchmark）**（M1-A1/A2/A3；依赖 Q10/Q31 的测试文件与机型）
-  - 范围：`androidx.benchmark` Macrobenchmark：打开 10 MB 文件首屏、滚动帧时长、空闲内存；结果写入 `docs/` 并校准 `goals.md` §5。
+  - 范围：`androidx.benchmark` Macrobenchmark：打开 10 MB 文件首屏、滚动帧时长、空闲内存；结果写入 `docs/`。
   - 验收：A1 < 500 ms、A2 >16 ms 帧 < 5%、A3 内存 < 150 MB 的实测值记录，未达标项给出原因与后续任务。
   - 需审批依赖：`androidx.benchmark:benchmark-macro-junit4`、`androidx.profileinstaller`（如缺）。
   - 相关 skill：perf-benchmark、android-build
@@ -61,11 +25,6 @@ M1 欠账（并行，先跑基线）
 ## 4. M2 Backlog
 
 ### 4.1 多文档与标签页（roadmap §M2 “多标签页”）
-
-- [x] **T-0036 ADR-0005：多文档会话模型与标签页语义**（依赖 Q16、Q17、Q18）
-  - 范围：决定 Rust 侧多文档方案（推荐 A：Kotlin 每个标签持有一个 `EditorSession`，Rust 不引入全局文档注册表；备选 B：`rcode-ffi` 增加文档 id 注册表）。同时确定：标签上限、关闭脏标签的三选（保存/丢弃/取消）、draft-key 与文档 id 的映射、切换标签时视图状态（scrollX/scrollY/光标/折叠）归属、`document_id` 的含义（M1 中由 Kotlin 每次打开 +1）。
-  - 验收：ADR 记录取舍与代价（内存/FFI 调用量/`SyntaxSession` 生命周期）、被否决方案与理由；人类批准为 Accepted。
-  - 相关 skill：uniffi-bridge、editor-rendering、kotlin-compose-ui
 
 - [x] **T-0037 会话层多文档支持**（依赖 T-0036）
   - 任务单：`T-0037-document-sessions.md` - Reviewed by HBcao（设备用例待补测）
@@ -90,12 +49,6 @@ M1 欠账（并行，先跑基线）
   - 范围：MoreMenu 新建/关闭/退出 + 命名对话框与双语文案。
 
 ### 4.2 工作区与文件树（roadmap §M2 “文件树”）
-
-- [x] **T-0040 ADR-0006：工作区文件访问方式（SAF tree vs 全盘路径）**（依赖 Q19、Q20、Q21）
-  - 草稿 `decisions/0006-workspace-file-access.md` - Accepted
-  - 背景：`ignore` crate 需要真实路径；SAF tree 只能经 `DocumentsContract`/`ContentResolver` 逐目录查询，10 万文件枚举可能远慢于 M2-A1。备选：`MANAGE_EXTERNAL_STORAGE`（Play 需申报）、`ACTION_OPEN_DOCUMENT_TREE` 分目录惰性列举、或两者并存。
-  - 决定方向：只用 SAF 目录树、不新增权限；Kotlin 持有 DFS + SAF I/O，Rust `rcode-workspace` 只做 `.gitignore` 匹配与排序；搜索为“Kotlin 分批读 + Rust 分批搜”；M2-A1 按 ADR §7 口径实测后判定。
-  - 验收：ADR 给出 M2 的确定方案与 M2-A1 的可达性判断；明确 `.gitignore` 匹配在哪一侧（`ignore` crate 只用于匹配相对路径亦可）；人类批准为 Accepted。
 
 - [x] **T-0041 工作区打开与持久化**（依赖 T-0040、T-0048、Q19）
   - 任务单：`T-0041-workspace-open.md` - Reviewed
@@ -141,7 +94,7 @@ M1 欠账（并行，先跑基线）
 - [ ] **T-0046 全局搜索核心（`rcode-search`）**（依赖 T-0041、T-0042、Q25、Q23）
   - 范围：`core/crates/rcode-search`：并发文件遍历（`ignore`）+ 行内匹配（`grep-regex`/`grep-searcher`）、二进制与超大文件跳过、结果流式回传（UniFFI 回调或分页拉取）、可取消、结果总数上限与 `truncated` 标记、每文件结果上限与上下文行数。
   - 包含：Criterion 基准 + 10 万文件实测；线程池与取消语义（`rayon` 或 std 线程 + `AtomicBool`）。
-  - 需审批依赖：`ignore`、`grep-regex`、`grep-searcher`、`rayon`（Q23；ADR-0006 草案提议 M2 不引入 `rayon`，以批准的 ADR 为准）。
+  - 需审批依赖：`ignore`、`grep-regex`、`grep-searcher`、`rayon`。
   - 验收：M2-A1（首条结果 < 1 s，10 万文件）在参考机型达成或给出 A1 校准数据；取消后线程在 200 ms 内退出；结果按文件分组到达且不丢行。
   - 相关 skill：rust-core、uniffi-bridge、perf-benchmark、testing-qa
 
@@ -158,35 +111,35 @@ M1 欠账（并行，先跑基线）
   - 范围：`platform/settings` + `SettingsRepository`：全局键、默认值
     与损坏回退。
 
-- [x] **T-0064 Tab 宽度与软/硬 Tab（编辑器列模型）**（依赖 T-0048、ADR-0007、ADR-0008；ADR-0003 不修改）
+- [x] **T-0064 Tab 宽度与软/硬 Tab（编辑器列模型）**（依赖 T-0048）
   - 任务单：`T-0064-tab-width-soft-tabs.md` - Reviewed
   - 分支：`feat/m2-t64-tab-width-soft-tabs`
   - 范围：Tab 列宽参数化（Rust/Kotlin）+ 软/硬 Tab 插入语义与设置
     接线。
 
-- [x] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064（Tab 控件）、ADR-0008、Q26、Q27）
+- [x] **T-0049 设置页 UI 与接线**（依赖 T-0048、T-0064）
   - 任务单：`T-0049-settings-page.md` - Done
   - 分支：`feat/m2-t49-settings-page`
-  - 范围：设置页 UI + ADR-0008 分层合并（默认/全局/会话）。
+  - 范围：设置页 UI 分层合并（默认/全局/会话）。
 
-- [x] **T-0050 主题：浅色/深色 + 跟随系统**（依赖 T-0048、T-0049、Q28）
+- [x] **T-0050 主题：浅色/深色 + 跟随系统**（依赖 T-0048、T-0049）
   - 任务单：`T-0050-theme.md` - Reviewed by HBcao（设备项阻塞 Q32）
   - 分支：`feat/m2-t50-theme`
   - 范围：浅/深两套色板 + 跟随系统与对比度检查。
 
-- [ ] **T-0072 Markdown 字体属性（粗体/斜体/删除线）**（依赖 T-0050、ADR-0004 修订、Q28）
+- [ ] **T-0072 Markdown 字体属性（粗体/斜体/删除线）**（依赖 T-0050）
   - 来源：Q28 的“Markdown 粗体/斜体/删除线/下划线进 M2”。2026-12-11 按人类裁决从 T-0050 拆出（T-0050 的 Q-T50-1）。
-  - 背景：`rcode-syntax` 把 `text.emphasis`（斜体）与 `text.strong`（粗体）都映射到 `Category::MarkupEmphasis`（ADR-0004 §4 已记录的粒度损失）；`rcode-ffi` 的 `HighlightSpan` 只有 `start_byte`/`end_byte`/`kind`，没有样式位；Kotlin 侧 `HighlightKind` 18 类穷举、`SyntaxColors.colorFor` 穷举，样式只能另开通道。
-  - 范围：为高亮 span 增加字体样式（粗/斜/删除线/下划线位集），或在受控前提下扩展类目；Rust `Category`/`rcode-ffi` 的 `HighlightSpan` 新字段、Kotlin `HighlightKind` 映射与 `SyntaxHighlightRuns` 的 run 字段、`EditorView` 绘制（`Paint.isFakeBoldText` / `textSkewX` / `paintFlags` 删除线）；Markdown 查询映射（`emphasis`/`strong`/`strikethrough`）；`insta` 快照与 Rust↔Kotlin 对拍用例；ADR-0004 修订（新增决策，需人类批准 Accepted）。
+  - 背景：`rcode-syntax` 把 `text.emphasis`（斜体）与 `text.strong`（粗体）都映射到 `Category::MarkupEmphasis`；`rcode-ffi` 的 `HighlightSpan` 只有 `start_byte`/`end_byte`/`kind`，没有样式位；Kotlin 侧 `HighlightKind` 18 类穷举、`SyntaxColors.colorFor` 穷举，样式只能另开通道。
+  - 范围：为高亮 span 增加字体样式（粗/斜/删除线/下划线位集），或在受控前提下扩展类目；Rust `Category`/`rcode-ffi` 的 `HighlightSpan` 新字段、Kotlin `HighlightKind` 映射与 `SyntaxHighlightRuns` 的 run 字段、`EditorView` 绘制（`Paint.isFakeBoldText` / `textSkewX` / `paintFlags` 删除线）；Markdown 查询映射（`emphasis`/`strong`/`strikethrough`）；`insta` 快照与 Rust↔Kotlin 对拍用例。
   - 不包含：主题色板与主题切换（T-0050）；代码语言的字体属性（M2 只做 Markdown）；打包斜体/粗体字体文件（Q27：M2 只有系统 `monospace`）；自定义主题/样式导入。
   - 待确认（建任务单时回答）：Q-T72-1 FFI 形状（推荐：保留冻结的 18 类目，给 `HighlightSpan` 增加 `style` 位集，避免类目爆炸与快照大改）；Q-T72-2 删除线/下划线的来源（Markdown 无原生下划线语法；推荐只做 `strikethrough` + `emphasis`/`strong`，下划线不做，需人类确认）；Q-T72-3 粗/斜用合成样式还是真实字体（推荐合成：`isFakeBoldText` + `textSkewX`，零体积、无字体打包）。
   - 验收：Markdown 粗/斜（/删除线）按语法渲染，浅/深主题下样式与颜色都正确；代码语言与纯文本样式不变；span 快照与 Rust/Kotlin 对拍通过；关闭高亮或切换到未支持语言时无残留样式；滚动/测量不回归（按 T-0025 的帧指标口径复核）。
   - 相关 skill：rust-core、uniffi-bridge、editor-rendering、testing-qa
 
-- [ ] **T-0066 EditorMenu 会话层设置按标签隔离**（依赖 T-0049、T-0064（若 Tab 提供会话控件）、ADR-0008（已修订））
-  - 范围：`EditorMenu` 的会话临时设置从 `MainViewModel` 全局一份改为**每个标签一份**；当前标签的修改只影响该标签，切换标签时按“全局层 + 该标签的会话覆盖”重新合并有效值（字号、行号、软换行；Tab 的会话控件同理）；新建/恢复的标签无覆盖时使用全局值；关闭标签时释放其覆盖；`EditorMenu` 显示当前标签的有效值。仍**不持久化**：进程重启全部回到全局值，不写入 DataStore/草稿/会话快照。切换标签时按 ADR-0005 §3 的时序应用目标标签的字号/行号/软换行并重算 `EditorView` 几何与折行索引。
+- [ ] **T-0066 EditorMenu 会话层设置按标签隔离**（依赖 T-0049、T-0064）
+  - 范围：`EditorMenu` 的会话临时设置从 `MainViewModel` 全局一份改为**每个标签一份**；当前标签的修改只影响该标签，切换标签时按“全局层 + 该标签的会话覆盖”重新合并有效值（字号、行号、软换行；Tab 的会话控件同理）；新建/恢复的标签无覆盖时使用全局值；关闭标签时释放其覆盖；`EditorMenu` 显示当前标签的有效值。仍**不持久化**：进程重启全部回到全局值，不写入 DataStore/草稿/会话快照。切换标签时按时序应用目标标签的字号/行号/软换行并重算 `EditorView` 几何与折行索引。
   - 不包含：全局设置页与 DataStore 行为（T-0049）、工作区设置层（M3）、按标签不同的字体（Q27 仍只 `monospace`，如将来需要另立）、会话覆盖持久化。
-  - ADR-0008 已修订（2026-12-09 20:25）：会话层改为**每标签一份**，`effective = merge(defaults, global, tabOverrides)`，切换标签按 ADR-0005 §3 应用目标标签的有效值；仍不持久化，重启回到全局层。实现按修订后的 §1/§3/§4 执行；如实现中发现要改变分层或重启语义，仍需人类批准。
+  - 会话层改为**每标签一份**，`effective = merge(defaults, global, tabOverrides)`，切换标签应用目标标签的有效值；仍不持久化，重启回到全局层。实现按修订后的 §1/§3/§4 执行；如实现中发现要改变分层或重启语义，仍需人类批准。
   - 验收：两个标签分别设置不同字号/行号/软换行，来回切换互不串扰且布局/命中/折行正确；新标签与重启后的标签使用全局值；无覆盖的标签跟随全局值变化，有覆盖的标签不受影响；关闭标签后其覆盖被释放；无任何 DataStore/草稿/快照写入；Compose UI 测试覆盖 EditorMenu 与标签切换。
   - 相关 skill：kotlin-compose-ui、editor-rendering、testing-qa
 
@@ -243,134 +196,7 @@ M1 欠账（并行，先跑基线）
   - 分支：`chore/t68-editor-settings-menu-test`
   - 范围：只修测试断言与共享 `SettingsBaseline`，不改产品行为。
 
-#### 4.8 编辑器视图解耦重构（T-0074–T-0085）
-
-- **背景**：`editor/EditorView.kt` 已 3800 行（103 个字段、119 个 `private fun`、21 个 `override`、32 个 test hook）。键盘/IME、鼠标、触摸、选区、滚动、布局、绘制、文档绑定全在一个类里：改任一条输入链路要通读全文件，`T-0073` 这类 IME 缺陷的定位成本也来自这里。
-- **终态**：`EditorView.kt` ≤ 500 行（Q-T85-2 修正，原写 300 实测不可达；T-0085 落地为 **500**），只保留构造参数、16 个字段的组装、`EditorViewHost` / `EditorViewport` 实现、一行委派与 9 个 test 访问器。
-- **不做**：不改变任何用户可见行为；不重命名包（仍是 `com.hbcao.rcode.editor`）；不新增依赖；不动 Rust/FFI；不顺手修 `T-0073` 的 IME 缺陷。
-- **约束**：每个任务单独分支（`refactor/t7x-editor-*`）、单独提交，提交信息用 `refactor(editor): …`；提交前 `./gradlew :app:ktlintCheck :app:testDebugUnitTest :app:assembleDebug` 必须通过，仪器测试按 `Q32` 记录（无设备时只编译、不声称通过）。
-- **顺序**：T-0074 → T-0075 → T-0076 → … → T-0085 严格串行（每一步都要保持编译与测试通过，后一步才允许依赖前一步的接口）。
-- **测试欠账（T-0076/T-0077 审查记录，T-0085 已补齐）**：控制器已只依赖 `EditorViewHost`，假 host JVM 单测已可行（取窗、gutter 同步、`MAX_VIEWPORT_LINES` 夹取；渲染器的版本门控与 run 重建）。T-0075/T-0076/T-0077 按批准结论未新增测试；T-0085 按 Q-T85-6 补了 `EditorLayoutControllerTest`（14 例）、`EditorRendererTest`（6 例）与 `FakeEditorViewHost`，并打开 `unitTests.isReturnDefaultValues` 以构造 Android 图形状态。
-- **可见性欠账（T-0079 审查记录；T-0080 按 Q-T80-3 修正）**：
-  `EditorScrollController` 的
-  `maxScrollX`/`maxScrollY`/`contentHeight`/`clampScrollOffsets`/
-  `revealCaretHorizontally` 暂为 public：除了 `EditorView` 的
-  `onFling` 与测试钩子，T-0080 搬完的
-  `EditorSelectionController.refreshSelectionVisual`（“滚到光标”）与
-  `EditorLayoutController` 的 `clampScrollOffsets` 回调仍在用它们；搬
-  它们的人不能改语句，否则违反“逐字搬移”。收口：T-0082 按
-  Q-T82-6 把 `onFling` 的 scroller 调用收进
-  `EditorScrollController.fling`，`maxScrollX`/`maxScrollY` 不再有
-  滚动控制器外的产出调用者（**已落地**，见
-  `T-0082-editor-pointer-controller.md` 的“实现记录” 3）；
-  `contentHeight`/`clampScrollOffsets`/`revealCaretHorizontally` 在
-  T-0080 之后仍被选区控制器与布局回调使用，无法收窄。这些成员统一到
-  T-0085 复核（可先把三者合并成 `revealCaret()` 再收窄）；T-0085 复核
-  `EditorScrollController` 不再有超出 `EditorView` 所需的 public
-  成员。
-- **目标结构**（最终文件，均在同包）：
-
-| 文件 | 职责 |
-|---|---|
-| `EditorView.kt` | 构造参数、状态组装、`EditorViewHost` 实现、只做委派的 override |
-| `EditorViewHost.kt` | 窄接口：View 原语（尺寸/内边距/焦点/attach/density/post/invalidate/IME 显示）+ session + 6 个对外回调 |
-| `EditorViewState.kt` | `EditorLayoutState` / `EditorSelectionInteractionState` / `EditorPaintState` / `EditorInputState`，只存状态、无行为 |
-| `EditorViewConstants.kt` | 常量、`dp`/`sp`、`createHandlePath(halfSize, rotate, mirrored)` 纯函数 |
-| `EditorLayoutController.kt` | `viewport` 取窗、行/段排版、布局缓存、光标与 gutter 几何、行号标签 |
-| `EditorRenderer.kt` | `onDraw`、行号、手柄、滚动条、语法 Paint、高亮版本应用 |
-| `EditorHitTester.kt` | 屏幕坐标 → UTF-8 字节（点击、拖动、长行加宽测量） |
-| `EditorScrollController.kt` | `scrollX/scrollY`、fling、滚动条拖动、夹取与“滚到光标” |
-| `EditorSelectionController.kt` | 长按/双击/选词/手柄拖动/边缘自动滚动/选区矩形与手柄中心 |
-| `EditorClipboardController.kt` | 复制/剪切/粘贴、浮动菜单的显示/隐藏/定位 |
-| `EditorPointerController.kt` | 触摸/鼠标/手势、焦点与窗口焦点、attach/detach、IME 可见性、输入抑制 |
-| `EditorKeyInputController.kt` | IME 桥（`commitText` 等）、硬件键分发与快捷键、底栏镜像回调 |
-| `EditorDocumentBinder.kt` | `onDocumentOpened`/`showDocument`/`rebindSession`/`restoreScroll`/组合提交 |
-| `EditorAppearance.kt` | `applySettings`、字号/行号/软换行/Tab/配色 |
-| `EditorViewTestHooks.kt` | 44 个 test-only 成员（41 个方法 + 3 个属性；签名不变，androidTest 直接调用）。T-0085 事实修正：Kotlin 不允许 `internal` 接口成员，改为 `app/src/main/kotlin/com/hbcao/rcode/EditorViewTestHooks.kt`（包与 androidTest 同）的 internal 扩展，故不在 `editor/` 目录下。不含 `ForTest` 后缀的成员有 10 个，旧计数“32”只统计了带后缀者。 |
-
-- [x] **T-0074 状态分组与常量抽取（重构 1/12，无行为变化）** - Reviewed by HBcao
-  - 范围：新建 `EditorViewState.kt`，把 103 个字段按 5 组（paint / layout / selectionInteraction / pointer / input）搬进 `internal class`，字段仍 `internal var`；新建 `EditorViewConstants.kt`，搬 companion 常量与 `dp`/`sp`，`createHandlePath` 改为纯函数、显式传入 `halfSize`（消除对后初始化字段的隐式依赖）；`EditorView` 只改字段引用路径。
-
-- [x] **T-0075 `EditorViewHost` 窄接口与回调收敛**（依赖 T-0074）
-  - 任务单：`T-0075-editor-view-host.md` - Reviewed by claude-haiku-5-5
-  - 分支：`refactor/t75-editor-host`
-  - 范围：`EditorViewHost` 窄接口 + 回调收敛，保持对外签名不变。
-
-- [x] **T-0076 布局控制器 `EditorLayoutController`**（依赖 T-0075）
-  - 任务单：`T-0076-editor-layout-controller.md` - Reviewed
-  - 分支：`refactor/t76-editor-layout`
-  - 范围：取窗/排版/布局缓存/光标与 gutter 几何。
-
-- [x] **T-0077 渲染器 `EditorRenderer`**（依赖 T-0076）
-  - 任务单：`T-0077-editor-renderer.md` - Reviewed
-  - 分支：`refactor/t77-editor-renderer`
-  - 范围：`onDraw`、行号、手柄、滚动条与语法 Paint。
-
-- [x] **T-0078 命中测试 `EditorHitTester`**（依赖 T-0076）
-  - 任务单：`T-0078-editor-hit-tester.md` - Reviewed
-  - 分支：`refactor/t78-editor-hit-tester`
-  - 范围：屏幕坐标 → UTF-8 字节的点击/拖动命中与长行测量。
-
-- [x] **T-0079 滚动控制器 `EditorScrollController`**（依赖 T-0076）
-  - 任务单：`T-0079-editor-scroll-controller.md` - Reviewed
-  - 分支：`refactor/t79-editor-scroll`
-  - 范围：像素滚动、fling、滚动条与视口刷新。
-
-- [x] **T-0080 选区控制器 `EditorSelectionController`**（依赖 T-0078、
-  T-0079）
-  - 任务单：`T-0080-editor-selection-controller.md` - Reviewed
-  - 分支：`refactor/t80-editor-selection`
-  - 范围：长按/双击/手柄拖动/边缘滚动/选区几何与 IME 上报。
-
-- [x] **T-0081 剪贴板与浮动菜单控制器
-  `EditorClipboardController`**（依赖 T-0080）
-  - 任务单 `T-0081-editor-clipboard-controller.md` - Reviewed
-  - 实现分支 `refactor/t81-editor-clipboard`
-  - 范围：搬 `dismissSelectionMenu`、`hideSelectionMenuForScroll`、
-    `showPendingSelectionMenu`、`showSelectionMenu`、
-    `clipboardManager`、`clipboardPlainText`、`copySelection`、
-    `pasteFromClipboard` 与两个 `toast` 重载（171 行、10 个
-    `private fun`），加上菜单定位；`selectionMenu` 改为视图构造后
-    注入；1 MiB 上限与“截断不剪切”规则不变。
-
-- [x] **T-0082 指针输入控制器 `EditorPointerController`**（依赖 T-0080、T-0081）
-  - 任务单 `T-0082-editor-pointer-controller.md` - Reviewed
-  - 分支 `refactor/t82-editor-pointer`
-  - 范围：搬触摸/鼠标/滚轮、手势检测器接线、焦点与挂载生命周期、
-    软键盘可见性（约 390 行）；`showKeyboard` 留作 host 实现。
-
-- [x] **T-0083 键盘与 IME 控制器 `EditorKeyInputController`**
-  （依赖 T-0080、T-0081、T-0082）
-  - 任务单 `T-0083-editor-key-input-controller.md` - Reviewed
-  - 分支 `refactor/t83-editor-key-input`
-  - 范围：搬 IME 桥与 `EditorInfo` 填充、硬件键分发与快捷键、
-    修饰键/底栏高亮镜像、底栏文本与光标动作（约 420 行）；
-    `showKeyboard`/`updateImeSelection` 留作 host 实现。
-  - 实现记录：`EditorView.kt` 1484 → **1110** 行（−374）、新增控制器
-    **562** 行；`private fun` 20 → **3**；`override fun` / `override val` /
-    `ForTest` 与基线相同（23 / 20 / 32）；两个临时 lambda 换成
-    `EditorKeyInputController` 的方法（Q-T83-5）。
-
-- [x] **T-0084 文档绑定与外观设置 `EditorDocumentBinder` / `EditorAppearance`**（依赖 T-0083）
-  - 任务单：`T-0084-editor-document-binder-appearance.md` - Reviewed
-  - 分支：`refactor/t84-editor-binder-appearance`
-  - 范围：搬文档绑定（`onDocumentOpened`/`showDocument`/`rebindSession`/组合提交/滚动偏移）与外观设置（`applySettings` 一链/`setColors`/`invalidateAll`/`setShiftSelecting`），并给 `EditorViewHost` 补三个平台成员（`restartInput`/`setHostBackgroundColor`/`spToPx`）。
-  - 实现记录：`EditorView.kt` 1110 → **819** 行（−291）、新增两个控制器
-    **513** 行；`private fun` 3 → **2**；`override fun` 23 → **26**
-    （+3 = 三个新 host 成员）；`override val` 20、`ForTest` 32 不变。
-  - 备注（T-0077）：`applyHighlightedVersion` 的公共委派留在视图（`MainScreen.kt:478` 调用，签名不变），归 T-0085 收尾。
-
-- [x] **T-0085 收尾：`EditorView` 只剩 override，test hook 归位，模块 README**（依赖 T-0084；完成后解除 T-0073 阻塞）
-  - 任务单：`T-0085-editor-view-finalize.md` - Reviewed
-  - 分支：`refactor/t85-editor-finalize`
-  - 范围：44 个 test-only 成员（41 个方法 + 3 个属性）移出视图
-    （internal 扩展，androidTest 调用点零改动；见任务单“事实修正”）；
-    视图 819 → **500** 行，KDoc 压缩并把细节移入 `editor/README.md`；
-    收窄 `EditorScrollController` 可见性并新增 `revealCaret()`。
-    目标行数见任务单 Q-T85-2（实测 ≤ 300 不可达，改为 ≤ 500）；
-    “32 个 test hook”为过时计数，实测 44 个成员。按 Q-T85-6 补
-    `EditorLayoutControllerTest`/`EditorRendererTest` 共 20 个假 host
-    用例（JVM 535 → 555）。
+- [x] T-0074 ~ T-0085 编辑器视图解耦重构
 
 - [x] **T-0086 修复 main 上 `ThemeLaunchHintTest` / `MainViewModelSettingsTest` 的编译错误（chore）**
   - 验收：`:app:testDebugUnitTest` 全绿；“缺失/损坏回退 SYSTEM”与“写入后可读回”两个语义仍有断言覆盖。
@@ -394,11 +220,11 @@ M1 欠账（并行，先跑基线）
 - [ ] **T-0052 词级移动与删除**（T-0029 遗留）：`Ctrl+←/→`、`Ctrl+Backspace/Delete`，需要 `rcode-buffer` 的词边界 API（T-0016 的 `select_word_at` 不适用）；同时评估 `unicode-segmentation`（需 §6 审批）。
 - [ ] **T-0053 外部入口与最近打开**（Q14 遗留）：`ACTION_VIEW`/`ACTION_EDIT` 接收外部文件、最近打开列表、新建空白文档。注意 `ACTION_VIEW` 与多标签的交互（新标签或替换当前标签）。
 - [ ] **T-0054 保存格式显式切换**（T-0009 遗留）：状态栏显示 BOM/换行符，允许“另存为 LF/CRLF/带 BOM”，需扩展 `DocumentFormat` 语义与 A6 的往返契约。
-- [ ] **T-0055 高亮大文件优化**（ADR-0004 遗留）：语法错误文档的错误树全量回退改为 dirty 局部回退；10 MB 首次全量解析的分片/降级（若 T-0025 证明影响可用性）。
-- [ ] **T-0056 语言包按需加载**（T-0018 / ADR-0004 遗留，需新 ADR）：按语言拆分 `.so` 或动态特性，目标是把 ≈5.8 MiB grammar 体积移出基础包。当前体积已被人类接受，优先级低。
-- [ ] **T-0057 磁盘级崩溃恢复**（T-0010/T-0022 遗留，“M2 评估”）：journal 或启动检查；评估结论写入 ADR 或任务单即可，实现视结论。推荐 M2 只做启动时的半写文件清理 + 保存前重读校验，不做 journal（Q30）。
+- [ ] **T-0055 高亮大文件优化**：语法错误文档的错误树全量回退改为 dirty 局部回退；10 MB 首次全量解析的分片/降级（若 T-0025 证明影响可用性）。
+- [ ] **T-0056 语言包按需加载**（T-0018）：按语言拆分 `.so` 或动态特性，目标是把 ≈5.8 MiB grammar 体积移出基础包。当前体积已被人类接受，优先级低。
+- [ ] **T-0057 磁盘级崩溃恢复**（T-0010/T-0022 遗留，“M2 评估”）：journal 或启动检查；评估结论写入任务单即可，实现视结论。推荐 M2 只做启动时的半写文件清理 + 保存前重读校验，不做 journal（Q30）。
 - [ ] **T-0058 大文件流式读取**（T-0012 遗留）：>64 MiB 文件的流式解码，当前硬上限 64 MiB 依赖“M2/流式读取”。
-- [ ] **T-0059 无障碍支持**（ADR-0002 遗留）：编辑器 Canvas 的 `AccessibilityNodeProvider` 文本暴露、TalkBack 走查。
+- [ ] **T-0059 无障碍支持**：编辑器 Canvas 的 `AccessibilityNodeProvider` 文本暴露、TalkBack 走查。
 - [ ] **T-0060 剪贴板 M2 验证项**（T-0031 遗留）：复制多字节/跨行文本与系统剪贴板逐字节一致（可由 T-0024 的测试骨架覆盖，避免单开任务）。
 
 ## 6. 待确认
@@ -417,7 +243,7 @@ M1 欠账（并行，先跑基线）
   - 保留 M1 的“打开单个文件”，并新增“打开文件夹”；两者共用标签栏。
 - [x] **Q20 文件树能力边界**：
   - 浏览 / 打开 / 新建/重命名/删除/移动。
-- [x] **Q21 工作区访问方式（ADR-0006 的核心）**：
+- [x] **Q21 工作区访问方式**：
   - 先用 SAF `ACTION_OPEN_DOCUMENT_TREE` + 惰性列举，接受 10 万文件可能达不到 M2-A1 并据此校准指标；`MANAGE_EXTERNAL_STORAGE`/真实路径方案需 Play 申报
 - [x] **Q22 `.gitignore` 语义**：
   - 使用 `ignore` crate 与 ripgrep 一致（嵌套 `.gitignore`、`.ignore`、全局 gitignore、`.git/info/exclude`）；忽略项文件名显示为灰色。
@@ -442,7 +268,7 @@ M1 欠账（并行，先跑基线）
   - M2 只支持系统 `monospace`（推荐，零体积），暂不考虑打包字体。
 - [x] **Q28 主题范围**：
   - 浅/深两套手写色板 + 跟随系统（推荐）
-  - 暂时不做 VS Code 主题导入（ADR-0004 记录为备选，需要新 ADR）
+  - 暂时不做 VS Code 主题导入
   - Markdown 粗体/斜体/删除线/下划线进 M2。
 - [x] **Q29 外部变化检测机制**：
   - SAF 元数据不可靠时用“前 4 KiB 哈希”作为兜底（推荐）；
@@ -454,13 +280,8 @@ M1 欠账（并行，先跑基线）
 - [x] **Q32 M1 欠账处置**：
   - T-0024 / T-0025 缺少设备，暂时搁置（M1-A12 与 M1-A1–A3 尚无实测，且 M2-A1 需要同一套基准设施）。
 
-**设置分层（ADR-0008）**
+**设置分层**
 
 - [x] **Q33 设置分层与持久化边界**：
   - 优先级从低到高：**默认（代码硬编码）→ 全局（DataStore）→ 工作区（M3 预留：当前文件夹 `.rcode/settings.toml`）→ 会话（内存）**。
   - `EditorMenu`（Edit 菜单）修改的是**会话临时设置**，只改内存、不持久化；`MoreMenu → Settings` 设置页才写全局层。
-  - M2 只实现默认/全局/会话三层，不读不写 `.rcode/`；M3 工作区层需另立 ADR。详见 `decisions/0008-settings-layering.md`。
-
-## 7. 阻塞
-
-- 各任务的任务单与阻塞项见对应条目；本文件仍是 M2 的规划与待确认问题入口。

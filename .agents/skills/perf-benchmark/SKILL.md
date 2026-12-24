@@ -1,6 +1,6 @@
 ---
 name: perf-benchmark
-description: Measure and verify performance for Rcode, including Rust Criterion benchmarks, Android Macrobenchmark for startup and scrolling, and memory profiling against the targets in goals.md. Use when changing hot paths, editor rendering, search, or startup code, or when investigating slowness.
+description: Measure and verify performance for Rcode, including Rust Criterion benchmarks, Android Macrobenchmark for startup and scrolling, and memory profiling against the targets. Use when changing hot paths, editor rendering, search, or startup code, or when investigating slowness.
 ---
 
 # 性能基准
@@ -10,7 +10,7 @@ description: Measure and verify performance for Rcode, including Rust Criterion 
 - 修改启动流程或编辑器绘制
 - 用户或任务单报告卡顿
 
-## 目标（来自 `goals.md`）
+## 目标
 | 指标 | 目标 |
 |---|---|
 | 冷启动到可编辑（中端机） | < 1.0 s |
