@@ -231,9 +231,10 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 
 ## 交接记录
 
-- 日期：2026-12-24 20:12
+- 日期：2026-12-24 20:37
 - 分支与提交：`feat/m2-t88-show-whitespace`，实现提交
-  `20aef2c`，默认值调整 `959a2b6`（文档修订 `3dfcd8f`）
+  `20aef2c`，默认值调整 `959a2b6`，NBSP 调整 `a53ae0c`
+  （文档修订 `3dfcd8f`）
 - 已完成：
   - 按 Q-T88-1～6 修订 `.agents/whitespace-rendering.md` 与
     任务单；按人类指示将 `showWhitespace` 默认值改为 `true`
@@ -245,6 +246,8 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
     `EditorViewSettings`、`SettingsMerge`、`MainViewModel` 与设置页
     开关；扩展 `EditorColors` 浅/深色板与 `EditorRenderer` 分层
     绘制；纯绘制开关不清理布局缓存。
+  - 按人类指示让 U+00A0 与 U+0020 一样绘制 `·` 标记（宽度仍按
+    字体空格测量，行尾空白集合仍只含 U+0020/U+0009）。
   - 新增/更新 JVM、Compose/仪器测试与 `CHANGELOG.md`、
     `backlog.md`。
 - 未完成：无设备（Q32），`connectedDebugAndroidTest` 与手动视觉
@@ -252,7 +255,7 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 - 测试结果：
   - 命令：`./gradlew :app:ktlintCheck :app:testDebugUnitTest
     :app:assembleDebug :app:compileDebugAndroidTestKotlin`
-    → BUILD SUCCESSFUL；JVM 772 tests / 0 failures / 0 errors /
+    → BUILD SUCCESSFUL；JVM 773 tests / 0 failures / 0 errors /
     0 skipped。
   - 未改 Rust/FFI，未运行 cargo 检查。
 - 下一步建议：审查 diff；有设备后执行
