@@ -98,6 +98,18 @@ class FakeEditorSession(
         )
     }
 
+    override fun replaceDocument(bytes: ByteArray): OpenedDocumentState {
+        val (text, format) = decodeDocumentBytes(bytes)
+        documentFormat = format
+        val newVersion = replaceRange(0, byteLength(), text)
+        return OpenedDocumentState(
+            version = newVersion,
+            lineCount = lineCount(),
+            format = documentFormat,
+            cursor = cursor(),
+        )
+    }
+
     override fun format(): DocumentFormat = documentFormat
 
     // Test fake: mirrors the Rust codec closely enough for the IME tests. Production

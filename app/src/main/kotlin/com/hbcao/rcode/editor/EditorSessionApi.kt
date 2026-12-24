@@ -268,6 +268,31 @@ interface EditorSessionApi : AutoCloseable {
     fun open(bytes: ByteArray): OpenedDocumentState
 
     /**
+     * Replaces the whole document with [bytes] as **one undoable operation**, keeping
+     * the existing undo/redo history and session identity.
+     *
+     * Unlike [open], this never clears history: the resulting
+     * [OpenedDocumentState.version] names the edit that undo reverts back to the
+     * previous text. Use this for an external-change reload or overwrite so the user
+     * can undo it. The format is detected by the same codec rules as [open].
+     *
+     * On failure the document, format, caret, version and history are unchanged.
+     * Must run off the main thread.
+     *
+     * @throws DocumentOpenException when the bytes are not UTF-8 text.
+     */
+    fun replaceDocument(bytes: ByteArray): OpenedDocumentState {
+        val (text, format) = decodeDocumentBytes(bytes)
+        val version = replaceRange(0, byteLength(), text)
+        return OpenedDocumentState(
+            version = version,
+            lineCount = lineCount(),
+            format = format,
+            cursor = cursor(),
+        )
+    }
+
+    /**
      * Format detected when the current document was opened (BOM + line ending).
      *
      * Pass this to [encode] when saving. A document that was never opened reports

@@ -2,6 +2,7 @@ package com.hbcao.rcode.state
 
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
+import com.hbcao.rcode.platform.document.DocumentBaseline
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.draft.DraftRecord
 import com.hbcao.rcode.platform.draft.DraftStore
@@ -55,6 +56,7 @@ class DraftAutosaveController(
         val format: DocumentFormat,
         val path: String?,
         val displayName: String,
+        val baseline: DocumentBaseline? = null,
         val attempt: Int = 0,
     )
 
@@ -77,6 +79,9 @@ class DraftAutosaveController(
     /** Highest version handed to the store per tab, so unchanged text is not rewritten. */
     private val writtenVersions = mutableMapOf<Long, Long>()
 
+    /** Baseline written with [writtenVersions], so a metadata-only change is rewritten. */
+    private val writtenBaselines = mutableMapOf<Long, DocumentBaseline?>()
+
     private var pending: PendingWrite? = null
     private var burstStartMillis: Long? = null
     private var timer: Job? = null
@@ -91,6 +96,7 @@ class DraftAutosaveController(
      * @param format BOM and line ending to encode with.
      * @param path readable location stored for the recovery UI, `null` when none.
      * @param displayName file name stored for the recovery UI.
+     * @param baseline external-change baseline stored with the draft, or `null`.
      */
     fun onVersionChanged(
         version: Long,
@@ -99,10 +105,21 @@ class DraftAutosaveController(
         format: DocumentFormat,
         path: String?,
         displayName: String,
+        baseline: DocumentBaseline? = null,
     ) {
         val current = pending
-        if (current != null && current.tabId == tabId && current.version == version) return
-        if (current == null && writtenVersions[tabId]?.let { version <= it } == true) return
+        if (current != null &&
+            current.tabId == tabId &&
+            current.version == version &&
+            current.baseline == baseline
+        ) {
+            return
+        }
+        val lastVersion = writtenVersions[tabId]
+        if (current == null && lastVersion != null) {
+            if (version < lastVersion) return
+            if (version == lastVersion && writtenBaselines[tabId] == baseline) return
+        }
 
         val now = clock()
         if (current == null || current.tabId != tabId) burstStartMillis = now
@@ -114,6 +131,7 @@ class DraftAutosaveController(
                 format = format,
                 path = path,
                 displayName = displayName,
+                baseline = baseline,
             )
         if (paused) return
         restartTimer(now)
@@ -129,9 +147,11 @@ class DraftAutosaveController(
         format: DocumentFormat,
         path: String?,
         displayName: String,
+        baseline: DocumentBaseline? = null,
     ) {
         val version = session.version()
         writtenVersions.remove(tabId)
+        writtenBaselines.remove(tabId)
         pending =
             PendingWrite(
                 tabId = tabId,
@@ -140,6 +160,7 @@ class DraftAutosaveController(
                 format = format,
                 path = path,
                 displayName = displayName,
+                baseline = baseline,
             )
         if (!paused) restartTimer(clock())
     }
@@ -177,6 +198,7 @@ class DraftAutosaveController(
         cancelTimer()
         if (pending?.tabId == tabId) pending = null
         writtenVersions[tabId] = version
+        writtenBaselines[tabId] = null
         deleteDraft(tabId)
     }
 
@@ -185,6 +207,7 @@ class DraftAutosaveController(
         cancelTimer()
         if (pending?.tabId == tabId) pending = null
         writtenVersions.remove(tabId)
+        writtenBaselines.remove(tabId)
         deleteDraft(tabId)
     }
 
@@ -231,15 +254,21 @@ class DraftAutosaveController(
             while (true) {
                 val target = pending ?: return
                 pending = null
-                if (writtenVersions[target.tabId]?.let { target.version <= it } == true) return
+                val lastVersion = writtenVersions[target.tabId]
+                if (lastVersion != null) {
+                    if (target.version < lastVersion) return
+                    if (target.version == lastVersion && writtenBaselines[target.tabId] == target.baseline) return
+                }
 
                 when (val outcome = write(target)) {
                     is WriteOutcome.Written -> {
                         writtenVersions[target.tabId] = outcome.version
+                        writtenBaselines[target.tabId] = target.baseline
                         burstStartMillis = null
                     }
                     is WriteOutcome.Skipped -> {
                         writtenVersions[target.tabId] = outcome.version
+                        writtenBaselines[target.tabId] = target.baseline
                         burstStartMillis = null
                     }
                     is WriteOutcome.Failure -> {
@@ -279,6 +308,9 @@ class DraftAutosaveController(
                     savedAtMillis = clock(),
                     format = target.format,
                     payload = encoded.bytes,
+                    externalSize = target.baseline?.size,
+                    externalMtimeMillis = target.baseline?.lastModifiedMillis,
+                    externalHash = target.baseline?.headSha256,
                 )
             val result =
                 try {

@@ -71,6 +71,23 @@ class ContentResolverDocumentIoInstrumentedTest {
         }
 
     @Test
+    fun probeDetectsAnExternalRewrite() =
+        runBlocking {
+            withFile(ORIGINAL) { file, key ->
+                val io = ContentResolverDocumentIo(resolver)
+                val baseline = io.open(key).baseline
+                assertEquals(DocumentProbeResult.Unchanged, io.probe(key, GrantSource.SingleFile, baseline))
+
+                file.writeBytes("rewritten".encodeToByteArray())
+                val changed = io.probe(key, GrantSource.SingleFile, baseline)
+                assertEquals(
+                    true,
+                    changed is DocumentProbeResult.Changed,
+                )
+            }
+        }
+
+    @Test
     fun documentsLargerThanTheLimitAreRefused() =
         runBlocking {
             withFile(ByteArray(64) { 'a'.code.toByte() }) { _, key ->

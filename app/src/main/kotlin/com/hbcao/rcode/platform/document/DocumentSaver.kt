@@ -19,4 +19,18 @@ interface DocumentSaver {
         document: SavableDocument,
         bytes: ByteArray,
     ): SaveResult
+
+    /**
+     * Writes [bytes] and, when [expectedBaseline] is non-null, verifies in the backup
+     * pass that the original still matches it before truncating the document.
+     *
+     * A mismatch returns [SaveResult.ExternalChanged] and leaves the original bytes
+     * untouched. The default forwards to the two-argument overload for test doubles
+     * that do not model baselines.
+     */
+    suspend fun save(
+        document: SavableDocument,
+        bytes: ByteArray,
+        expectedBaseline: DocumentBaseline?,
+    ): SaveResult = save(document, bytes)
 }

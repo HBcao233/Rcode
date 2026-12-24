@@ -158,6 +158,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Check the active tab for external changes when returning to the foreground.
+        viewModel.onAppForeground()
+    }
+
     override fun onStop() {
         // Persist the tab set (order, active tab, caret, scroll) as well. This
         // first commits a composing IME and captures the live viewport.

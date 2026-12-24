@@ -9,8 +9,12 @@ import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EditorViewport
 import com.hbcao.rcode.editor.EncodedDocument
 import com.hbcao.rcode.editor.OpenedDocumentState
+import com.hbcao.rcode.platform.document.DocumentBaseline
+import com.hbcao.rcode.platform.document.DocumentFingerprint
 import com.hbcao.rcode.platform.document.DocumentIo
 import com.hbcao.rcode.platform.document.DocumentKey
+import com.hbcao.rcode.platform.document.DocumentProbeFailure
+import com.hbcao.rcode.platform.document.DocumentProbeResult
 import com.hbcao.rcode.platform.document.DocumentReadException
 import com.hbcao.rcode.platform.document.DocumentSaver
 import com.hbcao.rcode.platform.document.ReadDocument
@@ -63,9 +67,11 @@ import com.hbcao.rcode.state.workspace.validateTreeEntryName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -202,6 +208,25 @@ class MainViewModel(
     /** Pending "pick the file again" for an [UnavailableDocument]; the UI opens the picker. */
     private val _relinkRequest = MutableStateFlow<RelinkRequest?>(null)
     val relinkRequest: StateFlow<RelinkRequest?> = _relinkRequest.asStateFlow()
+
+    /** Per-tab unresolved external conflicts; the UI only shows the active tab's one. */
+    private val externalConflicts = MutableStateFlow<Map<Long, ExternalConflict>>(emptyMap())
+    val externalConflict: StateFlow<ExternalConflict?> =
+        combine(activeTabId, externalConflicts) { tabId, conflicts -> conflicts[tabId] }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** One-shot notice for a failed probe or reload; dismissed by the UI. */
+    private val _externalChangeNotice = MutableStateFlow<ExternalChangeNotice?>(null)
+    val externalChangeNotice: StateFlow<ExternalChangeNotice?> = _externalChangeNotice.asStateFlow()
+
+    /** Fingerprints the user already dismissed with Cancel, keyed by tab id. */
+    private val dismissedExternalFingerprints = mutableMapOf<Long, DocumentFingerprint>()
+
+    /** One in-flight probe per tab, shared by repeated triggers (activation/foreground). */
+    private val probeJobs = mutableMapOf<Long, Deferred<DocumentProbeResult>>()
+
+    /** Tabs with an in-place reload currently applying its result. */
+    private val reloadingTabs = mutableSetOf<Long>()
 
     /** Transient save state: a running transaction or a pending "save as" picker. */
     private val _saveRequest = MutableStateFlow<SaveRequest?>(null)
@@ -703,6 +728,306 @@ class MainViewModel(
     fun dismissOpenError() {
         _openError.value = null
     }
+
+    // region external change detection
+
+    /** Hides the one-shot [externalChangeNotice]. */
+    fun dismissExternalChangeNotice() {
+        _externalChangeNotice.value = null
+    }
+
+    /**
+     * Called when the activity returns to the foreground (`MainActivity.onStart`).
+     *
+     * Only the active tab is checked, and only once startup recovery and other
+     * document operations have settled; rotation-driven repeats merge with an
+     * in-flight probe. The file tree is deliberately not refreshed (Q-T51-7).
+     */
+    fun onAppForeground() {
+        if ((draftStore != null || snapshotStore != null) && !sessionRecoveryFinished) return
+        if (openJob?.isActive == true ||
+            loadJob?.isActive == true ||
+            relinkJob?.isActive == true ||
+            saveJob?.isActive == true ||
+            _saveRequest.value != null ||
+            _openRequest.value != null ||
+            _closeRequest.value != null ||
+            pendingCloseTabId != null ||
+            workspaceJob?.isActive == true ||
+            fileOperationRunning
+        ) {
+            logger("external: foreground check skipped while another operation runs", null)
+            return
+        }
+        launchExternalCheck(activeDocument)
+    }
+
+    /** Applies the user's choice from the modal [ExternalConflict] dialog. */
+    fun resolveExternalConflict(action: ExternalConflictAction) {
+        val tabId = activeTabId.value
+        val conflict = externalConflicts.value[tabId] ?: return
+        if (action == ExternalConflictAction.Diff) return
+        val tab = documentHost.find(tabId)
+        externalConflicts.update { it - tabId }
+        if (tab == null) return
+        when (action) {
+            ExternalConflictAction.Cancel -> {
+                dismissedExternalFingerprints[tabId] = conflict.fingerprint
+            }
+
+            ExternalConflictAction.Reload -> {
+                dismissedExternalFingerprints.remove(tabId)
+                viewModelScope.launch { reloadTab(tab) }
+            }
+
+            ExternalConflictAction.Overwrite -> {
+                dismissedExternalFingerprints[tabId] = conflict.fingerprint
+                val reason = saveAsReasonFor(tab)
+                if (!beginSave()) return
+                if (reason != null) {
+                    requestSaveAs(reason)
+                } else {
+                    startSave(key = null, skipConflictCheck = true)
+                }
+            }
+
+            ExternalConflictAction.Diff -> Unit
+        }
+    }
+
+    private class ExternalCheckSnapshot(
+        val tabId: Long,
+        val documentId: Long,
+        val key: DocumentKey,
+        val baseline: DocumentBaseline,
+        val version: Long,
+    )
+
+    private fun snapshotForCheck(tab: DocumentSession): ExternalCheckSnapshot? {
+        if (tab.unloaded) return null
+        if (unavailableDocuments.value.containsKey(tab.tabId)) return null
+        val key = tab.documentKey ?: return null
+        val baseline = tab.baseline ?: return null
+        return ExternalCheckSnapshot(
+            tabId = tab.tabId,
+            documentId = tab.documentId,
+            key = key,
+            baseline = baseline,
+            version = tab.session.version(),
+        )
+    }
+
+    private fun isStillCurrent(
+        tab: DocumentSession,
+        snapshot: ExternalCheckSnapshot,
+    ): Boolean {
+        if (documentHost.find(snapshot.tabId) !== tab) return false
+        if (tab.documentId != snapshot.documentId) return false
+        if (tab.documentKey != snapshot.key) return false
+        if (tab.baseline != snapshot.baseline) return false
+        if (tab.session.version() != snapshot.version) return false
+        return true
+    }
+
+    private fun launchExternalCheck(tab: DocumentSession) {
+        val snapshot = snapshotForCheck(tab) ?: return
+        if (probeJobs[snapshot.tabId]?.isActive == true) return
+        viewModelScope.launch {
+            val result = probeSafely(snapshot)
+            val current = documentHost.find(snapshot.tabId) ?: return@launch
+            if (current !== tab || !isStillCurrent(current, snapshot)) return@launch
+            if (documentHost.activeSession !== current) return@launch
+            when (result) {
+                DocumentProbeResult.NoBaseline, DocumentProbeResult.Unchanged -> Unit
+                is DocumentProbeResult.Failed -> {
+                    logger("external: probing ${snapshot.key.uri} failed: ${result.failure}", null)
+                    _externalChangeNotice.value = ExternalChangeNotice.ProbeFailed
+                }
+                is DocumentProbeResult.Changed -> {
+                    if (current.dirty) {
+                        showConflictIfNeeded(current, result.fingerprint)
+                    } else {
+                        reloadTab(current)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun probeSafely(snapshot: ExternalCheckSnapshot): DocumentProbeResult =
+        try {
+            probeExternal(snapshot.tabId, snapshot.key, snapshot.baseline)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("external: probing ${snapshot.key.uri} threw", e)
+            DocumentProbeResult.Failed(DocumentProbeFailure.Io)
+        }
+
+    private suspend fun probeExternal(
+        tabId: Long,
+        key: DocumentKey,
+        baseline: DocumentBaseline,
+    ): DocumentProbeResult {
+        probeJobs[tabId]?.let { existing ->
+            if (existing.isActive) return existing.await()
+        }
+        val created =
+            viewModelScope.async(ioDispatcher) {
+                documentIo.probe(key, grantSourceFor(key), baseline)
+            }
+        probeJobs[tabId] = created
+        return try {
+            created.await()
+        } finally {
+            if (probeJobs[tabId] === created) probeJobs.remove(tabId)
+        }
+    }
+
+    private fun showConflictIfNeeded(
+        tab: DocumentSession,
+        fingerprint: DocumentFingerprint,
+    ) {
+        if (dismissedExternalFingerprints[tab.tabId] == fingerprint) return
+        externalConflicts.update {
+            it + (tab.tabId to ExternalConflict(tab.tabId, tab.displayName, fingerprint))
+        }
+    }
+
+    private fun showConflictForced(
+        tab: DocumentSession,
+        fingerprint: DocumentFingerprint,
+    ) {
+        dismissedExternalFingerprints.remove(tab.tabId)
+        externalConflicts.update {
+            it + (tab.tabId to ExternalConflict(tab.tabId, tab.displayName, fingerprint))
+        }
+    }
+
+    private suspend fun currentFingerprint(
+        tab: DocumentSession,
+        key: DocumentKey,
+        baseline: DocumentBaseline,
+    ): DocumentFingerprint {
+        val probe =
+            probeSafely(
+                ExternalCheckSnapshot(
+                    tabId = tab.tabId,
+                    documentId = tab.documentId,
+                    key = key,
+                    baseline = baseline,
+                    version = tab.session.version(),
+                ),
+            )
+        if (probe is DocumentProbeResult.Changed) return probe.fingerprint
+        return DocumentFingerprint(
+            size = baseline.size,
+            lastModifiedMillis = baseline.lastModifiedMillis,
+            headSha256 = baseline.headSha256,
+        )
+    }
+
+    /**
+     * Replaces the whole buffer of [tab] with the file on disk as one undoable edit,
+     * keeping its `tabId`, `documentId`, undo history, caret position (clamped/snapped),
+     * selection collapse and scroll offsets.
+     */
+    private suspend fun reloadTab(tab: DocumentSession): Boolean {
+        val key = tab.documentKey ?: return false
+        if (!reloadingTabs.add(tab.tabId)) return false
+        try {
+            val isActive = documentHost.activeSession === tab
+            if (isActive) {
+                viewport?.takeIf { it.isComposing() }?.commitComposition()
+                leaveActiveTab()
+            }
+            val beforeView = tab.viewState
+            val beforeDocumentId = tab.documentId
+            val beforeKey = tab.documentKey
+            val beforeBaseline = tab.baseline
+            val document =
+                try {
+                    readDocument(key)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: DocumentReadException) {
+                    logger("external: reloading ${key.uri} failed", e)
+                    _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
+                    return false
+                } catch (e: Exception) {
+                    logger("external: reloading ${key.uri} threw", e)
+                    _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
+                    return false
+                }
+            val stillCurrent =
+                documentHost.find(tab.tabId) === tab &&
+                    tab.documentId == beforeDocumentId &&
+                    tab.documentKey == beforeKey &&
+                    tab.baseline == beforeBaseline
+            if (!stillCurrent) return false
+            val opened =
+                try {
+                    withContext(workDispatcher) { tab.session.replaceDocument(document.bytes) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: DocumentOpenException) {
+                    logger("external: decoding ${key.uri} for reload failed", e)
+                    _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
+                    return false
+                } catch (e: Exception) {
+                    logger("external: replacing ${key.uri} for reload failed", e)
+                    _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
+                    return false
+                }
+            if (documentHost.find(tab.tabId) !== tab) return false
+            val selection = tab.session.setSelection(beforeView.caretByte, beforeView.caretByte)
+            tab.viewState = beforeView.copy(caretByte = selection.endByte)
+            documentHost.updateDocumentMetadata(
+                tab = tab,
+                documentKey = key,
+                displayName = document.displayName,
+                path = document.path,
+                canWrite = document.canWrite,
+                document = document.savable,
+                version = opened.version,
+                format = opened.format,
+                baseline = document.baseline,
+            )
+            unavailableDocuments.update { it - tab.tabId }
+            externalConflicts.update { it - tab.tabId }
+            dismissedExternalFingerprints.remove(tab.tabId)
+            val autosave = tab.draftAutosave
+            if (autosave != null) {
+                autosave.onDiscarded(tab.tabId)
+            } else {
+                deleteDraftQuietly(draftStore ?: NoOpDraftStore, tab.tabId)
+            }
+            if (documentHost.activeSession === tab) {
+                tab.session.setLanguageHint(null)
+                _highlightVersion.value = 0L
+                syntaxHighlight.onDocumentOpened(tab.session, tab.displayName)
+                prepareActiveVisualSettings(tab)
+                viewport?.applyInstalledVisualState(tab.installedTabWidth, tab.installedWrapColumns)
+                viewport?.reloadDocument(tab.viewState.scrollX, tab.viewState.scrollY)
+                publishActive()
+            } else {
+                documentHost.refresh()
+            }
+            historyBudget.checkSoon()
+            memoryPressureController.check()
+            scheduleSnapshot()
+            logger(
+                "external: reloaded tab=${tab.tabId} version=${opened.version}" +
+                    " format=${opened.format} baselineSize=${document.baseline.size}",
+                null,
+            )
+            return true
+        } finally {
+            reloadingTabs.remove(tab.tabId)
+        }
+    }
+
+    // endregion
 
     // region workspace
 
@@ -1211,12 +1536,14 @@ class MainViewModel(
         if (documentHost.activeSession === tab) {
             _documentState.value = tab.documentState
         }
+        clearExternalStateForTab(tab.tabId)
         tab.draftAutosave?.refreshDraftMetadata(
             tabId = tab.tabId,
             documentKey = tab.documentKey,
             format = tab.format,
             path = tab.path,
             displayName = tab.displayName,
+            baseline = tab.baseline,
         )
         tab.draftAutosave?.flushNow()
         syncWorkspaceReferences()
@@ -1271,9 +1598,11 @@ class MainViewModel(
         tab.path = null
         tab.canWrite = false
         tab.treeRelativePath = null
+        tab.baseline = null
         tab.lastSavedVersion = tab.session.version() - 1
         val draftTabId = tab.tabId
         unavailableDocuments.update { it - draftTabId }
+        clearExternalStateForTab(draftTabId)
         releaseTabDocument(oldKey)
         documentHost.refresh()
         if (documentHost.activeSession === tab) {
@@ -1286,6 +1615,7 @@ class MainViewModel(
             format = tab.format,
             path = null,
             displayName = tab.displayName,
+            baseline = null,
         )
         tab.draftAutosave?.flushNow()
         scheduleSnapshot()
@@ -1663,8 +1993,10 @@ class MainViewModel(
             opened = opened,
             savedVersion = opened.version,
             caret = tab.viewState.caretByte,
+            baseline = document.baseline,
         )
         unavailableDocuments.update { it - tab.tabId }
+        clearExternalStateForTab(tab.tabId)
         attachDraftAutosaveIfMissing(tab)
         if (documentHost.activeSession === tab) {
             bindActiveTabToView()
@@ -1726,6 +2058,7 @@ class MainViewModel(
             format = tab.format,
             path = tab.path,
             displayName = tab.displayName,
+            baseline = tab.baseline,
         )
     }
 
@@ -2108,6 +2441,7 @@ class MainViewModel(
                         version = opened.version,
                         format = opened.format,
                         treeRelativePath = treeRelativePath,
+                        baseline = document.baseline,
                     )
                 } else {
                     documentHost.appendOpenedTab(
@@ -2120,6 +2454,7 @@ class MainViewModel(
                         version = opened.version,
                         format = opened.format,
                         treeRelativePath = treeRelativePath,
+                        baseline = document.baseline,
                     )
                 }
             // The session is owned by the tab now; every failure path below is past.
@@ -2438,6 +2773,7 @@ class MainViewModel(
         historyBudget.checkSoon()
         memoryPressureController.check()
         scheduleSnapshot()
+        launchExternalCheck(next)
         return next
     }
 
@@ -2459,6 +2795,7 @@ class MainViewModel(
                         syntaxHighlight.onDocumentOpened(tab.session, tab.displayName)
                         historyBudget.checkSoon()
                         memoryPressureController.check()
+                        launchExternalCheck(tab)
                     }
                 } finally {
                     if (documentHost.activeSession === tab) _openRequest.value = null
@@ -2535,6 +2872,7 @@ class MainViewModel(
         memoryPressureController.check()
         scheduleSnapshot()
         unavailableDocuments.update { it - tab.tabId }
+        clearExternalStateForTab(tab.tabId)
         // A picker opened for this tab must not relink into a closed tab.
         if (_relinkRequest.value?.tabId == tab.tabId) _relinkRequest.value = null
     }
@@ -2577,6 +2915,14 @@ class MainViewModel(
 
     private fun attachDraftAutosaveIfMissing(tab: DocumentSession) {
         if (tab.draftAutosave == null) attachDraftAutosave(tab)
+    }
+
+    /** Drops in-flight probes and conflict state of [tabId] (close/detach/rename). */
+    private fun clearExternalStateForTab(tabId: Long) {
+        probeJobs.remove(tabId)?.cancel()
+        reloadingTabs.remove(tabId)
+        externalConflicts.update { it - tabId }
+        dismissedExternalFingerprints.remove(tabId)
     }
 
     private fun publishFailure(
@@ -2768,6 +3114,7 @@ class MainViewModel(
             documentHost.allSessions().forEach { it.draftAutosave?.resume() }
             syncWorkspaceReferences()
         }
+        if (sessionRecoveryFinished) launchExternalCheck(activeDocument)
     }
 
     /** The draft list and the snapshot, read together on the I/O dispatcher. */
@@ -2859,6 +3206,7 @@ class MainViewModel(
                 // Nothing was written to the file yet: keep the tab dirty.
                 savedVersion = opened.version - 1,
                 caret = caret,
+                baseline = baselineFromDraft(record),
             )
             return true
         } catch (e: CancellationException) {
@@ -2924,8 +3272,20 @@ class MainViewModel(
             opened = opened,
             savedVersion = opened.version,
             caret = caret,
+            baseline = document.baseline,
         )
         return true
+    }
+
+    /** Rebuilds the baseline stored in a v3 draft; v2 drafts have none. */
+    private fun baselineFromDraft(record: DraftRecord): DocumentBaseline? {
+        val size = record.externalSize ?: return null
+        val hash = record.externalHash ?: return null
+        return DocumentBaseline(
+            size = size,
+            headSha256 = hash,
+            lastModifiedMillis = record.externalMtimeMillis,
+        )
     }
 
     /** Publishes an opened payload into [tab] without replacing its session. */
@@ -2939,6 +3299,7 @@ class MainViewModel(
         opened: OpenedDocumentState,
         savedVersion: Long,
         caret: Int,
+        baseline: DocumentBaseline? = null,
     ) {
         // A fresh documentId makes the editor reset its layout even when the view was
         // created while this tab was still loading (same session, new content).
@@ -2953,6 +3314,7 @@ class MainViewModel(
             document = document,
             version = savedVersion,
             format = opened.format,
+            baseline = baseline,
         )
         val clamped = caret.coerceIn(0, tab.session.byteLength())
         tab.viewState = previousView.copy(caretByte = clamped)
@@ -3156,6 +3518,7 @@ class MainViewModel(
             document = writable?.savable,
             version = opened.version - 1,
             format = opened.format,
+            baseline = baselineFromDraft(record),
         )
         if (documentKey != null) documentHost.retainDocument(documentKey)
         syncWorkspaceReferences()
@@ -3192,6 +3555,9 @@ class MainViewModel(
                         savedAtMillis = System.currentTimeMillis(),
                         format = tab.format,
                         payload = encoded.bytes,
+                        externalSize = record.externalSize,
+                        externalMtimeMillis = record.externalMtimeMillis,
+                        externalHash = record.externalHash,
                     )
                 withContext(ioDispatcher) { store.write(copy) }
             } catch (e: CancellationException) {
@@ -3259,10 +3625,13 @@ class MainViewModel(
         _saveRequest.value = SaveRequest.SaveAs(reason, ++saveAsToken)
     }
 
-    private fun startSave(key: DocumentKey?) {
+    private fun startSave(
+        key: DocumentKey?,
+        skipConflictCheck: Boolean = false,
+    ) {
         val token = ++saveToken
         _saveRequest.value = SaveRequest.Saving
-        saveJob = viewModelScope.launch { runSave(key, token) }
+        saveJob = viewModelScope.launch { runSave(key, token, skipConflictCheck) }
     }
 
     /**
@@ -3273,6 +3642,7 @@ class MainViewModel(
     private suspend fun runSave(
         key: DocumentKey?,
         token: Long,
+        skipConflictCheck: Boolean,
     ) {
         // The save belongs to the tab that was active when it started; a later tab
         // switch must not redirect the write or the saved-version marker.
@@ -3291,12 +3661,57 @@ class MainViewModel(
                     inPlaceTarget(tab) ?: return publishInternal("save: no document to write")
                 }
 
+            // In-place saves first probe the backing file: a dirty tab enters the
+            // conflict flow, a clean tab silently reloads instead of overwriting.
+            var expectedBaseline: DocumentBaseline? = null
+            if (key == null && !skipConflictCheck) {
+                val baseline = tab.baseline
+                val documentKey = tab.documentKey
+                if (baseline != null && documentKey != null) {
+                    val snapshot =
+                        ExternalCheckSnapshot(
+                            tabId = tab.tabId,
+                            documentId = tab.documentId,
+                            key = documentKey,
+                            baseline = baseline,
+                            version = tab.session.version(),
+                        )
+                    val probe = probeSafely(snapshot)
+                    val stillSame =
+                        documentHost.find(tab.tabId) === tab &&
+                            tab.documentId == snapshot.documentId &&
+                            tab.documentKey == snapshot.key &&
+                            tab.baseline == snapshot.baseline
+                    if (!stillSame) return
+                    when (probe) {
+                        DocumentProbeResult.NoBaseline, DocumentProbeResult.Unchanged -> {
+                            expectedBaseline = baseline
+                        }
+
+                        is DocumentProbeResult.Failed -> {
+                            logger("save: probing ${documentKey.uri} failed: ${probe.failure}", null)
+                            _externalChangeNotice.value = ExternalChangeNotice.SaveBlocked
+                            return
+                        }
+
+                        is DocumentProbeResult.Changed -> {
+                            if (tab.dirty) {
+                                showConflictForced(tab, probe.fingerprint)
+                            } else {
+                                reloadTab(tab)
+                            }
+                            return
+                        }
+                    }
+                }
+            }
+
             // Encoding a 10 MB document allocates and runs the codec in Rust: never on
             // the UI thread (architecture.md §3.4, V10).
             val encodeStarted = System.nanoTime()
             val encoded =
                 try {
-                    withContext(workDispatcher) { tab.session.encode(tab.session.format()) }
+                    withContext(workDispatcher) { tab.session.encode(tab.format) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -3307,13 +3722,28 @@ class MainViewModel(
             val encodeNanos = System.nanoTime() - encodeStarted
 
             val saveStarted = System.nanoTime()
-            val result = documentSaver.save(target.savable, encoded.bytes)
+            val result = documentSaver.save(target.savable, encoded.bytes, expectedBaseline)
             val saveNanos = System.nanoTime() - saveStarted
 
             when (result) {
                 SaveResult.Success -> {
                     needsDraftWrite = onSaved(tab, target, encoded, encodeNanos, saveNanos)
                     saved = true
+                }
+
+                SaveResult.ExternalChanged -> {
+                    val baseline = expectedBaseline
+                    val documentKey = target.documentKey
+                    if (baseline != null && documentKey != null) {
+                        val fingerprint = currentFingerprint(tab, documentKey, baseline)
+                        if (tab.dirty) {
+                            showConflictForced(tab, fingerprint)
+                        } else {
+                            reloadTab(tab)
+                        }
+                    } else {
+                        publishInternal("save: unexpected external change result")
+                    }
                 }
 
                 is SaveResult.Failure ->
@@ -3357,13 +3787,14 @@ class MainViewModel(
 
     private fun inPlaceTarget(tab: DocumentSession): SaveTarget? {
         val savable = tab.document ?: return null
-        if (tab.documentKey == null) return null
+        val documentKey = tab.documentKey ?: return null
         return SaveTarget(
             displayName = tab.displayName,
             path = tab.path,
             canWrite = tab.canWrite,
             savable = savable,
             adopted = null,
+            documentKey = documentKey,
         )
     }
 
@@ -3380,6 +3811,10 @@ class MainViewModel(
             // the old grant is dropped only after the new document is the current one.
             switchTo(tab, adopted)
         }
+        val savedKey = target.documentKey
+        val savedBaseline = savedKey?.let { baselineForSavedBytes(it, encoded.bytes) }
+        tab.baseline = savedBaseline
+        clearExternalStateForTab(tab.tabId)
         tab.lastSavedVersion = encoded.version
         if (documentHost.activeSession === tab) {
             refreshDirty()
@@ -3403,6 +3838,22 @@ class MainViewModel(
         )
         _saveOutcome.value = SaveOutcome.Saved(target.displayName, stillDirty)
         return stillDirty
+    }
+
+    private suspend fun baselineForSavedBytes(
+        key: DocumentKey,
+        bytes: ByteArray,
+    ): DocumentBaseline {
+        val metadata =
+            try {
+                withContext(ioDispatcher) { documentIo.metadata(key, grantSourceFor(key)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger("save: reading metadata of ${key.uri} failed", e)
+                null
+            }
+        return DocumentBaseline.fromBytes(bytes, metadata?.lastModifiedMillis)
     }
 
     private suspend fun switchTo(
@@ -3464,6 +3915,7 @@ class MainViewModel(
         val savable: SavableDocument,
         /** Non-null when the target came from `ACTION_CREATE_DOCUMENT`. */
         val adopted: WritableDocument?,
+        val documentKey: DocumentKey?,
     ) {
         companion object {
             fun of(document: WritableDocument): SaveTarget =
@@ -3473,6 +3925,7 @@ class MainViewModel(
                     canWrite = document.canWrite,
                     savable = document.savable,
                     adopted = document,
+                    documentKey = document.key,
                 )
         }
     }
@@ -3492,6 +3945,8 @@ class MainViewModel(
         // others are closed here so a finished Activity does not keep native state.
         documentHost.closeAll(except = closingSessions.toSet())
         closingSessions.clear()
+        probeJobs.values.forEach { it.cancel() }
+        probeJobs.clear()
     }
 
     companion object {

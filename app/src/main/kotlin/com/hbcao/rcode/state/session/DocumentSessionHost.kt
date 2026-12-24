@@ -2,6 +2,7 @@ package com.hbcao.rcode.state.session
 
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
+import com.hbcao.rcode.platform.document.DocumentBaseline
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.session.SessionSnapshot
@@ -138,6 +139,7 @@ class DocumentSessionHost(
         version: Long,
         format: DocumentFormat,
         treeRelativePath: String? = null,
+        baseline: DocumentBaseline? = null,
     ): DocumentSession =
         appendTab(
             session = session,
@@ -150,6 +152,7 @@ class DocumentSessionHost(
             version = version,
             format = format,
             treeRelativePath = treeRelativePath,
+            baseline = baseline,
         )
 
     /**
@@ -175,6 +178,7 @@ class DocumentSessionHost(
         version: Long,
         format: DocumentFormat,
         treeRelativePath: String? = null,
+        baseline: DocumentBaseline? = null,
     ): DocumentSession {
         tab.session = session
         tab.documentId = allocateDocumentId()
@@ -188,8 +192,40 @@ class DocumentSessionHost(
         tab.viewState = TabViewState()
         tab.unloaded = false
         tab.treeRelativePath = treeRelativePath
+        tab.baseline = baseline
         publish()
         return tab
+    }
+
+    /**
+     * Updates the document metadata of [tab] while keeping its `documentId` and
+     * [DocumentSession.viewState].
+     *
+     * Used by an in-place reload/overwrite: the session object and the document
+     * identity stay stable so the editor keeps its position, while name, handle,
+     * format and baseline move to the externally observed file.
+     */
+    fun updateDocumentMetadata(
+        tab: DocumentSession,
+        documentKey: DocumentKey?,
+        displayName: String,
+        path: String?,
+        canWrite: Boolean,
+        document: SavableDocument?,
+        version: Long,
+        format: DocumentFormat,
+        baseline: DocumentBaseline?,
+    ) {
+        tab.documentKey = documentKey
+        tab.displayName = displayName
+        tab.path = path
+        tab.canWrite = canWrite
+        tab.document = document
+        tab.lastSavedVersion = version
+        tab.format = format
+        tab.baseline = baseline
+        tab.unloaded = false
+        publish()
     }
 
     /**
@@ -360,6 +396,7 @@ class DocumentSessionHost(
         version: Long,
         format: DocumentFormat,
         treeRelativePath: String? = null,
+        baseline: DocumentBaseline? = null,
     ): DocumentSession {
         val tab =
             DocumentSession(
@@ -374,6 +411,7 @@ class DocumentSessionHost(
                 canWrite = canWrite,
                 document = document,
                 treeRelativePath = treeRelativePath,
+                baseline = baseline,
             )
         sessions += tab
         _activeTabId.value = tab.tabId

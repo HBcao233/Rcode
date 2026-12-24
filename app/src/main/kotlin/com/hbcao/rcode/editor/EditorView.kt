@@ -483,6 +483,11 @@ class EditorView(
         scrollY: Float,
     ) = documentBinder.rebindSession(newSession, documentId, scrollX, scrollY)
 
+    override fun reloadDocument(
+        scrollX: Float,
+        scrollY: Float,
+    ) = documentBinder.reloadDocument(scrollX, scrollY)
+
     override fun applyInstalledVisualState(
         tabWidth: Int,
         wrapColumns: Int,

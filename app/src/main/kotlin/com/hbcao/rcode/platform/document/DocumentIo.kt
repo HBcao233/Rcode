@@ -43,6 +43,8 @@ sealed interface GrantSource {
  * @property canWrite `true` when a persisted **write** grant was obtained, so the
  * save flow can overwrite the document in place.
  * @property savable handle for the save transaction, backed by the same URI.
+ * @property baseline external-change baseline computed from [bytes] and the provider's
+ *   metadata; never computed by an extra full read.
  */
 class ReadDocument(
     val key: DocumentKey,
@@ -51,6 +53,7 @@ class ReadDocument(
     val bytes: ByteArray,
     val canWrite: Boolean,
     val savable: SavableDocument,
+    val baseline: DocumentBaseline = DocumentBaseline.fromBytes(bytes),
 )
 
 /**
@@ -171,4 +174,27 @@ interface DocumentIo {
      * implementation that has no grant layer returns `true`.
      */
     suspend fun holdsReadGrant(key: DocumentKey): Boolean
+
+    /**
+     * Compares the current provider state of [key] with [baseline].
+     *
+     * Production implementations query `SIZE`/`LAST_MODIFIED` first and only read the
+     * first 4 KiB through `openInputStream` when the metadata is missing, unavailable
+     * or not comparable. Implementations that do not model external changes return
+     * [DocumentProbeResult.Unchanged] so in-memory test doubles keep working.
+     */
+    suspend fun probe(
+        key: DocumentKey,
+        source: GrantSource,
+        baseline: DocumentBaseline?,
+    ): DocumentProbeResult = DocumentProbeResult.Unchanged
+
+    /**
+     * Best-effort provider metadata (`SIZE`/`LAST_MODIFIED`), or `null` when it cannot
+     * be queried. Used to stamp a baseline after a successful save without failing it.
+     */
+    suspend fun metadata(
+        key: DocumentKey,
+        source: GrantSource,
+    ): DocumentMetadata? = null
 }

@@ -3,8 +3,8 @@
 - **ID**：T-0051
 - **里程碑**：M2（`roadmap.md` §M2“外部文件变化检测”）
 - **类型**：feat
-- **状态**：Ready
-- **负责人**：-
+- **状态**：Review
+- **负责人**：deepseek-v4.1-flash-1214 (2026-12-24 15:11 领取)
 - **分支**：`feat/m2-t51-external-file-change`
 - **依赖**：T-0048（Done：设置存储/持久化基础）、T-0039（Reviewed：
   多标签恢复、草稿 v2 与懒加载）、T-0010/T-0013（保存事务与另存为
@@ -57,9 +57,9 @@ M2，正是本任务要补的部分。
   外部变化冲突状态或冲突对话框。用户可见文案在
   `values/strings.xml` 与 `values-zh-rCN/strings.xml`。
 - 无设备（Q32）：仪器测试只能保证编译通过，真机用例记阻塞。
-- 文档间存在措辞差异，需在 Q-T51-2 裁决：Q29 写冲突弹窗为“丢弃 /
-  对比 / 覆盖”，backlog T-0051 写“重载 / 保留我的内容 / 另存为”，
-  而“对比”已拆到独立任务 T-0061（尚未实现）。
+- Q-T51-2 已裁决冲突弹窗为“取消 / 重新读取 / 对比 / 覆盖”，
+  “对比”由独立任务 T-0061 实现，本任务保留禁用占位；Q29 的措辞
+  冲突按该结论统一。
 
 相关目标：G4（可靠保存，外部修改不被静默覆盖）、G1（原生体验）、
 G5（可被 agent 持续开发与验证）。
@@ -104,15 +104,17 @@ G5（可被 agent 持续开发与验证）。
      `.tmp` + rename 原子写与 7 天清理不变；对哈希字段做长度/空值
      校验，损坏仍返回 `null`。
    - `DocumentSession` 增加基线字段并在生命周期中维护：打开/另存为
-     成功后设置新基线；保存成功用本次写入的字节更新基线；重载成功后
-     更新；无 URI/未命名标签为 `null`；“保留我的内容”时按 Q-T51-2
-     更新为已观察到的磁盘基线。`loadTabContent()`/`restoreDraft()`
-     从 v3 草稿恢复基线，v2 草稿保持 `null`。`switchTo`（另存为）
-     更新为新 URI 的基线；旧 URI 的基线随标签切换丢弃。
+     成功后设置新基线；保存成功用本次写入的字节更新基线；重新读取
+     成功后用外部字节与元数据更新；覆盖成功后用本次写入的字节与
+     provider 元数据更新；无 URI/未命名标签为 `null`。
+     `loadTabContent()`/`restoreDraft()` 从 v3 草稿恢复基线，v2 草稿
+     保持 `null`。`switchTo`（另存为）更新为新 URI 的基线；旧 URI
+     的基线随标签切换丢弃。
    - `DraftAutosaveController` 的 `PendingWrite`、`onVersionChanged`、
      `refreshDraftMetadata` 与 `MainViewModel.scheduleDraft` 传递/
      写出基线；仅基线变化而文本版本未变时必须能强制重写该草稿的元数据
-     （例如“保留我的内容”后、重启前），不能被 `writtenVersions` 跳过。
+     （例如覆盖/重新读取后的基线更新，重启前），不能被
+     `writtenVersions` 跳过。
    - 会话快照不新增字段、不升级格式：干净标签重读文件时重建基线，
      脏标签从草稿取得基线；无草稿回退原文件时重建基线。
 
@@ -142,16 +144,18 @@ G5（可被 agent 持续开发与验证）。
 
 4. **未 dirty 的静默重载（`state`、`state/session`、`editor`）**
    - 重新读取当前 URI（沿用 `GrantSource` 与 `DocumentIo` 的权限规则）
-     并在工作调度器上对**现有** `EditorSessionApi` 调用
-     `session.open(bytes)`，不新建 `EditorSessionApi`；`documentId`、
-     `tabId`、标签顺序保持不变。
+     并在工作调度器上对**现有** `EditorSessionApi` 执行一次整篇替换：
+     用现有接口把外部文本作为一次 `replaceRange(0, byteLength, …)`
+     写入，不新建 `EditorSessionApi`；`documentId`、`tabId`、标签
+     顺序保持不变。
    - 成功后更新格式（BOM/换行）、显示名、路径、`canWrite`、保存
      句柄与基线；`lastSavedVersion = opened.version` 使 `dirty=false`；
-     清空撤销/重做并刷新 `editHistoryState`；清空或折叠选区到恢复后
-     的光标；光标按 UTF-8 字节夹取到新长度并吸附字符边界（按
-     Q-T51-3），滚动偏移保留并由视口夹取；刷新语法高亮、`documentState`
-     与快照；取消并删除该标签的草稿/待写草稿（`onDiscarded` 或等价
-     路径），防止旧草稿覆盖干净内容。
+     撤销/重做历史不清空，重载本身作为一次可撤销的整篇替换记录在
+     撤销栈中并刷新 `editHistoryState`；选区折叠到恢复后的光标；光标
+     按 UTF-8 字节夹取到新长度并吸附字符边界（按 Q-T51-3），滚动偏移
+     保留并由视口夹取；刷新语法高亮、`documentState` 与快照；取消并
+     删除该标签的草稿/待写草稿（`onDiscarded` 或等价路径），防止旧草稿
+     覆盖干净内容。
    - 在 `DocumentSessionHost` 增加保留 `documentId`/`viewState` 的
      文档元数据更新入口；在 `EditorViewport`/`EditorDocumentBinder`
      增加显式原地刷新入口（或等价实现），使 `session`/`documentId`
@@ -164,22 +168,23 @@ G5（可被 agent 持续开发与验证）。
      写回；重载成功后不再执行覆盖写入（按 Q-T51-3）。
 
 5. **dirty 冲突处理与 UI（`state`、`ui`）**
-   - 新增按标签的冲突状态/活动投影与模态对话框（`Dialog`/
-     `AlertDialog` + 资源文案），只在活动标签显示；可通过 `testTag`
-     与无障碍语义定位；不自动合并、不在用户选择前写盘。选项按
-     Q-T51-2 裁决，推荐实现“重载 / 保留我的内容 / 另存为”：
-     - **重载（丢弃本地修改）**：重新读取外部字节并走与第 4 节相同
-       的原地重载路径；成功时 `dirty=false`、清空撤销历史、删除草稿、
-       更新基线；保留标签与 `documentId`，光标/滚动按 Q-T51-3。
-     - **保留我的内容**：保留文本、撤销历史、选区、滚动、`dirty` 与
-       草稿槽位；把基线更新为本次观察到的外部指纹并强制重写草稿元数据
-       （版本不变），使之后进程重启或显式保存不会对同一外部状态重复
-       提示；此动作不立即写盘。
-     - **另存为**：走既有 `SaveRequest.SaveAs`/`saveAs(key)` 流程，
-       把本地内容保存到用户新选 URI，**不写入原 URI**；成功后沿用
-       `switchTo` 更新标签键/名称/路径/句柄并把基线设为新文件状态，
-       旧文件与旧授权处理保持现有规则；失败或取消不丢本地内容，冲突
-       保持未决；只读/无 URI 标签沿用现有另存为原因。
+   - 新增按标签的冲突状态/活动投影与模态对话框（使用
+     `com.hbcao.rcode.ui.Dialog`，不使用 `AlertDialog`，外加资源文案），
+     只在活动标签显示；可通过 `testTag` 与无障碍语义定位；不自动合并、
+     不在用户选择前写盘。标题为“检测到外部修改”，选项按 Q-T51-2：
+     - **取消**：关闭对话框，保留本地文本、撤销历史、选区、滚动、
+       `dirty` 与草稿，冲突保持未决；返回键与点击外部等同取消。
+     - **重新读取**：重新读取外部字节并走与第 4 节相同的原地整篇替换
+       路径；保留撤销/重做历史，重载本身是一次可撤销操作；成功时
+       `dirty=false`、删除草稿、更新基线；保留标签与 `documentId`，
+       光标/滚动/选区按 Q-T51-3。
+     - **对比**：本任务保留禁用/占位按钮，不实现对比，入口归 T-0061。
+     - **覆盖**：立即把本地内容写盘，作为一次可撤销的整篇替换操作：
+       保留文本、撤销/重做历史、选区、滚动与标签身份，覆盖成功时
+       `dirty=false`、用本次写入字节更新基线并删除草稿；覆盖后撤销仍
+       可回到覆盖前文本（变为 `dirty`）。写入失败时保留本地内容、
+       `dirty` 与基线，冲突保持未决并显示可读提示；只读/无 URI 标签
+       按 Q-T51-6 降级为另存为流程。
    - 对话框的返回键/点击外部行为、同一外部指纹是否重复提示、是否保留
      未决状态按 Q-T51-4；任何路径都不得静默覆盖或静默丢弃本地内容。
    - 新增中英文文案、`testTag` 与必要的 `MainScreen` 接线；不把异常
@@ -204,10 +209,8 @@ G5（可被 agent 持续开发与验证）。
      如实说明，不声称完全无竞态。
 
 7. **回前台的文件树刷新（按 Q-T51-7）**
-   - 若人类确认，在 `onAppForeground()` 中对当前 `Active` 工作区调用
-     现有 `FileTreeController.refresh()`（复用加载/取消/错误行语义），
-     不新增监听、轮询、轮询定时器或后台服务；工作区不可用/无工作区
-     时不列举；与文档检测互不阻塞。
+   - 已确认不做：回前台只检测活动标签的外部变化，不自动刷新文件树；
+     用户仍可手动重新展开文件夹刷新。不新增监听、轮询或后台服务。
 
 8. **测试与文档**
    - JVM：基线/比较纯函数（元数据相同/变化、缺字段、哈希回退、无
@@ -290,18 +293,24 @@ G5（可被 agent 持续开发与验证）。
 - [x] **Q-T51-2 dirty 冲突选项与 Q29 措辞统一**：
   - 背景：Q29 写“丢弃 / 对比 / 覆盖”，backlog T-0051 写“重载 /
     保留我的内容 / 另存为”，T-0061 才实现对比。
-  - 已确认：实现“取消 / 重新读取 / 对比 / 覆盖”（英文为 Cancel / Reload / Diff / Overwrite），其中“覆盖”立即写盘；
-    在本任务先保留禁用/占位“对比”按钮。Dialog 标题‘检测到外部修改’
+  - 已确认：实现“取消 / 重新读取 / 对比 / 覆盖”（英文为
+    Cancel / Reload / Diff / Overwrite），其中“覆盖”立即写盘；
+    在本任务先保留禁用/占位“对比”按钮。Dialog 标题“检测到外部修改”，
+    使用 `com.hbcao.rcode.ui.Dialog` 而不是 `AlertDialog`。
+    “重新读取”和“覆盖”都作为一次可撤销的操作（整篇替换文档）：
+    保留撤销/重做历史，不重建或清空会话。
 
 - [x] **Q-T51-3 静默重载与保存入口的细节**：
   - 已确认：重载后光标按原 UTF-8 字节偏移夹取并吸附到字符边界，滚动
-    偏移保留并由视口夹取，选区折叠到光标；撤销/重做不清空，重载本身视为一次可撤销操作，草稿删除，
-    `documentId` 不变；失败保留原内容与草稿。保存入口遇到未 dirty 的
-    外部变化时先静默重载并跳过本次覆盖写入。
+    偏移保留并由视口夹取，选区折叠到光标；撤销/重做不清空，重载本身
+    作为一次可撤销的整篇替换操作，草稿删除，`documentId` 不变；失败
+    保留原内容与草稿。保存入口遇到未 dirty 的外部变化时先静默重载并
+    跳过本次覆盖写入。
 
 - [x] **Q-T51-4 冲突 UI 形态、取消与重复提示**：
-  - 已确认：仅活动标签弹出模态 `Dialog`；可以点击外部取消，返回键
-    等同“取消”（未决状态，保留到用户按下保存后再弹 Dialog 决定）；
+  - 已确认：仅活动标签弹出模态 `com.hbcao.rcode.ui.Dialog`（不使用
+    `AlertDialog`）；可以点击外部取消，返回键等同“取消”（未决状态，
+    保留到用户按下保存后再弹 Dialog 决定）；
     同一外部指纹不重复弹；后台标签的冲突在下次激活时提示。
     检测失败不弹冲突框，只显示一次性可读提示。
 
@@ -335,13 +344,16 @@ G5（可被 agent 持续开发与验证）。
   同标签检测合并、过期结果丢弃、关闭/销毁取消；不重复提示同一外部
   状态。
 - [ ] **V4 静默重载**：未 dirty 的外部变化静默重载后文本/格式/BOM/
-  保存句柄/基线正确、`dirty=false`、撤销历史清空、草稿删除、
-  `documentId` 不变、光标/滚动按 Q-T51-3 保留；失败时原内容、dirty
-  与草稿不变并显示可读提示。
-- [ ] **V5 dirty 冲突**：冲突对话框按 Q-T51-2/Q-T51-4 提供选项且
-  资源化/testTag 完整；模拟“外部改写 + 本地 dirty”后三种选择的最终
-  文本、`dirty`、草稿、基线与磁盘内容符合约定；旧文件不被静默覆盖，
-  另存为不修改原 URI，取消/失败不丢本地内容。
+  保存句柄/基线正确、`dirty=false`、撤销/重做历史保留且重载本身
+  可作为一次撤销回退到本地旧文本、草稿删除、`documentId` 不变、
+  光标/滚动按 Q-T51-3 保留；失败时原内容、dirty 与草稿不变并显示
+  可读提示。
+- [ ] **V5 dirty 冲突**：使用 `com.hbcao.rcode.ui.Dialog` 的冲突对话框
+  按 Q-T51-2/Q-T51-4 提供“取消 / 重新读取 / 对比（禁用占位）/ 覆盖”
+  且资源化/testTag/无障碍语义完整；模拟“外部改写 + 本地 dirty”后各
+  选择的最终文本、`dirty`、撤销历史、草稿、基线与磁盘内容符合约定；
+  重新读取与覆盖均为可撤销的整篇替换操作；旧文件不被静默覆盖，
+  取消/失败不丢本地内容。
 - [ ] **V6 保存前校验**：快速探测发现外部变化时中止保存并进入冲突
   流程；保存事务在备份阶段发现基线不匹配时于截断前中止，原文件字节
   不变、临时文件清理、结果映射为冲突而非普通保存失败；关闭前保存
@@ -350,10 +362,10 @@ G5（可被 agent 持续开发与验证）。
   文档按 Q-T51-6；`NotFound`/权限/I/O/超限/编码失败保留本地内容与
   草稿并给出可读提示；大文件检测不阻塞 UI；保存与外部写入之间的
   竞态边界已如实记录。
-- [ ] **V8 UI 与文档**：冲突 UI 中英文文案、testTag、无障碍语义齐备；
-  `architecture.md` §3.6、`glossary.md`（如需）、`CHANGELOG.md`、
-  `backlog.md` 已更新；如 Q-T51-7 确认，文件树回前台刷新行为与测试
-  一并落地。
+- [ ] **V8 UI 与文档**：冲突 UI 使用 `com.hbcao.rcode.ui.Dialog`,
+  中英文文案、testTag、无障碍语义齐备；`architecture.md` §3.6、
+  `glossary.md`（如需）、`CHANGELOG.md`、`backlog.md` 已更新；按
+  Q-T51-7 不实现回前台文件树自动刷新，并记录该行为。
 - [ ] **V9 完成定义**：`./gradlew :app:testDebugUnitTest
   :app:ktlintCheck :app:assembleDebug :app:compileDebugAndroidTestKotlin`
   全部通过并贴出实际命令与结果摘要；未改 Rust/FFI 时不涉及 `cargo`；
@@ -361,23 +373,46 @@ G5（可被 agent 持续开发与验证）。
 
 ## 计划
 
-（实现 agent 领取后补充细节，保持 3–7 步）
-
-1. ...
-2. ...
+1. `platform/document`：`DocumentBaseline`、`ExternalChangePolicy`、
+   `DocumentIo.probe/metadata` 与 `ContentResolverDocumentIo` 元数据/前
+   4 KiB 哈希探测。
+2. `platform/draft`：草稿格式 v3 基线持久化、v2 兼容读取与同版本
+   基线重写；`DraftAutosaveController` 传递基线。
+3. `editor`/`state/session`：保留历史的整篇替换入口与视口显式刷新
+   入口；`DocumentSession`/`DocumentSessionHost` 维护基线并支持保留
+   `documentId` 的元数据更新。
+4. `platform/document`：`AtomicDocumentSaver` 备份阶段基线校验与
+   `SaveResult.ExternalChanged`。
+5. `state`：三个检测时机、静默重载、dirty 冲突（取消/重新读取/对比
+   占位/覆盖）、保存前探测与关闭前保存衔接、恢复时基线比较与过期
+   结果丢弃。
+6. `ui`/`MainActivity`/资源：`com.hbcao.rcode.ui.Dialog` 冲突对话框、
+   中英文文案/testTag、一次性失败提示、`onStart` 回前台检测。
+7. 测试与文档：JVM/Compose 测试、`architecture.md` §3.6、
+   `glossary.md`、`CHANGELOG.md`、任务单与 backlog 更新。
 
 ## 阻塞
 
 - 无技术阻塞。
 - 无设备（Q32）：仪器测试只保证编译，真机手测与设备断言记阻塞，
   不声称通过。
-- 待人类确认 Q-T51-1 至 Q-T51-7 后，任务单状态才能进入 Ready。
+- Q-T51-1 至 Q-T51-7 已确认，任务单状态已进入 In Progress。
 
 ## 交接记录
 
-- 日期：2026-12-24 14:28
+- 日期：2026-12-24 15:29
 - 分支：`feat/m2-t51-external-file-change`
-- 已完成：-
-- 未完成：-
-- 测试结果：-
-- 下一步建议：由实现 agent 领取
+- 已完成：按 Q-T51-1~7 实现基线/探测/草稿 v3、三时机检测、未 dirty
+  静默可撤销重载、dirty 对话框（取消/重新读取/对比占位/覆盖）、保存前
+  探测与备份阶段校验；冲突对话框使用 `com.hbcao.rcode.ui.Dialog`；
+  更新中英文文案、`architecture.md` §3.6、`glossary.md`、`CHANGELOG.md`
+- 未完成：真机手测与 Compose 仪器用例执行（Q32 无设备，仅编译）；
+  对比按钮等待 T-0061；ADR-0006 §6 的“复用列举元数据”措辞与本任务
+  确认的“按 URI 查询元数据”需审查确认，本次未改 Accepted ADR
+- 测试结果：
+  - 命令：`./gradlew :app:testDebugUnitTest :app:ktlintCheck
+    :app:assembleDebug :app:compileDebugAndroidTestKotlin`
+  - 结果：通过（720 tests，0 failed；ktlint/assemble/仪器测试编译成功）
+  - `connectedDebugAndroidTest` 与真机手测：未运行（Q32 无设备）
+- 下一步建议：审查 diff 与 ADR-0006 措辞差异；无设备时按 Q32 记录
+  阻塞，有设备后补跑 `connectedDebugAndroidTest` 与手测清单

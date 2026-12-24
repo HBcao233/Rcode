@@ -4,6 +4,26 @@ All notable changes are documented here. Format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added: external file change detection and conflict handling
+- Open files are checked for external changes when a tab is activated, when the app
+  returns to the foreground, and before saving in place. A clean tab silently reloads
+  the changed file; a tab with unsaved edits shows a modal **File changed on disk**
+  dialog (toggled by title/modified metadata first, with a first-4 KiB hash fallback).
+- The conflict dialog offers Cancel, Reload, Diff (disabled placeholder for the separate
+  diff task) and Overwrite. Cancel keeps the local text, draft and unresolved state and
+  does not repeat the same prompt; pressing Save shows it again. Reload replaces the
+  whole document as one undoable edit, keeps the tab identity and viewport, updates
+  format and baseline and drops the draft. Overwrite writes the local buffer
+  immediately, keeps undo history and becomes clean; on read-only or untitled tabs it
+  falls back to Save as.
+- Saving first probes the backing file and aborts into the conflict flow on a dirty
+  conflict; the save transaction also verifies size and head hash while building its
+  backup and aborts before truncating on a mismatch. Drafts move to format v3 with the
+  external baseline while old v2 drafts still load as having no baseline. If the provider
+  cannot be queried or reloaded, local text, dirty state, baseline, draft and editing
+  stay untouched and a readable one-shot notice is shown. File trees are not refreshed
+  automatically when returning to the foreground.
+
 ### Added: workspace file operations
 - Long-press a file, folder or the folder root in the workspace tree to open its context
   menu: files offer Copy / Cut / Rename / Delete; folders add Paste / Create new file /

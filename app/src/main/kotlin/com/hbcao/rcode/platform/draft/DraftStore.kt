@@ -18,6 +18,9 @@ import com.hbcao.rcode.platform.document.DocumentKey
  * @property savedAtMillis wall-clock time of the write; the M1 fallback picks the newest.
  * @property format BOM and line ending the payload was encoded with.
  * @property payload encoded document bytes.
+ * @property externalSize external baseline byte size, or `null` when there is none.
+ * @property externalMtimeMillis external baseline provider mtime, or `null`.
+ * @property externalHash external baseline head SHA-256 hex, or `null`.
  */
 class DraftRecord(
     val tabId: Long,
@@ -28,6 +31,9 @@ class DraftRecord(
     val savedAtMillis: Long,
     val format: DocumentFormat,
     val payload: ByteArray,
+    val externalSize: Long? = null,
+    val externalMtimeMillis: Long? = null,
+    val externalHash: String? = null,
 )
 
 /**
@@ -43,6 +49,9 @@ class DraftMetadata(
     val documentVersion: Long,
     val savedAtMillis: Long,
     val format: DocumentFormat,
+    val externalSize: Long? = null,
+    val externalMtimeMillis: Long? = null,
+    val externalHash: String? = null,
 )
 
 /**

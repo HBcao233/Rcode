@@ -29,6 +29,14 @@ sealed class SaveResult {
     data object Success : SaveResult()
 
     /**
+     * The backup pass observed a file that no longer matches the expected baseline.
+     *
+     * The original was not truncated or modified; the caller must enter the external
+     * change conflict flow instead of reporting a normal write failure.
+     */
+    data object ExternalChanged : SaveResult()
+
+    /**
      * The save failed.
      *
      * @property stage step that failed.

@@ -4,10 +4,17 @@ import com.hbcao.rcode.bridge.CoreBridge
 import com.hbcao.rcode.editor.DocumentOpenException
 import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.editor.UnsupportedEncodingKind
+import com.hbcao.rcode.platform.document.DocumentBaseline
 import com.hbcao.rcode.platform.document.DocumentIo
 import com.hbcao.rcode.platform.document.DocumentKey
+import com.hbcao.rcode.platform.document.DocumentMetadata
+import com.hbcao.rcode.platform.document.DocumentProbeFailure
+import com.hbcao.rcode.platform.document.DocumentProbeResult
 import com.hbcao.rcode.platform.document.DocumentReadException
 import com.hbcao.rcode.platform.document.DocumentSaver
+import com.hbcao.rcode.platform.document.ExternalChangeDecision
+import com.hbcao.rcode.platform.document.ExternalChangePolicy
+import com.hbcao.rcode.platform.document.GrantSource
 import com.hbcao.rcode.platform.document.ReadDocument
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.platform.document.SaveResult
@@ -686,8 +693,26 @@ internal class FakeDocumentIo : DocumentIo {
     /** URIs whose persisted read grant was dropped. */
     val withoutGrant = mutableSetOf<DocumentKey>()
 
+    /** Optional per-key fixed probe result for external-change tests. */
+    val probeResults = mutableMapOf<DocumentKey, DocumentProbeResult>()
+
+    /** When true, [probe] compares [documents] against the baseline like a real file. */
+    var modelExternalChanges = false
+
+    /** Provider mtime per key for baseline tests. */
+    val modifiedMillis = mutableMapOf<DocumentKey, Long>()
+
+    /** Thrown by [probe] when set. */
+    var probeFailure: Throwable? = null
+
+    var probeCount = 0
+        private set
+
     /** When set, [open] suspends until it completes (re-entrancy and cancellation tests). */
     var gate: CompletableDeferred<Unit>? = null
+
+    /** When set, [probe] suspends until it completes (merge/expiry tests). */
+    var probeGate: CompletableDeferred<Unit>? = null
 
     fun add(
         key: DocumentKey,
@@ -696,7 +721,17 @@ internal class FakeDocumentIo : DocumentIo {
         canWrite: Boolean = true,
         path: String = key.uri,
     ) {
-        documents[key] = text.encodeToByteArray()
+        addBytes(key, text.encodeToByteArray(), displayName = displayName, canWrite = canWrite, path = path)
+    }
+
+    fun addBytes(
+        key: DocumentKey,
+        bytes: ByteArray,
+        displayName: String = key.uri.substringAfterLast('/'),
+        canWrite: Boolean = true,
+        path: String = key.uri,
+    ) {
+        documents[key] = bytes
         names[key] = displayName
         paths[key] = path
         writable[key] = canWrite
@@ -727,8 +762,44 @@ internal class FakeDocumentIo : DocumentIo {
             bytes = bytes,
             canWrite = writable.getValue(key),
             savable = savables.getValue(key),
+            baseline = DocumentBaseline.fromBytes(bytes, modifiedMillis[key]),
         )
     }
+
+    override suspend fun probe(
+        key: DocumentKey,
+        source: GrantSource,
+        baseline: DocumentBaseline?,
+    ): DocumentProbeResult {
+        probeCount += 1
+        probeGate?.await()
+        probeFailure?.let { throw it }
+        probeResults[key]?.let { return it }
+        if (!modelExternalChanges) return DocumentProbeResult.Unchanged
+        if (baseline == null) return DocumentProbeResult.NoBaseline
+        val bytes = documents[key] ?: return DocumentProbeResult.Failed(DocumentProbeFailure.NotFound)
+        val metadata = DocumentMetadata(bytes.size.toLong(), modifiedMillis[key])
+        val decision = ExternalChangePolicy.compareMetadata(baseline, metadata)
+        return when (decision) {
+            ExternalChangeDecision.NoBaseline -> DocumentProbeResult.NoBaseline
+            ExternalChangeDecision.Unchanged -> DocumentProbeResult.Unchanged
+            is ExternalChangeDecision.Changed -> DocumentProbeResult.Changed(decision.fingerprint)
+            ExternalChangeDecision.NeedsHeadHash -> {
+                val head = DocumentBaseline.sha256Hex(bytes, minOf(bytes.size, DocumentBaseline.HEAD_BYTES))
+                when (val hashDecision = ExternalChangePolicy.compareHeadHash(baseline, metadata, head)) {
+                    is ExternalChangeDecision.Changed -> DocumentProbeResult.Changed(hashDecision.fingerprint)
+                    ExternalChangeDecision.Unchanged -> DocumentProbeResult.Unchanged
+                    ExternalChangeDecision.NoBaseline -> DocumentProbeResult.NoBaseline
+                    ExternalChangeDecision.NeedsHeadHash -> DocumentProbeResult.Unchanged
+                }
+            }
+        }
+    }
+
+    override suspend fun metadata(
+        key: DocumentKey,
+        source: GrantSource,
+    ): DocumentMetadata? = DocumentMetadata(documents[key]?.size?.toLong(), modifiedMillis[key])
 
     override suspend fun adopt(key: DocumentKey): WritableDocument {
         adopted += key
@@ -768,8 +839,19 @@ internal class FakeDocumentSaver : DocumentSaver {
     override suspend fun save(
         document: SavableDocument,
         bytes: ByteArray,
+    ): SaveResult = save(document, bytes, expectedBaseline = null)
+
+    /** Last expected baseline passed to the three-argument save overload. */
+    var lastExpectedBaseline: DocumentBaseline? = null
+        private set
+
+    override suspend fun save(
+        document: SavableDocument,
+        bytes: ByteArray,
+        expectedBaseline: DocumentBaseline?,
     ): SaveResult {
         saveCount += 1
+        lastExpectedBaseline = expectedBaseline
         gate?.await()
         error?.let { throw it }
         written[document] = bytes

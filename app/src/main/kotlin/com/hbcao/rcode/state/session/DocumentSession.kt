@@ -2,6 +2,7 @@ package com.hbcao.rcode.state.session
 
 import com.hbcao.rcode.editor.DocumentFormat
 import com.hbcao.rcode.editor.EditorSessionApi
+import com.hbcao.rcode.platform.document.DocumentBaseline
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.document.SavableDocument
 import com.hbcao.rcode.state.DocumentUiState
@@ -95,6 +96,8 @@ class DocumentSession(
     var installedWrapColumns: Int = 0,
     /** Workspace-relative path when opened from a tree; `null` when unknown or single-file. */
     var treeRelativePath: String? = null,
+    /** External-file baseline used for change detection; `null` for untitled tabs/v2 drafts. */
+    var baseline: DocumentBaseline? = null,
 ) {
     /** Serialises `open`/save-as/close/history trimming of this tab. */
     val mutex = Mutex()

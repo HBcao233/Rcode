@@ -98,6 +98,9 @@ import com.hbcao.rcode.state.CloseTabAction
 import com.hbcao.rcode.state.DocumentUiState
 import com.hbcao.rcode.state.DraftRecoveryFailure
 import com.hbcao.rcode.state.DraftRecoveryState
+import com.hbcao.rcode.state.ExternalChangeNotice
+import com.hbcao.rcode.state.ExternalConflict
+import com.hbcao.rcode.state.ExternalConflictAction
 import com.hbcao.rcode.state.MainViewModel
 import com.hbcao.rcode.state.OpenFailure
 import com.hbcao.rcode.state.OpenRequest
@@ -180,6 +183,13 @@ internal const val WORKSPACE_DELETE_DIALOG_TAG: String = "workspace_delete_dialo
 internal const val WORKSPACE_DELETE_CONFIRM_TAG: String = "workspace_delete_confirm"
 internal const val WORKSPACE_DELETE_CANCEL_TAG: String = "workspace_delete_cancel"
 
+/** Test tags for the external-change conflict dialog. */
+internal const val EXTERNAL_CHANGE_DIALOG_TAG: String = "external_change_dialog"
+internal const val EXTERNAL_CHANGE_CANCEL_TAG: String = "external_change_cancel"
+internal const val EXTERNAL_CHANGE_RELOAD_TAG: String = "external_change_reload"
+internal const val EXTERNAL_CHANGE_DIFF_TAG: String = "external_change_diff"
+internal const val EXTERNAL_CHANGE_OVERWRITE_TAG: String = "external_change_overwrite"
+
 /**
  * Main (and currently only) screen: the M1 editor.
  *
@@ -203,6 +213,8 @@ fun MainScreen(
     val documentState by viewModel.documentState.collectAsStateWithLifecycle()
     val openRequest by viewModel.openRequest.collectAsStateWithLifecycle()
     val openError by viewModel.openError.collectAsStateWithLifecycle()
+    val externalConflict by viewModel.externalConflict.collectAsStateWithLifecycle()
+    val externalChangeNotice by viewModel.externalChangeNotice.collectAsStateWithLifecycle()
     val saveRequest by viewModel.saveRequest.collectAsStateWithLifecycle()
     // The persistent banner of a restored-but-unreadable tab and its picker.
     val unavailableDocument by viewModel.unavailableDocument.collectAsStateWithLifecycle()
@@ -304,6 +316,21 @@ fun MainScreen(
         val message = failureMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         viewModel.dismissOpenError()
+    }
+
+    // External-change probe/reload failures are one-shot snackbars as well (Q-T51-5).
+    LaunchedEffect(externalChangeNotice) {
+        val notice = externalChangeNotice ?: return@LaunchedEffect
+        val message =
+            context.getString(
+                when (notice) {
+                    ExternalChangeNotice.ProbeFailed -> R.string.editor_external_change_probe_failed
+                    ExternalChangeNotice.ReloadFailed -> R.string.editor_external_change_reload_failed
+                    ExternalChangeNotice.SaveBlocked -> R.string.editor_external_change_save_blocked
+                },
+            )
+        snackbarHostState.showSnackbar(message)
+        viewModel.dismissExternalChangeNotice()
     }
 
     // Workspace prompts live in the drawer only; a stale selection failure is dropped
@@ -756,6 +783,8 @@ fun MainScreen(
     OpenRequestDialogs(openRequest = openRequest, viewModel = viewModel, context = context)
 
     CloseDirtyTabDialog(closeRequest = closeRequest, viewModel = viewModel)
+
+    ExternalChangeDialog(conflict = externalConflict, viewModel = viewModel)
 
     NewFileDialog(
         open = showNewFileDialog,
@@ -1272,6 +1301,60 @@ private fun UnavailableDocumentBanner(
                 ) {
                     Text(stringResource(R.string.editor_relink_pick))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Modal conflict dialog for a dirty tab whose file changed externally.
+ *
+ * Uses the shared [Dialog] component; dismissing (outside tap or back) means Cancel,
+ * keeping the local text, undo history, draft and unresolved conflict.
+ */
+@Composable
+private fun ExternalChangeDialog(
+    conflict: ExternalConflict?,
+    viewModel: MainViewModel,
+) {
+    val current = conflict ?: return
+    Dialog(
+        onDismiss = { viewModel.resolveExternalConflict(ExternalConflictAction.Cancel) },
+        title = stringResource(R.string.editor_external_change_title),
+        modifier = Modifier.testTag(EXTERNAL_CHANGE_DIALOG_TAG),
+    ) {
+        Text(stringResource(R.string.editor_external_change_message, current.displayName))
+
+        Row {
+            TextButton(
+                onClick = { viewModel.resolveExternalConflict(ExternalConflictAction.Cancel) },
+                modifier = Modifier.weight(1f).testTag(EXTERNAL_CHANGE_CANCEL_TAG),
+            ) {
+                Text(stringResource(R.string.action_cancel))
+            }
+
+            TextButton(
+                onClick = { viewModel.resolveExternalConflict(ExternalConflictAction.Reload) },
+                modifier = Modifier.weight(1f).testTag(EXTERNAL_CHANGE_RELOAD_TAG),
+            ) {
+                Text(stringResource(R.string.editor_external_change_reload))
+            }
+        }
+
+        Row {
+            TextButton(
+                onClick = { viewModel.resolveExternalConflict(ExternalConflictAction.Diff) },
+                enabled = false,
+                modifier = Modifier.weight(1f).testTag(EXTERNAL_CHANGE_DIFF_TAG),
+            ) {
+                Text(stringResource(R.string.editor_external_change_diff))
+            }
+
+            TextButton(
+                onClick = { viewModel.resolveExternalConflict(ExternalConflictAction.Overwrite) },
+                modifier = Modifier.weight(1f).testTag(EXTERNAL_CHANGE_OVERWRITE_TAG),
+            ) {
+                Text(stringResource(R.string.editor_external_change_overwrite))
             }
         }
     }

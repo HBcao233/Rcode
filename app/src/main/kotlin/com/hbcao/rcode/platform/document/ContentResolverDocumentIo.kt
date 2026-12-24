@@ -109,7 +109,8 @@ class ContentResolverDocumentIo internal constructor(
         // to the caller, which knows whether a tab still holds the URI. A tree document
         // inherits its tree root's grant and never takes a per-document grant.
         val canWrite = grantPolicy.canWriteFor(key, source)
-        val bytes = readCapped(uri)
+        val metadata = queryMetadata(uri)
+        val bytes = readCapped(uri, metadata?.size)
         return ReadDocument(
             key = key,
             displayName = displayName(uri),
@@ -117,6 +118,7 @@ class ContentResolverDocumentIo internal constructor(
             bytes = bytes,
             canWrite = canWrite,
             savable = ContentResolverDocument(resolver, uri),
+            baseline = DocumentBaseline.fromBytes(bytes, metadata?.lastModifiedMillis),
         )
     }
 
@@ -168,11 +170,53 @@ class ContentResolverDocumentIo internal constructor(
      */
     override suspend fun holdsReadGrant(key: DocumentKey): Boolean = grantPolicy.holdsReadGrant(key)
 
-    private fun readCapped(uri: Uri): ByteArray {
+    override suspend fun probe(
+        key: DocumentKey,
+        source: GrantSource,
+        baseline: DocumentBaseline?,
+    ): DocumentProbeResult {
+        if (baseline == null) return DocumentProbeResult.NoBaseline
+        val uri = Uri.parse(key.uri)
+        val metadata = queryMetadataOrFailure(uri)
+        if (metadata is MetadataLookup.Failure) {
+            if (metadata.failure == DocumentProbeFailure.NotFound ||
+                metadata.failure == DocumentProbeFailure.PermissionDenied
+            ) {
+                return DocumentProbeResult.Failed(metadata.failure)
+            }
+        }
+        val values =
+            when (metadata) {
+                is MetadataLookup.Available -> metadata.metadata
+                is MetadataLookup.Failure -> DocumentMetadata(size = null, lastModifiedMillis = null)
+            }
+        val decision = ExternalChangePolicy.compareMetadata(baseline, values)
+        return ExternalChangePolicy.toProbeResult(decision) {
+            when (val head = readHeadSha256(uri)) {
+                is HeadLookup.Failure -> DocumentProbeResult.Failed(head.failure)
+                is HeadLookup.Available ->
+                    when (val compared = ExternalChangePolicy.compareHeadHash(baseline, values, head.hash)) {
+                        is ExternalChangeDecision.Changed -> DocumentProbeResult.Changed(compared.fingerprint)
+                        ExternalChangeDecision.Unchanged -> DocumentProbeResult.Unchanged
+                        ExternalChangeDecision.NoBaseline -> DocumentProbeResult.NoBaseline
+                        ExternalChangeDecision.NeedsHeadHash -> DocumentProbeResult.Unchanged
+                    }
+            }
+        }
+    }
+
+    override suspend fun metadata(
+        key: DocumentKey,
+        source: GrantSource,
+    ): DocumentMetadata? = queryMetadata(Uri.parse(key.uri))
+
+    private fun readCapped(
+        uri: Uri,
+        reportedSize: Long? = queryMetadata(uri)?.size,
+    ): ByteArray {
         // Best effort: a provider that reports a size but streams no bytes is treated as
         // a failed read instead of a silently empty document (a revoked grant can look
         // like that). Providers that do not answer SIZE keep the plain read path.
-        val reportedSize: Long? = querySize(uri)
         val stream =
             try {
                 resolver.openInputStream(uri)
@@ -219,21 +263,110 @@ class ContentResolverDocumentIo internal constructor(
         return output.toByteArray()
     }
 
-    /** `OpenableColumns.SIZE`, or `null` when the provider does not report it. */
-    private fun querySize(uri: Uri): Long? =
+    /** Best-effort `SIZE` and `LAST_MODIFIED`; missing columns are `null`. */
+    private fun queryMetadata(uri: Uri): DocumentMetadata? =
+        when (val result = queryMetadataOrFailure(uri)) {
+            is MetadataLookup.Available -> result.metadata
+            is MetadataLookup.Failure -> null
+        }
+
+    private sealed interface MetadataLookup {
+        class Available(
+            val metadata: DocumentMetadata,
+        ) : MetadataLookup
+
+        class Failure(
+            val failure: DocumentProbeFailure,
+        ) : MetadataLookup
+    }
+
+    private sealed interface HeadLookup {
+        class Available(
+            val hash: String,
+        ) : HeadLookup
+
+        class Failure(
+            val failure: DocumentProbeFailure,
+        ) : HeadLookup
+    }
+
+    private fun queryMetadataOrFailure(uri: Uri): MetadataLookup =
         try {
-            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) {
-                    cursor.getLong(index).takeIf { it >= 0L }
-                } else {
-                    null
-                }
-            }
+            val projection =
+                arrayOf(
+                    OpenableColumns.SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                )
+            val result =
+                resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) {
+                        DocumentMetadata(size = null, lastModifiedMillis = null)
+                    } else {
+                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        val modifiedIndex =
+                            cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                        val size =
+                            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
+                                cursor.getLong(sizeIndex).takeIf { it >= 0L }
+                            } else {
+                                null
+                            }
+                        val modified =
+                            if (modifiedIndex >= 0 && !cursor.isNull(modifiedIndex)) {
+                                cursor.getLong(modifiedIndex).takeIf { it >= 0L }
+                            } else {
+                                null
+                            }
+                        DocumentMetadata(size = size, lastModifiedMillis = modified)
+                    }
+                } ?: DocumentMetadata(size = null, lastModifiedMillis = null)
+            MetadataLookup.Available(result)
+        } catch (e: SecurityException) {
+            Log.w(LOG_TAG, "metadata query denied for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.PermissionDenied)
+        } catch (e: FileNotFoundException) {
+            MetadataLookup.Failure(DocumentProbeFailure.NotFound)
+        } catch (e: UnsupportedOperationException) {
+            Log.w(LOG_TAG, "metadata query unsupported for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.Unavailable)
+        } catch (e: IllegalArgumentException) {
+            Log.w(LOG_TAG, "metadata query unsupported for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.Unavailable)
         } catch (e: Exception) {
-            // A provider that refuses the query is not a reason to fail the read.
-            Log.w(LOG_TAG, "size query failed for $uri", e)
-            null
+            Log.w(LOG_TAG, "metadata query failed for $uri", e)
+            MetadataLookup.Failure(DocumentProbeFailure.Io)
+        }
+
+    /** Reads at most the first 4 KiB of [uri] and returns its SHA-256 hex digest. */
+    private fun readHeadSha256(uri: Uri): HeadLookup =
+        try {
+            val stream =
+                resolver.openInputStream(uri)
+                    ?: return HeadLookup.Failure(DocumentProbeFailure.NotFound)
+            val hash =
+                stream.use { input ->
+                    val buffer = ByteArray(DocumentBaseline.HEAD_BYTES)
+                    var total = 0
+                    while (total < buffer.size) {
+                        val read = input.read(buffer, total, buffer.size - total)
+                        if (read < 0) break
+                        total += read
+                    }
+                    DocumentBaseline.sha256Hex(buffer, total)
+                }
+            HeadLookup.Available(hash)
+        } catch (e: FileNotFoundException) {
+            HeadLookup.Failure(DocumentProbeFailure.NotFound)
+        } catch (e: SecurityException) {
+            HeadLookup.Failure(DocumentProbeFailure.PermissionDenied)
+        } catch (e: UnsupportedOperationException) {
+            HeadLookup.Failure(DocumentProbeFailure.Unavailable)
+        } catch (e: IOException) {
+            Log.w(LOG_TAG, "head read failed for $uri", e)
+            HeadLookup.Failure(DocumentProbeFailure.Io)
+        } catch (e: RuntimeException) {
+            Log.w(LOG_TAG, "head read failed for $uri", e)
+            HeadLookup.Failure(DocumentProbeFailure.Io)
         }
 
     private fun displayName(uri: Uri): String =

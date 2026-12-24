@@ -51,16 +51,49 @@ import uniffi.rcode_ffi.WrapUpdateResult as NativeWrapUpdateResult
 class UniffiEditorSession(
     private val native: EditorSession = EditorSession(),
 ) : EditorSessionApi {
+    /** Format returned by [replaceDocument], since the native session format stays old. */
+    private var formatOverride: DocumentFormat? = null
+
     override fun open(bytes: ByteArray): OpenedDocumentState =
         try {
-            native.open(bytes).toState()
+            val opened = native.open(bytes).toState()
+            formatOverride = null
+            opened
         } catch (error: EditorException.NotUtf8) {
             throw DocumentOpenException.NotUtf8(offset = error.offset.toInt())
         } catch (error: EditorException.UnsupportedEncoding) {
             throw DocumentOpenException.UnsupportedEncoding(kind = error.kind.toState())
         }
 
-    override fun format(): DocumentFormat = native.format().toState()
+    override fun replaceDocument(bytes: ByteArray): OpenedDocumentState {
+        val scratch = EditorSession()
+        val text: String
+        val format: DocumentFormat
+        try {
+            val opened =
+                try {
+                    scratch.open(bytes)
+                } catch (error: EditorException.NotUtf8) {
+                    throw DocumentOpenException.NotUtf8(offset = error.offset.toInt())
+                } catch (error: EditorException.UnsupportedEncoding) {
+                    throw DocumentOpenException.UnsupportedEncoding(kind = error.kind.toState())
+                }
+            text = scratch.text()
+            format = opened.format.toState()
+        } finally {
+            scratch.close()
+        }
+        val version = native.replaceRange(0u, native.byteLength(), text)
+        formatOverride = format
+        return OpenedDocumentState(
+            version = version.toLong(),
+            lineCount = native.lineCount().toInt(),
+            format = format,
+            cursor = native.cursor().toState(),
+        )
+    }
+
+    override fun format(): DocumentFormat = formatOverride ?: native.format().toState()
 
     override fun text(): String = native.text()
 

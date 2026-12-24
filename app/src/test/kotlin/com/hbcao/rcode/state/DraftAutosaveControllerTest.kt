@@ -5,6 +5,7 @@ import com.hbcao.rcode.editor.EditorSessionApi
 import com.hbcao.rcode.editor.EncodedDocument
 import com.hbcao.rcode.editor.FakeEditorSession
 import com.hbcao.rcode.editor.LineEnding
+import com.hbcao.rcode.platform.document.DocumentBaseline
 import com.hbcao.rcode.platform.document.DocumentKey
 import com.hbcao.rcode.platform.draft.DraftMetadata
 import com.hbcao.rcode.platform.draft.DraftRecord
@@ -55,6 +56,7 @@ class DraftAutosaveControllerTest {
         path: String? = "content://test/a.txt",
         displayName: String = "a.txt",
         format: DocumentFormat = FORMAT,
+        baseline: DocumentBaseline? = null,
     ) {
         onVersionChanged(
             version = version,
@@ -63,6 +65,7 @@ class DraftAutosaveControllerTest {
             format = format,
             path = path,
             displayName = displayName,
+            baseline = baseline,
         )
     }
 
@@ -293,6 +296,55 @@ class DraftAutosaveControllerTest {
         }
 
     @Test
+    fun `baseline fields are stored in the draft`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+            val baseline = DocumentBaseline.fromBytes("alpha".toByteArray(), 77L)
+
+            session.insertText("alpha")
+            controller.report(session.version(), baseline = baseline)
+            advanceUntilIdle()
+
+            val record = store.records.single()
+            assertEquals(baseline.size, record.externalSize)
+            assertEquals(baseline.lastModifiedMillis, record.externalMtimeMillis)
+            assertEquals(baseline.headSha256, record.externalHash)
+        }
+
+    @Test
+    fun `refreshDraftMetadata rewrites the same version with a new baseline`() =
+        runTest {
+            val store = RecordingDraftStore()
+            val session = FakeEditorSession()
+            val controller = controller(store, session, this)
+            val first = DocumentBaseline.fromBytes("one".toByteArray(), 1L)
+            val second = DocumentBaseline.fromBytes("two".toByteArray(), 2L)
+
+            session.insertText("x")
+            controller.report(session.version(), baseline = first)
+            advanceUntilIdle()
+            assertEquals(1, store.records.size)
+
+            controller.refreshDraftMetadata(
+                tabId = TAB_ID,
+                documentKey = KEY,
+                format = FORMAT,
+                path = "content://test/a.txt",
+                displayName = "a.txt",
+                baseline = second,
+            )
+            advanceUntilIdle()
+
+            assertEquals(2, store.records.size)
+            val last = store.records.last()
+            assertEquals(session.version(), last.documentVersion)
+            assertEquals(second.size, last.externalSize)
+            assertEquals(second.headSha256, last.externalHash)
+        }
+
+    @Test
     fun `an older pending version is not written after a newer one`() =
         runTest {
             val store = RecordingDraftStore()
@@ -341,6 +393,9 @@ internal class RecordingDraftStore : DraftStore {
                 documentVersion = it.documentVersion,
                 savedAtMillis = it.savedAtMillis,
                 format = it.format,
+                externalSize = it.externalSize,
+                externalMtimeMillis = it.externalMtimeMillis,
+                externalHash = it.externalHash,
             )
         }
 

@@ -53,4 +53,6 @@
 | 懒加载（lazy loading） | 启动只装载活动标签的内容，其它标签以空会话占位并标 `unloaded = true`；首次激活才读草稿或原文件。装载期间标签栏冻结，失败只影响该标签（Q18、Q-T39-3） |
 | 恢复（restore） | 启动时优先按会话快照恢复标签集合与活动标签，只装载活动标签：脏标签读草稿、干净文件标签读原文件、无 URI 标签不 IO。无快照时走 M1 行为：恢复 `savedAtMillis` 最新的一份草稿到单标签。都不弹对话框（T-0023、T-0039） |
 | 恢复后脏状态（recovered dirty） | 恢复内容尚未写入原文件，所以用 `lastSavedVersion = opened.version - 1` 使 `dirty = true`；保存成功后 T-0022 的 `onSaved` 把 `lastSavedVersion` 更正为 `encoded.version` 并删除草稿 |
+| 外部基线（external baseline） | `DocumentBaseline`：原文件内容大小、前 4 KiB SHA-256 与可得 provider `LAST_MODIFIED`。打开/保存/另存为/重载时从已有字节与元数据生成；草稿 v3 持久化，v2 回读为无基线；无基线不报外部变化 |
+| 外部变化冲突（external-change conflict） | 脏标签在激活、回前台或保存前发现外部文件相对基线已变化时的模态对话框（`com.hbcao.rcode.ui.Dialog`）。选项为取消 / 重新读取 / 对比（禁用占位）/ 覆盖；取消保留未决但不重复提示同一指纹，保存时再弹；重新读取与覆盖均保留撤销历史，只读标签的覆盖降级为另存为 |
 | 丢弃（discard） | 放弃未保存的修改并删除对应草稿。M1 不新增“丢弃”入口：通过“打开另一个文件 → 确认放弃”或让草稿 7 天过期完成（Q-T23-4） |

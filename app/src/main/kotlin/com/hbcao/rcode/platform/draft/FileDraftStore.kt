@@ -32,7 +32,7 @@ import java.util.zip.CRC32
  *
  * ```
  * magic           8 bytes  "RCDRAFT1"
- * formatVersion   u16      = 2
+ * formatVersion   u16      = 3
  * bom             u8       0/1
  * lineEnding      u8       0 = LF, 1 = CRLF
  * documentVersion u64
@@ -41,12 +41,17 @@ import java.util.zip.CRC32
  * keyLen u32 + documentKey UTF-8         (0 = no URI)
  * pathLen u32 + path UTF-8                (0 = no path)
  * nameLen u32 + displayName UTF-8
+ * externalSize    i64      (-1 = no baseline)
+ * externalMtime   i64      (-1 = no mtime)
+ * hashLen u32 + externalHash UTF-8       (0 = no hash, else 64 hex)
  * payloadLen u32 + payload
  * crc32 u32                               (over the payload)
  * ```
  *
- * Version 1 used a `sha256(key)` file name and a non-null key; the app has never been
- * released, so v1 records are skipped instead of being migrated.
+ * Version 2 has the same header without the three external-baseline fields and is
+ * still read as "no baseline". Version 1 used a `sha256(key)` file name and a non-null
+ * key; the app has never been released, so v1 records are skipped instead of being
+ * migrated.
  *
  * Reads validate the magic, the format version, every length (document key ≤ 8 KiB,
  * path ≤ 32 KiB, name ≤ 4 KiB, payload ≤ 32 MiB) and the checksum; anything that does
@@ -78,14 +83,34 @@ class FileDraftStore(
 ) : DraftStore {
     private val mutex = Mutex()
 
-    /** Highest version written per tabId in this process, so stale queue entries are skipped. */
-    private val writtenVersions = mutableMapOf<Long, Long>()
+    /** Last written version/baseline per tabId, so stale queue entries are skipped. */
+    private val writtenStates = mutableMapOf<Long, WrittenState>()
+
+    private data class WrittenState(
+        val version: Long,
+        val externalSize: Long?,
+        val externalMtimeMillis: Long?,
+        val externalHash: String?,
+    )
+
+    private fun DraftRecord.writtenState(): WrittenState =
+        WrittenState(
+            version = documentVersion,
+            externalSize = externalSize,
+            externalMtimeMillis = externalMtimeMillis,
+            externalHash = externalHash,
+        )
 
     override suspend fun write(record: DraftRecord): DraftWriteResult =
         mutex.withLock {
-            val last = writtenVersions[record.tabId]
-            if (last != null && record.documentVersion <= last) {
-                return@withLock DraftWriteResult.Skipped(record.documentVersion)
+            val last = writtenStates[record.tabId]
+            if (last != null) {
+                if (record.documentVersion < last.version) {
+                    return@withLock DraftWriteResult.Skipped(record.documentVersion)
+                }
+                if (record.documentVersion == last.version && record.writtenState() == last) {
+                    return@withLock DraftWriteResult.Skipped(record.documentVersion)
+                }
             }
 
             var temporary: File? = null
@@ -101,7 +126,7 @@ class FileDraftStore(
                 if (!rename(temporary, target)) {
                     throw IOException("cannot rename ${temporary.path} to ${target.path}")
                 }
-                writtenVersions[record.tabId] = record.documentVersion
+                writtenStates[record.tabId] = record.writtenState()
                 DraftWriteResult.Written(record.documentVersion)
             } catch (e: CancellationException) {
                 throw e
@@ -141,7 +166,7 @@ class FileDraftStore(
 
     override suspend fun delete(tabId: Long) {
         mutex.withLock {
-            writtenVersions.remove(tabId)
+            writtenStates.remove(tabId)
             val file = fileFor(tabId)
             if (file.exists() && !file.delete()) {
                 logger("draft: deleting ${file.path} failed", null)
@@ -213,6 +238,9 @@ class FileDraftStore(
         writeBytes(output, record.documentKey?.uri.orEmpty(), MAX_DOCUMENT_KEY_BYTES)
         writeBytes(output, record.path.orEmpty(), MAX_PATH_BYTES)
         writeBytes(output, record.displayName, MAX_NAME_BYTES)
+        output.writeLong(record.externalSize ?: NO_EXTERNAL_VALUE)
+        output.writeLong(record.externalMtimeMillis ?: NO_EXTERNAL_VALUE)
+        writeBytes(output, record.externalHash.orEmpty(), MAX_HASH_BYTES)
     }
 
     private fun writeBytes(
@@ -233,7 +261,8 @@ class FileDraftStore(
         val magic = ByteArray(MAGIC.size)
         input.readFully(magic)
         if (!magic.contentEquals(MAGIC)) return null
-        if (input.readUnsignedShort() != FORMAT_VERSION) return null
+        val version = input.readUnsignedShort()
+        if (version != 2 && version != 3) return null
         val bom = input.readUnsignedByte()
         if (bom > 1) return null
         val lineEnding =
@@ -248,6 +277,24 @@ class FileDraftStore(
         val documentKey = readString(input, MAX_DOCUMENT_KEY_BYTES, allowEmpty = true) ?: return null
         val path = readString(input, MAX_PATH_BYTES, allowEmpty = true) ?: return null
         val displayName = readString(input, MAX_NAME_BYTES, allowEmpty = true) ?: return null
+        val externalSize: Long?
+        val externalMtime: Long?
+        val externalHash: String?
+        if (version >= 3) {
+            val sizeValue = input.readLong()
+            if (sizeValue != NO_EXTERNAL_VALUE && sizeValue < 0L) return null
+            externalSize = sizeValue.takeIf { it != NO_EXTERNAL_VALUE }
+            val mtimeValue = input.readLong()
+            if (mtimeValue != NO_EXTERNAL_VALUE && mtimeValue < 0L) return null
+            externalMtime = mtimeValue.takeIf { it != NO_EXTERNAL_VALUE }
+            val hash = readString(input, MAX_HASH_BYTES, allowEmpty = true) ?: return null
+            if (hash.isNotEmpty() && !isValidHash(hash)) return null
+            externalHash = hash.ifEmpty { null }
+        } else {
+            externalSize = null
+            externalMtime = null
+            externalHash = null
+        }
         val payloadLength = readLength(input, MAX_PAYLOAD_BYTES) ?: return null
         return Header(
             tabId = tabId,
@@ -258,6 +305,9 @@ class FileDraftStore(
             savedAtMillis = savedAtMillis,
             format = DocumentFormat(bom = bom == 1, lineEnding = lineEnding),
             payloadLength = payloadLength,
+            externalSize = externalSize,
+            externalMtimeMillis = externalMtime,
+            externalHash = externalHash,
         )
     }
 
@@ -281,6 +331,8 @@ class FileDraftStore(
         if (length < 0 || length > limit) return null
         return length
     }
+
+    private fun isValidHash(hash: String): Boolean = hash.length == HASH_LENGTH && hash.all { it in '0'..'9' || it in 'a'..'f' }
 
     private fun readPayload(
         input: DataInputStream,
@@ -314,6 +366,9 @@ class FileDraftStore(
                     documentVersion = header.documentVersion,
                     savedAtMillis = header.savedAtMillis,
                     format = header.format,
+                    externalSize = header.externalSize,
+                    externalMtimeMillis = header.externalMtimeMillis,
+                    externalHash = header.externalHash,
                 )
             }
         } catch (e: CancellationException) {
@@ -363,6 +418,9 @@ class FileDraftStore(
         val savedAtMillis: Long,
         val format: DocumentFormat,
         val payloadLength: Int,
+        val externalSize: Long?,
+        val externalMtimeMillis: Long?,
+        val externalHash: String?,
     ) {
         fun toRecord(payload: ByteArray): DraftRecord =
             DraftRecord(
@@ -374,6 +432,9 @@ class FileDraftStore(
                 savedAtMillis = savedAtMillis,
                 format = format,
                 payload = payload,
+                externalSize = externalSize,
+                externalMtimeMillis = externalMtimeMillis,
+                externalHash = externalHash,
             )
     }
 
@@ -381,7 +442,7 @@ class FileDraftStore(
         /** File magic; also the version tag of the container format. */
         internal val MAGIC = "RCDRAFT1".toByteArray(Charsets.US_ASCII)
 
-        internal const val FORMAT_VERSION = 2
+        internal const val FORMAT_VERSION = 3
 
         internal const val EXTENSION = ".rcdraft"
         internal const val TEMP_SUFFIX = ".tmp"
@@ -392,7 +453,11 @@ class FileDraftStore(
         internal const val MAX_DOCUMENT_KEY_BYTES = 8 * 1024
         internal const val MAX_PATH_BYTES = 32 * 1024
         internal const val MAX_NAME_BYTES = 4 * 1024
+        internal const val MAX_HASH_BYTES = 64
         internal const val MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
+
+        internal const val HASH_LENGTH = 64
+        internal const val NO_EXTERNAL_VALUE = -1L
 
         /** Q5: an untouched draft is kept for seven days. */
         internal const val RETENTION_MS = 7L * 24 * 60 * 60 * 1000

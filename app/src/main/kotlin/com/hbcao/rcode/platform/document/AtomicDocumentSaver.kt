@@ -78,16 +78,23 @@ class AtomicDocumentSaver(
     override suspend fun save(
         document: SavableDocument,
         bytes: ByteArray,
+    ): SaveResult = save(document, bytes, expectedBaseline = null)
+
+    override suspend fun save(
+        document: SavableDocument,
+        bytes: ByteArray,
+        expectedBaseline: DocumentBaseline?,
     ): SaveResult =
         mutex.withLock {
             withContext(ioDispatcher + NonCancellable) {
-                saveTransaction(document, bytes)
+                saveTransaction(document, bytes, expectedBaseline)
             }
         }
 
     private fun saveTransaction(
         document: SavableDocument,
         bytes: ByteArray,
+        expectedBaseline: DocumentBaseline?,
     ): SaveResult {
         val directory = File(cacheDir, TEMP_DIRECTORY_NAME)
         val newFile =
@@ -113,7 +120,9 @@ class AtomicDocumentSaver(
 
             backup =
                 try {
-                    createBackup(document, directory)
+                    createBackup(document, directory, expectedBaseline)
+                } catch (e: BaselineMismatchException) {
+                    return SaveResult.ExternalChanged
                 } catch (e: Exception) {
                     rethrowIfCancellation(e)
                     return SaveResult.Failure(SaveStage.READ_ORIGINAL, e, originalPreserved = true)
@@ -164,15 +173,13 @@ class AtomicDocumentSaver(
     private fun createBackup(
         document: SavableDocument,
         directory: File,
+        expectedBaseline: DocumentBaseline?,
     ): File {
         val backup = File.createTempFile(OLD_PREFIX, TEMP_SUFFIX, directory)
         try {
-            document.openRead().use { input ->
-                FileOutputStream(backup).use { output ->
-                    input.copyTo(output, BUFFER_SIZE)
-                    output.flush()
-                    syncIfPossible(output)
-                }
+            val observed = copyWithHeadHash(document.openRead(), backup)
+            if (expectedBaseline != null && !observed.matches(expectedBaseline)) {
+                throw BaselineMismatchException()
             }
         } catch (e: Exception) {
             backup.delete()
@@ -180,6 +187,47 @@ class AtomicDocumentSaver(
         }
         return backup
     }
+
+    private class ObservedBaseline(
+        val size: Long,
+        val headSha256: String,
+    ) {
+        fun matches(expected: DocumentBaseline): Boolean =
+            size == expected.size && headSha256.equals(expected.headSha256, ignoreCase = true)
+    }
+
+    /** Copies [input] to [backup] while hashing the first 4 KiB in the same pass. */
+    private fun copyWithHeadHash(
+        input: InputStream,
+        backup: File,
+    ): ObservedBaseline =
+        input.use { source ->
+            FileOutputStream(backup).use { output ->
+                val head = ByteArray(DocumentBaseline.HEAD_BYTES)
+                var headLength = 0
+                var total = 0L
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read < 0) break
+                    if (headLength < head.size) {
+                        val take = minOf(read, head.size - headLength)
+                        System.arraycopy(buffer, 0, head, headLength, take)
+                        headLength += take
+                    }
+                    output.write(buffer, 0, read)
+                    total += read
+                }
+                output.flush()
+                syncIfPossible(output)
+                ObservedBaseline(
+                    size = total,
+                    headSha256 = DocumentBaseline.sha256Hex(head, headLength),
+                )
+            }
+        }
+
+    private class BaselineMismatchException : IOException("the original file changed since it was opened")
 
     private fun writeFile(
         file: File,

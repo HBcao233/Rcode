@@ -69,4 +69,16 @@ interface EditorViewport {
         scrollX: Float = 0f,
         scrollY: Float = 0f,
     )
+
+    /**
+     * Forces a full layout/IME refresh after the bound session replaced its whole
+     * document in place while keeping the same `session` and `documentId`.
+     *
+     * Restores the viewport to ([scrollX], [scrollY]) clamped to the new content and
+     * restarts input. Fakes may keep the no-op default.
+     */
+    fun reloadDocument(
+        scrollX: Float,
+        scrollY: Float,
+    ) = Unit
 }

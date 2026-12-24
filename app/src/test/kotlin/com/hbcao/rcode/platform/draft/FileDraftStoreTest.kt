@@ -42,6 +42,9 @@ class FileDraftStoreTest {
         displayName: String = "a.txt",
         format: DocumentFormat = DocumentFormat(bom = false, lineEnding = LineEnding.LF),
         savedAtMillis: Long = 123_456L,
+        externalSize: Long? = null,
+        externalMtimeMillis: Long? = null,
+        externalHash: String? = null,
     ) = DraftRecord(
         tabId = tabId,
         documentKey = documentKey,
@@ -51,6 +54,9 @@ class FileDraftStoreTest {
         savedAtMillis = savedAtMillis,
         format = format,
         payload = payload,
+        externalSize = externalSize,
+        externalMtimeMillis = externalMtimeMillis,
+        externalHash = externalHash,
     )
 
     private fun draftFiles(directory: File): List<File> =
@@ -86,6 +92,106 @@ class FileDraftStoreTest {
             assertEquals(format, read?.format)
             assertArrayEquals(payload, read?.payload)
         }
+
+    @Test
+    fun `version 3 round-trips the external baseline`() =
+        runBlocking {
+            val store = newStore()
+            val hash = "a".repeat(64)
+            val baselineRecord =
+                record(
+                    externalSize = 1234L,
+                    externalMtimeMillis = 987_654L,
+                    externalHash = hash,
+                )
+
+            assertTrue(store.write(baselineRecord) is DraftWriteResult.Written)
+            val read = store.read(TAB_ID)
+            assertEquals(1234L, read?.externalSize)
+            assertEquals(987_654L, read?.externalMtimeMillis)
+            assertEquals(hash, read?.externalHash)
+            val metadata = store.list().single()
+            assertEquals(1234L, metadata.externalSize)
+            assertEquals(987_654L, metadata.externalMtimeMillis)
+            assertEquals(hash, metadata.externalHash)
+        }
+
+    @Test
+    fun `a version 2 draft is still readable without a baseline`() =
+        runBlocking {
+            val directory = folder.newFolder()
+            val store = newStore(directory)
+            val payload = "old draft".toByteArray()
+            val file = File(directory, "$TAB_ID${FileDraftStore.EXTENSION}")
+            java.io.DataOutputStream(FileOutputStream(file)).use { output ->
+                output.write(FileDraftStore.MAGIC)
+                output.writeShort(2)
+                output.writeByte(0)
+                output.writeByte(0)
+                output.writeLong(7L)
+                output.writeLong(55L)
+                output.writeLong(TAB_ID)
+                writeField(output, documentKey.uri)
+                writeField(output, "content://test/a.txt")
+                writeField(output, "a.txt")
+                output.writeInt(payload.size)
+                output.write(payload)
+                val crc = java.util.zip.CRC32()
+                crc.update(payload)
+                output.writeInt(crc.value.toInt())
+            }
+
+            val read = store.read(TAB_ID)
+            assertEquals("old draft", read?.payload?.toString(Charsets.UTF_8))
+            assertEquals(7L, read?.documentVersion)
+            assertNull(read?.externalSize)
+            assertNull(read?.externalMtimeMillis)
+            assertNull(read?.externalHash)
+            assertEquals(TAB_ID, store.list().single().tabId)
+            assertNull(store.list().single().externalSize)
+        }
+
+    @Test
+    fun `a corrupted baseline hash is treated as corrupt`() =
+        runBlocking {
+            val directory = folder.newFolder()
+            val store = newStore(directory)
+            assertTrue(store.write(record(externalSize = 1, externalHash = "b".repeat(64))) is DraftWriteResult.Written)
+            val file = draftFiles(directory).single()
+            val bytes = file.readBytes()
+            // Flip one hex character inside the stored hash.
+            val hashText = "b".repeat(64)
+            val hashOffset = String(bytes, Charsets.ISO_8859_1).indexOf(hashText)
+            assertTrue(hashOffset >= 0)
+            bytes[hashOffset] = 'z'.code.toByte()
+            file.writeBytes(bytes)
+
+            assertNull(store.read(TAB_ID))
+            assertTrue(store.list().isEmpty())
+        }
+
+    @Test
+    fun `rewriting the same version with a new baseline is allowed`() =
+        runBlocking {
+            val directory = folder.newFolder()
+            val store = newStore(directory)
+            assertTrue(store.write(record(version = 3, externalSize = 1)) is DraftWriteResult.Written)
+            assertTrue(store.write(record(version = 3, externalSize = 2)) is DraftWriteResult.Written)
+            assertEquals(2L, store.read(TAB_ID)?.externalSize)
+            assertEquals(
+                DraftWriteResult.Skipped(3),
+                store.write(record(version = 3, externalSize = 2)),
+            )
+        }
+
+    private fun writeField(
+        output: java.io.DataOutputStream,
+        value: String,
+    ) {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        output.writeInt(bytes.size)
+        output.write(bytes)
+    }
 
     @Test
     fun `empty payload and a draft without a URI round-trip`() =

@@ -112,6 +112,19 @@ internal class EditorDocumentBinder(
     }
 
     /**
+     * Refreshes the bound document after an in-place whole-document replacement.
+     *
+     * Keeps `session` and `documentId`, but resets layout caches, restores the saved
+     * viewport and restarts the IME exactly like a new document.
+     */
+    fun reloadDocument(
+        scrollX: Float,
+        scrollY: Float,
+    ) {
+        onDocumentOpened(scrollX, scrollY)
+    }
+
+    /**
      * Points the view at the document identified by [documentId], resetting the
      * viewport and the layout cache when it differs from the previous one.
      *

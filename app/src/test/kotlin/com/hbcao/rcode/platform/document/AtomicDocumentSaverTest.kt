@@ -147,6 +147,30 @@ class AtomicDocumentSaverTest {
         }
 
     @Test
+    fun `a baseline mismatch aborts before truncating the original`() =
+        runBlocking {
+            val wrong = DocumentBaseline.fromBytes("something else".toByteArray())
+
+            val result = saver.save(FakeSavableDocument(documentFile), "new".toByteArray(), wrong)
+
+            assertEquals(SaveResult.ExternalChanged, result)
+            assertArrayEquals(original, documentFile.readBytes())
+            assertNoTemporaryFiles()
+        }
+
+    @Test
+    fun `a matching baseline allows the save`() =
+        runBlocking {
+            val expected = DocumentBaseline.fromBytes(original)
+
+            val result = saver.save(FakeSavableDocument(documentFile), "new".toByteArray(), expected)
+
+            assertTrue(result is SaveResult.Success)
+            assertArrayEquals("new".toByteArray(), documentFile.readBytes())
+            assertNoTemporaryFiles()
+        }
+
+    @Test
     fun `empty bytes truncate the document`() =
         runBlocking {
             val result = saver.save(FakeSavableDocument(documentFile), ByteArray(0))
