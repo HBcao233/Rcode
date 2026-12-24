@@ -17,7 +17,7 @@
 
 设置页已有“突出显示空格符”占位行与中英文文案，但没有持久化
 键、没有设置开关，也没有任何绘制实现。仓库文档
-`.agents/whitespace-rendering.md` 已整理完整绘制规范：`showSpaces`
+`.agents/whitespace-rendering.md` 已整理完整绘制规范：`showWhitespace`
 控制空格、Tab、行尾空白与换行标记；控制字符与不可见格式字符无论
 开关如何都始终替换绘制；文本复制与文档内容保持原始字符。
 
@@ -121,7 +121,7 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
   - 纯绘制辅助函数：标记位置、行尾空白矩形范围、换行标记仅
     非末行、绘制层级顺序（不依赖桩 `Canvas` 结果）。
 - **仪器/Compose UI 测试（Q32 无设备时只编译，不声称通过）**
-  - `EditorSettingsScreen` 开关默认关、点击写全局、`testTag`
+  - `EditorSettingsScreen` 开关默认开、点击写全局、`testTag`
     可达、滚动后仍可见、旋转保留，并同步更新
     `SettingsPageInstrumentedTest` 与 `SettingsBaseline`。
   - `EditorRenderingInstrumentedTest`：有设备时用像素/颜色检查
@@ -261,3 +261,27 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 - 下一步建议：审查 diff；有设备后执行
   `:app:connectedDebugAndroidTest` 与任务单手测清单，重点核对
   浅/深主题、软换行、水平滚动、选区/IME 组合与复制粘贴原始字符。
+
+### 审查修复（2026-12-24 21:00）
+
+- 分支与提交：`feat/m2-t88-show-whitespace`，修复提交 `8b8517d`。
+- 已完成：
+  - U+00A0 改为按字体空格宽度推进并在显示层替换为普通空格；
+    更新 NBSP 布局测试，用不同测量宽度覆盖。
+  - 删除未使用的 `WhitespaceDrawLayer` / `DRAW_ORDER` 自证常量及
+    对应测试。
+  - 扩展 `EditorRenderingInstrumentedTest`：像素校验空格/Tab/行尾
+    空白/换行标记开关、控制/不可见字符始终绘制、主题切换重着色
+    且不重建布局。
+  - 修正任务单测试方案“默认关”为“默认开”，背景命名改为
+    `showWhitespace`。
+  - 在 `backlog.md` 登记 T-0089：软换行控制/不可见字符列宽对齐。
+- 未完成：无设备（Q32），新增仪器测试仅编译，未运行
+  `connectedDebugAndroidTest`。
+- 测试结果：
+  - 命令：`./gradlew --offline :app:ktlintCheck
+    :app:testDebugUnitTest :app:assembleDebug
+    :app:compileDebugAndroidTestKotlin`
+    → BUILD SUCCESSFUL in 2m 6s。
+  - 未改 Rust/FFI，未运行 cargo 检查。
+- 下一步建议：复审 `8b8517d`；有设备后执行仪器测试与手测清单。

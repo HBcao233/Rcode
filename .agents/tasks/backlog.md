@@ -219,6 +219,16 @@
 - [x] **T-0073 输入法“复制”，“粘贴”，“全选”，“剪切”按钮不起作用**
   - Add `EditorInputConnection::performContextMenuAction` - Done
 
+- [ ] **T-0089 软换行控制/不可见字符列宽对齐（T-0088 审查遗留）**
+  - 背景：`LineLayoutBuilder` 已把 C0/DEL/C1 与不可见格式字符固定占 1 格，
+    但 Kotlin `SoftWrap` 与 Rust `rcode-buffer::wrap` 的列模型仍把控制/格式
+    字符计为 0 列；软换行时含大量控制字符的行会超出视觉行宽并被裁剪。
+  - 范围：对齐 Kotlin/Rust 折行列模型与编辑器布局的固定占格规则；同步
+    软换行夹具与测试；不改文档内容、复制语义或保存编码。
+  - 验收：含控制/不可见字符的软换行行宽、行数、命中与 Rust
+    `VisualIndex` 一致，不出现行溢出裁剪；相关 Kotlin/Rust 测试通过。
+  - 相关 skill：rust-core、uniffi-bridge、kotlin-compose-ui、testing-qa
+
 ## 5. 候选任务（未纳入 `roadmap.md` §M2 范围，需人类批准）
 
 以下条目来自 M1 的遗留备注，价值明确但会增加 M2 范围；**批准前不排期、不建任务单**。
