@@ -771,6 +771,39 @@ class MainViewModel(
             workspaceJob?.isActive == true ||
             fileOperationRunning
 
+    /**
+     * `true` while an operation owns the document identity or its backing file, so an
+     * asynchronous probe result must be dropped instead of acting on stale state.
+     */
+    private fun externalResultBlocked(tab: DocumentSession): Boolean =
+        tab.isSaving ||
+            openJob?.isActive == true ||
+            relinkJob?.isActive == true ||
+            saveJob?.isActive == true ||
+            _saveRequest.value != null ||
+            _closeRequest.value != null ||
+            pendingCloseTabId != null ||
+            reloadingTabs.isNotEmpty() ||
+            workspaceJob?.isActive == true ||
+            fileOperationRunning
+
+    /**
+     * `true` when an in-place reload must not start. [fromSave] allows the clean-save
+     * path in `runSave`, which already owns the save/request flags for this tab.
+     */
+    private fun reloadBlocked(
+        tab: DocumentSession,
+        fromSave: Boolean,
+    ): Boolean =
+        (!fromSave && (tab.isSaving || saveJob?.isActive == true || _saveRequest.value != null)) ||
+            openJob?.isActive == true ||
+            relinkJob?.isActive == true ||
+            _closeRequest.value != null ||
+            pendingCloseTabId != null ||
+            reloadingTabs.isNotEmpty() ||
+            workspaceJob?.isActive == true ||
+            fileOperationRunning
+
     /** Applies the user's choice from the modal [ExternalConflict] dialog. */
     fun resolveExternalConflict(action: ExternalConflictAction) {
         val tabId = activeTabId.value
@@ -819,7 +852,6 @@ class MainViewModel(
         val documentId: Long,
         val key: DocumentKey,
         val baseline: DocumentBaseline,
-        val version: Long,
         val generation: Long,
     )
 
@@ -838,7 +870,6 @@ class MainViewModel(
             documentId = tab.documentId,
             key = key,
             baseline = baseline,
-            version = tab.session.version(),
             generation = tab.documentGeneration,
         )
     }
@@ -852,7 +883,6 @@ class MainViewModel(
         if (tab.documentKey != snapshot.key) return false
         if (tab.baseline != snapshot.baseline) return false
         if (tab.documentGeneration != snapshot.generation) return false
-        if (tab.session.version() != snapshot.version) return false
         return true
     }
 
@@ -865,6 +895,10 @@ class MainViewModel(
             val current = documentHost.find(snapshot.tabId) ?: return@launch
             if (current !== tab || !isStillCurrent(current, snapshot)) return@launch
             if (documentHost.activeSession !== current) return@launch
+            if (externalResultBlocked(current)) {
+                logger("external: dropping probe result for tab=${current.tabId}; another operation runs", null)
+                return@launch
+            }
             when (result) {
                 DocumentProbeResult.NoBaseline, DocumentProbeResult.Unchanged -> Unit
                 is DocumentProbeResult.Failed -> {
@@ -960,7 +994,6 @@ class MainViewModel(
                     documentId = tab.documentId,
                     key = key,
                     baseline = baseline,
-                    version = tab.session.version(),
                     generation = tab.documentGeneration,
                 ),
             )
@@ -977,15 +1010,20 @@ class MainViewModel(
      * keeping its `tabId`, `documentId`, undo history, caret position (clamped/snapped),
      * selection collapse and scroll offsets.
      */
-    private suspend fun reloadTab(tab: DocumentSession): Boolean {
+    private suspend fun reloadTab(
+        tab: DocumentSession,
+        fromSave: Boolean = false,
+    ): Boolean {
         val key = tab.documentKey ?: return false
+        if (reloadBlocked(tab, fromSave)) return false
         if (!reloadingTabs.add(tab.tabId)) return false
         val isActive = documentHost.activeSession === tab
-        var editingReleased = false
+        var reloadingSet = false
         if (isActive) {
             viewport?.takeIf { it.isComposing() }?.commitComposition()
             leaveActiveTab()
             viewport?.setReloading(true)
+            reloadingSet = true
         }
         try {
             val beforeView = tab.viewState
@@ -1030,7 +1068,17 @@ class MainViewModel(
                     _externalChangeNotice.value = ExternalChangeNotice.ReloadFailed
                     return false
                 }
-            if (documentHost.find(tab.tabId) !== tab) return false
+            val stillCurrentAfter =
+                documentHost.find(tab.tabId) === tab &&
+                    tab.documentId == beforeDocumentId &&
+                    tab.documentKey == beforeKey &&
+                    tab.baseline == beforeBaseline &&
+                    tab.documentGeneration == beforeGeneration &&
+                    tab.session.version() == opened.version
+            if (!stillCurrentAfter) {
+                logger("external: reload of ${key.uri} was superseded while replacing text", null)
+                return false
+            }
             val selection = tab.session.setSelection(beforeView.caretByte, beforeView.caretByte)
             tab.viewState = beforeView.copy(caretByte = selection.endByte)
             documentHost.updateDocumentMetadata(
@@ -1055,9 +1103,9 @@ class MainViewModel(
                 deleteDraftQuietly(draftStore ?: NoOpDraftStore, tab.tabId)
             }
             if (documentHost.activeSession === tab) {
-                if (isActive) {
+                if (reloadingSet) {
                     viewport?.setReloading(false)
-                    editingReleased = true
+                    reloadingSet = false
                 }
                 tab.session.setLanguageHint(null)
                 _highlightVersion.value = 0L
@@ -1079,9 +1127,7 @@ class MainViewModel(
             )
             return true
         } finally {
-            if (isActive && !editingReleased && documentHost.activeSession === tab) {
-                viewport?.setReloading(false)
-            }
+            if (reloadingSet) viewport?.setReloading(false)
             reloadingTabs.remove(tab.tabId)
         }
     }
@@ -1362,6 +1408,10 @@ class MainViewModel(
 
     /** Closes the current folder, keeping tabs as dirty drafts. */
     fun closeWorkspaceFolder() {
+        if (reloadingTabs.isNotEmpty()) {
+            logger("workspace: ignored close folder while a tab is reloading", null)
+            return
+        }
         val active = _workspaceUiState.value as? WorkspaceUiState.Active ?: return
         val workspaceKey = active.workspace.key
         cancelFileOperation()
@@ -1448,7 +1498,8 @@ class MainViewModel(
             _saveRequest.value != null ||
             _closeRequest.value != null ||
             pendingCloseTabId != null ||
-            workspaceJob?.isActive == true
+            workspaceJob?.isActive == true ||
+            reloadingTabs.isNotEmpty()
         ) {
             logger("workspace: ignored $kind of $name while another operation is running", null)
             return
@@ -1717,7 +1768,8 @@ class MainViewModel(
             saveJob?.isActive == true ||
             _saveRequest.value != null ||
             _closeRequest.value != null ||
-            pendingCloseTabId != null
+            pendingCloseTabId != null ||
+            reloadingTabs.isNotEmpty()
         ) {
             logger("workspace: ignored while another document operation is running", null)
             return
@@ -3004,10 +3056,14 @@ class MainViewModel(
         if (tab.draftAutosave == null) attachDraftAutosave(tab)
     }
 
+    /** Cancels an in-flight probe of [tabId] without touching conflict state. */
+    private fun cancelProbe(tabId: Long) {
+        probeJobs.remove(tabId)?.job?.cancel()
+    }
+
     /** Drops in-flight probes and conflict state of [tabId] (close/detach/rename). */
     private fun clearExternalStateForTab(tabId: Long) {
-        probeJobs.remove(tabId)?.job?.cancel()
-        reloadingTabs.remove(tabId)
+        cancelProbe(tabId)
         pendingOverwriteConflicts.remove(tabId)
         externalConflicts.update { it - tabId }
         dismissedExternalFingerprints.remove(tabId)
@@ -3742,6 +3798,7 @@ class MainViewModel(
         // The save belongs to the tab that was active when it started; a later tab
         // switch must not redirect the write or the saved-version marker.
         val tab = activeDocument
+        cancelProbe(tab.tabId)
         val overwriteConflict = pendingOverwriteConflicts.remove(tab.tabId)
         tab.isSaving = true
         // V5: draft I/O must not overlap a 10 MB save transaction.
@@ -3771,7 +3828,6 @@ class MainViewModel(
                             documentId = tab.documentId,
                             key = documentKey,
                             baseline = baseline,
-                            version = tab.session.version(),
                             generation = tab.documentGeneration,
                         )
                     val probe = probeSafely(snapshot)
@@ -3804,7 +3860,7 @@ class MainViewModel(
                             if (tab.dirty) {
                                 showConflictForced(tab, probe.fingerprint)
                             } else {
-                                reloadTab(tab)
+                                reloadTab(tab, fromSave = true)
                             }
                             return
                         }
@@ -3845,7 +3901,7 @@ class MainViewModel(
                         if (tab.dirty) {
                             showConflictForced(tab, fingerprint)
                         } else {
-                            reloadTab(tab)
+                            reloadTab(tab, fromSave = true)
                         }
                     } else {
                         publishInternal("save: unexpected external change result")

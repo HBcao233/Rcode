@@ -312,7 +312,7 @@ class MainViewModelExternalChangeTest {
         }
 
     @Test
-    fun `repeated triggers share one in-flight probe and stale results are dropped`() =
+    fun `repeated triggers share one in-flight probe and report a conflict after an edit`() =
         runTest {
             val key = DocumentKey("content://test/a.txt")
             val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
@@ -334,9 +334,41 @@ class MainViewModelExternalChangeTest {
             gate.complete(Unit)
             advanceUntilIdle()
 
-            assertNull(viewModel.externalConflict.value)
+            assertNotNull(viewModel.externalConflict.value)
             assertEquals("newalpha", session.text())
             assertTrue(viewModel.dirty.value)
+        }
+
+    @Test
+    fun `a probe result is discarded while save as is running`() =
+        runTest {
+            val key = DocumentKey("content://test/a.txt")
+            val io = FakeDocumentIo().apply { add(key, "alpha", displayName = "a.txt") }
+            val session = FakeEditorSession()
+            val saver = FakeDocumentSaver()
+            val viewModel = newViewModel(io, session, saver)
+            viewModel.openDocument(key)
+            advanceUntilIdle()
+            io.modelExternalChanges = true
+            io.add(key, "external", displayName = "a.txt")
+            val probeGate = CompletableDeferred<Unit>()
+            io.probeGate = probeGate
+            viewModel.onAppForeground()
+            assertEquals(1, io.probeCount)
+
+            val saveGate = CompletableDeferred<Unit>()
+            saver.gate = saveGate
+            val created = DocumentKey("content://test/copy.txt")
+            io.addCreated(created, displayName = "copy.txt")
+            viewModel.saveAs(created)
+            probeGate.complete(Unit)
+            saveGate.complete(Unit)
+            advanceUntilIdle()
+
+            assertNull(viewModel.externalConflict.value)
+            assertFalse(viewModel.dirty.value)
+            assertEquals("copy.txt", viewModel.documentState.value.fileName)
+            assertEquals("alpha", session.text())
         }
 
     @Test

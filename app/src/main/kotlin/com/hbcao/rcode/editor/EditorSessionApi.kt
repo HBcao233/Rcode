@@ -281,16 +281,7 @@ interface EditorSessionApi : AutoCloseable {
      *
      * @throws DocumentOpenException when the bytes are not UTF-8 text.
      */
-    fun replaceDocument(bytes: ByteArray): OpenedDocumentState {
-        val (text, format) = decodeDocumentBytes(bytes)
-        val version = replaceRange(0, byteLength(), text)
-        return OpenedDocumentState(
-            version = version,
-            lineCount = lineCount(),
-            format = format,
-            cursor = cursor(),
-        )
-    }
+    fun replaceDocument(bytes: ByteArray): OpenedDocumentState
 
     /**
      * Format detected when the current document was opened (BOM + line ending).

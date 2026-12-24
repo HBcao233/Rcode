@@ -3,11 +3,11 @@ package com.hbcao.rcode.editor
 private val UTF8_BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
 /**
- * Decodes [bytes] with the same rules as the Rust codec: UTF-8 only, one leading BOM
+ * Test-only decoder mirroring the Rust codec rules: UTF-8 only, one leading BOM
  * stripped, `\r\n` normalized to `\n` and the dominant line ending detected.
  *
- * The default [EditorSessionApi.replaceDocument] uses this so fake sessions in JVM
- * tests accept and reject the same inputs as the production bridge.
+ * [FakeEditorSession.replaceDocument] uses this so JVM tests accept and reject the
+ * same inputs as the production bridge. Production decoding stays in Rust.
  */
 internal fun decodeDocumentBytes(bytes: ByteArray): Pair<String, DocumentFormat> {
     detectUnsupportedEncoding(bytes)?.let { throw DocumentOpenException.UnsupportedEncoding(it) }
