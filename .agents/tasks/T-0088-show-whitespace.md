@@ -3,7 +3,7 @@
 - **ID**：T-0088
 - **里程碑**：M2（`roadmap.md` §M2 设置与主题）
 - **类型**：feat
-- **状态**：In Progress
+- **状态**：Review
 - **负责人**：deepseek-v4.1-flash-1214（2026-12-24 19:50 领取）
 - **分支**：`feat/m2-t88-show-whitespace`
 - **依赖**：T-0048（设置存储）、T-0049（设置页）、T-0050
@@ -187,26 +187,26 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 
 ## 验收标准
 
-- [ ] **V1 设置**：`show_whitespace` 键默认 `false`、读写/损坏
+- [x] **V1 设置**：`show_whitespace` 键默认 `false`、读写/损坏
   回退测试通过；设置页开关可操作并持久化（有设备时验证重启
   保留）；切换不改变文档版本、撤销栈、光标、选区、dirty 或
   复制结果；无会话覆盖/`EditorMenu` 变更。
-- [ ] **V2 分类**：§3 的每类字符与所有特殊码点（含反例）有 JVM
+- [x] **V2 分类**：§3 的每类字符与所有特殊码点（含反例）有 JVM
   用例；Q-T88-1/2/3/5 的裁决逐条有断言且文档已同步。
-- [ ] **V3 显示**：`showWhitespace=true` 时空格 `·`、Tab `→`、
+- [x] **V3 显示**：`showWhitespace=true` 时空格 `·`、Tab `→`、
   行尾空白红底、非末行 `↵` 按文档绘制；关闭时不画这四类标记；
   C0/DEL/不可见格式字符/无效字符在两种开关下都按裁决显示。
-- [ ] **V4 布局**：含 Tab、控制字符、CJK、emoji、组合字符、
+- [x] **V4 布局**：含 Tab、控制字符、CJK、emoji、组合字符、
   孤立代理项与超长行的 `xOffsets`、命中、选区、IME 下划线和
   高亮 run 对齐；软换行下行尾空白背景按视觉行分别绘制；
   `onDraw` 无分配/无 FFI。
-- [ ] **V5 主题**：`EditorColors` 有新字段与默认值，浅/深色板
+- [x] **V5 主题**：`EditorColors` 有新字段与默认值，浅/深色板
   按文档取值，主题切换同步重着色且不触发文档或布局回归。
-- [ ] **V6 测试与 DoD**：`./gradlew :app:ktlintCheck
+- [x] **V6 测试与 DoD**：`./gradlew :app:ktlintCheck
   :app:testDebugUnitTest :app:assembleDebug
   :app:compileDebugAndroidTestKotlin` 通过并贴出实际结果；
   仪器/真机项按 Q32 明确标注未执行或阻塞原因，不声称通过。
-- [ ] **V7 文档**：`CHANGELOG.md`、`.agents/whitespace-rendering.md`
+- [x] **V7 文档**：`CHANGELOG.md`、`.agents/whitespace-rendering.md`
   （按 Q 裁决）、`backlog.md` 与本任务单已更新；无无关改动。
 
 ## 计划
@@ -231,10 +231,29 @@ DEL/C1 与不可见字符分类、无效字符宽度、设置命名、行尾空�
 
 ## 交接记录
 
-- 日期：2026-12-24 19:35
-- 分支：`feat/m2-t88-show-whitespace`
-- 已完成：-
-- 未完成：-
-- 测试结果：-
-- 下一步建议：
-  由实现 agent 按计划先写分类/布局失败测试再实现绘制与设置接线。
+- 日期：2026-12-24 20:04
+- 分支与提交：`feat/m2-t88-show-whitespace`，实现提交
+  `20aef2c`（文档修订 `3dfcd8f`）
+- 已完成：
+  - 按 Q-T88-1～6 修订 `.agents/whitespace-rendering.md` 与
+    任务单。
+  - 新增 `WhitespaceRendering`（分类、显示替换、固定格/无效宽度、
+    行尾空白范围、换行标记与绘制层级），并接入
+    `LineLayoutBuilder`/`LaidOutLine`/`EditorLayoutController`。
+  - 设置键 `show_whitespace` 接入 DataStore、`PersistedSettings`、
+    `EditorViewSettings`、`SettingsMerge`、`MainViewModel` 与设置页
+    开关；扩展 `EditorColors` 浅/深色板与 `EditorRenderer` 分层
+    绘制；纯绘制开关不清理布局缓存。
+  - 新增/更新 JVM、Compose/仪器测试与 `CHANGELOG.md`、
+    `backlog.md`。
+- 未完成：无设备（Q32），`connectedDebugAndroidTest` 与手动视觉
+  走查未执行；仪器测试已编译。
+- 测试结果：
+  - 命令：`./gradlew :app:ktlintCheck :app:testDebugUnitTest
+    :app:assembleDebug :app:compileDebugAndroidTestKotlin`
+    → BUILD SUCCESSFUL；JVM 772 tests / 0 failures / 0 errors /
+    0 skipped。
+  - 未改 Rust/FFI，未运行 cargo 检查。
+- 下一步建议：审查 diff；有设备后执行
+  `:app:connectedDebugAndroidTest` 与任务单手测清单，重点核对
+  浅/深主题、软换行、水平滚动、选区/IME 组合与复制粘贴原始字符。
